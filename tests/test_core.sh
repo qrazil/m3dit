@@ -28,7 +28,8 @@ if out=$(bash scripts/check_skips.sh tests/fixtures/skipped.log 2>&1); then
     bad "check_skips.sh passed tests/fixtures/skipped.log" "$out"
 elif printf '%s\n' "$out" | grep -q 'missing: the nvim oracle' &&
     printf '%s\n' "$out" | grep -q 'skipped: .*pyte is not installed' &&
-    printf '%s\n' "$out" | grep -q 'allowed: skip real_pyright'; then
+    printf '%s\n' "$out" | grep -q 'allowed: skip real_pyright' &&
+    ! printf '%s\n' "$out" | grep -q 't_split_run'; then
     note "check_skips.sh fails a log with skipped coverage"
 else
     bad "check_skips.sh named the wrong parts of tests/fixtures/skipped.log" "$out"

@@ -51,7 +51,8 @@ export M3_TEST_TMP=$WORK
 # touches the real one (pbcopy / xclip / wl-copy) and every machine behaves the same
 export M3_CLIP_COPY="cat > $WORK/clipboard"
 export M3_CLIP_PASTE="cat $WORK/clipboard"
-trap 'rm -rf "$SCRATCH"' EXIT
+# a child still writing (a language server shutting down) can refill it during the first removal: retry once
+trap 'rm -rf "$SCRATCH" 2>/dev/null || { sleep 1; rm -rf "$SCRATCH"; }' EXIT
 pass=0
 fail=0
 # the extension API version, read from the one place it is written (so that a bump needs no edit here)

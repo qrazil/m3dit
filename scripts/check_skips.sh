@@ -8,6 +8,8 @@
 # tmp/test.log, scripts/prepush.sh keeps $TMPDIR/m3-prepush.log) and reports
 #
 #   skipped: LINE   a "skip NAME: reason" line, or a summary with a non-zero "N skipped"
+#                   (an oracle's "N skipped (reason)" is a filter of its cases, such as the known divergences of
+#                   tests/oracles/divergences.tsv, not a dropped part: it is not reported)
 #   allowed: LINE   the same, but it names an allow-listed reason (CHECK_SKIPS_ALLOW, an extended regex;
 #                   default: pyright|clangd, the real language servers that are not installed everywhere)
 #   missing: PART   a part that must have run left no line at all: the nvim oracle (t_oracle_run), the pty tests
@@ -34,7 +36,8 @@ while IFS= read -r line; do
         echo "skipped: $line"
         bad=$((bad + 1))
     fi
-done < <(printf '%s\n' "$text" | grep -E '(^|[[:space:]])skip [^:]+: |[^0-9][1-9][0-9]* skipped' || true)
+done < <(printf '%s\n' "$text" | grep -E '(^|[[:space:]])skip [^:]+: |[^0-9][1-9][0-9]* skipped' |
+    grep -Ev '[0-9]+ skipped \(' || true)
 
 # PATTERN|NAME: a part whose result line must be in the log
 for part in '(^|[[:space:]])t_oracle_run: |the nvim oracle (t_oracle_run)' \
