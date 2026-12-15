@@ -1,6 +1,6 @@
 # Roadmap: 0.7.0 to 1.0.0
 
-> The current direction, the design laws and the milestone order are in [NORTH-STAR.md](NORTH-STAR.md); this file is the older queue and several of its rows are stale. The order from 0.32: the plugin toolkit and the terminal (0.32), LSP navigation and installer (0.33), tree-sitter core (0.34), tree-sitter text objects, indent, folds and the text-object registry (0.35: tree-sitter, then LSP ranges, then lexical, then user-defined), project search and replace (0.36), virtual text API (0.37), miller columns (`<Space>E`, 0.38), `:diffthis` (0.39), then the owner's nvim keymap and plugin list. The owner dogfoods m3 from 0.32; gaps he hits go to the front of the queue.
+> **Not the plan of record.** The plan of record is [NORTH-STAR.md](NORTH-STAR.md): the laws, the queue from 0.32.2 to 1.0.0, the 1.0 bar and the perf targets. This file is the older queue (0.7 to 0.15), kept for the decisions and reasons in its rows; its state columns are as of 0.15 and docs/CORE-STATUS.md section B has the checked state of each item. Where the two disagree, NORTH-STAR wins.
 
 Written 2026-10-15 from DESIGN.md (sections 9, 11, 12, 13, 14), CHANGELOG.md, docs/KEYMAP.md,
 `tests/oracles/known_divergences.txt`, `tests/oracles/pending/` and the open items of the 0.4.x line. The
@@ -140,9 +140,9 @@ stage|reset|undo|preview` (`undo` unstages) and the objects `ih` / `ah`.
 | 30 | Accessibility: `:set screenreader` (no animation, cursor kept at the edit position, status messages on one stable row, no box-drawing in pickers), `NO_COLOR` honoured | | pty scenario | S | Terminal screen readers read the cursor row; the mode only has to keep the cursor honest |
 | 31 | Config reference page generated from the option table (`engine/MED_option.m31`), flagging stored-only options | | unit | S | Honest list of what an option does |
 
-### 1.0.0 acceptance bar
+### 1.0.0 acceptance bar (superseded)
 
-1.0.0 is tagged when all of these hold:
+Replaced by the numbered 1.0 bar of NORTH-STAR.md section 8 (2026-12), which keeps these eight rows in a checkable form and adds the plugin system and the enforced perf budgets. The original list:
 
 1. Engine: the full nvim oracle (corpora, fuzz seeds, window oracle, regex oracle) passes with every known divergence listed with a reason, none listed as "not yet implemented" except the command-line window.
 2. Every option in the option table either changes behaviour or is listed in the config reference as stored-only.
@@ -155,7 +155,9 @@ stage|reset|undo|preview` (`undo` unstages) and the objects `ih` / `ah`.
 
 ### Deliberately never in scope
 
-Tree-sitter or any parse-tree feature (G3); an embedded scripting language (Lua, Vimscript beyond the listed ex subset); AI assistants inside the editor; a browser-based markdown preview; fugitive-style full git UI (that is `mgit`/`gitui`); devicons by default; neoscroll-style animation of buffer scrolling beyond what `feat/smooth` ships; netrw's remote file protocols; spell checking in 1.x; the command-line window `q:` (listed divergence); Vim9script.
+Tree-sitter was the first entry of this list until 2026-11-09; the owner withdrew it, and it is required before 1.0 (docs/TREE-SITTER.md). The rest stands:
+
+An embedded scripting language (Lua, Vimscript beyond the listed ex subset); AI assistants inside the editor; a browser-based markdown preview; fugitive-style full git UI (that is `mgit`/`gitui`); devicons by default; neoscroll-style animation of buffer scrolling beyond what `feat/smooth` ships; netrw's remote file protocols; spell checking in 1.x; the command-line window `q:` (listed divergence); Vim9script.
 
 ## 3. Dependencies on other repos and releases
 

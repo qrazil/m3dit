@@ -1,5 +1,7 @@
 # Plugin landscape: what else should m3 build?
 
+> Decision record: the 2026-11-05 landscape review, kept as written. Later decisions win: tree-sitter is required before 1.0 (docs/TREE-SITTER.md), miller columns are planned (0.38.0), `:cdo`/`:cfdo` became `:ldo`/`:lfdo` (0.26.0). The order of work is docs/NORTH-STAR.md.
+
 Status: decision document, 2026-11-05, against m3 0.20.0 (master 7665cf9). No code. It answers three questions from the owner:
 (1) is `docs/NVIM-PARITY.md` a complete inventory of what he uses, (2) what do the popular setups ship that m3 does not,
 (3) what to build, in what form (core, default plugin, opt-in plugin, not planned) and in what order. It builds on

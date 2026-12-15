@@ -1,5 +1,7 @@
 # m3: a small core and first-party plugins on a stable API
 
+> Decision record: the core/plugins design proposed on 2026-10-23 and decided in its section 4, kept as written. Later decisions win: miller columns were reversed to planned (docs/PLUGIN-LANDSCAPE.md D2; 0.38.0), and the quickfix list became the generic list (0.25.0, docs/LIST.md). The current state and the plan are docs/NORTH-STAR.md.
+
 Status: design proposal, 2026-10-23, written against m3 0.15.0 (commit d24d514, branch `arch`). Documentation only:
 nothing in this change touches code. It reorganises m3 the way the owner already organised his earlier editor `nox`
 (a Helix fork with a Vim engine in Rust and a Lua plugin platform), under the one constraint that differs: m31

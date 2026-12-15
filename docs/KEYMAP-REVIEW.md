@@ -1,5 +1,7 @@
 # Keymap review: sane IDE defaults
 
+> Decision record: the 0.20.0 keymap review, kept as written. Later changes win: the hunk operators that took a motion were removed in 0.31.0 for the `gh*` chords (docs/KEYMAP-AUDIT.md). The live keymap is docs/KEYMAP.md; the plan is docs/NORTH-STAR.md.
+
 Status: decision document, 2026-11-05, against m3 0.20.0 (landscape branch on e300221). No engine code. It answers the owner's request
 "review all keys with sane defaults and recommended in the ide setup of nvims" and "use the research for better keymaps if my defaults
 do not make sense". It sits on top of `docs/PLUGIN-LANDSCAPE.md` (owner decisions D1 to D8 are taken as given) and `docs/KEYMAP.md`

@@ -1,5 +1,7 @@
 # Divergence audit (0.26.0): what m3 carries from vim and nvim, and what it should keep
 
+> Decision record: the 0.26.0 audit, kept as written. Its DROP and CHANGE groups were carried out in 0.27.0 (the `:c*` quickfix commands are gone). The current divergences are docs/CORE-STATUS.md; the plan is docs/NORTH-STAR.md.
+
 Status: **the DROP and CHANGE groups were accepted by the owner and implemented in 0.27.0** (the IMPROVE items are separate work). See "Implementation status (0.27.0)" at the end. The verdict tables below are the proposal as it was put to the owner; the numbers in them (326 options, 173 stored only) are those of 0.26.0.
 
 Design law (owner): nvim and helix are idea sources; m3 does not copy their mistakes or their unwanted features. **Lean toward divergence when there is a good reason**: better or new functionality, a better default, a simpler design, or performance. Parity is a means, not a goal. The nvim oracle corpus stays the regression reference for the vi core (motions, operators, text objects, registers, marks, macros, ex basics, and every behaviour the corpus gates), which stays compatible by default; a divergence there needs a `tests/oracles/divergences.tsv` row and a one-line justification. docs/CORE-STATUS.md shows that file as a table.

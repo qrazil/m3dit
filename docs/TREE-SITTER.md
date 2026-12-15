@@ -1,6 +1,7 @@
 # Tree-sitter in m3: the feasibility spike
 
-Status: **findings and a proposal, nothing built, no grammar vendored.** Written 2026-11-09 at m3 0.32. The owner's decision: tree-sitter is a must before 1.0 (Helix, Zed and nvim all depend on it); structural
+Status: **route decided (grove, section 7), spike pending, nothing built, no grammar vendored.** Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
+the options; section 7 (2026-12-15) holds the owner's answer and the gates the spike must pass. Written 2026-11-09 at m3 0.32. The owner's decision: tree-sitter is a must before 1.0 (Helix, Zed and nvim all depend on it); structural
 text objects, indent, folds and injections have to work with no language server. This replaces the earlier "declined" in ROADMAP, DAILY-DRIVER and NORTH-STAR. The questions at the end are for the
 owner; grammar vendoring starts only after they are answered.
 
@@ -30,7 +31,7 @@ Read: `m31-wt/asmffi/docs/ffi-decision.md` and `stdlib-seam.md`, the release's `
 | incremental parse | `ts_tree_edit` + `ts_parser_parse` with the old tree, natively | the same, inside the helper |
 | tests | oracle against nvim's tree-sitter dumps (the `syntax` library has this harness: `syntax/docs/ORACLE.md`) | the same, plus a protocol test that needs no editor |
 
-**Proposal: B first.** It needs nothing from m31, keeps parsing off the key path by construction, and survives a bad grammar. A stays possible later behind the same m3-side interface (`MED_ts` with `parse`, `edit`,
+**Proposal (2026-11, superseded by section 7): B first.** It needs nothing from m31, keeps parsing off the key path by construction, and survives a bad grammar. A stays possible later behind the same m3-side interface (`MED_ts` with `parse`, `edit`,
 `highlights`, `objects`, `folds`, `indent`): the editor code does not know which one it talks to. If the owner prefers A, the request to m31 is below.
 
 **Request to m31 (only for A).** (1) Allow `prim "c"` in a project's own and dependency modules, behind an explicit opt-in in the project file (e.g. a `native` line in `deps` naming the C files and include paths, which the
@@ -92,12 +93,12 @@ helper (design B) or the C archive (design A) from it. A vendored directory insi
 
 | version | content |
 |---|---|
-| 0.33 | LSP navigation and the installer (written, parked on a branch while the toolkit and the terminal come first) |
-| 0.34 | tree-sitter core: the helper (or the glue), the protocol, parse and incremental re-parse, highlights with injections, the large-file fallback, the build option; the first grammar set; docs/UX-PERF.md budgets |
+| 0.33 | LSP navigation and the installer (the earlier work is kept on the local branch `archive/lsp33` as a reference; it is re-implemented after the `ui/MED_app.m31` split) |
+| 0.34 | tree-sitter core on grove (section 7; the helper of design B only as the fallback), parse and incremental re-parse, highlights with injections, the large-file fallback, the build option; the first grammar set; docs/UX-PERF.md budgets |
 | 0.35 | tree-sitter text objects, indent, folds and incremental selection, with the text-object registry (sources: tree-sitter, LSP ranges, lexical, user-defined) |
 | then | project search and replace, virtual text, miller columns, `:diffthis` |
 
-## 6. Questions for the owner
+## 6. Questions for the owner (answered 2026-12: section 7)
 
 1. **A or B?** The helper process (no m31 change, parsing off the key path, crash isolation) or the in-process glue (one binary, needs the `prim "c"` change from m31)? The proposal is B.
 2. **Static or on demand?** Link the first 23 grammars into the helper (a bigger release, nothing to install), or ship the helper small and fetch compiled grammars on first use like `:LspInstall` (nvim-treesitter's way; needs a download and a place for them)? Mixed is possible: a core handful static (c, python, lua, json, markdown, bash), the rest on demand.
@@ -107,3 +108,29 @@ helper (design B) or the C archive (design A) from it. A vendored directory insi
 6. **Size budget.** How much larger may a release get (the estimate for the 23 static is 12 to 15 MB of code)?
 7. **Does tree-sitter replace the `syntax` library for highlighting** wherever a grammar exists (the library stays for the large-file fallback and for languages without a grammar), or only add text objects, folds and indent while the lexical highlighter keeps colouring?
 8. **Platforms.** Linux x86-64, Linux aarch64 and macOS, as now; the helper adds a C compiler to what CI already has. Is anything else required?
+
+## 7. Decision (2026-12-15)
+
+**The owner's answer.** Neither A nor B as the first route: **grove** (`qrazil/grove`, a tree-sitter runtime written in m31, local tag v0.8.0). It needs no change to m31 and no C
+in the editor's build, which removes the `prim "c"` obstacle of section 1. The core grammars are embedded in the binary; the others are loaded at run time from
+`~/.local/share/m3/grammars` (the "mixed" answer to question 2). The route is **gated by a spike**: if grove misses gate A or B, m3 falls back to design B (the helper process) and the
+0.34.0 file list changes with it. m31 itself is not changed by this plan (NORTH-STAR section 4, Q3).
+
+**Gates for the spike** (a local branch wiring grove into the `MED_ts` seam; numbers measured with `bench/uxperf.py` and `bench/bench.py`, median of the stated runs):
+
+| gate | what | limit |
+|---|---|---|
+| A, key path | typing on a 10k-line C file with tree-sitter on (30 runs) | key-to-first-byte p99 under 8 ms; incremental re-parse after a key under 2 ms, or time-sliced off the key path |
+| B, cold | first highlighted frame on a 1k-line file with the embedded core tables (5 runs); full parse of a 10k-line C file | under 60 ms; under 50 ms |
+| C, size | binary with the embedded core set against without | at most 15 MB larger |
+
+**Licences before vendoring.** Grammar and query files are vendored, and grove is tagged and pinned, only after `docs/GRAMMAR-LICENCES.md` lists a licence and a source URL and commit
+for every file, and every licence is MIT, Apache-2.0 or MPL-2.0. The default core set to check first: c, lua, json, python, javascript, typescript, plus the owner's languages from
+`~/.config/nvim`.
+
+**Spike result:** *pending* (it runs after 0.32.2). When it ends, this paragraph names the measured gates, the core static set, the run-time set and the fallback, and
+docs/NORTH-STAR.md section 4 is updated in the same commit.
+
+The remaining questions of section 6 (the language list, query policy, size budget, whether tree-sitter replaces the `syntax` highlighter where a grammar exists, platforms) are
+answered by the spike's report, with the defaults: the list of section 4 trimmed to what grove builds, queries under the licence rule above, gate C as the size budget, tree-sitter
+highlights replace the lexical ones where a grammar exists (the `syntax` library stays for large files and languages without one), and the current three platforms plus musl.

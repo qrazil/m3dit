@@ -42,3 +42,27 @@ if out=$(bash scripts/check_skips.sh "$WORK/full.log" 2>&1); then
 else
     bad "check_skips.sh failed a full log" "$out"
 fi
+
+# the docs agree with each other and with the code (docs/NORTH-STAR.md section 8); a fixture with known drift must fail
+if command -v python3 >/dev/null 2>&1; then
+    if out=$(python3 scripts/check_docs.py 2>&1); then
+        note "check_docs.py: the docs are consistent"
+    else
+        bad "check_docs.py" "$out"
+    fi
+    if out=$(python3 scripts/check_docs.py tests/fixtures/docs_bad 2>&1); then
+        bad "check_docs.py passed tests/fixtures/docs_bad" "$out"
+    elif printf '%s\n' "$out" | grep -q 'DAILY-DRIVER.md:5: stale (quickfix-c)' &&
+        printf '%s\n' "$out" | grep -q 'DAILY-DRIVER.md:6: stale (miller-declined)' &&
+        printf '%s\n' "$out" | grep -q 'DAILY-DRIVER.md:7: stale (plugin-planned)' &&
+        printf '%s\n' "$out" | grep -q 'the 1.0 bar has 3 numbered rows' &&
+        printf '%s\n' "$out" | grep -q "state 'done'" &&
+        printf '%s\n' "$out" | grep -q 'shipped v9.9.9, which has no CHANGELOG section' &&
+        printf '%s\n' "$out" | grep -q 'ROADMAP.md: the first lines must name NORTH-STAR.md' &&
+        printf '%s\n' "$out" | grep -q 'check_docs: 9 finding(s)' &&
+        ! printf '%s\n' "$out" | grep -q -e 'OLD-REVIEW' -e 'DAILY-DRIVER.md:10'; then
+        note "check_docs.py fails tests/fixtures/docs_bad with the expected findings"
+    else
+        bad "check_docs.py named the wrong findings in tests/fixtures/docs_bad" "$out"
+    fi
+fi

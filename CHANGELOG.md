@@ -1,11 +1,19 @@
 # Changelog
 
+**Tags and sections do not match one to one** (checked 2026-12-15 against `git ls-remote --tags origin`). These versions have a section here and a commit on master, but no
+tag, so no release assets: 0.12.0, 0.16.0, 0.18.0, 0.19.0, 0.24.0, 0.25.0, 0.26.0, 0.28.0, 0.31.0, 0.31.1 and 0.32.0 (0.32.0's CI was red; 0.32.1 is its tag). Each is contained
+in the next tag after it. These tags have no section: v0.0.1 to v0.0.3 and v0.1.0 (before this file), v0.4.1 (the musl release assets) and v0.9.0 (the command line on Oro's
+`args` grammar, built against m31 v0.6.0). From 0.32.2 on, every section is tagged only once its
+CI is green, and a version whose CI is red is not tagged: the fix ships as the next patch version.
+
 ## Unreleased
 
 - Development loop: `./dev` (help, env, sdk, build, quick, gate, test, bench, uxperf, ci-status) and `TOOLS.md`. `scripts/fetch_sdk.sh` fetches the m31 SDK that CI pins into the ignored `tmp/sdk/`; `tmp/` is git-ignored.
 - `scripts/check_skips.sh LOG` fails a green test log that skipped coverage (the nvim oracle, pty or LSP parts); pyright and clangd skips are allow-listed. `tests/test_core.sh` checks it on `tests/fixtures/skipped.log`.
 - `tests/test.sh` keeps its scratch outside any git work tree: with TMPDIR inside one (the `<repo>/tmp` convention, prepush's clone), the pty tests saw that outer repository (its branch in the status line, its files in the finder) and five parts failed. The scratch then goes to `$M3_TEST_SCRATCH` or `~/.cache/m3dit-test` and is removed on exit, together with what the oracles leave behind. m3 itself still ignores `GIT_CEILING_DIRECTORIES`.
 - `scripts/prepush.sh` keeps the suite log as `$TMPDIR/m3-prepush.log` on success too, so the skip check can read it.
+- Docs: `docs/NORTH-STAR.md` version 2 is the plan of record: the owner's answers (tree-sitter on grove behind a spike, 1.0 = every built-in feature plus a great plugin system, m31 changes in a separate plan), the queue 0.32.2 to 1.0.0 with a state per row, the perf targets, a numbered 1.0 bar of 16 checkable rows and the waivers. New `docs/DOGFOOD.md` (install, the row format, triage). `docs/DAILY-DRIVER.md` rewritten for 0.32.1; drift fixed in ROADMAP (tree-sitter no longer "never in scope", the old 1.0 bar marked superseded), CORE-STATUS, TREE-SITTER (section 7: the decision and the spike's gates); four review documents are marked as decision records. A note at the top of this file lists the versions without a tag and the tags without a section.
+- `scripts/check_docs.py` fails on known kinds of doc drift and on a malformed NORTH-STAR queue or 1.0 bar; `tests/test_core.sh` runs it on the repository and on `tests/fixtures/docs_bad`, which must fail.
 
 ## 0.32.1
 
