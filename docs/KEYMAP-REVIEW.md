@@ -1,6 +1,8 @@
 # Keymap review: sane IDE defaults
 
 > Decision record: the 0.20.0 keymap review, kept as written. Later changes win: the hunk operators that took a motion were removed in 0.31.0 for the `gh*` chords (docs/KEYMAP-AUDIT.md). The live keymap is docs/KEYMAP.md; the plan is docs/NORTH-STAR.md.
+> Successor for the `nvim` profile: docs/NVIM-GAP.md (2026-12-15, m3 0.32.1) checks every plugin, lock entry and mapping of his config with a verdict each
+> (`scripts/nvim_gap.py ~/.config/nvim --check`); its rows that are still open ship in 0.40.x. Sections 5 and 11 below are its key-level background.
 
 Status: decision document, 2026-11-05, against m3 0.20.0 (landscape branch on e300221). No engine code. It answers the owner's request
 "review all keys with sane defaults and recommended in the ide setup of nvims" and "use the research for better keymaps if my defaults
