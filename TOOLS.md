@@ -1,0 +1,27 @@
+# Tools: m3dit
+
+Same task, same tool. Run `./dev help` first, then use a tool from this table by
+name before writing anything new. A step you repeat becomes a tool here (or a
+`./dev` verb), committed together with the recipe that calls it. A breaking
+change gets a new name. Cross-project tools: `~/mine/ai-kit/toolkit/INDEX.md`.
+
+Throwaway output goes to `tmp/` (git-ignored; parallel agents use `tmp/<label>/`). Builds, test suites and
+benchmarks run through `~/mine/ai-kit/toolkit/bin/heavy` (the `./dev` verbs do that already). On /home (btrfs)
+keep one clean clone at a time and delete it after use; `./dev gate` does both and runs `disk-check`.
+
+| name | purpose | usage | notes |
+|---|---|---|---|
+| `./dev` | Entrypoint: help setup start stop status test logs clean env sdk build quick gate bench uxperf ci-status | `./dev help` | Exports TMPDIR=tmp/; gets M31_ROOT/LANGC from the pinned SDK unless both are set |
+| `scripts/fetch_sdk.sh` | Fetch an m31 release SDK into `tmp/sdk/m31-<tag>/` and print the M31_ROOT/LANGC exports | `bash scripts/fetch_sdk.sh [TAG]` / `eval "$(./dev env)"` | Default TAG: `M31_REF` in `.github/workflows/test.yml` (or `$M31_VERSION`); same asset CI uses; checks `m31c --version` |
+| `scripts/build.sh` | Build the m3 binary (plugin profile, extensions) | `./dev build` (-> tmp/m3) or `bash scripts/build.sh -o NAME [--profile P] [--plugins a,b] [--ext X]` | Needs M31_ROOT and LANGC |
+| `scripts/prepush.sh` | The gate: regenerate files, plugin rules, lint, format, clean tree, then tests/test.sh from a clean clone | `./dev quick` (no suite) / `./dev gate` (full) | Keeps the suite log at `$TMPDIR/m3-prepush.log`; a hand-back is never done on --quick. `m31c -lint .` and `-fmt --check --recursive .` also walk tmp/ (git-ignored or not): keep no .m31 files there while it runs |
+| `scripts/check_skips.sh` | Fail a green test log that skipped coverage (nvim oracle, pty, LSP) | `bash scripts/check_skips.sh LOG` | Allow-list: `CHECK_SKIPS_ALLOW` (default `pyright\|clangd`); `./dev test` and `./dev gate` run it |
+| `tests/test.sh` | Every check: units, nvim oracles, pty tests, plugin tests | `./dev test` (log in tmp/test.log) | Needs python3 + pyte, nvim, git; prints "N passed, N failed" |
+| `scripts/plugins.sh` | Resolve plugin profiles and generate the registry | `bash scripts/plugins.sh resolve` / `gen` | Called by build.sh and prepush.sh |
+| `scripts/check_plugins.sh` | Plugin rules (core never imports a plugin) | `bash scripts/check_plugins.sh` | Run by prepush |
+| `scripts/gen_keymap.sh`, `scripts/options_doc.py`, `scripts/divergences.py` | Regenerate docs/KEYMAP.md, docs/OPTIONS.md, the CORE-STATUS divergences table | run by prepush | `--check` modes run in tests |
+| `scripts/oracle.sh` | Build the engine half of the oracle and run it against nvim | `eval "$(./dev env)"; bash scripts/oracle.sh [oracle_nvim.py args]` | tests/test_engine.sh runs the full oracle set |
+| `scripts/ci-musl.sh` | Alpine/musl static release build | run inside an alpine container (see .github/workflows/release.yml) | CI only |
+| `bench/bench.py` | m3 vs nvim/hx: startup, open, search, memory | `./dev bench [--only ...]` | Needs ./dev build first (or M3=path) |
+| `bench/uxperf.py` | Latency and frame quality in a pty (docs/UX-PERF.md) | `./dev uxperf [--only key,...] [--json OUT]` | Quiet machine for numbers that mean anything |
+| `~/mine/ai-kit/toolkit/bin/github` | GitHub Actions runs for a commit | `./dev ci-status [REF] [--watch]` | Uses `--repo qrazil/m3dit` and the full SHA |

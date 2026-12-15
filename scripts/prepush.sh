@@ -75,14 +75,15 @@ set +e
 status=$?
 set -e
 summary=$(grep -E '^[0-9]+ passed, [0-9]+ failed' "$log" | tail -1 || true)
+# the log is kept either way: scripts/check_skips.sh reads it to tell a pass from a silently skipped suite
+keep="${TMPDIR:-/tmp}/m3-prepush.log"
+cp "$log" "$keep"
 echo
 if [ "$status" != 0 ]; then
     echo "the failed checks:"
     grep -a -A6 'FAIL' "$log" | head -80
-    keep="${TMPDIR:-/tmp}/m3-prepush-failed.log"
-    cp "$log" "$keep"
-    echo "(the whole log: $keep)"
 fi
+echo "(the whole log: $keep)"
 echo "prepush: $summary (commit $head, clean clone)"
 [ "$status" = 0 ] || fail "tests/test.sh failed: $summary"
 echo "prepush: ok"

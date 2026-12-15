@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Development loop: `./dev` (help, env, sdk, build, quick, gate, test, bench, uxperf, ci-status) and `TOOLS.md`. `scripts/fetch_sdk.sh` fetches the m31 SDK that CI pins into the ignored `tmp/sdk/`; `tmp/` is git-ignored.
+- `scripts/check_skips.sh LOG` fails a green test log that skipped coverage (the nvim oracle, pty or LSP parts); pyright and clangd skips are allow-listed. `tests/test_core.sh` checks it on `tests/fixtures/skipped.log`.
+- `scripts/prepush.sh` keeps the suite log as `$TMPDIR/m3-prepush.log` on success too, so the skip check can read it.
+
 ## 0.32.1
 
 Fixes the CI of 0.32.0, which was red on all three platforms: `t_ext` declared its "wrong API" fixture with minor 9, which was the wrong one while the API was 0.8 and became the right one when 0.32.0 made it 0.9.

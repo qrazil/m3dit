@@ -1,0 +1,11 @@
+# a tests/test.sh log that is green but dropped coverage: scripts/check_skips.sh must exit 1 on it (tests/test_core.sh)
+[32mok[0m   source is formatted
+[32mok[0m   naming lint is clean
+skip engine and regex oracles: nvim not found
+[32mok[0m   core_pty: core_pty: 212 checks, 0 failed
+[32mok[0m   m3 pty e2e: e2e: 61 scenarios, 0 failed, 3 skipped
+[32mok[0m   finder_pty: skip finder_pty: pyte is not installed
+skip real_pyright: pyright not installed
+[32mok[0m   lsp_pty: lsp_pty: 340 checks, 0 failed
+
+412 passed, 0 failed

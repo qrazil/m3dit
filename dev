@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# ./dev: the one entrypoint for this repo (ai-kit shared-tooling standard).
+# Run ./dev (or ./dev help). Every verb exists; one that does not apply prints
+# 'n/a: <reason>' and exits 0. Repeated steps become verbs here or tools in
+# TOOLS.md, never ad-hoc scripts. Throwaway output goes to tmp/ ($TMPDIR).
+#
+# The m31 toolchain comes from tmp/sdk/m31-<tag>/ (scripts/fetch_sdk.sh): the tag is
+# M31_REF in .github/workflows/test.yml unless M31_VERSION names another one, so a
+# local build uses the compiler CI uses. M31_ROOT and LANGC already set win.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+KIT="${AI_KIT_DIR:-$HOME/mine/ai-kit}"
+TMPDIR="$("$KIT/toolkit/bin/ensure-tmp" "$ROOT")"
+export TMPDIR="${TMPDIR%/}"
+cd "$ROOT"
+
+# Heavy work (builds, full test suites, benchmarks) goes through this.
+heavy() { "$KIT/toolkit/bin/heavy" "$@"; }
+
+# A verb that changes a live service, a live binary or live data refuses without --yes.
+need_yes() {
+  [ "${2:-}" = "--yes" ] || { echo "refused: ./dev $1 changes a live service, binary or data; rerun with --yes after the user approved it" >&2; exit 1; }
+}
+
+# toolchain: export M31_ROOT and LANGC (fetching the pinned SDK on first use)
+toolchain() {
+  if [ -z "${M31_ROOT:-}" ] || [ -z "${LANGC:-}" ]; then
+    eval "$(bash scripts/fetch_sdk.sh ${M31_VERSION:+"$M31_VERSION"})"
+  fi
+  export M31_ROOT LANGC
+}
+
+# the binary the bench verbs measure: $M3 or tmp/m3 (./dev build)
+binary() {
+  local bin=${M3:-$TMPDIR/m3}
+  [ -x "$bin" ] || { echo "no binary at $bin: run ./dev build first (or set M3=path)" >&2; exit 1; }
+  printf '%s\n' "$bin"
+}
+
+usage() {
+  cat <<'EOF'
+usage: ./dev <verb> [args] [--yes]
+  help       this list (default)
+  setup      fetch the pinned m31 SDK into tmp/sdk and check python3, pyte, nvim, git
+  start      n/a (an editor, not a service)
+  stop       n/a
+  status     branch, HEAD, SDK, tmp/ size, the heavy-job slot
+  test       tests/test.sh in this tree (heavy 1G), log in tmp/test.log, then the skip check
+  logs       tail of the last tmp/test.log or tmp/gate/m3-prepush.log
+  clean      empty tmp/ except tmp/sdk (never build outputs elsewhere or live binaries)
+  env        print the M31_ROOT and LANGC exports (eval "$(./dev env)")
+  sdk [TAG]  fetch an m31 release SDK (default: the CI pin M31_REF)
+  build [ARGS]   scripts/build.sh -o tmp/m3 (heavy 2G); ARGS go to build.sh (-o NAME overrides)
+  quick      scripts/prepush.sh --quick: generated files, plugin rules, lint, format, clean tree
+  gate       the full scripts/prepush.sh from a clean clone under tmp/gate (heavy 2G), the skip
+             check on its log, then disk-check
+  bench [ARGS]   bench/bench.py --m3d tmp/m3 (vs nvim/hx; heavy 1G)
+  uxperf [ARGS]  bench/uxperf.py --m3d tmp/m3 (latency and frame quality; heavy 1G)
+  ci-status [REF] [--watch]   GitHub Actions runs for REF (default HEAD) on qrazil/m3dit
+Verbs that change a live service, binary or data need --yes.
+Tools: TOOLS.md. Cross-project tools: ~/mine/ai-kit/toolkit/INDEX.md
+EOF
+}
+
+verb=${1:-help}
+[ $# -gt 0 ] && shift
+case "$verb" in
+  help|-h|--help) usage ;;
+  setup)
+    toolchain
+    echo "m31: $("$LANGC" --version | head -1) at $M31_ROOT"
+    for tool in python3 git nvim; do
+      command -v "$tool" >/dev/null 2>&1 && echo "$tool: $(command -v "$tool")" || echo "$tool: MISSING (its tests are skipped)"
+    done
+    python3 -c 'import pyte' 2>/dev/null && echo "pyte: ok" || echo "pyte: MISSING (pty tests are skipped): pip install --user pyte"
+    ;;
+  start)  echo "n/a: m3 is an editor, not a service" ;;
+  stop)   echo "n/a: no service" ;;
+  status)
+    echo "branch: $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD)"
+    git status --short | head -20
+    for sdk in tmp/sdk/m31-*/; do [ -x "$sdk/m31c" ] && echo "sdk: $sdk ($("$sdk/m31c" --version | head -1))"; done
+    echo "tmp: $(du -sh "$ROOT/tmp" | cut -f1)"
+    heavy --status || true
+    ;;
+  test)
+    toolchain
+    log=$TMPDIR/test.log
+    status=0
+    heavy --mem 1G -- bash tests/test.sh > "$log" 2>&1 || status=$?
+    tail -3 "$log"
+    bash scripts/check_skips.sh "$log" || status=1
+    exit "$status"
+    ;;
+  logs)
+    for log in "$TMPDIR/test.log" "$TMPDIR/gate/m3-prepush.log"; do
+      [ -f "$log" ] && { echo "== $log"; tail -40 "$log"; }
+    done
+    true
+    ;;
+  clean)
+    find "$ROOT/tmp" -mindepth 1 -maxdepth 1 ! -name sdk -exec rm -rf {} +
+    echo "tmp/ emptied (tmp/sdk kept)"
+    ;;
+  env)
+    toolchain
+    printf 'export M31_ROOT=%q\nexport LANGC=%q\n' "$M31_ROOT" "$LANGC"
+    ;;
+  sdk) bash scripts/fetch_sdk.sh "$@" > /dev/null ;;
+  build)
+    toolchain
+    case " $* " in *" -o "*) ;; *) set -- -o "$TMPDIR/m3" "$@" ;; esac
+    heavy --mem 2G -- bash scripts/build.sh "$@"
+    ;;
+  quick)
+    toolchain
+    heavy --mem 1G -- bash scripts/prepush.sh --quick
+    ;;
+  gate)
+    toolchain
+    mkdir -p "$TMPDIR/gate"
+    status=0
+    heavy --mem 2G -- env TMPDIR="$TMPDIR/gate" bash scripts/prepush.sh || status=$?
+    if [ -f "$TMPDIR/gate/m3-prepush.log" ]; then
+      bash scripts/check_skips.sh "$TMPDIR/gate/m3-prepush.log" || status=1
+    fi
+    find "$TMPDIR/gate" -mindepth 1 -maxdepth 1 -type d -name 'm3-prepush.*' -exec rm -rf {} +
+    "$KIT/toolkit/bin/disk-check" /home || status=1
+    exit "$status"
+    ;;
+  bench)
+    bin=$(binary)
+    heavy --mem 1G -- python3 bench/bench.py --m3d "$bin" "$@"
+    ;;
+  uxperf)
+    bin=$(binary)
+    heavy --mem 1G -- python3 bench/uxperf.py --m3d "$bin" "$@"
+    ;;
+  ci-status)
+    ref=HEAD
+    case "${1:-}" in ""|-*) ;; *) ref=$1; shift ;; esac
+    "$KIT/toolkit/bin/github" runs --repo qrazil/m3dit "$(git rev-parse "$ref^{commit}")" "$@"
+    ;;
+  *) echo "unknown verb: $verb" >&2; usage >&2; exit 2 ;;
+esac
