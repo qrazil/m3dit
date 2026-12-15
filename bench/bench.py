@@ -6,7 +6,10 @@ finished when the editor has been quiet for QUIET seconds after the keys, which
 is the same rule for all three. Peak memory is VmHWM from /proc.
 
     python3 bench/bench.py --m3d ./m3 [--nvim nvim] [--hx hx] [--lines 100000]
-                           [--runs 10] [--only startup,open,search,...]
+                           [--runs 10] [--only startup,open,search,...] [--json OUT]
+
+`edits` is ROADMAP item 29's memory case: the big file, 1000 separate edits
+(`jx` each; `jd` in hx), then the peak resident memory.
 
 Fixtures are generated deterministically into a temporary directory. The
 numbers are printed as a table; nothing is claimed without running this.
@@ -158,6 +161,7 @@ def main():
     parser.add_argument("--lines", type=int, default=100000)
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--only", default="")
+    parser.add_argument("--json", help="also write the rows as JSON here")
     args = parser.parse_args()
     editors = [("m3", args.m3d), ("nvim", args.nvim), ("hx", args.hx)]
     editors = [(n, b) for n, b in editors if shutil.which(b) or os.path.exists(b)]
@@ -214,7 +218,24 @@ def main():
             for label, _ in steps:
                 rows.append((label + " (s)", name, result.get(label, float("nan"))))
             rows.append(("peak RSS after steps (MB)", name, peak / 1024.0))
+    # ROADMAP item 29: peak memory for the big file after 1000 edits
+    if want("edits"):
+        for name, binary in editors:
+            peaks, times = [], []
+            for _ in range(max(1, args.runs // 2)):
+                keys = (b"jd" if name == "hx" else b"jx") * 1000
+                result, peak = session(name, binary, big, [("1000 edits", keys)], work)
+                times.append(result["1000 edits"])
+                peaks.append(peak)
+            rows.append(("1000 edits (s)", name, median(times)))
+            rows.append(("peak RSS %d lines + 1000 edits (MB)" % args.lines, name, median(peaks) / 1024.0))
     shutil.rmtree(work, ignore_errors=True)
+    if args.json:
+        import json
+        with open(args.json, "w") as f:
+            json.dump({"lines": args.lines, "runs": args.runs, "rows": ROWS, "cols": COLS,
+                       "editors": {n: b for n, b in editors},
+                       "results": [{"measurement": l, "editor": n, "value": v} for (l, n, v) in rows]}, f, indent=1)
     labels = []
     for label, _, _ in rows:
         if label not in labels:

@@ -43,6 +43,27 @@ else
     bad "check_skips.sh failed a full log" "$out"
 fi
 
+# bench/profile.sh's static counts read the emitted C right (docs/PERF-ATTRIBUTION.md), and its sampler compiles
+if command -v python3 >/dev/null 2>&1; then
+    out=$(python3 bench/profile.py --anatomy summary --c tests/fixtures/prof_anatomy.c 2>&1)
+    if printf '%s\n' "$out" | grep -qx 'emitted functions: 2, static: 0, external linkage: 2' &&
+        printf '%s\n' "$out" | grep -qx 'rt_stack_check: 2' &&
+        printf '%s\n' "$out" | grep -qx 'direct calls: 1' &&
+        printf '%s\n' "$out" | grep -qx 'allocation sites: 2, of them boxed enums: 1 (1 Option/Result)' &&
+        printf '%s\n' "$out" | grep -qx 'heap types: 3, of them boxed enums: 2 (1 with no reference payload, boxed for size)'; then
+        note "profile.py anatomy counts tests/fixtures/prof_anatomy.c"
+    else
+        bad "profile.py anatomy on tests/fixtures/prof_anatomy.c" "$out"
+    fi
+fi
+if command -v cc >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
+    if out=$(cc -O2 -Wall -Wextra -Werror -o "$WORK/perf_sampler" bench/perf_sampler.c 2>&1); then
+        note "bench/perf_sampler.c compiles"
+    else
+        bad "bench/perf_sampler.c does not compile" "$out"
+    fi
+fi
+
 # the docs agree with each other and with the code (docs/NORTH-STAR.md section 8); a fixture with known drift must fail
 if command -v python3 >/dev/null 2>&1; then
     if out=$(python3 scripts/check_docs.py 2>&1); then
