@@ -4,6 +4,7 @@
 
 - Development loop: `./dev` (help, env, sdk, build, quick, gate, test, bench, uxperf, ci-status) and `TOOLS.md`. `scripts/fetch_sdk.sh` fetches the m31 SDK that CI pins into the ignored `tmp/sdk/`; `tmp/` is git-ignored.
 - `scripts/check_skips.sh LOG` fails a green test log that skipped coverage (the nvim oracle, pty or LSP parts); pyright and clangd skips are allow-listed. `tests/test_core.sh` checks it on `tests/fixtures/skipped.log`.
+- `tests/test.sh` keeps its scratch outside any git work tree: with TMPDIR inside one (the `<repo>/tmp` convention, prepush's clone), the pty tests saw that outer repository (its branch in the status line, its files in the finder) and five parts failed. The scratch then goes to `$M3_TEST_SCRATCH` or `~/.cache/m3dit-test` and is removed on exit, together with what the oracles leave behind. m3 itself still ignores `GIT_CEILING_DIRECTORIES`.
 - `scripts/prepush.sh` keeps the suite log as `$TMPDIR/m3-prepush.log` on success too, so the skip check can read it.
 
 ## 0.32.1

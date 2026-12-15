@@ -28,6 +28,22 @@ fi
 . "$M31_ROOT/runtime/arch.sh"
 
 LANGC=${LANGC:-./m31c}
+# The pty tests and the oracles make their projects under $TMPDIR and expect no git repository above them: m3 finds
+# the project root (finder, explorer) and the branch (status line) by walking up, and does not read
+# GIT_CEILING_DIRECTORIES. A TMPDIR inside a work tree (the <repo>/tmp/<label> convention, prepush's clean clone)
+# would make them see that outer repository, so the scratch then moves to $M3_TEST_SCRATCH, else
+# ${XDG_CACHE_HOME:-~/.cache}/m3dit-test. Everything the run leaves there is removed on exit.
+scratch_parent=${M3_TEST_SCRATCH:-${TMPDIR:-/tmp}}
+if git -C "$scratch_parent" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    scratch_parent=${XDG_CACHE_HOME:-$HOME/.cache}/m3dit-test
+fi
+mkdir -p "$scratch_parent"
+if git -C "$scratch_parent" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "test.sh: the scratch directory $scratch_parent is inside a git work tree; set M3_TEST_SCRATCH elsewhere" >&2
+    exit 1
+fi
+SCRATCH=$(mktemp -d "$scratch_parent/run.XXXXXX")
+export TMPDIR=$SCRATCH
 WORK=$(mktemp -d)
 # unit programs that need scratch files (t_theme) put them here, not in /tmp
 export M3_TEST_TMP=$WORK
@@ -35,7 +51,7 @@ export M3_TEST_TMP=$WORK
 # touches the real one (pbcopy / xclip / wl-copy) and every machine behaves the same
 export M3_CLIP_COPY="cat > $WORK/clipboard"
 export M3_CLIP_PASTE="cat $WORK/clipboard"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$SCRATCH"' EXIT
 pass=0
 fail=0
 # the extension API version, read from the one place it is written (so that a bump needs no edit here)
