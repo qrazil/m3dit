@@ -83,7 +83,7 @@ cmd_build() {
             die "runtime layout changed: expected 4 counting points in $rt/rt.c"
         sed -i "1i #include \"$here/bench/prof_counters.h\"" "$rt/rt.c"
     fi
-    "${CC:-cc}" -O2 -g -fno-omit-frame-pointer -pthread -I "$rt" -o "$out" "$out.c" \
+    "${CC:-cc}" -O2 -ffp-contract=off -g -fno-omit-frame-pointer -pthread -I "$rt" -o "$out" "$out.c" \
         "$rt/rt.c" "$rt/scheduler.c" \
         "$M31_ROOT/$RT_REACTOR_C" "$M31_ROOT/$RT_CTX_ASM"
     echo "$out"

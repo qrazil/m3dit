@@ -6,7 +6,7 @@ finished when the editor has been quiet for QUIET seconds after the keys, which
 is the same rule for all three. Peak memory is VmHWM from /proc.
 
     python3 bench/bench.py --m3d ./m3 [--nvim nvim] [--hx hx] [--lines 100000]
-                           [--runs 10] [--only startup,open,search,...] [--json OUT]
+                           [--runs 10] [--only startup,open,search,...] [--editors m3,nvim] [--json OUT]
 
 `edits` is ROADMAP item 29's memory case: the big file, 1000 separate edits
 (`jx` each; `jd` in hx), then the peak resident memory.
@@ -161,10 +161,12 @@ def main():
     parser.add_argument("--lines", type=int, default=100000)
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--only", default="")
+    parser.add_argument("--editors", default="m3,nvim,hx", help="which editors to run (default all three)")
     parser.add_argument("--json", help="also write the rows as JSON here")
     args = parser.parse_args()
     editors = [("m3", args.m3d), ("nvim", args.nvim), ("hx", args.hx)]
-    editors = [(n, b) for n, b in editors if shutil.which(b) or os.path.exists(b)]
+    wanted = set(args.editors.split(","))
+    editors = [(n, b) for n, b in editors if n in wanted and (shutil.which(b) or os.path.exists(b))]
     only = set(filter(None, args.only.split(",")))
     work = tempfile.mkdtemp(prefix="m3d-bench-")
     small = os.path.join(work, "small.c")

@@ -14,6 +14,10 @@ simulates 30 Hz auto-repeat.
 
 ## Budgets
 
+The limits of record live in `bench/budgets.toml`; `python3 bench/uxperf.py --m3d ./m3 --check-budgets` (`./dev budgets`) measures and fails on a missed
+budget, and a budget not met yet is waived there with its baseline (since 0.32.2). `bench/compare.py` fails a regression of more than 10 % against
+`bench/baseline/*.json`; `.github/workflows/perf.yml` checks the m3/nvim ratio guards on a CI runner.
+
 | what | budget | status |
 |---|---|---|
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), local pty | p50 under 5 ms, p99 under 8 ms on a quiet machine | 0.32.1: p50 2.3-2.4 ms, p99 3.3-4.0 ms at 80x24 (met); p50 4.3-5.2 ms, p99 6.0-8.2 ms at 200x60 |

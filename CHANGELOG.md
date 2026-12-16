@@ -6,9 +6,27 @@ in the next tag after it. These tags have no section: v0.0.1 to v0.0.3 and v0.1.
 `args` grammar, built against m31 v0.6.0). From 0.32.2 on, every section is tagged only once its
 CI is green, and a version whose CI is red is not tagged: the fix ships as the next patch version.
 
-## Unreleased
+## 0.32.2
 
-- Development loop: `./dev` (help, env, sdk, build, quick, gate, test, bench, uxperf, ci-status) and `TOOLS.md`. `scripts/fetch_sdk.sh` fetches the m31 SDK that CI pins into the ignored `tmp/sdk/`; `tmp/` is git-ignored.
+The toolchain moves to m31 v0.15.0, and the performance budgets fail a check instead of being reported. Also ships the development loop, the docs pass
+(NORTH-STAR version 2) and the 0.32.1 perf baseline and attribution. No editor behaviour change.
+
+- **m31 v0.15.0** in CI (`test.yml`, `release.yml`, including the musl assets) and for `./dev` (the SDK pin is read from `test.yml`). The pinned tui, syntax and
+  m31git commits build on it unchanged, each from one source (`deps.lock`).
+- **`-ffp-contract=off`** on every C compile of m31 output (`scripts/build.sh`, `tests/test.sh`, `scripts/gen_keymap.sh`, `scripts/oracle.sh`, `bench/profile.sh`), as
+  m31 0.15.0 builds its own programs: the C compiler may no longer fuse `a * b + c`, so float results are the same bits on aarch64 and Apple silicon as on x86-64.
+  No golden output changed.
+- **Perf budgets enforced**: `bench/budgets.toml` holds the limits of docs/NORTH-STAR.md section 7 (key to first byte p50 under 5 ms and p99 under 8 ms for
+  single-cell actions at 80x24, under 150 bytes for a one-cell change, start-up under 60 ms on 1k lines, under 120 MB for 100k lines plus 1000 edits).
+  `python3 bench/uxperf.py --m3d ./m3 --check-budgets` (`./dev budgets`) measures what they need and exits 1 on a missed or unmeasured budget; `--summary FILE`
+  checks stored numbers, `--set ID=MAX` changes one limit. Two budgets are not met yet and are waived out loud with their baselines: held `j` writes 1595 bytes
+  a frame (budget 200; fix m3-7) and the idle runtime makes about 910 context switches a second (budget 30; m31-6, owned by the m31 C-parity plan).
+- **`bench/compare.py BASE NEW`** fails a number more than 10 % (and more than its noise floor) worse than the baseline; **`bench/compare.py ratios BENCH`**
+  checks the m3/nvim ratio guards in `bench/budgets.toml`. New **`.github/workflows/perf.yml`** builds m3 and runs those ratio guards weekly and on demand
+  (absolute numbers on CI runners are noise). `bench/bench.py --editors m3,nvim` picks the editors. `tests/test_core.sh` checks both tools on the baseline,
+  a missed budget and a regression.
+- `bench/baseline/0.32.2.json`: the baseline of this release (m31 v0.15.0), compared with 0.32.1 by `bench/compare.py`.
+- Development loop: `./dev` (help, env, sdk, build, quick, gate, test, bench, uxperf, budgets, compare, ci-status) and `TOOLS.md`. `scripts/fetch_sdk.sh` fetches the m31 SDK that CI pins into the ignored `tmp/sdk/`; `tmp/` is git-ignored.
 - `scripts/check_skips.sh LOG` fails a green test log that skipped coverage (the nvim oracle, pty or LSP parts); pyright and clangd skips are allow-listed. `tests/test_core.sh` checks it on `tests/fixtures/skipped.log`.
 - `tests/test.sh` keeps its scratch outside any git work tree: with TMPDIR inside one (the `<repo>/tmp` convention, prepush's clone), the pty tests saw that outer repository (its branch in the status line, its files in the finder) and five parts failed. The scratch then goes to `$M3_TEST_SCRATCH` or `~/.cache/m3dit-test` and is removed on exit, together with what the oracles leave behind. m3 itself still ignores `GIT_CEILING_DIRECTORIES`.
 - `scripts/prepush.sh` keeps the suite log as `$TMPDIR/m3-prepush.log` on success too, so the skip check can read it.

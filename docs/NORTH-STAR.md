@@ -1,6 +1,6 @@
 # North Star
 
-Version 2, written 2026-12-15 at m3 0.32.1 (version 1: 2026-11-07 to 2026-11-09). This is the plan of record: the one page that says where m3 is going, in what order, and what
+Version 2, written 2026-12-15, current at m3 0.32.2 (version 1: 2026-11-07 to 2026-11-09). This is the plan of record: the one page that says where m3 is going, in what order, and what
 "1.0" means. When another document disagrees with this one, this one wins and the other is the one to fix (`python3 scripts/check_docs.py` catches the known kinds of drift).
 The details are in `docs/DAILY-DRIVER.md` (what a working day needs), `docs/CORE-AND-PLUGINS.md` (what is core and what is a plugin), `docs/DIVERGENCE-AUDIT.md` and
 `docs/CORE-STATUS.md` (where m3 differs from vim and why), `docs/TREE-SITTER.md`, `docs/UX-PERF.md`, `docs/DOGFOOD.md` and `docs/KEYMAP.md`. `docs/ROADMAP.md` is the older
@@ -71,7 +71,7 @@ static set, the run-time set and the fallback are written into docs/TREE-SITTER.
 | The keymap audit (merged duplicate keys, toggles) | done (0.30.0, docs/KEYMAP-AUDIT.md) |
 | The owner's own nvim keymap and plugin list | derived from `~/.config/nvim` into docs/NVIM-GAP.md with one owner review; the accepted rows ship in 0.40.x |
 | Tree-sitter: highlights, structural text objects, indent, folds, injections, incremental selection, with no server | **required before 1.0**: route decided (grove, section 4), spike next, then 0.34.0 and 0.35.0 |
-| Enforced perf budgets | measured, not enforced (`tests/test.sh` has only a gross-regression guard): 0.32.2 |
+| Enforced perf budgets | done (0.32.2): `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py`, `perf.yml`; two budgets waived until M8 with their baselines (held-`j` bytes, idle wake-ups) |
 | Debugger, spell, remote files, dashboard | not planned (section 3) |
 
 ## 6. The queue: 0.32.2 to 1.0.0
@@ -84,7 +84,7 @@ commit as the CHANGELOG heading. Gaps the owner hits while dogfooding (docs/DOGF
 |---|---|---|
 | 0.32.0 | the plugin toolkit (floats, popup, prompt, select, layout, timing helpers), extension API 0.9.0 (untagged: its CI was red, 0.32.1 is the tag) | shipped v0.32.1 |
 | 0.32.1 | the tests read the API version; the CI of 0.32.0 is green again | shipped v0.32.1 |
-| 0.32.2 | m31 v0.15.0 everywhere (CI, release, local SDK); perf budgets in `bench/budgets.toml` enforced by `bench/uxperf.py --check-budgets`; `perf.yml` (scheduled, ratios against nvim); the dev loop (`./dev`, `TOOLS.md`, `scripts/check_skips.sh`, `scripts/check_docs.py`) | queued |
+| 0.32.2 | m31 v0.15.0 everywhere (CI, release, local SDK); perf budgets in `bench/budgets.toml` enforced by `bench/uxperf.py --check-budgets`; `perf.yml` (scheduled, ratios against nvim); the dev loop (`./dev`, `TOOLS.md`, `scripts/check_skips.sh`, `scripts/check_docs.py`) | shipped v0.32.2 |
 | 0.32.3 | the 0.32 terminal: float and split terminals, per-project sessions, the VT rewrite, smooth under a flood (`yes \| head -c 50M`), re-applied from `archive/term32-wip` | queued |
 | (no release) | `ui/MED_app.m31` split into files of at most 2500 lines, and a buffer handle in the extension API (plugins read and edit non-active buffers); m3-side perf fixes from docs/PERF-ATTRIBUTION.md | queued |
 | 0.33.0 | LSP navigation (`gri grt gO`, document and workspace symbols, type definition, implementation, call hierarchy, all into the generic list) and `:LspInstall` (user-local servers), re-implemented on the split app (reference: `archive/lsp33`) | queued |
@@ -109,9 +109,10 @@ when one is missed; a budget that is not met yet is listed there with its baseli
 |---|---|---|
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), 80x24 | p50 under 5 ms, p99 under 8 ms | `bench/uxperf.py --check-budgets` (0.32.2) |
 | bytes written for a one-cell change | under 150 B | same |
+| a scroll of one line (held `j`, 80x24) | under 200 B a frame (0.8.0 wrote 176) | same (waived until M8: 1595 B in 0.32.1, docs/PERF-ATTRIBUTION.md fix m3-7) |
 | start to first frame, 1k-line file | under 60 ms | `bench/bench.py`, same budgets file (ROADMAP item 29) |
 | resident memory, 100k-line file plus 1000 edits | under 120 MB | same |
-| idle | under 30 wake-ups per second, no byte written | `tests/test.sh` gross-regression guard (today) |
+| idle | under 30 wake-ups per second, no byte written | `bench/budgets.toml` (waived: about 910 a second, all from the m31 runtime's carriers, m31-6) |
 | terminal under a flood (`yes \| head -c 50M`) | input-to-echo p99 under 16 ms, no frame gap over 50 ms | `bench/termbench.py --check` (0.32.3) |
 | tree-sitter on the key path (10k-line C file) | key-to-first-byte p99 under 8 ms with tree-sitter on; incremental re-parse under 2 ms or off the key path | the spike's gate A, then `bench/budgets.toml` (0.34.0) |
 | tree-sitter cold start | first highlighted frame under 60 ms on 1k lines; full parse of 10k-line C under 50 ms; embedded core grammars add at most 15 MB | gates B and C, then `bench/budgets.toml` |

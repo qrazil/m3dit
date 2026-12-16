@@ -64,6 +64,52 @@ if command -v cc >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
     fi
 fi
 
+# the perf budgets (bench/budgets.toml) are checked, and a missed one fails (docs/NORTH-STAR.md section 7);
+# bench/compare.py passes a baseline against itself and fails a regression; the ratio guards pass the baseline
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null; then
+    base=bench/baseline/0.32.1.json
+    if out=$(python3 bench/uxperf.py --check-budgets --summary "$base" 2>&1) &&
+        printf '%s\n' "$out" | grep -q 'waived until M8' && printf '%s\n' "$out" | grep -qx 'budgets: 0 failed'; then
+        note "uxperf --check-budgets passes $base (waived budgets reported)"
+    else
+        bad "uxperf --check-budgets on $base" "$out"
+    fi
+    if out=$(python3 bench/uxperf.py --check-budgets --summary "$base" --set key-first-byte-p50=0.1 2>&1); then
+        bad "uxperf --check-budgets passed with a 0.1 ms p50 budget" "$out"
+    elif printf '%s\n' "$out" | grep -q '| key-first-byte-p50 | l (one cell right) | .* | MISSED |' &&
+        printf '%s\n' "$out" | grep -qx 'budgets: 4 failed'; then
+        note "uxperf --check-budgets fails a missed budget"
+    else
+        bad "uxperf --check-budgets named the wrong budgets" "$out"
+    fi
+    python3 - "$base" "$WORK/regressed.json" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1]))
+doc["uxperf"]["80x24"]["key"]["w (word)"]["first_byte_p50_ms"] *= 1.5
+doc["bench"]["results"]["startup 1k lines (s, median)"]["m3"] *= 2
+json.dump(doc, open(sys.argv[2], "w"))
+PY
+    if out=$(python3 bench/compare.py "$base" "$base" 2>&1); then
+        note "compare.py: a baseline does not regress against itself"
+    else
+        bad "compare.py $base $base" "$(printf '%s\n' "$out" | tail -5)"
+    fi
+    if out=$(python3 bench/compare.py "$base" "$WORK/regressed.json" 2>&1); then
+        bad "compare.py passed a 50% regression" "$(printf '%s\n' "$out" | tail -5)"
+    elif printf '%s\n' "$out" | grep -q '80x24 key: w (word) first_byte_p50_ms .* REGRESSED' &&
+        printf '%s\n' "$out" | grep -q 'bench: startup 1k lines .* REGRESSED' &&
+        printf '%s\n' "$out" | grep -q ', 2 regressed'; then
+        note "compare.py fails a regression beyond 10%"
+    else
+        bad "compare.py named the wrong regressions" "$(printf '%s\n' "$out" | grep -e REGRESSED -e '^compare')"
+    fi
+    if out=$(python3 bench/compare.py ratios "$base" 2>&1); then
+        note "compare.py ratios: the m3/nvim guards pass $base"
+    else
+        bad "compare.py ratios $base" "$out"
+    fi
+fi
+
 # the docs agree with each other and with the code (docs/NORTH-STAR.md section 8); a fixture with known drift must fail
 if command -v python3 >/dev/null 2>&1; then
     if out=$(python3 scripts/check_docs.py 2>&1); then

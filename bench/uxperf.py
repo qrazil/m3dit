@@ -4,6 +4,8 @@
     python3 bench/uxperf.py --m3d ./m3 [--rows 60 --cols 200] [--runs 30]
                             [--only key,hold,resize,storm,idle,wrap,pum] [--json OUT]
                             [--env M3_NO_ANIM=1] [--check] [--no-sync-reply]
+    python3 bench/uxperf.py --m3d ./m3 --check-budgets [--set ID=MAX] [--json OUT]
+    python3 bench/uxperf.py --check-budgets --summary bench/baseline/0.32.1.json
 
 Everything runs the real binary in a pty. A "frame" is one burst of output: the
 bytes between two gaps of at least GAP seconds, or, when the editor wraps its
@@ -26,6 +28,12 @@ bytes per frame and the key-to-frame latency distribution.
 Everything is printed as a markdown table; --json writes the raw numbers.
 --check fails (exit 1) only on gross regressions (the budgets at the top of
 this file are generous soft limits, see docs/UX-PERF.md for the real ones).
+
+--check-budgets measures what bench/budgets.toml names (uxperf at each budget's size,
+bench/bench.py for m3 alone for startup and memory) and exits 1 when a budget is
+missed or not measured; a waived budget is printed with its baseline, never failed.
+With --summary it checks a stored summary (bench/baseline/*.json) without measuring.
+The logic is in bench/budgets.py.
 
 Portable: no /proc needed (idle CPU and wakeups are reported only where
 /proc exists), no GNU tools, temporary files from tempfile.
@@ -651,9 +659,31 @@ def table_hold(hold):
     return "\n".join(lines)
 
 
+def check_budgets(args):
+    """--check-budgets: exit status 1 when a budget in bench/budgets.toml is missed (waived ones are reported)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import budgets as budget_file
+    budgets, _ = budget_file.load(args.budgets or budget_file.DEFAULT)
+    budget_file.override(budgets, args.set)
+    if args.summary:
+        with open(args.summary) as f:
+            summary = json.load(f)
+        print("checking %s" % args.summary)
+    elif args.m3d:
+        summary = budget_file.measure(os.path.abspath(args.m3d), budgets, runs=args.runs,
+                                      bench_runs=args.bench_runs, lines=args.lines)
+        if args.json:
+            with open(args.json, "w") as f:
+                json.dump(summary, f, indent=1)
+    else:
+        print("uxperf: --check-budgets needs --m3d BIN or --summary FILE", file=sys.stderr)
+        return 2
+    return 1 if budget_file.check(budgets, summary) else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--m3d", required=True)
+    ap.add_argument("--m3d")
     ap.add_argument("--rows", type=int, default=60)
     ap.add_argument("--cols", type=int, default=200)
     ap.add_argument("--runs", type=int, default=30)
@@ -665,7 +695,18 @@ def main():
     ap.add_argument("--no-sync-reply", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--watchdog", type=int, default=300, help="abort the whole run after N seconds (0 = off)")
+    ap.add_argument("--check-budgets", action="store_true",
+                    help="measure what bench/budgets.toml needs (each size, bench.py for m3) and fail on a missed budget")
+    ap.add_argument("--budgets", default=None, help="budgets file (default bench/budgets.toml)")
+    ap.add_argument("--summary", help="with --check-budgets: check this bench/baseline/*.json instead of measuring")
+    ap.add_argument("--set", action="append", default=[], metavar="ID=MAX", help="with --check-budgets: change one limit")
+    ap.add_argument("--bench-runs", type=int, default=5)
+    ap.add_argument("--lines", type=int, default=100000)
     args = ap.parse_args()
+    if args.check_budgets:
+        sys.exit(check_budgets(args))
+    if not args.m3d:
+        ap.error("--m3d is required")
     if args.watchdog and hasattr(signal, "SIGALRM"):
         signal.signal(signal.SIGALRM, _watchdog)
         signal.alarm(args.watchdog)

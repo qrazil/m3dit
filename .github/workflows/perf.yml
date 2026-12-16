@@ -1,0 +1,64 @@
+name: Perf
+
+# The m3/nvim ratio guards of bench/budgets.toml ([[ratio]]) on a CI runner, weekly and on demand.
+# Absolute numbers on shared runners are noise, so this job checks only ratios: m3 and nvim run the
+# same bench/bench.py steps on the same runner one after the other. The absolute budgets are checked
+# on a local machine with `python3 bench/uxperf.py --m3d ./m3 --check-budgets` (docs/NORTH-STAR.md
+# section 7). The toolchain pins match test.yml.
+env:
+  M31_REF: v0.15.0
+  NVIM_REF: v0.11.5
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'   # Mondays 06:17 UTC
+  workflow_dispatch: {}
+
+jobs:
+  ratios:
+    name: Perf — m3/nvim ratios (Linux x86-64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download and extract the m31 release (${{ env.M31_REF }})
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/m31.tar.gz" \
+            "https://github.com/qrazil/m31/releases/download/${{ env.M31_REF }}/m31-linux-x86_64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/m31"
+          tar -C "$RUNNER_TEMP/m31" -xzf "$RUNNER_TEMP/m31.tar.gz"
+          chmod +x "$RUNNER_TEMP/m31/m31c"
+          echo "LANGC=$RUNNER_TEMP/m31/m31c" >> "$GITHUB_ENV"
+          echo "M31_ROOT=$RUNNER_TEMP/m31" >> "$GITHUB_ENV"
+
+      - name: Install neovim (${{ env.NVIM_REF }})
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/nvim.tar.gz" \
+            "https://github.com/neovim/neovim/releases/download/${{ env.NVIM_REF }}/nvim-linux-x86_64.tar.gz"
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/nvim.tar.gz"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: bash scripts/build.sh -o "$RUNNER_TEMP/m3"
+
+      - name: Bench m3 and nvim
+        run: |
+          set -euo pipefail
+          # fixtures outside the checkout: m3 walks up from a file to its repository
+          export TMPDIR="$RUNNER_TEMP/bench"
+          mkdir -p "$TMPDIR"
+          python3 bench/bench.py --m3d "$RUNNER_TEMP/m3" --editors m3,nvim --runs 5 \
+            --only startup,open,search,scroll,typing,edits --json "$RUNNER_TEMP/bench.json"
+
+      - name: Check the ratios
+        run: python3 bench/compare.py ratios "$RUNNER_TEMP/bench.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-bench
+          path: ${{ runner.temp }}/bench.json
+          if-no-files-found: ignore

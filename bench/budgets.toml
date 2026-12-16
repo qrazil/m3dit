@@ -1,0 +1,151 @@
+# Performance budgets of record (docs/NORTH-STAR.md section 7, docs/UX-PERF.md "Budgets").
+#
+#   python3 bench/uxperf.py --m3d ./m3 --check-budgets            measure, then check every budget here
+#   python3 bench/uxperf.py --check-budgets --summary FILE         check numbers already measured
+#                                                                   (a bench/baseline/*.json file)
+#   python3 bench/uxperf.py ... --check-budgets --set ID=MAX       the same with one limit changed
+#   python3 bench/compare.py ratios BENCH.json                      the [[ratio]] guards (perf.yml)
+#
+# A [[budget]] fails the check when any of its items measures above `max`. A budget that is not met
+# yet carries `waived_until` (the plan milestone or release that has to meet it) and `baseline`
+# (what it measured when the waiver was written): a missed waived budget is printed, never failed,
+# and a waived budget that is met is printed as "waiver can go". A budget whose measurement is
+# missing fails: coverage never drops silently.
+#
+# Fields:
+#   id            the name --set and the report use
+#   what          one line for people
+#   source        "uxperf" (bench/uxperf.py in a pty at `size`) or "bench" (bench/bench.py, m3 only)
+#   size          COLSxROWS of the uxperf run
+#   section       uxperf section: key, wrap, hold, resize, idle
+#   items         rows of that section (key actions, held keys); none for resize and idle,
+#                 whose metrics are plain numbers; for bench: bench.py measurement labels
+#   only          bench.py --only names the items need (bench only)
+#   metric        the summary field (bench/baseline.py summarize_ux), unused for bench
+#   max, unit     the limit, in the unit of the measurement
+#
+# Absolute numbers are for a local machine with the heavy slot to itself (~/mine/ai-kit/toolkit/bin/heavy).
+# CI runners are too noisy for them: .github/workflows/perf.yml checks the [[ratio]] guards instead.
+
+[[budget]]
+id = "key-first-byte-p50"
+what = "key to first byte, single-cell actions, 80x24, p50"
+source = "uxperf"
+size = "80x24"
+section = "key"
+items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
+metric = "first_byte_p50_ms"
+max = 5.0
+unit = "ms"
+
+[[budget]]
+id = "key-first-byte-p99"
+what = "key to first byte, single-cell actions, 80x24, p99"
+source = "uxperf"
+size = "80x24"
+section = "key"
+items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
+metric = "first_byte_p99_ms"
+max = 8.0
+unit = "ms"
+
+[[budget]]
+id = "one-cell-bytes"
+what = "bytes written for a single-cell change (sync markers included), 80x24"
+source = "uxperf"
+size = "80x24"
+section = "key"
+items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
+metric = "bytes_all_p50"
+max = 150
+unit = "B"
+
+[[budget]]
+id = "scroll-bytes-per-frame"
+what = "no full-screen repaint for a scroll of one line: held j, bytes per frame, 80x24"
+source = "uxperf"
+size = "80x24"
+section = "hold"
+items = ["hold j"]
+metric = "bytes_per_frame"
+max = 200
+unit = "B"
+# 0.8.0 wrote 176; docs/PERF-ATTRIBUTION.md fix m3-7 (the plan's M8) restores row-diffed scrolling
+waived_until = "M8"
+baseline = 1595.2
+
+[[budget]]
+id = "idle-wakeups"
+what = "idle: context switches per second"
+source = "uxperf"
+size = "80x24"
+section = "idle"
+metric = "wakeups_per_s"
+max = 30
+unit = "/s"
+# all from the m31 runtime's idle carriers (docs/PERF-ATTRIBUTION.md m31-6, owned by the m31 C-parity
+# plan); M8 re-measures on the m31 release that fixes it, or moves this waiver with its reason
+waived_until = "M8"
+baseline = 910.2
+
+[[budget]]
+id = "startup-1k"
+what = "start to first frame, 1k-line file (ROADMAP item 29)"
+source = "bench"
+only = "startup"
+items = ["startup 1k lines (s, median)"]
+max = 0.060
+unit = "s"
+
+[[budget]]
+id = "rss-100k-edits"
+what = "peak resident memory, 100k-line file plus 1000 edits (ROADMAP item 29)"
+source = "bench"
+only = "edits"
+items = ["peak RSS 100000 lines + 1000 edits (MB)"]
+max = 120
+unit = "MB"
+
+# Ratio guards: m3 time / nvim time for the same bench/bench.py step on the same machine, so a slow CI
+# runner slows both. Each `max` is about twice the 0.32.1 ratio (`baseline`, bench/baseline/0.32.1.json):
+# a guard against regressions, not a target. `bench/compare.py ratios BENCH.json` checks them.
+
+[[ratio]]
+item = "startup 1k lines (s, median)"
+max = 0.5
+baseline = 0.20
+
+[[ratio]]
+item = "open 100000 lines (s, median)"
+max = 1.5
+baseline = 0.73
+
+[[ratio]]
+item = "search rare (s)"
+max = 2.5
+baseline = 1.20
+
+[[ratio]]
+item = "search n x20 (s)"
+max = 10.0
+baseline = 4.94
+
+[[ratio]]
+item = "scroll <C-d> x200 (s)"
+max = 4.5
+baseline = 2.09
+
+[[ratio]]
+item = "page down x200 (s)"
+max = 4.0
+baseline = 1.85
+
+[[ratio]]
+item = "type 2000 chars (s)"
+max = 2.5
+baseline = 1.12
+
+[[ratio]]
+item = "1000 edits (s)"
+max = 15.0
+baseline = 7.26
