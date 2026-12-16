@@ -7,3 +7,5 @@ __pycache__/
 *.log
 tmp/
 !/tests/fixtures/*.log
+# flock <tree>/.build.lock: the shared-tree build lock (~/mine/ai-kit shared-tooling)
+/.build.lock
