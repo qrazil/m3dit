@@ -15,7 +15,7 @@ if [ -x "$WORK/m3" ]; then
     else
         bad "anim_pty" "$(printf '%s\n' "$out" | tail -25)"
     fi
-    if out=$(python3 bench/uxperf.py --m3d "$WORK/m3" --runs 8 --hold-seconds 1 --idle-seconds 2 --only key,hold,storm,idle --check 2>&1); then
+    if out=$(python3 bench/uxperf.py --m3d "$WORK/m3" --runs 8 --hold-seconds 1 --idle-seconds 2 --only key,hold,storm,idle --watchdog 300 --check 2>&1); then
         note "uxperf: no gross regression"
     else
         bad "uxperf" "$(printf '%s\n' "$out" | tail -15)"

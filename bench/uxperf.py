@@ -374,7 +374,7 @@ def run_key_actions(binary, args, root):
     results = {}
     big = os.path.join(root, "big.txt")
     make_source(big, 3000)
-    ed = Editor(binary, root, [big], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
+    ed = Editor(binary, root, [os.path.basename(big)], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
     try:
         ed.settle(0.4, 10)
         ed.key("500G", limit=2.0)       # somewhere in the middle
@@ -422,7 +422,7 @@ def run_pum(binary, args, root):
     with open(path, "w") as f:
         f.write("".join("def go%d(x):\n    myvar = Foo(x) + myvar\n" % i for i in range(30)) + "\n")
     env = dict(args.env or {}, FAKE_LSP_TOKENS="1", PWD=root, GIT_CEILING_DIRECTORIES=os.path.dirname(root))
-    ed = Editor(binary, root, [path], args.rows, args.cols, env=env, sync_reply=args.sync_reply)
+    ed = Editor(binary, root, [os.path.basename(path)], args.rows, args.cols, env=env, sync_reply=args.sync_reply)
     results = {}
     try:
         ed.settle(0.4, 10)
@@ -454,7 +454,7 @@ def run_hold(binary, args, root):
     make_source(big, 5000)
     for name, key, setup in (("hold j", b"j", b"1000G"), ("hold <C-d>", b"\x04", b"gg"),
                              ("hold l (type-ahead)", b"l", b"1000G")):
-        ed = Editor(binary, root, [big], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
+        ed = Editor(binary, root, [os.path.basename(big)], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
         try:
             ed.settle(0.4, 10)
             ed.key(setup.decode(), limit=2.0)
@@ -529,7 +529,7 @@ def run_hold(binary, args, root):
 def run_resize(binary, args, root):
     big = os.path.join(root, "big3.txt")
     make_source(big, 2000)
-    ed = Editor(binary, root, [big], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
+    ed = Editor(binary, root, [os.path.basename(big)], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
     out = {}
     try:
         ed.settle(0.4, 10)
@@ -560,7 +560,7 @@ def run_storm(binary, args, root):
     payload = ("".join("%d some pasted text, needle_rare and more words here\n" % i for i in range(20000)))[: 1 << 20]
     for name, body in (("paste 1 MB (bracketed)", b"\x1b[200~" + payload.encode() + b"\x1b[201~"),
                        ("1 MB of keys (unbracketed j/k)", (b"jk" * (1 << 19)))):
-        ed = Editor(binary, root, [path], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
+        ed = Editor(binary, root, [os.path.basename(path)], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
         try:
             ed.settle(0.4, 10)
             if "paste" in name:
@@ -589,7 +589,7 @@ def run_storm(binary, args, root):
 def run_idle(binary, args, root):
     path = os.path.join(root, "idle.txt")
     make_source(path, 200)
-    ed = Editor(binary, root, [path], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
+    ed = Editor(binary, root, [os.path.basename(path)], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
     try:
         ed.settle(0.5, 10)
         a = ed.cpu_stats()
@@ -607,7 +607,7 @@ def run_idle(binary, args, root):
 def run_wrap(binary, args, root):
     path = os.path.join(root, "wrapped.txt")
     make_wrapped(path, 1000)
-    ed = Editor(binary, root, [path], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
+    ed = Editor(binary, root, [os.path.basename(path)], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
     res = {}
     try:
         ed.settle(0.4, 10)
@@ -694,7 +694,8 @@ def main():
     ap.add_argument("--env", action="append", default=[], help="NAME=VALUE for the editor")
     ap.add_argument("--no-sync-reply", action="store_true")
     ap.add_argument("--check", action="store_true")
-    ap.add_argument("--watchdog", type=int, default=300, help="abort the whole run after N seconds (0 = off)")
+    ap.add_argument("--watchdog", type=int, default=1200,
+                    help="abort the whole run after N seconds (0 = off; a full run at 200x60 takes about 7 minutes)")
     ap.add_argument("--check-budgets", action="store_true",
                     help="measure what bench/budgets.toml needs (each size, bench.py for m3) and fail on a missed budget")
     ap.add_argument("--budgets", default=None, help="budgets file (default bench/budgets.toml)")

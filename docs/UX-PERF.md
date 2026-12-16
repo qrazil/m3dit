@@ -15,14 +15,14 @@ simulates 30 Hz auto-repeat.
 ## Budgets
 
 The limits of record live in `bench/budgets.toml`; `python3 bench/uxperf.py --m3d ./m3 --check-budgets` (`./dev budgets`) measures and fails on a missed
-budget, and a budget not met yet is waived there with its baseline (since 0.32.2). `bench/compare.py` fails a regression of more than 10 % against
-`bench/baseline/*.json`; `.github/workflows/perf.yml` checks the m3/nvim ratio guards on a CI runner.
+budget, and a budget not met yet is waived there with its baseline (since 0.32.2). `bench/compare.py` fails a number more than 10 % above the worst run of
+`bench/baseline/*.json` (a baseline keeps three runs of m3, its run-to-run spread on the shared host; p99s are shown, not failed); `.github/workflows/perf.yml` checks the m3/nvim ratio guards on a CI runner.
 
 | what | budget | status |
 |---|---|---|
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), local pty | p50 under 5 ms, p99 under 8 ms on a quiet machine | 0.32.1: p50 2.3-2.4 ms, p99 3.3-4.0 ms at 80x24 (met); p50 4.3-5.2 ms, p99 6.0-8.2 ms at 200x60 |
-| bytes written for a single-cell change | under 150 (the sync markers are 16 of them) | 0.32.1 at 80x24: 33 for `l`, 36 for `w`, 101 for `j`, 145 for a typed character (met, narrowly) |
-| no full-screen repaint for a one-cell change, none for a scroll of a few lines | no row rewritten that did not change | **not met in 0.32.1**: held `j` writes 1595 bytes a frame at 80x24 and 2710 at 200x60 (0.8.0: 176 and 141); docs/PERF-ATTRIBUTION.md fix m3-7 |
+| bytes written for a single-cell change | under 150 (the sync markers are 16 of them) | **not met**: 0.32.1 and 0.32.2 at 80x24 write 80 for `l`, 83 for `w`, 148 for `j`, 187 for a typed character (waived until M8). Measurements before 2026-12-16 (33, 36, 101, 145) opened the fixture by a long absolute path that pushed the status line's position segment off screen |
+| no full-screen repaint for a one-cell change, none for a scroll of a few lines | no row rewritten that did not change | **not met in 0.32.1**: held `j` writes 1641 bytes a frame at 80x24 and 2711 at 200x60 (1595 with the position segment off screen) (0.8.0: 176 and 141); docs/PERF-ATTRIBUTION.md fix m3-7 |
 | held key at 30 Hz auto-repeat | one frame per key, every frame under 16 ms | 0.32.1: 30.5 frames/s, key to frame p50 2.3 ms (80x24) and 3.9 ms (200x60), max 10.3 ms |
 | animation | settles in under about 150 ms for any distance; input handled before the next frame | `<C-d>`: 7 frames, 100-115 ms; `G` over 3000 lines: 5-9 frames, 135-145 ms |
 | idle | no animation timer; 4 ticks a second | 0.32.1: 6.7-7.0 % CPU, about 910 context switches/s, all from the m31 runtime's carriers (docs/PERF-ATTRIBUTION.md) |

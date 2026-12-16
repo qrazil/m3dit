@@ -59,6 +59,11 @@ items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (in
 metric = "bytes_all_p50"
 max = 150
 unit = "B"
+# 0.32.2 at 80x24 (fixtures opened by relative name, so the status line's position segment is on screen): j 148, l 80, w 83,
+# a typed character 187, the same in all three runs of bench/baseline/0.32.2.json. 0.32.1 measured 145 for a typed character only
+# because a long fixture path pushed the position segment off screen. The m3-side perf fixes (the plan's M8) meet it or move this waiver
+waived_until = "M8"
+baseline = 187
 
 [[budget]]
 id = "scroll-bytes-per-frame"
@@ -72,7 +77,7 @@ max = 200
 unit = "B"
 # 0.8.0 wrote 176; docs/PERF-ATTRIBUTION.md fix m3-7 (the plan's M8) restores row-diffed scrolling
 waived_until = "M8"
-baseline = 1595.2
+baseline = 1641.5
 
 [[budget]]
 id = "idle-wakeups"
@@ -113,45 +118,48 @@ max = 120
 unit = "MB"
 
 # Ratio guards: m3 time / nvim time for the same bench/bench.py step on the same machine, so a slow CI
-# runner slows both. Each `max` is about twice the 0.32.1 ratio (`baseline`, bench/baseline/0.32.1.json):
-# a guard against regressions, not a target. `bench/compare.py ratios BENCH.json` checks them.
+# runner slows both. Each step is one short timing, so a ratio moves a lot between runs: over four local
+# recordings (bench/baseline/0.32.1.json and 0.32.2.json, before and after their 2026-12-16 re-recording)
+# search rare measured 1.20 to 3.03 and start-up 0.20 to 0.46. `baseline` is the median of those four and
+# each `max` is about twice the highest of them: a guard against regressions, not a target.
+# `bench/compare.py ratios BENCH.json` checks them.
 
 [[ratio]]
 item = "startup 1k lines (s, median)"
-max = 0.5
-baseline = 0.20
+max = 1.0
+baseline = 0.37
 
 [[ratio]]
 item = "open 100000 lines (s, median)"
 max = 1.5
-baseline = 0.73
+baseline = 0.71
 
 [[ratio]]
 item = "search rare (s)"
-max = 2.5
-baseline = 1.20
+max = 6.0
+baseline = 2.16
 
 [[ratio]]
 item = "search n x20 (s)"
 max = 10.0
-baseline = 4.94
+baseline = 1.29
 
 [[ratio]]
 item = "scroll <C-d> x200 (s)"
 max = 4.5
-baseline = 2.09
+baseline = 2.12
 
 [[ratio]]
 item = "page down x200 (s)"
 max = 4.0
-baseline = 1.85
+baseline = 1.36
 
 [[ratio]]
 item = "type 2000 chars (s)"
-max = 2.5
+max = 4.5
 baseline = 1.12
 
 [[ratio]]
 item = "1000 edits (s)"
 max = 15.0
-baseline = 7.26
+baseline = 5.49

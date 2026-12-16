@@ -1,6 +1,7 @@
 name: Perf
 
-# The m3/nvim ratio guards of bench/budgets.toml ([[ratio]]) on a CI runner, weekly and on demand.
+# The m3/nvim ratio guards of bench/budgets.toml ([[ratio]]) on a CI runner: weekly, on demand, and
+# on a push to master that changes the bench tools or this workflow.
 # Absolute numbers on shared runners are noise, so this job checks only ratios: m3 and nvim run the
 # same bench/bench.py steps on the same runner one after the other. The absolute budgets are checked
 # on a local machine with `python3 bench/uxperf.py --m3d ./m3 --check-budgets` (docs/NORTH-STAR.md
@@ -13,6 +14,11 @@ on:
   schedule:
     - cron: '17 6 * * 1'   # Mondays 06:17 UTC
   workflow_dispatch: {}
+  push:
+    branches: [master]
+    paths:
+      - 'bench/**'
+      - '.github/workflows/perf.yml'
 
 jobs:
   ratios:

@@ -65,9 +65,9 @@ if command -v cc >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
 fi
 
 # the perf budgets (bench/budgets.toml) are checked, and a missed one fails (docs/NORTH-STAR.md section 7);
-# bench/compare.py passes a baseline against itself and fails a regression; the ratio guards pass the baseline
+# bench/compare.py passes a baseline against itself and fails a 2x regression; the ratio guards pass the baseline
 if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null; then
-    base=bench/baseline/0.32.1.json
+    base=bench/baseline/0.32.2.json
     if out=$(python3 bench/uxperf.py --check-budgets --summary "$base" 2>&1) &&
         printf '%s\n' "$out" | grep -q 'waived until M8' && printf '%s\n' "$out" | grep -qx 'budgets: 0 failed'; then
         note "uxperf --check-budgets passes $base (waived budgets reported)"
@@ -82,24 +82,40 @@ if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null
     else
         bad "uxperf --check-budgets named the wrong budgets" "$out"
     fi
+    # a 2x regression: one run whose numbers are the baseline's middle run, two of them doubled
     python3 - "$base" "$WORK/regressed.json" <<'PY'
-import json, sys
+import json, statistics, sys
 doc = json.load(open(sys.argv[1]))
-doc["uxperf"]["80x24"]["key"]["w (word)"]["first_byte_p50_ms"] *= 4
-doc["bench"]["results"]["startup 1k lines (s, median)"]["m3"] *= 4
-json.dump(doc, open(sys.argv[2], "w"))
+runs = [doc] + doc.get("repeats", [])
+def middle(get):
+    values = []
+    for r in runs:
+        try:
+            values.append(get(r))
+        except (KeyError, TypeError):      # a repeat may cover only some sections (bench/baseline.py add)
+            pass
+    return statistics.median(values)
+w = lambda r: r["uxperf"]["80x24"]["key"]["w (word)"]["first_byte_p50_ms"]
+edits = lambda r: r["bench"]["results"]["1000 edits (s)"]["m3"]
+new = dict(doc)
+new.pop("repeats", None)
+new["uxperf"] = json.loads(json.dumps(doc["uxperf"]))
+new["bench"] = json.loads(json.dumps(doc["bench"]))
+new["uxperf"]["80x24"]["key"]["w (word)"]["first_byte_p50_ms"] = 2 * middle(w)
+new["bench"]["results"]["1000 edits (s)"]["m3"] = 2 * middle(edits)
+json.dump(new, open(sys.argv[2], "w"))
 PY
-    if out=$(python3 bench/compare.py "$base" "$base" 2>&1); then
-        note "compare.py: a baseline does not regress against itself"
+    if out=$(python3 bench/compare.py "$base" "$base" 2>&1) && ! printf '%s\n' "$out" | grep -q warning; then
+        note "compare.py: a baseline (with its repeats) does not regress against itself"
     else
         bad "compare.py $base $base" "$(printf '%s\n' "$out" | tail -5)"
     fi
     if out=$(python3 bench/compare.py "$base" "$WORK/regressed.json" 2>&1); then
-        bad "compare.py passed a 4x regression" "$(printf '%s\n' "$out" | tail -5)"
+        bad "compare.py passed a 2x regression" "$(printf '%s\n' "$out" | tail -5)"
     elif printf '%s\n' "$out" | grep -q '80x24 key: w (word) first_byte_p50_ms .* REGRESSED' &&
-        printf '%s\n' "$out" | grep -q 'bench: startup 1k lines .* REGRESSED' &&
+        printf '%s\n' "$out" | grep -q 'bench: 1000 edits (s) .* REGRESSED' &&
         printf '%s\n' "$out" | grep -q ', 2 regressed'; then
-        note "compare.py fails a regression beyond 10%"
+        note "compare.py fails a 2x regression (over 10 % above the worst baseline run)"
     else
         bad "compare.py named the wrong regressions" "$(printf '%s\n' "$out" | grep -e REGRESSED -e '^compare')"
     fi

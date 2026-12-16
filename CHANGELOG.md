@@ -6,6 +6,29 @@ in the next tag after it. These tags have no section: v0.0.1 to v0.0.3 and v0.1.
 `args` grammar, built against m31 v0.6.0). From 0.32.2 on, every section is tagged only once its
 CI is green, and a version whose CI is red is not tagged: the fix ships as the next patch version.
 
+## Unreleased
+
+Perf tooling only; no editor change.
+
+- **`bench/compare.py` is spread-aware.** A single run on the shared reference host is too noisy to compare with fixed floors: one binary against
+  itself moved a first-byte p50 by up to 3.5x and start-up by 2x, so 0.32.2's floors (3 ms, 60 ms, 20 MB) had to be larger than most of the numbers they
+  guarded and still flaked. A baseline now keeps its own spread: `bench/baseline.py run --repeats N` (default 2) measures m3 N more times and stores the
+  summaries under `repeats`; `bench/baseline.py add` appends more runs of the same binary (bench/ab.sh summaries) to them. A number fails when the best NEW run is more than 10 % above the worst BASE run and more than a small floor (0.5 ms, 5 ms for
+  bench steps, 2 MB, 16 bytes) above it; the new `limit` column shows the line for each number. p99 latencies are shown but never fail. `tests/test_core.sh`
+  checks that a 2x regression fails.
+- **`bench/uxperf.py` opens its fixtures by relative name** (the editor already runs in the fixture directory). With an absolute path, a long temporary
+  directory (`~/.cache/m3dit-bench/run.X`) pushed the status line's position segment off an 80-column screen, so the frame bytes, the budgets and both
+  baselines under-reported what a one-cell change writes (145 instead of 187 bytes for a typed character).
+- `bench/baseline/0.32.1.json` and `0.32.2.json` are re-recorded with both fixes (three runs each, plus four interleaved bench/ab.sh runs of the 200x60 wrap section and start-up: the two baselines, recorded an hour apart, disagreed on wrap `<C-f>` at 200x60 by 25 %, and interleaved runs showed that was the host, 15.6-15.8 ms for 0.32.1 and 4.5-16.3 ms for 0.32.2). With the position segment on screen the
+  one-cell-bytes budget is not met (a typed character writes 187 bytes, budget 150, the same in 0.32.1 and 0.32.2), so `bench/budgets.toml` waives it
+  until the m3-side perf fixes (M8) with that baseline; held `j`'s baseline is 1641.5 bytes a frame.
+- The `[[ratio]]` guards in `bench/budgets.toml` are re-based on four local recordings instead of one: the re-recorded 0.32.2 baseline
+  measured search rare at 3.03x nvim (max 2.5), the old ones 1.20 to 2.14, all from one short timing of 3 to 15 ms. Each `max` is now about twice the
+  highest recorded ratio (start-up 1.0, search rare 6.0, typing 4.5; the others were already there) and `baseline` their median.
+- `.github/workflows/perf.yml` also runs on a push to master that changes `bench/` or the workflow.
+- `bench/uxperf.py --watchdog` defaults to 1200 s: a full run at 200x60 takes about 7 minutes, so the old 300 s default aborted
+  `uxperf.py --m3d ./m3 --json OUT` half way. `tests/test_anim.sh` keeps 300 s for its short run.
+
 ## 0.32.2
 
 The toolchain moves to m31 v0.15.0, and the performance budgets fail a check instead of being reported. Also ships the development loop, the docs pass

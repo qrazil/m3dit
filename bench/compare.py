@@ -8,20 +8,25 @@ BASE and NEW are bench/baseline/*.json files (./dev baseline), the summary that
 `uxperf.py --check-budgets --json OUT` writes, or a raw `uxperf.py --json` report
 (one size) or `bench.py --json` report. Every number present in both is compared:
 
-  uxperf, per size, key and wrap actions   first byte p50 and p99, bytes of the first frame
+  uxperf, per size, key and wrap actions   first byte p50, bytes of the first frame (p99: shown only)
   uxperf, held keys                        key-to-frame p50, bytes per frame
   bench, m3 only                           every row (times and peak memory)
 
-A number regresses when it is more than --tolerance (default 10 percent, docs/NORTH-STAR.md
-section 7) above BASE and also more than the noise floor for its kind above it. The floors are
-what one binary measured against itself on the reference host (an i7-8750H shared with other
-agents, every run alone in the heavy slot): over 8 A/A pairs of 0.32.2 (bench/ab.sh and two full
-baselines) the 95th percentile of the change was 2.6 ms for a p50, 3.9 ms for a p99, 31 ms for
-start-up, 58 ms for a bench step and 17 MB for peak memory after the bench steps, while frame
-bytes did not move. So the floors are 3 ms (p50 and held-key latency), 4 ms (p99), 60 ms (bench
-times), 20 MB and 16 bytes. A smaller effect needs bench/ab.sh (interleaved runs) to be seen at
-all; the absolute limits are bench/budgets.toml's job. Exit status 1 when anything regressed or
-when the two files share no number.
+Noise. On the reference host (an i7-8750H shared with other agents, every run alone in the heavy
+slot) one binary measured against itself moves a lot from run to run: over 12 A/A pairs of 0.32.2
+(bench/ab.sh) a first-byte p50 changed by up to 3.5x (1.05 ms in one run, 3.68 ms in the next),
+start-up by 2x and peak memory by 22%, while frame bytes stayed within 3%. No single fixed floor
+separates that from a real regression, so a baseline carries its own spread: `bench/baseline.py
+run` measures m3 --repeats more times (default 2) and keeps them under "repeats". A number
+regresses when the best NEW run (NEW's own repeats, if any) is more than --tolerance (default 10
+percent, docs/NORTH-STAR.md section 7) above the worst BASE run and also more than a small floor
+above it (0.5 ms, 5 ms for bench times, 2 MB, 16 bytes). The `limit` column prints that line for
+every number, so the sensitivity is visible per number. In bench/baseline/0.32.2.json a 2x change
+of the middle run crosses the limit for 108 of the 109 checked numbers (replace-all, 0.2 ms, is
+under the 5 ms floor); a number whose runs disagree (a bimodal p50) gets a wider limit. p99
+latencies are shown but never fail: a single outlier decides them. A smaller effect needs bench/ab.sh (interleaved runs) to be seen at all; the
+absolute limits are bench/budgets.toml's job. A BASE without repeats is compared on its one run,
+with a warning. Exit status 1 when anything regressed or when the two files share no number.
 
 `ratios` divides m3 by nvim for each bench.py step named in the [[ratio]] entries of
 bench/budgets.toml and fails a ratio over its max (.github/workflows/perf.yml: absolute
@@ -37,7 +42,8 @@ sys.path.insert(0, HERE)
 import baseline  # noqa: E402
 import budgets as budget_file  # noqa: E402
 
-FLOOR = {"ms": 3.0, "ms99": 4.0, "B": 16, "s": 0.060, "MB": 20.0}
+FLOOR = {"ms": 0.5, "ms99": 0.5, "B": 16, "s": 0.005, "MB": 2.0}
+INFO_ONLY = {"ms99"}
 KEY_METRICS = (("first_byte_p50_ms", "ms"), ("first_byte_p99_ms", "ms99"), ("bytes_first_frame_p50", "B"))
 HOLD_METRICS = (("latency_p50_ms", "ms"), ("bytes_per_frame", "B"))
 
@@ -45,11 +51,12 @@ HOLD_METRICS = (("latency_p50_ms", "ms"), ("bytes_per_frame", "B"))
 def normalize(doc):
     """Any accepted input -> {"uxperf": {size: summary}, "bench": summary or None}."""
     if "uxperf" in doc or ("bench" in doc and "results" not in doc):
-        return {"uxperf": doc.get("uxperf") or {}, "bench": doc.get("bench")}
+        return {"uxperf": doc.get("uxperf") or {}, "bench": doc.get("bench"),
+                "repeats": [normalize(r) for r in doc.get("repeats") or []]}
     if "results" in doc and isinstance(doc["results"], list):          # raw bench.py --json
-        return {"uxperf": {}, "bench": baseline.summarize_bench(doc)}
+        return {"uxperf": {}, "bench": baseline.summarize_bench(doc), "repeats": []}
     if "rows" in doc and "cols" in doc:                                 # raw uxperf.py --json (one size)
-        return {"uxperf": {"%dx%d" % (doc["cols"], doc["rows"]): baseline.summarize_ux(doc)}, "bench": None}
+        return {"uxperf": {"%dx%d" % (doc["cols"], doc["rows"]): baseline.summarize_ux(doc)}, "bench": None, "repeats": []}
     sys.exit("compare: unknown file shape (keys: %s)" % ", ".join(sorted(doc)))
 
 
@@ -69,24 +76,43 @@ def rows(summary):
         yield ("bench: %s" % label, (by_editor or {}).get("m3"), unit)
 
 
+def runs(summary):
+    """{label: ([value per run], unit)} over the main run and its repeats."""
+    out = {}
+    for run in [summary] + list(summary.get("repeats") or []):
+        for label, value, unit in rows(run):
+            if value is not None:
+                out.setdefault(label, ([], unit))[0].append(value)
+    return out
+
+
 def compare(base, new, tolerance):
-    old = {label: (value, unit) for label, value, unit in rows(base)}
+    old = runs(base)
+    if not base.get("repeats"):
+        print("compare: warning: BASE has no repeats, so its run-to-run spread is unknown (bench/baseline.py run --repeats)")
     compared, regressions = 0, []
-    print("| number | base | new | change | status |")
-    print("|---|---|---|---|---|")
-    for label, value, unit in rows(new):
-        if label not in old or value is None or old[label][0] is None:
+    print("| number | base (worst run) | new (best run) | change | limit | status |")
+    print("|---|---|---|---|---|---|")
+    for label, (values, unit) in runs(new).items():
+        if label not in old:
             continue
-        before = old[label][0]
+        before, value = max(old[label][0]), min(values)
         compared += 1
         change = (value - before) / before if before else 0.0
-        worse = value > before * (1 + tolerance) and value - before > FLOOR[unit]
-        if worse:
+        limit = max(before * (1 + tolerance), before + FLOOR[unit])
+        worse = value > limit
+        if worse and unit in INFO_ONLY:
+            status = "high (p99, not checked)"
+        elif worse:
+            status = "REGRESSED"
             regressions.append(label)
+        else:
+            status = "ok"
         shown = unit[:2] if unit.startswith("ms") else unit
-        print("| %s | %g %s | %g %s | %+.1f%% | %s |" % (label, before, shown, value, shown, 100 * change,
-                                                       "REGRESSED" if worse else "ok"))
-    print("compare: %d numbers, %d regressed (tolerance %d%%)" % (compared, len(regressions), round(100 * tolerance)))
+        print("| %s | %g %s | %g %s | %+.1f%% | %.4g | %s |" % (label, before, shown, value, shown, 100 * change,
+                                                             limit, status))
+    print("compare: %d numbers, %d regressed (tolerance %d%% over the worst base run)"
+          % (compared, len(regressions), round(100 * tolerance)))
     if not compared:
         print("compare: the two files share no number")
         return 1

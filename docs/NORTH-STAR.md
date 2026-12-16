@@ -71,7 +71,7 @@ static set, the run-time set and the fallback are written into docs/TREE-SITTER.
 | The keymap audit (merged duplicate keys, toggles) | done (0.30.0, docs/KEYMAP-AUDIT.md) |
 | The owner's own nvim keymap and plugin list | derived from `~/.config/nvim` into docs/NVIM-GAP.md with one owner review; the accepted rows ship in 0.40.x |
 | Tree-sitter: highlights, structural text objects, indent, folds, injections, incremental selection, with no server | **required before 1.0**: route decided (grove, section 4), spike next, then 0.34.0 and 0.35.0 |
-| Enforced perf budgets | done (0.32.2): `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py`, `perf.yml`; three budgets waived until M8 with their baselines (held-`j` bytes, idle wake-ups, start-up under memory pressure) |
+| Enforced perf budgets | done (0.32.2, tools fixed on master after it): `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py` (spread-aware baselines), `perf.yml` (also on a push that changes `bench/`); four budgets waived until M8 with their baselines (one-cell bytes, held-`j` bytes, idle wake-ups, start-up under memory pressure) |
 | Debugger, spell, remote files, dashboard | not planned (section 3) |
 
 ## 6. The queue: 0.32.2 to 1.0.0
@@ -108,15 +108,15 @@ when one is missed; a budget that is not met yet is listed there with its baseli
 | what | target | enforced by |
 |---|---|---|
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), 80x24 | p50 under 5 ms, p99 under 8 ms | `bench/uxperf.py --check-budgets` (0.32.2) |
-| bytes written for a one-cell change | under 150 B | same |
-| a scroll of one line (held `j`, 80x24) | under 200 B a frame (0.8.0 wrote 176) | same (waived until M8: 1595 B in 0.32.1, docs/PERF-ATTRIBUTION.md fix m3-7) |
+| bytes written for a one-cell change | under 150 B | same (waived until M8: a typed character writes 187 B in 0.32.1 and 0.32.2) |
+| a scroll of one line (held `j`, 80x24) | under 200 B a frame (0.8.0 wrote 176) | same (waived until M8: 1641 B in 0.32.1 and 0.32.2, docs/PERF-ATTRIBUTION.md fix m3-7) |
 | start to first frame, 1k-line file | under 60 ms | `bench/bench.py`, same budgets file (ROADMAP item 29; waived until M8: 16 to 28 ms with free memory, 50 to 70 ms under memory pressure, the m31 runtime's 4 MiB table, m31-5) |
 | resident memory, 100k-line file plus 1000 edits | under 120 MB | same |
 | idle | under 30 wake-ups per second, no byte written | `bench/budgets.toml` (waived: about 910 a second, all from the m31 runtime's carriers, m31-6) |
 | terminal under a flood (`yes \| head -c 50M`) | input-to-echo p99 under 16 ms, no frame gap over 50 ms | `bench/termbench.py --check` (0.32.3) |
 | tree-sitter on the key path (10k-line C file) | key-to-first-byte p99 under 8 ms with tree-sitter on; incremental re-parse under 2 ms or off the key path | the spike's gate A, then `bench/budgets.toml` (0.34.0) |
 | tree-sitter cold start | first highlighted frame under 60 ms on 1k lines; full parse of 10k-line C under 50 ms; embedded core grammars add at most 15 MB | gates B and C, then `bench/budgets.toml` |
-| no regression between releases | p50 and p99 within 10 percent of the last baseline (`bench/baseline/*.json`) | `bench/compare.py` (0.32.2) |
+| no regression between releases | p50s, frame bytes and bench numbers within 10 percent of the worst of the last baseline's three runs (`bench/baseline/*.json`); p99s reported | `bench/compare.py` (0.32.2; spread-aware on master after it) |
 | against nvim on CI runners | ratios only (absolute numbers are noise there) | `.github/workflows/perf.yml` (0.32.2) |
 
 **m31 against C.** The question "where is the extra latency; is it Result and Option?" is answered with numbers in docs/PERF-ATTRIBUTION.md (static: the emitted C; dynamic:
