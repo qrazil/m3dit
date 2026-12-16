@@ -1,0 +1,703 @@
+{
+ "schema": 1,
+ "version": "m3 0.32.2 (api 0.9.0; plugins: move harpoon todo notify statusline session git explorer terminal bracketed)",
+ "commit": "d3b51e1a3e7f61b2d0f96de61dcf9f53420211e4",
+ "binary": "tmp/m4/m3",
+ "m31": "m31c 0.15.0",
+ "date": "2026-12-15T21:49:39-06:00",
+ "host": {
+  "uname": "Linux fedora 6.14.5-100.fc40.x86_64 x86_64",
+  "cpu": "Intel(R) Core(TM) i7-8750H CPU @ 2.20GHz",
+  "cpus": 12,
+  "loadavg": [
+   "1.87",
+   "1.47",
+   "1.69"
+  ],
+  "sysinfo": [
+   "mem:   7.8G used / 15.5G total, 7.7G available",
+   "swap:  5.1G used / 8.0G total",
+   "load:  1.87 1.47 1.69 on 12 cpus, up 46d 22h",
+   "gpu:   NVIDIA GeForce RTX 2070 with Max-Q Design  276/8192 MiB  util 39%  64C"
+  ],
+  "python": "3.12.10",
+  "loadavg_before": [
+   "1.95",
+   "2.11",
+   "2.23"
+  ]
+ },
+ "note": "Not a quiet machine: other agents' jobs ran on the host the whole time (load average 1.5-2.2 on 12 threads); every measurement ran alone in the host-wide heavy slot (MemoryMax 1G). Binary: scripts/build.sh on m31 v0.15.0 with -ffp-contract=off, cc -O2, source d3b51e1 (0.32.2). This is the second of two full runs of the same binary: the first flagged 3 of 151 numbers against 0.32.1 with bench/compare.py (200x60 :split p99, 200x60 wrap <C-f> p50, 80x24 wrap <C-f> p99), and the two runs of this binary disagree with each other by as much (bench/compare.py on them flags 1 to 4 numbers). Interleaved A/B runs (bench/ab.sh, 2 rounds each at 80x24 and 200x60) found no consistent effect of the toolchain: 0.32.2 source on m31 v0.14.2 against this binary had a median p50 ratio of 1.00, and 30 interleaved start-ups measured 16.0 ms (0.32.1), 15.9 ms (0.32.2 on v0.14.2) and 15.7 ms (this binary). Start-up on this host moves between 16 and 70 ms with the time of day for every binary, so the 60.5 ms here is the host, not m3.",
+ "nvim": "NVIM v0.11.5",
+ "hx": "helix 25.01.1 (e7ac2fcd)",
+ "uxperf": {
+  "80x24": {
+   "rows": 24,
+   "cols": 80,
+   "key": {
+    "j (one line down)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.502,
+     "first_byte_p99_ms": 3.032,
+     "first_frame_p50_ms": 2.502,
+     "first_frame_p99_ms": 3.032,
+     "settled_p50_ms": 2.502,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 101,
+     "bytes_all_p50": 101
+    },
+    "k (one line up)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.448,
+     "first_byte_p99_ms": 3.551,
+     "first_frame_p50_ms": 2.448,
+     "first_frame_p99_ms": 3.551,
+     "settled_p50_ms": 2.448,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 102,
+     "bytes_all_p50": 102
+    },
+    "l (one cell right)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.45,
+     "first_byte_p99_ms": 3.031,
+     "first_frame_p50_ms": 2.45,
+     "first_frame_p99_ms": 3.031,
+     "settled_p50_ms": 2.45,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 33,
+     "bytes_all_p50": 33
+    },
+    "w (word)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.319,
+     "first_byte_p99_ms": 3.303,
+     "first_frame_p50_ms": 2.319,
+     "first_frame_p99_ms": 3.303,
+     "settled_p50_ms": 2.319,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 36,
+     "bytes_all_p50": 36
+    },
+    "type a char (insert x)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.338,
+     "first_byte_p99_ms": 3.183,
+     "first_frame_p50_ms": 2.338,
+     "first_frame_p99_ms": 3.183,
+     "settled_p50_ms": 2.338,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 145,
+     "bytes_all_p50": 145
+    },
+    "<C-d> half page": {
+     "n": 30,
+     "first_byte_p50_ms": 2.544,
+     "first_byte_p99_ms": 3.437,
+     "first_frame_p50_ms": 2.544,
+     "first_frame_p99_ms": 3.437,
+     "settled_p50_ms": 81.669,
+     "frames_p50": 5,
+     "bytes_first_frame_p50": 1942,
+     "bytes_all_p50": 9553
+    },
+    "<C-f> page": {
+     "n": 30,
+     "first_byte_p50_ms": 2.597,
+     "first_byte_p99_ms": 3.761,
+     "first_frame_p50_ms": 2.597,
+     "first_frame_p99_ms": 3.761,
+     "settled_p50_ms": 83.805,
+     "frames_p50": 6,
+     "bytes_first_frame_p50": 1962,
+     "bytes_all_p50": 11817
+    },
+    "zt": {
+     "n": 30,
+     "first_byte_p50_ms": 2.481,
+     "first_byte_p99_ms": 4.999,
+     "first_frame_p50_ms": 2.481,
+     "first_frame_p99_ms": 4.999,
+     "settled_p50_ms": 68.798,
+     "frames_p50": 5,
+     "bytes_first_frame_p50": 2018,
+     "bytes_all_p50": 9866
+    },
+    "gg (to line 1)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.516,
+     "first_byte_p99_ms": 3.751,
+     "first_frame_p50_ms": 2.516,
+     "first_frame_p99_ms": 3.751,
+     "settled_p50_ms": 97.995,
+     "frames_p50": 6,
+     "bytes_first_frame_p50": 1946,
+     "bytes_all_p50": 11856
+    },
+    "G (to the end)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.389,
+     "first_byte_p99_ms": 3.931,
+     "first_frame_p50_ms": 2.389,
+     "first_frame_p99_ms": 3.931,
+     "settled_p50_ms": 98.541,
+     "frames_p50": 6,
+     "bytes_first_frame_p50": 1975,
+     "bytes_all_p50": 11850
+    },
+    "/needle_rare<CR>": {
+     "n": 30,
+     "first_byte_p50_ms": 2.909,
+     "first_byte_p99_ms": 4.151,
+     "first_frame_p50_ms": 2.909,
+     "first_frame_p99_ms": 4.151,
+     "settled_p50_ms": 2.909,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 562,
+     "bytes_all_p50": 562
+    },
+    "n (next match)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.789,
+     "first_byte_p99_ms": 4.57,
+     "first_frame_p50_ms": 2.789,
+     "first_frame_p99_ms": 4.57,
+     "settled_p50_ms": 2.789,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 143,
+     "bytes_all_p50": 143
+    },
+    "<Space>ff (open picker)": {
+     "n": 30,
+     "first_byte_p50_ms": 12.953,
+     "first_byte_p99_ms": 21.8,
+     "first_frame_p50_ms": 12.953,
+     "first_frame_p99_ms": 21.8,
+     "settled_p50_ms": 98.93,
+     "frames_p50": 7,
+     "bytes_first_frame_p50": 3273,
+     "bytes_all_p50": 25115
+    },
+    ":vsplit": {
+     "n": 30,
+     "first_byte_p50_ms": 3.955,
+     "first_byte_p99_ms": 5.478,
+     "first_frame_p50_ms": 3.955,
+     "first_frame_p99_ms": 5.478,
+     "settled_p50_ms": 3.955,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 3361,
+     "bytes_all_p50": 3361
+    },
+    ":split": {
+     "n": 30,
+     "first_byte_p50_ms": 3.471,
+     "first_byte_p99_ms": 4.202,
+     "first_frame_p50_ms": 3.471,
+     "first_frame_p99_ms": 4.202,
+     "settled_p50_ms": 3.471,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 1402,
+     "bytes_all_p50": 1402
+    },
+    "which-key (<Space>)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.988,
+     "first_byte_p99_ms": 4.308,
+     "first_frame_p50_ms": 2.988,
+     "first_frame_p99_ms": 4.308,
+     "settled_p50_ms": 488.761,
+     "frames_p50": 7,
+     "bytes_first_frame_p50": 80,
+     "bytes_all_p50": 16154
+    }
+   },
+   "wrap": {
+    "wrap: j": {
+     "n": 15,
+     "first_byte_p50_ms": 3.956,
+     "first_byte_p99_ms": 5.428,
+     "first_frame_p50_ms": 3.956,
+     "first_frame_p99_ms": 5.428,
+     "settled_p50_ms": 3.956,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 97,
+     "bytes_all_p50": 97
+    },
+    "wrap: <C-d>": {
+     "n": 15,
+     "first_byte_p50_ms": 3.681,
+     "first_byte_p99_ms": 4.716,
+     "first_frame_p50_ms": 3.681,
+     "first_frame_p99_ms": 4.716,
+     "settled_p50_ms": 32.746,
+     "frames_p50": 2,
+     "bytes_first_frame_p50": 1800,
+     "bytes_all_p50": 3596
+    },
+    "wrap: <C-f>": {
+     "n": 15,
+     "first_byte_p50_ms": 1.624,
+     "first_byte_p99_ms": 4.536,
+     "first_frame_p50_ms": 1.624,
+     "first_frame_p99_ms": 4.536,
+     "settled_p50_ms": 49.202,
+     "frames_p50": 3,
+     "bytes_first_frame_p50": 1815,
+     "bytes_all_p50": 5425
+    },
+    "wrap: G": {
+     "n": 15,
+     "first_byte_p50_ms": 4.113,
+     "first_byte_p99_ms": 5.068,
+     "first_frame_p50_ms": 4.113,
+     "first_frame_p99_ms": 5.068,
+     "settled_p50_ms": 98.359,
+     "frames_p50": 6,
+     "bytes_first_frame_p50": 1834,
+     "bytes_all_p50": 10861
+    },
+    "wrap: type a char": {
+     "n": 15,
+     "first_byte_p50_ms": 3.767,
+     "first_byte_p99_ms": 4.474,
+     "first_frame_p50_ms": 3.767,
+     "first_frame_p99_ms": 4.474,
+     "settled_p50_ms": 3.767,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 465,
+     "bytes_all_p50": 465
+    }
+   },
+   "hold": {
+    "hold j": {
+     "keys": 60,
+     "frames": 60,
+     "fps": 30.5,
+     "bytes_per_frame": 1595.2,
+     "latency_p50_ms": 2.214,
+     "latency_p99_ms": 4.044,
+     "latency_max_ms": 4.085
+    },
+    "hold <C-d>": {
+     "keys": 60,
+     "frames": 172,
+     "fps": 86.31,
+     "bytes_per_frame": 1902.8,
+     "latency_p50_ms": 2.568,
+     "latency_p99_ms": 3.762,
+     "latency_max_ms": 4.145
+    },
+    "hold l (type-ahead)": {
+     "keys": 60,
+     "frames": 47,
+     "fps": 30.66,
+     "bytes_per_frame": 33.9,
+     "latency_p50_ms": 2.21,
+     "latency_p99_ms": 2.726,
+     "latency_max_ms": 2.726
+    }
+   },
+   "resize": {
+    "resize_bytes_p50": 2281,
+    "resize_settled_p50_ms": 198.908,
+    "one_cell_bytes_p50": 33,
+    "redraw_bytes_p50": 0
+   },
+   "storm": {
+    "paste 1 MB (bracketed)": {
+     "seconds_to_quiet": 0.1514,
+     "seconds_to_write": 0.0675,
+     "frames": 1,
+     "bytes": 2119,
+     "bytes_per_frame": 2119.0,
+     "alive": true
+    },
+    "1 MB of keys (unbracketed j/k)": {
+     "seconds_to_quiet": 13.1204,
+     "seconds_to_write": 12.8569,
+     "frames": 41,
+     "bytes": 4715,
+     "bytes_per_frame": 115.0,
+     "alive": true
+    }
+   },
+   "idle": {
+    "cpu_percent": 7.741,
+    "wakeups_per_s": 907.69
+   }
+  },
+  "200x60": {
+   "rows": 60,
+   "cols": 200,
+   "key": {
+    "j (one line down)": {
+     "n": 30,
+     "first_byte_p50_ms": 5.423,
+     "first_byte_p99_ms": 6.695,
+     "first_frame_p50_ms": 5.423,
+     "first_frame_p99_ms": 6.695,
+     "settled_p50_ms": 5.423,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 149,
+     "bytes_all_p50": 149
+    },
+    "k (one line up)": {
+     "n": 30,
+     "first_byte_p50_ms": 5.377,
+     "first_byte_p99_ms": 7.998,
+     "first_frame_p50_ms": 5.377,
+     "first_frame_p99_ms": 7.998,
+     "settled_p50_ms": 5.377,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 151,
+     "bytes_all_p50": 151
+    },
+    "l (one cell right)": {
+     "n": 30,
+     "first_byte_p50_ms": 5.389,
+     "first_byte_p99_ms": 6.232,
+     "first_frame_p50_ms": 5.389,
+     "first_frame_p99_ms": 6.232,
+     "settled_p50_ms": 5.389,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 81,
+     "bytes_all_p50": 81
+    },
+    "w (word)": {
+     "n": 30,
+     "first_byte_p50_ms": 5.572,
+     "first_byte_p99_ms": 7.076,
+     "first_frame_p50_ms": 5.572,
+     "first_frame_p99_ms": 7.076,
+     "settled_p50_ms": 5.572,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 84,
+     "bytes_all_p50": 84
+    },
+    "type a char (insert x)": {
+     "n": 30,
+     "first_byte_p50_ms": 5.422,
+     "first_byte_p99_ms": 6.996,
+     "first_frame_p50_ms": 5.422,
+     "first_frame_p99_ms": 6.996,
+     "settled_p50_ms": 5.422,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 188,
+     "bytes_all_p50": 188
+    },
+    "<C-d> half page": {
+     "n": 30,
+     "first_byte_p50_ms": 1.766,
+     "first_byte_p99_ms": 7.759,
+     "first_frame_p50_ms": 1.804,
+     "first_frame_p99_ms": 7.908,
+     "settled_p50_ms": 97.652,
+     "frames_p50": 6,
+     "bytes_first_frame_p50": 5073,
+     "bytes_all_p50": 30568
+    },
+    "<C-f> page": {
+     "n": 30,
+     "first_byte_p50_ms": 6.244,
+     "first_byte_p99_ms": 8.593,
+     "first_frame_p50_ms": 6.444,
+     "first_frame_p99_ms": 8.738,
+     "settled_p50_ms": 115.092,
+     "frames_p50": 8,
+     "bytes_first_frame_p50": 5164,
+     "bytes_all_p50": 40463
+    },
+    "zt": {
+     "n": 30,
+     "first_byte_p50_ms": 6.348,
+     "first_byte_p99_ms": 7.897,
+     "first_frame_p50_ms": 6.481,
+     "first_frame_p99_ms": 8.099,
+     "settled_p50_ms": 98.972,
+     "frames_p50": 7,
+     "bytes_first_frame_p50": 4982,
+     "bytes_all_p50": 35166
+    },
+    "gg (to line 1)": {
+     "n": 30,
+     "first_byte_p50_ms": 6.199,
+     "first_byte_p99_ms": 7.789,
+     "first_frame_p50_ms": 6.401,
+     "first_frame_p99_ms": 8.009,
+     "settled_p50_ms": 130.552,
+     "frames_p50": 8,
+     "bytes_first_frame_p50": 5112,
+     "bytes_all_p50": 40652
+    },
+    "G (to the end)": {
+     "n": 30,
+     "first_byte_p50_ms": 6.446,
+     "first_byte_p99_ms": 8.411,
+     "first_frame_p50_ms": 6.642,
+     "first_frame_p99_ms": 8.569,
+     "settled_p50_ms": 131.182,
+     "frames_p50": 8,
+     "bytes_first_frame_p50": 5331,
+     "bytes_all_p50": 41171
+    },
+    "/needle_rare<CR>": {
+     "n": 30,
+     "first_byte_p50_ms": 7.127,
+     "first_byte_p99_ms": 9.053,
+     "first_frame_p50_ms": 7.127,
+     "first_frame_p99_ms": 9.053,
+     "settled_p50_ms": 7.127,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 1295,
+     "bytes_all_p50": 1295
+    },
+    "n (next match)": {
+     "n": 30,
+     "first_byte_p50_ms": 2.143,
+     "first_byte_p99_ms": 9.858,
+     "first_frame_p50_ms": 2.143,
+     "first_frame_p99_ms": 9.858,
+     "settled_p50_ms": 2.143,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 197,
+     "bytes_all_p50": 197
+    },
+    "<Space>ff (open picker)": {
+     "n": 30,
+     "first_byte_p50_ms": 34.553,
+     "first_byte_p99_ms": 45.783,
+     "first_frame_p50_ms": 34.919,
+     "first_frame_p99_ms": 45.982,
+     "settled_p50_ms": 111.486,
+     "frames_p50": 4,
+     "bytes_first_frame_p50": 15853,
+     "bytes_all_p50": 76589
+    },
+    ":vsplit": {
+     "n": 30,
+     "first_byte_p50_ms": 13.687,
+     "first_byte_p99_ms": 15.81,
+     "first_frame_p50_ms": 13.922,
+     "first_frame_p99_ms": 16.054,
+     "settled_p50_ms": 13.922,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 8100,
+     "bytes_all_p50": 8100
+    },
+    ":split": {
+     "n": 30,
+     "first_byte_p50_ms": 7.168,
+     "first_byte_p99_ms": 8.316,
+     "first_frame_p50_ms": 7.168,
+     "first_frame_p99_ms": 8.316,
+     "settled_p50_ms": 7.168,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 3303,
+     "bytes_all_p50": 3303
+    },
+    "which-key (<Space>)": {
+     "n": 30,
+     "first_byte_p50_ms": 6.025,
+     "first_byte_p99_ms": 7.481,
+     "first_frame_p50_ms": 6.025,
+     "first_frame_p99_ms": 7.481,
+     "settled_p50_ms": 489.311,
+     "frames_p50": 5,
+     "bytes_first_frame_p50": 82,
+     "bytes_all_p50": 11635
+    }
+   },
+   "wrap": {
+    "wrap: j": {
+     "n": 15,
+     "first_byte_p50_ms": 11.833,
+     "first_byte_p99_ms": 15.635,
+     "first_frame_p50_ms": 11.833,
+     "first_frame_p99_ms": 15.635,
+     "settled_p50_ms": 11.833,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 145,
+     "bytes_all_p50": 145
+    },
+    "wrap: <C-d>": {
+     "n": 15,
+     "first_byte_p50_ms": 14.711,
+     "first_byte_p99_ms": 17.775,
+     "first_frame_p50_ms": 14.943,
+     "first_frame_p99_ms": 17.965,
+     "settled_p50_ms": 101.692,
+     "frames_p50": 4,
+     "bytes_first_frame_p50": 11147,
+     "bytes_all_p50": 44607
+    },
+    "wrap: <C-f>": {
+     "n": 15,
+     "first_byte_p50_ms": 12.08,
+     "first_byte_p99_ms": 18.071,
+     "first_frame_p50_ms": 12.291,
+     "first_frame_p99_ms": 18.232,
+     "settled_p50_ms": 120.015,
+     "frames_p50": 5,
+     "bytes_first_frame_p50": 11161,
+     "bytes_all_p50": 55799
+    },
+    "wrap: G": {
+     "n": 15,
+     "first_byte_p50_ms": 15.313,
+     "first_byte_p99_ms": 18.253,
+     "first_frame_p50_ms": 15.59,
+     "first_frame_p99_ms": 18.482,
+     "settled_p50_ms": 134.324,
+     "frames_p50": 5,
+     "bytes_first_frame_p50": 11231,
+     "bytes_all_p50": 55945
+    },
+    "wrap: type a char": {
+     "n": 15,
+     "first_byte_p50_ms": 13.279,
+     "first_byte_p99_ms": 17.426,
+     "first_frame_p50_ms": 13.279,
+     "first_frame_p99_ms": 17.426,
+     "settled_p50_ms": 13.279,
+     "frames_p50": 1,
+     "bytes_first_frame_p50": 490,
+     "bytes_all_p50": 490
+    }
+   },
+   "hold": {
+    "hold j": {
+     "keys": 60,
+     "frames": 60,
+     "fps": 30.5,
+     "bytes_per_frame": 2711.0,
+     "latency_p50_ms": 6.018,
+     "latency_p99_ms": 7.431,
+     "latency_max_ms": 7.599
+    },
+    "hold <C-d>": {
+     "keys": 60,
+     "frames": 168,
+     "fps": 84.99,
+     "bytes_per_frame": 5179.1,
+     "latency_p50_ms": 6.182,
+     "latency_p99_ms": 8.123,
+     "latency_max_ms": 8.447
+    },
+    "hold l (type-ahead)": {
+     "keys": 60,
+     "frames": 47,
+     "fps": 30.69,
+     "bytes_per_frame": 82.1,
+     "latency_p50_ms": 3.822,
+     "latency_p99_ms": 6.036,
+     "latency_max_ms": 6.036
+    }
+   },
+   "resize": {
+    "resize_bytes_p50": 6463,
+    "resize_settled_p50_ms": 196.88,
+    "one_cell_bytes_p50": 81,
+    "redraw_bytes_p50": 0
+   },
+   "storm": {
+    "paste 1 MB (bracketed)": {
+     "seconds_to_quiet": 0.1463,
+     "seconds_to_write": 0.0616,
+     "frames": 1,
+     "bytes": 5475,
+     "bytes_per_frame": 5475.0,
+     "alive": true
+    },
+    "1 MB of keys (unbracketed j/k)": {
+     "seconds_to_quiet": 13.4016,
+     "seconds_to_write": 13.1289,
+     "frames": 40,
+     "bytes": 6760,
+     "bytes_per_frame": 169.0,
+     "alive": true
+    }
+   },
+   "idle": {
+    "cpu_percent": 7.242,
+    "wakeups_per_s": 910.557
+   }
+  }
+ },
+ "bench": {
+  "lines": 100000,
+  "runs": 5,
+  "pty": "200x60",
+  "editors": {
+   "m3": "/home/nox/homelab/repo-extractions/m3d1tor-wt/ns2/tmp/m4/m3",
+   "nvim": "nvim",
+   "hx": "hx"
+  },
+  "results": {
+   "startup 1k lines (s, median)": {
+    "m3": 0.0605,
+    "nvim": 0.1514,
+    "hx": 0.0795
+   },
+   "open 100000 lines (s, median)": {
+    "m3": 0.105,
+    "nvim": 0.1516,
+    "hx": 0.5569
+   },
+   "open 100000 lines peak RSS (MB)": {
+    "m3": 28.6309,
+    "nvim": 7.6934,
+    "hx": 128.7012
+   },
+   "search rare (s)": {
+    "m3": 0.0152,
+    "nvim": 0.0071,
+    "hx": 0.0003
+   },
+   "search n x20 (s)": {
+    "m3": 0.027,
+    "nvim": 0.029,
+    "hx": 0.0002
+   },
+   "scroll <C-d> x200 (s)": {
+    "m3": 0.1383,
+    "nvim": 0.0683,
+    "hx": 0.0004
+   },
+   "page down x200 (s)": {
+    "m3": 0.1409,
+    "nvim": 0.1084,
+    "hx": 0.0004
+   },
+   "type 2000 chars (s)": {
+    "m3": 0.1136,
+    "nvim": 0.0506,
+    "hx": 0.0003
+   },
+   "paste 1MB (bracketed) (s)": {
+    "m3": 0.0117,
+    "nvim": 0.0646,
+    "hx": 0.053
+   },
+   "replace-all :%s (s)": {
+    "m3": 0.0002,
+    "nvim": 0.0861
+   },
+   "peak RSS after steps (MB)": {
+    "m3": 69.6055,
+    "nvim": 7.7305,
+    "hx": 131.0625
+   },
+   "1000 edits (s)": {
+    "m3": 0.3366,
+    "nvim": 0.0606,
+    "hx": 0.0003
+   },
+   "peak RSS 100000 lines + 1000 edits (MB)": {
+    "m3": 66.4941,
+    "nvim": 7.8242,
+    "hx": 127.6035
+   }
+  }
+ }
+}

@@ -164,7 +164,9 @@ def main():
     parser.add_argument("--editors", default="m3,nvim,hx", help="which editors to run (default all three)")
     parser.add_argument("--json", help="also write the rows as JSON here")
     args = parser.parse_args()
-    editors = [("m3", args.m3d), ("nvim", args.nvim), ("hx", args.hx)]
+    # the editors run in the fixture directory: a binary given as a path must not be relative to here
+    absolute = lambda b: os.path.abspath(b) if os.sep in b else b
+    editors = [("m3", absolute(args.m3d)), ("nvim", absolute(args.nvim)), ("hx", absolute(args.hx))]
     wanted = set(args.editors.split(","))
     editors = [(n, b) for n, b in editors if n in wanted and (shutil.which(b) or os.path.exists(b))]
     only = set(filter(None, args.only.split(",")))

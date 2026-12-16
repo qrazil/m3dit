@@ -71,7 +71,7 @@ static set, the run-time set and the fallback are written into docs/TREE-SITTER.
 | The keymap audit (merged duplicate keys, toggles) | done (0.30.0, docs/KEYMAP-AUDIT.md) |
 | The owner's own nvim keymap and plugin list | derived from `~/.config/nvim` into docs/NVIM-GAP.md with one owner review; the accepted rows ship in 0.40.x |
 | Tree-sitter: highlights, structural text objects, indent, folds, injections, incremental selection, with no server | **required before 1.0**: route decided (grove, section 4), spike next, then 0.34.0 and 0.35.0 |
-| Enforced perf budgets | done (0.32.2): `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py`, `perf.yml`; two budgets waived until M8 with their baselines (held-`j` bytes, idle wake-ups) |
+| Enforced perf budgets | done (0.32.2): `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py`, `perf.yml`; three budgets waived until M8 with their baselines (held-`j` bytes, idle wake-ups, start-up under memory pressure) |
 | Debugger, spell, remote files, dashboard | not planned (section 3) |
 
 ## 6. The queue: 0.32.2 to 1.0.0
@@ -110,7 +110,7 @@ when one is missed; a budget that is not met yet is listed there with its baseli
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), 80x24 | p50 under 5 ms, p99 under 8 ms | `bench/uxperf.py --check-budgets` (0.32.2) |
 | bytes written for a one-cell change | under 150 B | same |
 | a scroll of one line (held `j`, 80x24) | under 200 B a frame (0.8.0 wrote 176) | same (waived until M8: 1595 B in 0.32.1, docs/PERF-ATTRIBUTION.md fix m3-7) |
-| start to first frame, 1k-line file | under 60 ms | `bench/bench.py`, same budgets file (ROADMAP item 29) |
+| start to first frame, 1k-line file | under 60 ms | `bench/bench.py`, same budgets file (ROADMAP item 29; waived until M8: 16 to 28 ms with free memory, 50 to 70 ms under memory pressure, the m31 runtime's 4 MiB table, m31-5) |
 | resident memory, 100k-line file plus 1000 edits | under 120 MB | same |
 | idle | under 30 wake-ups per second, no byte written | `bench/budgets.toml` (waived: about 910 a second, all from the m31 runtime's carriers, m31-6) |
 | terminal under a flood (`yes \| head -c 50M`) | input-to-echo p99 under 16 ms, no frame gap over 50 ms | `bench/termbench.py --check` (0.32.3) |

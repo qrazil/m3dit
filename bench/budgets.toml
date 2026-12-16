@@ -96,6 +96,12 @@ only = "startup"
 items = ["startup 1k lines (s, median)"]
 max = 0.060
 unit = "s"
+# met on a host with free memory (16 ms in 30 interleaved runs, 28.5 ms in the 0.32.1 baseline), missed under
+# memory pressure on the shared host (50 to 70 ms for 0.32.1 and 0.32.2 alike): 86 % of start-up is kernel time,
+# the runtime zero-filling a 4 MiB green-thread table and starting its carriers (docs/PERF-ATTRIBUTION.md m31-5,
+# owned by the m31 C-parity plan); M8 re-measures on the m31 release that fixes it, or moves this waiver with its reason
+waived_until = "M8"
+baseline = 0.0605
 
 [[budget]]
 id = "rss-100k-edits"

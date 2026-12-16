@@ -13,9 +13,15 @@ BASE and NEW are bench/baseline/*.json files (./dev baseline), the summary that
   bench, m3 only                           every row (times and peak memory)
 
 A number regresses when it is more than --tolerance (default 10 percent, docs/NORTH-STAR.md
-section 7) above BASE and also more than the noise floor for its unit above it (0.5 ms,
-16 bytes, 5 ms for bench times, 2 MB): a 2.3 ms p50 moving to 2.6 ms is noise, not a
-regression. Exit status 1 when anything regressed or when the two files share no number.
+section 7) above BASE and also more than the noise floor for its kind above it. The floors are
+what one binary measured against itself on the reference host (an i7-8750H shared with other
+agents, every run alone in the heavy slot): over 8 A/A pairs of 0.32.2 (bench/ab.sh and two full
+baselines) the 95th percentile of the change was 2.6 ms for a p50, 3.9 ms for a p99, 31 ms for
+start-up, 58 ms for a bench step and 17 MB for peak memory after the bench steps, while frame
+bytes did not move. So the floors are 3 ms (p50 and held-key latency), 4 ms (p99), 60 ms (bench
+times), 20 MB and 16 bytes. A smaller effect needs bench/ab.sh (interleaved runs) to be seen at
+all; the absolute limits are bench/budgets.toml's job. Exit status 1 when anything regressed or
+when the two files share no number.
 
 `ratios` divides m3 by nvim for each bench.py step named in the [[ratio]] entries of
 bench/budgets.toml and fails a ratio over its max (.github/workflows/perf.yml: absolute
@@ -31,8 +37,8 @@ sys.path.insert(0, HERE)
 import baseline  # noqa: E402
 import budgets as budget_file  # noqa: E402
 
-FLOOR = {"ms": 0.5, "B": 16, "s": 0.005, "MB": 2.0}
-KEY_METRICS = (("first_byte_p50_ms", "ms"), ("first_byte_p99_ms", "ms"), ("bytes_first_frame_p50", "B"))
+FLOOR = {"ms": 3.0, "ms99": 4.0, "B": 16, "s": 0.060, "MB": 20.0}
+KEY_METRICS = (("first_byte_p50_ms", "ms"), ("first_byte_p99_ms", "ms99"), ("bytes_first_frame_p50", "B"))
 HOLD_METRICS = (("latency_p50_ms", "ms"), ("bytes_per_frame", "B"))
 
 
@@ -77,7 +83,8 @@ def compare(base, new, tolerance):
         worse = value > before * (1 + tolerance) and value - before > FLOOR[unit]
         if worse:
             regressions.append(label)
-        print("| %s | %g %s | %g %s | %+.1f%% | %s |" % (label, before, unit, value, unit, 100 * change,
+        shown = unit[:2] if unit.startswith("ms") else unit
+        print("| %s | %g %s | %g %s | %+.1f%% | %s |" % (label, before, shown, value, shown, 100 * change,
                                                        "REGRESSED" if worse else "ok"))
     print("compare: %d numbers, %d regressed (tolerance %d%%)" % (compared, len(regressions), round(100 * tolerance)))
     if not compared:

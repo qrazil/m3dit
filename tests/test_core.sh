@@ -85,8 +85,8 @@ if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null
     python3 - "$base" "$WORK/regressed.json" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1]))
-doc["uxperf"]["80x24"]["key"]["w (word)"]["first_byte_p50_ms"] *= 1.5
-doc["bench"]["results"]["startup 1k lines (s, median)"]["m3"] *= 2
+doc["uxperf"]["80x24"]["key"]["w (word)"]["first_byte_p50_ms"] *= 4
+doc["bench"]["results"]["startup 1k lines (s, median)"]["m3"] *= 4
 json.dump(doc, open(sys.argv[2], "w"))
 PY
     if out=$(python3 bench/compare.py "$base" "$base" 2>&1); then
@@ -95,7 +95,7 @@ PY
         bad "compare.py $base $base" "$(printf '%s\n' "$out" | tail -5)"
     fi
     if out=$(python3 bench/compare.py "$base" "$WORK/regressed.json" 2>&1); then
-        bad "compare.py passed a 50% regression" "$(printf '%s\n' "$out" | tail -5)"
+        bad "compare.py passed a 4x regression" "$(printf '%s\n' "$out" | tail -5)"
     elif printf '%s\n' "$out" | grep -q '80x24 key: w (word) first_byte_p50_ms .* REGRESSED' &&
         printf '%s\n' "$out" | grep -q 'bench: startup 1k lines .* REGRESSED' &&
         printf '%s\n' "$out" | grep -q ', 2 regressed'; then

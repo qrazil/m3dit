@@ -19,13 +19,21 @@ The toolchain moves to m31 v0.15.0, and the performance budgets fail a check ins
 - **Perf budgets enforced**: `bench/budgets.toml` holds the limits of docs/NORTH-STAR.md section 7 (key to first byte p50 under 5 ms and p99 under 8 ms for
   single-cell actions at 80x24, under 150 bytes for a one-cell change, start-up under 60 ms on 1k lines, under 120 MB for 100k lines plus 1000 edits).
   `python3 bench/uxperf.py --m3d ./m3 --check-budgets` (`./dev budgets`) measures what they need and exits 1 on a missed or unmeasured budget; `--summary FILE`
-  checks stored numbers, `--set ID=MAX` changes one limit. Two budgets are not met yet and are waived out loud with their baselines: held `j` writes 1595 bytes
-  a frame (budget 200; fix m3-7) and the idle runtime makes about 910 context switches a second (budget 30; m31-6, owned by the m31 C-parity plan).
-- **`bench/compare.py BASE NEW`** fails a number more than 10 % (and more than its noise floor) worse than the baseline; **`bench/compare.py ratios BENCH`**
+  checks stored numbers, `--set ID=MAX` changes one limit. Three budgets are not met yet and are waived out loud with their baselines: held `j` writes 1595 bytes
+  a frame (budget 200; fix m3-7), the idle runtime makes about 910 context switches a second (budget 30; m31-6, owned by the m31 C-parity plan), and
+  start-up on 1k lines, met on a host with free memory (16 to 28 ms) but 50 to 70 ms under memory pressure for 0.32.1 and 0.32.2 alike, because 86 % of it
+  is the kernel filling the runtime's 4 MiB green-thread table (budget 60 ms, baseline 60.5 ms; m31-5).
+- **`bench/compare.py BASE NEW`** fails a number more than 10 % (and more than its noise floor) worse than the baseline. The floors (3 ms for a p50,
+  4 ms for a p99, 60 ms for a bench step, 20 MB, 16 bytes) are what one binary measured against itself on the shared reference host (95th percentile over
+  8 A/A pairs): first-byte p50s there are bimodal (1.7 or 6.4 ms for the same binary and key) and start-up moves between 16 and 70 ms with the host's state
+  (86 % of it is kernel time, docs/PERF-ATTRIBUTION.md). New **`bench/ab.sh A B OUT`** runs two binaries interleaved to see smaller effects; **`bench/compare.py ratios BENCH`**
   checks the m3/nvim ratio guards in `bench/budgets.toml`. New **`.github/workflows/perf.yml`** builds m3 and runs those ratio guards weekly and on demand
   (absolute numbers on CI runners are noise). `bench/bench.py --editors m3,nvim` picks the editors. `tests/test_core.sh` checks both tools on the baseline,
   a missed budget and a regression.
-- `bench/baseline/0.32.2.json`: the baseline of this release (m31 v0.15.0), compared with 0.32.1 by `bench/compare.py`.
+- `bench/baseline/0.32.2.json`: the baseline of this release (m31 v0.15.0); `bench/compare.py` against 0.32.1 finds no regression. Interleaved A/B runs
+  found no effect of the toolchain (0.32.2 source on m31 v0.14.2 against v0.15.0: median p50 ratio 1.00; 30 interleaved start-ups 16.0, 15.9 and 15.7 ms
+  for 0.32.1, 0.32.2 on v0.14.2 and 0.32.2). The note in the file says what the first of the two runs flagged and why it is noise.
+- `bench/bench.py` resolves a relative `--m3d` path before it runs the editors in the fixture directory (a relative path failed to start).
 - Development loop: `./dev` (help, env, sdk, build, quick, gate, test, bench, uxperf, budgets, compare, ci-status) and `TOOLS.md`. `scripts/fetch_sdk.sh` fetches the m31 SDK that CI pins into the ignored `tmp/sdk/`; `tmp/` is git-ignored.
 - `scripts/check_skips.sh LOG` fails a green test log that skipped coverage (the nvim oracle, pty or LSP parts); pyright and clangd skips are allow-listed. `tests/test_core.sh` checks it on `tests/fixtures/skipped.log`.
 - `tests/test.sh` keeps its scratch outside any git work tree: with TMPDIR inside one (the `<repo>/tmp` convention, prepush's clone), the pty tests saw that outer repository (its branch in the status line, its files in the finder) and five parts failed. The scratch then goes to `$M3_TEST_SCRATCH` or `~/.cache/m3dit-test` and is removed on exit, together with what the oracles leave behind. m3 itself still ignores `GIT_CEILING_DIRECTORIES`.
