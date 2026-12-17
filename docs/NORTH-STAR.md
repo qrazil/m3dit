@@ -116,7 +116,7 @@ when one is missed; a budget that is not met yet is listed there with its baseli
 | terminal under a flood (`yes \| head -c 50M`) | input-to-echo p99 under 16 ms, no frame gap over 50 ms | `bench/termbench.py --check` (0.32.3) |
 | tree-sitter on the key path (10k-line C file) | key-to-first-byte p99 under 8 ms with tree-sitter on; incremental re-parse under 2 ms or off the key path | the spike's gate A, then `bench/budgets.toml` (0.34.0) |
 | tree-sitter cold start | first highlighted frame under 60 ms on 1k lines; full parse of 10k-line C under 50 ms; embedded core grammars add at most 15 MB | gates B and C, then `bench/budgets.toml` |
-| no regression between releases | p50s, frame bytes and bench numbers within 10 percent of the worst of the last baseline's three runs (`bench/baseline/*.json`); p99s reported | `bench/compare.py` (0.32.2; spread-aware on master after it) |
+| no regression between releases | p50s, frame bytes and bench numbers of the best of several candidate runs within 10 percent of the worst of the last baseline's runs (`bench/baseline/*.json`); p99s reported | `bench/compare.py` (0.32.2; spread-aware on master after it) |
 | against nvim on CI runners | ratios only (absolute numbers are noise there) | `.github/workflows/perf.yml` (0.32.2) |
 
 **m31 against C.** The question "where is the extra latency; is it Result and Option?" is answered with numbers in docs/PERF-ATTRIBUTION.md (static: the emitted C; dynamic:

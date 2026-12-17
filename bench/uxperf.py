@@ -58,6 +58,8 @@ import tempfile
 import termios
 import time
 
+import fixture_dir  # bench/fixture_dir.py (bench/ is on sys.path as the script directory)
+
 GAP = 0.004           # seconds of silence that end a frame (no sync markers)
 REPEAT_HZ = 30        # simulated key auto-repeat
 SYNC_BEGIN = b"\x1b[?2026h"
@@ -715,7 +717,7 @@ def main():
     args.sync_reply = not args.no_sync_reply
     binary = os.path.abspath(args.m3d)
     only = set(args.only.split(","))
-    root = tempfile.mkdtemp(prefix="m3d-ux-")
+    root = fixture_dir.make("m3d-ux-")    # outside any work tree (bench/fixture_dir.py)
     report = {"rows": args.rows, "cols": args.cols, "binary": binary, "env": args.env}
     failures = []
     try:

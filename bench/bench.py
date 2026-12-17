@@ -25,9 +25,10 @@ import statistics
 import struct
 import subprocess
 import sys
-import tempfile
 import termios
 import time
+
+import fixture_dir  # bench/fixture_dir.py (bench/ is on sys.path as the script directory)
 
 QUIET = 0.15
 ROWS, COLS = int(os.environ.get("BENCH_ROWS", "60")), int(os.environ.get("BENCH_COLS", "200"))
@@ -170,7 +171,7 @@ def main():
     wanted = set(args.editors.split(","))
     editors = [(n, b) for n, b in editors if n in wanted and (shutil.which(b) or os.path.exists(b))]
     only = set(filter(None, args.only.split(",")))
-    work = tempfile.mkdtemp(prefix="m3d-bench-")
+    work = fixture_dir.make("m3d-bench-")    # outside any work tree (bench/fixture_dir.py)
     small = os.path.join(work, "small.c")
     big = os.path.join(work, "big.c")
     make_source(small, 1000)

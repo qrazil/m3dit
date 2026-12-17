@@ -16,7 +16,8 @@ simulates 30 Hz auto-repeat.
 
 The limits of record live in `bench/budgets.toml`; `python3 bench/uxperf.py --m3d ./m3 --check-budgets` (`./dev budgets`) measures and fails on a missed
 budget, and a budget not met yet is waived there with its baseline (since 0.32.2). `bench/compare.py` fails a number more than 10 % above the worst run of
-`bench/baseline/*.json` (a baseline keeps three runs of m3, its run-to-run spread on the shared host; p99s are shown, not failed); `.github/workflows/perf.yml` checks the m3/nvim ratio guards on a CI runner.
+`bench/baseline/*.json` (a baseline keeps three runs of m3, its run-to-run spread on the shared host; the best of the NEW runs is compared, so NEW
+is a `./dev baseline` file or several runs, not one; p99s are shown, not failed); `.github/workflows/perf.yml` checks the m3/nvim ratio guards on a CI runner.
 
 | what | budget | status |
 |---|---|---|

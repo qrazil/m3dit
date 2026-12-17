@@ -119,6 +119,26 @@ PY
     else
         bad "compare.py named the wrong regressions" "$(printf '%s\n' "$out" | grep -e REGRESSED -e '^compare')"
     fi
+    # several NEW files of one binary: the best run counts, so a slow run next to a normal one passes
+    if out=$(python3 bench/compare.py "$base" "$WORK/regressed.json" "$base" 2>&1) &&
+        printf '%s\n' "$out" | grep -q ', 0 regressed'; then
+        note "compare.py takes the best of several NEW files"
+    else
+        bad "compare.py BASE SLOW NORMAL failed" "$(printf '%s\n' "$out" | grep -e REGRESSED -e '^compare')"
+    fi
+    if out=$(python3 bench/compare.py "$base" "$WORK/regressed.json" "$WORK/regressed.json" 2>&1); then
+        bad "compare.py passed two runs of a 2x regression" "$(printf '%s\n' "$out" | tail -5)"
+    elif printf '%s\n' "$out" | grep -q ', 2 regressed' && ! printf '%s\n' "$out" | grep -q 'NEW is one run'; then
+        note "compare.py fails a 2x regression seen in every NEW run"
+    else
+        bad "compare.py on two regressed runs" "$(printf '%s\n' "$out" | grep -e REGRESSED -e '^compare')"
+    fi
+    # bench fixtures never sit in a work tree (m3 would show the branch and the finder would list the repository)
+    if out=$(cd bench && python3 -c 'import fixture_dir as f, sys; sys.exit(0 if f.in_work_tree(".") and not f.in_work_tree("/") else 1)' 2>&1); then
+        note "bench/fixture_dir.py tells a work tree from a plain directory"
+    else
+        bad "bench/fixture_dir.py in_work_tree" "$out"
+    fi
     if out=$(python3 bench/compare.py ratios "$base" 2>&1); then
         note "compare.py ratios: the m3/nvim guards pass $base"
     else

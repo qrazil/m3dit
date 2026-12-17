@@ -67,8 +67,8 @@ usage: ./dev <verb> [args] [--yes]
   uxperf [ARGS]  bench/uxperf.py --m3d tmp/m3 (latency and frame quality; heavy 1G)
   budgets [ARGS] bench/uxperf.py --check-budgets on tmp/m3: measure and check bench/budgets.toml
              (heavy 1G, quiet machine); --set ID=MAX changes a limit, --json OUT keeps the numbers
-  compare BASE NEW | ratios BENCH   bench/compare.py: regressions over 10% above the worst baseline run,
-             or the m3/nvim ratio guards
+  compare BASE NEW... | ratios BENCH   bench/compare.py: the best NEW run over 10% above the worst
+             baseline run (NEW: a ./dev baseline file or several runs), or the m3/nvim ratio guards
   baseline OUT [ARGS]   bench/baseline.py run: uxperf at 80x24 and 200x60 plus bench, merged
              into OUT (bench/baseline/<version>.json) with the host (heavy 1G, quiet machine)
   profile ARGS   bench/profile.sh: profiling builds, per-scenario sample buckets and

@@ -16,6 +16,14 @@ Perf tooling only; no editor change.
   summaries under `repeats`; `bench/baseline.py add` appends more runs of the same binary (bench/ab.sh summaries) to them. A number fails when the best NEW run is more than 10 % above the worst BASE run and more than a small floor (0.5 ms, 5 ms for
   bench steps, 2 MB, 16 bytes) above it; the new `limit` column shows the line for each number. p99 latencies are shown but never fail. `tests/test_core.sh`
   checks that a 2x regression fails.
+- **`bench/compare.py BASE NEW [NEW...]` takes the best of every NEW run.** One run of an unchanged binary landed over a limit now and then
+  (bench search n x20 measured 27 ms in one run and 65 ms in the next, the 200x60 picker 31.7 to 35.7 ms), so a check on one run was a coin toss. NEW is
+  now a `./dev baseline` file (three runs) or several files of the same binary, and the best run of each number counts. A NEW of one run is still
+  checked, with a warning, and a regression found on it says to measure again. `tests/test_core.sh` checks that a slow run next to a normal one
+  passes and that a 2x regression in every NEW run fails.
+- **Bench fixtures never sit in a git work tree** (new `bench/fixture_dir.py`, used by `bench/uxperf.py` and `bench/bench.py`). With `TMPDIR` inside
+  a repository (`<repo>/tmp/...`, as `./dev` and agents set it) m3 found that repository and `<Space>ff` listed all of it: at 200x60 the
+  picker's first frame was 16243 bytes after 41 ms instead of 15853 bytes after 31-36 ms, which `compare.py` rightly reported as a regression. The tools now use `~/.cache/m3dit-bench` when the temporary directory is inside a work tree.
 - **`bench/uxperf.py` opens its fixtures by relative name** (the editor already runs in the fixture directory). With an absolute path, a long temporary
   directory (`~/.cache/m3dit-bench/run.X`) pushed the status line's position segment off an 80-column screen, so the frame bytes, the budgets and both
   baselines under-reported what a one-cell change writes (145 instead of 187 bytes for a typed character).

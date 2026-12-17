@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare perf numbers with a baseline, and check the m3/nvim ratio guards.
 
-    python3 bench/compare.py BASE NEW [--tolerance 0.10]
+    python3 bench/compare.py BASE NEW [NEW...] [--tolerance 0.10]
     python3 bench/compare.py ratios BENCH [--budgets bench/budgets.toml]
 
 BASE and NEW are bench/baseline/*.json files (./dev baseline), the summary that
@@ -18,15 +18,21 @@ slot) one binary measured against itself moves a lot from run to run: over 12 A/
 start-up by 2x and peak memory by 22%, while frame bytes stayed within 3%. No single fixed floor
 separates that from a real regression, so a baseline carries its own spread: `bench/baseline.py
 run` measures m3 --repeats more times (default 2) and keeps them under "repeats". A number
-regresses when the best NEW run (NEW's own repeats, if any) is more than --tolerance (default 10
-percent, docs/NORTH-STAR.md section 7) above the worst BASE run and also more than a small floor
+regresses when the best NEW run (over every NEW file and its repeats) is more than --tolerance
+(default 10 percent, docs/NORTH-STAR.md section 7) above the worst BASE run and also more than a small floor
 above it (0.5 ms, 5 ms for bench times, 2 MB, 16 bytes). The `limit` column prints that line for
 every number, so the sensitivity is visible per number. In bench/baseline/0.32.2.json a 2x change
 of the middle run crosses the limit for 108 of the 109 checked numbers (replace-all, 0.2 ms, is
 under the 5 ms floor); a number whose runs disagree (a bimodal p50) gets a wider limit. p99
 latencies are shown but never fail: a single outlier decides them. A smaller effect needs bench/ab.sh (interleaved runs) to be seen at all; the
 absolute limits are bench/budgets.toml's job. A BASE without repeats is compared on its one run,
-with a warning. Exit status 1 when anything regressed or when the two files share no number.
+with a warning. Exit status 1 when anything regressed or when the files share no number.
+
+NEW needs more than one run too. A single run of an unchanged binary lands over a limit now and
+then (bench search n x20 measured 27 ms in one run and 65 ms in the next): give NEW as a file with
+repeats (`./dev baseline tmp/new.json`, 3 runs) or as several files of the same binary, and the
+best of them is compared. A NEW with one run is still checked, with a warning, and a number over
+its limit then says to measure again before believing it.
 
 `ratios` divides m3 by nvim for each bench.py step named in the [[ratio]] entries of
 bench/budgets.toml and fails a ratio over its max (.github/workflows/perf.yml: absolute
@@ -86,12 +92,29 @@ def runs(summary):
     return out
 
 
+def merge(summaries):
+    """Several NEW files of one binary -> one summary whose repeats are all their runs."""
+    first = dict(summaries[0])
+    first["repeats"] = list(first.get("repeats") or [])
+    for other in summaries[1:]:
+        first["repeats"] += [other] + list(other.get("repeats") or [])
+    return first
+
+
+def count_runs(summary):
+    return 1 + len(summary.get("repeats") or [])
+
+
 def compare(base, new, tolerance):
     old = runs(base)
     if not base.get("repeats"):
         print("compare: warning: BASE has no repeats, so its run-to-run spread is unknown (bench/baseline.py run --repeats)")
+    single = count_runs(new) == 1
+    if single:
+        print("compare: warning: NEW is one run; a timing over its limit may be host noise (give NEW with repeats or several NEW files)")
     compared, regressions = 0, []
-    print("| number | base (worst run) | new (best run) | change | limit | status |")
+    print("| number | base (worst of %d runs) | new (best of %d runs) | change | limit | status |"
+          % (count_runs(base), count_runs(new)))
     print("|---|---|---|---|---|---|")
     for label, (values, unit) in runs(new).items():
         if label not in old:
@@ -114,8 +137,10 @@ def compare(base, new, tolerance):
     print("compare: %d numbers, %d regressed (tolerance %d%% over the worst base run)"
           % (compared, len(regressions), round(100 * tolerance)))
     if not compared:
-        print("compare: the two files share no number")
+        print("compare: the files share no number")
         return 1
+    if regressions and single:
+        print("compare: NEW is one run: measure again (./dev baseline NEW2.json) and pass both before believing it")
     return 1 if regressions else 0
 
 
@@ -133,14 +158,16 @@ def main():
         return 1 if budget_file.check_ratios(ratios, summary["bench"]) else 0
     ap = argparse.ArgumentParser()
     ap.add_argument("base")
-    ap.add_argument("new")
+    ap.add_argument("new", nargs="+", help="one or more files of the same binary; the best run counts")
     ap.add_argument("--tolerance", type=float, default=0.10)
     args = ap.parse_args()
     with open(args.base) as f:
         base = normalize(json.load(f))
-    with open(args.new) as f:
-        new = normalize(json.load(f))
-    return compare(base, new, args.tolerance)
+    new = []
+    for path in args.new:
+        with open(path) as f:
+            new.append(normalize(json.load(f)))
+    return compare(base, merge(new), args.tolerance)
 
 
 if __name__ == "__main__":
