@@ -193,11 +193,13 @@ switch back when grove meets the gates (see "What grove needs" below). No m31 ch
   same revisions on this machine: c 0.59, lua 0.06, json 0.02, python 0.46, javascript 0.36, typescript 1.37, tsx 1.40 MB),
   well inside gate C.
 - **Run-time set**: every other grammar, first the rest of the owner's list (cpp, java, rust, html, vim, vimdoc, query,
-  groovy), as shared objects in `~/.local/share/m3/grammars/<lang>.so` that `m3-ts` opens with `dlopen`
-  (`tree_sitter_<lang>`), plus their query files in `~/.local/share/m3/grammars/queries/<lang>/`. `:TSInstall <lang>`
-  builds one with the system C compiler from the pinned revision (as nvim-treesitter does) and records it; nothing is
-  downloaded without the user asking. The fully static musl build has no `dlopen`: it carries the core set only, and
-  says so in `:checkhealth`-style output instead of failing.
+  groovy). The owner's permanent rule (no `.so`, no `dlopen`, ever; the plugin model of 2026-12-16) applies here too, so
+  a run-time grammar is added the way a plugin is: `:TSInstall <lang>` records the language in
+  `~/.local/share/m3/grammars/grammars.toml`, fetches the grammar's sources at the pinned commit of
+  docs/GRAMMAR-LICENCES.md into `~/.local/share/m3/grammars/src/`, rebuilds `m3-ts` with the system C compiler (static
+  set plus the listed ones), smoke-tests it and swaps it in atomically, keeping the previous helper for rollback. Query
+  files go to `~/.local/share/m3/grammars/queries/<lang>/`. Nothing is downloaded without the user asking, and the same
+  path works on every platform, musl included.
 - **Fallback.** The lexical `syntax` library, as today: until the helper's first answer, when `m3-ts` is missing or
   crashed (it is restarted, with a notice, at most a few times), for a language without a grammar, and above
   `treesitter_maxfile` / `treesitter_maxline`. Tree-sitter highlights replace the lexical ones wherever a tree exists.
@@ -222,9 +224,9 @@ this is in the 1.0 plan; the spike branch keeps the integration and the measurem
 
 ### Grammar loading
 
-Static set inside `m3-ts`; run-time set from `~/.local/share/m3/grammars` as above; query files vendored for every
-language m3 knows, so a `.so` from nvim-treesitter's own builds of the same revision also works. A grammar whose
-`.so` fails to load, or whose ABI version tree-sitter refuses, is reported once and the buffer stays lexical.
+Static set inside the released `m3-ts`; run-time set by rebuilding `m3-ts` from pinned sources as above (no shared
+objects). A grammar whose build fails, or whose ABI version tree-sitter refuses, is reported once, the previous helper
+stays, and the buffer stays lexical.
 
 ### Licences
 

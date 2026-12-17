@@ -47,8 +47,8 @@ it is a requirement now (section 4).
 **Tree-sitter decision slot.** Spike done 2026-12-17 (docs/TREE-SITTER.md section 8): gate A passed (key to first byte p99 2.42 ms on a 10k-line C file, reparse 0.22 ms,
 both off the key path), gate B failed (grove parses that file in 146 to 166 ms against 50 ms; the first tree-sitter frame comes about 150 ms after the lexical one), gate C
 passed for the core six only. By the rule above the route for 0.34.0 is **design B**: the `m3-ts` helper process (tree-sitter runtime and grammars in C, over pipes). Core static
-set: c, lua, json, python, javascript, typescript, tsx; run-time set: every other grammar as a `.so` in `~/.local/share/m3/grammars` (`:TSInstall`), static musl builds carry the
-core set only; fallback: the lexical `syntax` library. grove stays behind the same `MED_ts` seam for a later switch. Licences: docs/GRAMMAR-LICENCES.md (133 files, all MIT or Apache-2.0).
+set: c, lua, json, python, javascript, typescript, tsx; run-time set: every other grammar, added by `:TSInstall`, which rebuilds the helper from pinned sources (no `.so`, no `dlopen`, as
+for plugins); fallback: the lexical `syntax` library. grove stays behind the same `MED_ts` seam for a later switch. Licences: docs/GRAMMAR-LICENCES.md (133 files, all MIT or Apache-2.0).
 
 ## 5. Distance to the goal
 
