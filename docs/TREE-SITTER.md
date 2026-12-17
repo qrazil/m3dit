@@ -1,6 +1,6 @@
 # Tree-sitter in m3: the feasibility spike
 
-Status: **route decided (grove, section 7), spike pending, nothing built, no grammar vendored.** Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
+Status: **spike done 2026-12-17 (section 8): grove missed gate B, so the route for 0.34.0 is design B, the helper process; no grammar vendored yet, the licence table is in docs/GRAMMAR-LICENCES.md.** Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
 the options; section 7 (2026-12-15) holds the owner's answer and the gates the spike must pass. Written 2026-11-09 at m3 0.32. The owner's decision: tree-sitter is a must before 1.0 (Helix, Zed and nvim all depend on it); structural
 text objects, indent, folds and injections have to work with no language server. This replaces the earlier "declined" in ROADMAP, DAILY-DRIVER and NORTH-STAR. The questions at the end are for the
 owner; grammar vendoring starts only after they are answered.
@@ -94,7 +94,7 @@ helper (design B) or the C archive (design A) from it. A vendored directory insi
 | version | content |
 |---|---|
 | 0.33 | LSP navigation and the installer (the earlier work is kept on the local branch `archive/lsp33` as a reference; it is re-implemented after the `ui/MED_app.m31` split) |
-| 0.34 | tree-sitter core on grove (section 7; the helper of design B only as the fallback), parse and incremental re-parse, highlights with injections, the large-file fallback, the build option; the first grammar set; docs/UX-PERF.md budgets |
+| 0.34 | tree-sitter core in the `m3-ts` helper (design B, section 8; grove stays behind the same seam for later), parse and incremental re-parse, highlights with injections, the large-file fallback, the build option; the first grammar set; docs/UX-PERF.md budgets |
 | 0.35 | tree-sitter text objects, indent, folds and incremental selection, with the text-object registry (sources: tree-sitter, LSP ranges, lexical, user-defined) |
 | then | project search and replace, virtual text, miller columns, `:diffthis` |
 
@@ -128,9 +128,107 @@ in the editor's build, which removes the `prim "c"` obstacle of section 1. The c
 for every file, and every licence is MIT, Apache-2.0 or MPL-2.0. The default core set to check first: c, lua, json, python, javascript, typescript, plus the owner's languages from
 `~/.config/nvim`.
 
-**Spike result:** *pending* (it runs after 0.32.2). When it ends, this paragraph names the measured gates, the core static set, the run-time set and the fallback, and
-docs/NORTH-STAR.md section 4 is updated in the same commit.
+**Spike result (2026-12-17):** gate A passed, gate B failed (full parse of 10k-line C 146 to 166 ms against 50; the first tree-sitter frame
+about 150 ms after the lexical one against 60 ms), gate C passed for the core six only. The route for 0.34.0 is therefore design B. Numbers, the
+core static set, the run-time set and the fallback: section 8.
 
 The remaining questions of section 6 (the language list, query policy, size budget, whether tree-sitter replaces the `syntax` highlighter where a grammar exists, platforms) are
 answered by the spike's report, with the defaults: the list of section 4 trimmed to what grove builds, queries under the licence rule above, gate C as the size budget, tree-sitter
 highlights replace the lexical ones where a grammar exists (the `syntax` library stays for large files and languages without one), and the current three platforms plus musl.
+
+## 8. Spike result and decision (2026-12-17, milestone M5)
+
+The spike is the local branch `ns2/ts-spike` (commit `fd0d85a`, never pushed): grove `2a21650` (v0.8.0 plus its MIT
+licence) as a dependency, `engine/MED_ts.m31` (the seam, from `archive/ks30`), `engine/MED_ts_grove.m31` (grove behind
+it), `ui/MED_tsview.m31` (parse every buffer of an embedded language when `M3_TREESITTER=1`, paint capture classes over
+the lexical ones), and the tools `bench/ts_spike.sh`, `bench/ts_tables.m31`, `bench/c_fixture.py`, `uxperf --only ts`
+and `bench.py --treesitter`. Grammars at the pinned revisions of docs/GRAMMAR-LICENCES.md, queries from nvim-treesitter
+`cf12346a`. m31 v0.15.0, `cc -O2`, one core, every run under `heavy`; the host was shared with other agents' jobs, so
+the numbers are ranges of several runs, not budgets of record. Raw logs: `tmp/build-M5/` of the m3d1tor checkout
+(flushable).
+
+### Gates
+
+| gate | limit | measured | verdict |
+|---|---|---|---|
+| A: key to first byte, typing on a 10k-line C file, tree-sitter on (30 runs, 200x60) | p99 < 8 ms | p50 1.43 ms, p99 2.42 ms (same run, tree-sitter off: 1.26 / 2.01) | **pass** |
+| A: incremental reparse after a key | < 2 ms or off the key path | edit to new tree p50 0.22 ms, p99 0.34 ms; done in a tick at least 2 ms after the key | **pass** |
+| B: full parse of a 10k-line C file (254 KB, `bench/c_fixture.py`) | < 50 ms | grove 146 to 166 ms (3 runs, 2 ms slices back to back); for scale, tree-sitter's C runtime in nvim 0.11.5 on the same file and host: 70 ms | **fail** (also missed by tree-sitter itself) |
+| B: first highlighted frame, 1k-line C file, embedded tables (5 runs) | < 60 ms | the lexical frame comes as before; the tree-sitter frame follows it by 143 to 224 ms (p50 153): table load about 100 ms, parse 15 ms, the rest slices and the frame | **fail** |
+| C: binary growth for the embedded set | <= 15 MB | measured with 7 grammars (c, lua, json, java, groovy, query, vimdoc): 4 994 344 -> 13 665 632 bytes, +8.67 MB (stripped +8.60 MB); the growth equals the embedded table and grammar text. Default core six (c, lua, json, python, javascript, typescript): 13.3 MB of text, about +13.5 MB; all 15 proposed grammars: 26.8 MB | pass for the core six (estimated), fail for the whole list |
+
+Where the time goes (headless, `bench/ts_spike.sh headless`, pinned C grammar):
+
+| step | time |
+|---|---|
+| LR table build at run time (no cache): c / python / javascript / typescript / tsx / cpp / rust / java | 4.3 / 2.1 / 4.6 / 34.3 / 29.8 / 11.8 / 10.5 / 3.9 s (why tables are embedded or cached) |
+| read grammar.json and lower it (c) | 8 to 10 ms |
+| decode grove's table cache text (c, 3.8 MB) | 84 to 94 ms; a byte-scanning decoder of the same text (`ts_tables fast`, identical tables): 28 to 33 ms |
+| full parse, 10k / 1k lines | 146 to 166 ms / 15 ms |
+| reparse after a one-character edit, 10k / 1k lines | 0.21 to 0.24 ms / 0.12 ms |
+| `edit` call (joins the lines), 10k lines | 0.23 ms; in the editor with the row diff, 0.46 ms p50 |
+| highlight query over 60 rows | 1.0 to 1.4 ms; in the editor, 80 rows after a new tree, 1.83 ms p50 |
+| editor start-up with tree-sitter on (bench.py first byte, 7 embedded grammars hashed) | 24.7 ms against 20.1 ms off |
+
+The first in-editor version sent the edit and fetched spans while drawing the key's frame: key to first byte p50 12.7 ms,
+p99 15.3 ms (tree-sitter off 4.1 / 5.4 in that run), a gate A failure. Moving both into the next tick (the frame for a key
+keeps the spans of the last tree; the frame a few milliseconds later has the new ones, `settled` p50 6.4 ms, p99 9.9 ms)
+passes gate A. The same rule holds for any backend: the key path never waits on a parse.
+
+### Decision
+
+**Q1 answer (route for 0.34.0 and 0.35.0): design B, the helper process.** grove misses both parts of gate B, so by the
+rule of section 7 m3 takes the agreed fallback. grove is not dropped: it stays behind the same `MED_ts` seam, and m3 can
+switch back when grove meets the gates (see "What grove needs" below). No m31 change either way.
+
+- **Route.** `m3-ts`, a C program built with the tree-sitter runtime (v0.26.9, MIT) and the grammars' generated
+  `src/parser.c` and `src/scanner.c`, started lazily by m3 on the first file of a language it has, spoken to over pipes
+  with length-prefixed binary messages (open, edit, highlights for a row range, objects, folds, indent, injections,
+  selection chain), exactly as m3 already talks to language servers. It runs the query files itself
+  (`ts_query_cursor_set_byte_range` on the viewport) and returns spans with capture names, so m3 carries no query
+  engine. On the m3 side `ui/MED_ts_helper.m31` implements `MED_ts.Backend`; parsing never runs in the editor's
+  process, and the key path rule above (edits and span fetches in ticks) carries over unchanged.
+- **Core static set** (linked into `m3-ts`, shipped in every release archive): c, lua, json, python, javascript,
+  typescript and tsx (one upstream repository). Their compiled parsers are about 4.3 MB (nvim-treesitter's builds of the
+  same revisions on this machine: c 0.59, lua 0.06, json 0.02, python 0.46, javascript 0.36, typescript 1.37, tsx 1.40 MB),
+  well inside gate C.
+- **Run-time set**: every other grammar, first the rest of the owner's list (cpp, java, rust, html, vim, vimdoc, query,
+  groovy), as shared objects in `~/.local/share/m3/grammars/<lang>.so` that `m3-ts` opens with `dlopen`
+  (`tree_sitter_<lang>`), plus their query files in `~/.local/share/m3/grammars/queries/<lang>/`. `:TSInstall <lang>`
+  builds one with the system C compiler from the pinned revision (as nvim-treesitter does) and records it; nothing is
+  downloaded without the user asking. The fully static musl build has no `dlopen`: it carries the core set only, and
+  says so in `:checkhealth`-style output instead of failing.
+- **Fallback.** The lexical `syntax` library, as today: until the helper's first answer, when `m3-ts` is missing or
+  crashed (it is restarted, with a notice, at most a few times), for a language without a grammar, and above
+  `treesitter_maxfile` / `treesitter_maxline`. Tree-sitter highlights replace the lexical ones wherever a tree exists.
+- **Gate B under design B.** The cold frame should pass (no table load; tree-sitter parses 1k lines in 7 ms; the helper
+  starts in a few milliseconds). The full-parse limit of 50 ms is missed by tree-sitter itself on this host (70 ms for
+  the 10k-line fixture); in design B that parse runs in the helper, off the editor's thread, so it never delays a key or
+  a frame. 0.34.0 records the measured number against the limit; whether the limit stays at 50 ms, moves to the
+  helper's measured cost, or becomes "off the key path" is the owner's call when 0.34.0 is approved.
+- **Size.** Gate C as the budget: the core set adds about 4.5 MB (parsers plus runtime) as a second binary in the
+  release.
+- **Platforms.** Linux x86-64 and aarch64, macOS, musl; CI already has a C compiler on all four.
+
+### What grove needs to be the route again
+
+Measured above, so the gap is known: (1) a table format that loads without parsing text: the text decode is 84 to 94 ms
+for C, a byte scanner already cuts it to 28 to 33 ms, and a binary or compiled-in table should be a few milliseconds; it
+also needs a way for the caller to hand grove a table (`GRV_med` only reads its own cache directory today); (2) parsing
+about three times faster (146 to 166 ms against tree-sitter's 70 ms on the same 10k-line file); (3) the external
+scanners of python, javascript and typescript (they exist only as uncommitted work in the grove checkout); (4) a
+smaller table encoding for gate C (the text format is about three times the size of the integers it holds). None of
+this is in the 1.0 plan; the spike branch keeps the integration and the measurement tools for when it happens.
+
+### Grammar loading
+
+Static set inside `m3-ts`; run-time set from `~/.local/share/m3/grammars` as above; query files vendored for every
+language m3 knows, so a `.so` from nvim-treesitter's own builds of the same revision also works. A grammar whose
+`.so` fails to load, or whose ABI version tree-sitter refuses, is reported once and the buffer stays lexical.
+
+### Licences
+
+docs/GRAMMAR-LICENCES.md lists all 133 files of the proposed set (15 grammars and their queries) with source, commit and
+licence: 13 MIT, 120 Apache-2.0, none unknown; the tree-sitter runtime (MIT) and grove (MIT) are checked there too.
+`scripts/grammar_licences.py` regenerates and checks the table. Vendoring starts only with the owner's approval of that
+table (it goes to the owner with the 0.32.3 release approval).

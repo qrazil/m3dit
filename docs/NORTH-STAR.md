@@ -44,8 +44,11 @@ it is a requirement now (section 4).
 | Q3 | m31 "on par with C" | **not in this plan.** A separate m31 C-parity plan owns every compiler and runtime change. This plan measures m3's hot paths and records the m31-side findings for it; m3-side fixes are ours (0.33.0) |
 | Q4 | what 1.0 requires | every built-in feature of the queue (section 6) done and tested, plus a great plugin system: a complete, documented extension API, every bundled plugin on the toolkit, a plugin author guide with examples, and plugin install, enable and disable that work. The perf budgets stay enforced. Items blocked by m31 are waived out loud (section 8). The day without nvim is **not** a gate: it is the dogfood protocol's goal (section 9) |
 
-**Tree-sitter decision slot.** Route: grove, decided above. Spike result (gates A, B, C of docs/TREE-SITTER.md section 7): *pending* (the spike runs after 0.32.2). The core
-static set, the run-time set and the fallback are written into docs/TREE-SITTER.md "Decision" when the spike ends, and this paragraph is updated in the same commit.
+**Tree-sitter decision slot.** Spike done 2026-12-17 (docs/TREE-SITTER.md section 8): gate A passed (key to first byte p99 2.42 ms on a 10k-line C file, reparse 0.22 ms,
+both off the key path), gate B failed (grove parses that file in 146 to 166 ms against 50 ms; the first tree-sitter frame comes about 150 ms after the lexical one), gate C
+passed for the core six only. By the rule above the route for 0.34.0 is **design B**: the `m3-ts` helper process (tree-sitter runtime and grammars in C, over pipes). Core static
+set: c, lua, json, python, javascript, typescript, tsx; run-time set: every other grammar as a `.so` in `~/.local/share/m3/grammars` (`:TSInstall`), static musl builds carry the
+core set only; fallback: the lexical `syntax` library. grove stays behind the same `MED_ts` seam for a later switch. Licences: docs/GRAMMAR-LICENCES.md (133 files, all MIT or Apache-2.0).
 
 ## 5. Distance to the goal
 
@@ -70,7 +73,7 @@ static set, the run-time set and the fallback are written into docs/TREE-SITTER.
 | Project search and replace | partly done (`:ldo`, `:lfdo`, `:bufdo` on the list); `:grep`/`:vimgrep` into the list with a reviewable project-wide replace: 0.36.0 |
 | The keymap audit (merged duplicate keys, toggles) | done (0.30.0, docs/KEYMAP-AUDIT.md) |
 | The owner's own nvim keymap and plugin list | derived from `~/.config/nvim` into docs/NVIM-GAP.md with one owner review; the accepted rows ship in 0.40.x |
-| Tree-sitter: highlights, structural text objects, indent, folds, injections, incremental selection, with no server | **required before 1.0**: route decided (grove, section 4), spike next, then 0.34.0 and 0.35.0 |
+| Tree-sitter: highlights, structural text objects, indent, folds, injections, incremental selection, with no server | **required before 1.0**: spike done, route design B (helper process, section 4), then 0.34.0 and 0.35.0 |
 | Enforced perf budgets | done (0.32.2, tools fixed on master after it): `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py` (spread-aware baselines), `perf.yml` (also on a push that changes `bench/`); four budgets waived until M8 with their baselines (one-cell bytes, held-`j` bytes, idle wake-ups, start-up under memory pressure) |
 | Debugger, spell, remote files, dashboard | not planned (section 3) |
 
@@ -88,7 +91,7 @@ commit as the CHANGELOG heading. Gaps the owner hits while dogfooding (docs/DOGF
 | 0.32.3 | the 0.32 terminal: float and split terminals, per-project sessions, the VT rewrite, smooth under a flood (`yes \| head -c 50M`), re-applied from `archive/term32-wip` | shipped v0.32.3 |
 | (no release) | `ui/MED_app.m31` split into files of at most 2500 lines, and a buffer handle in the extension API (plugins read and edit non-active buffers); m3-side perf fixes from docs/PERF-ATTRIBUTION.md | queued |
 | 0.33.0 | LSP navigation (`gri grt gO`, document and workspace symbols, type definition, implementation, call hierarchy, all into the generic list) and `:LspInstall` (user-local servers), re-implemented on the split app (reference: `archive/lsp33`) | queued |
-| 0.34.0 | tree-sitter core on grove: core grammars embedded, others loaded at run time, incremental re-parse, highlights with injections and the lexical `syntax` fallback, `treesitter_maxfile` and `treesitter_maxline` | queued |
+| 0.34.0 | tree-sitter core in the `m3-ts` helper (design B): core grammars linked in, others loaded at run time, incremental re-parse, highlights with injections and the lexical `syntax` fallback, `treesitter_maxfile` and `treesitter_maxline` | queued |
 | 0.35.0 | tree-sitter text objects, indent, folds and incremental selection, through one text-object registry (sources in order: tree-sitter, LSP ranges, lexical, user-defined) | queued |
 | 0.36.0 | project search and replace: `:grep`/`:vimgrep` into the generic list, a reviewable project-wide replace applied through the buffer handle with undo per buffer | queued |
 | 0.37.0 | virtual text API: inline and end-of-line text for diagnostics, inlay hints, git blame and plugins | queued |
