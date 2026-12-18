@@ -170,6 +170,12 @@ Where the time goes (headless, `bench/ts_spike.sh headless`, pinned C grammar):
 | highlight query over 60 rows | 1.0 to 1.4 ms; in the editor, 80 rows after a new tree, 1.83 ms p50 |
 | editor start-up with tree-sitter on (bench.py first byte, 7 embedded grammars hashed) | 24.7 ms against 20.1 ms off |
 
+Verification re-run (same day, `bash bench/ts_spike.sh headless OUT c c10k.c 3` under `heavy`, host shared): table
+text decode 86 to 101 ms (byte scanner 28 to 31 ms), full parse of the 10k-line file 162 to 182 ms in 2 ms slices,
+reparse after one edit 0.22 to 0.37 ms, highlights of 60 rows 1.2 to 1.5 ms. Same verdicts: gate B fails, the
+reparse stays far under gate A's 2 ms. The licence table was regenerated from a fresh cache with
+`scripts/grammar_licences.py --check docs/GRAMMAR-LICENCES.md`: exit 0, 133 files, identical rows.
+
 The first in-editor version sent the edit and fetched spans while drawing the key's frame: key to first byte p50 12.7 ms,
 p99 15.3 ms (tree-sitter off 4.1 / 5.4 in that run), a gate A failure. Moving both into the next tick (the frame for a key
 keeps the spans of the last tree; the frame a few milliseconds later has the new ones, `settled` p50 6.4 ms, p99 9.9 ms)
