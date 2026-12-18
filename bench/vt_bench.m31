@@ -1,0 +1,42 @@
+/* How fast the terminal screen model eats a flood (docs/UX-PERF.md, "Terminal"): throughput of `MEDX_terminal_vt.Screen.feed_bytes` on three
+ * kinds of output, in MB per second, and the time one 16 KB slice takes (a tick reads 16 KB at a time, as the plugin's READ_BYTES, and stops after 8 ms).
+ *
+ *   bash bench/vt_bench.sh    (builds and runs it; the numbers are printed, never compared) */
+
+import plugins.terminal.MEDX_terminal_vt;
+import timer;
+
+bytes repeat(str unit, int times) {
+    List<str> parts = [];
+    for (int index in 0 .. times) {
+        parts.push(unit);
+    }
+    return parts.join("").to_bytes();
+}
+
+void measure(str label, bytes slice, int slices) {
+    MEDX_terminal_vt.Screen screen = MEDX_terminal_vt.start_screen();
+    int started = timer.monotonic_ns();
+    int worst = 0;
+    for (int round in 0 .. slices) {
+        int one = timer.monotonic_ns();
+        screen.feed_bytes(slice);
+        int took = timer.monotonic_ns() - one;
+        if (took > worst) {
+            worst = took;
+        }
+    }
+    int total = timer.monotonic_ns() - started;
+    int megabytes = slice.size() * slices / 1000000;
+    int per_second = 0;
+    if (total > 0) {
+        per_second = (slice.size() * slices) * 1000 / (total / 1000000) / 1000000;
+    }
+    print(label + ": " + megabytes.to_str() + " MB in " + (total / 1000000).to_str() + " ms = " + per_second.to_str() + " MB/s; slowest 16 KB slice " + (worst / 1000).to_str() + " us; lines kept " + screen.count().to_str() + ", dropped " + screen.dropped.to_str());
+}
+
+measure("yes (2-byte lines)", repeat("y\r\n", 5461), 640);
+measure("text (80-byte lines)", repeat("the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps\r\n", 200), 640);
+measure("one long line (no newline)", repeat("0123456789", 1638), 640);
+measure("progress bar (carriage returns)", repeat("downloading 42%\rdownloading 43%\r", 500), 640);
+measure("colour codes (SGR)", repeat("\x1b[1;31merror\x1b[0m: something failed\r\n", 400), 640);

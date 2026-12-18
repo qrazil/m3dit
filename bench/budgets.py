@@ -40,6 +40,9 @@ def load(path=DEFAULT):
         elif b["source"] == "bench":
             if not b.get("items") or not b.get("only"):
                 sys.exit("budgets: %s: bench budget %s needs items and only" % (path, b["id"]))
+        elif b["source"] == "termbench":
+            if "metric" not in b:
+                sys.exit("budgets: %s: termbench budget %s needs metric" % (path, b["id"]))
         else:
             sys.exit("budgets: %s: budget %s: unknown source %r" % (path, b["id"], b["source"]))
         if "waived_until" in b and "baseline" not in b:
@@ -59,22 +62,24 @@ def override(budgets, settings):
 
 
 def plan(budgets):
-    """What to measure: {size: set(uxperf sections)} and the bench.py --only names."""
-    sizes, only = {}, set()
+    """What to measure: {size: set(uxperf sections)}, the bench.py --only names, and whether termbench runs."""
+    sizes, only, terminal = {}, set(), False
     for b in budgets:
         if b["source"] == "uxperf":
             sizes.setdefault(b["size"], set()).add(b["section"])
+        elif b["source"] == "termbench":
+            terminal = True
         else:
             only.update(b["only"].split(","))
-    return sizes, only
+    return sizes, only, terminal
 
 
 def measure(binary, budgets, runs=30, bench_runs=5, lines=100000):
     """Run uxperf.py per size and bench.py (m3 only) for what the budgets need; return a summary."""
     sys.path.insert(0, HERE)
     import baseline
-    sizes, only = plan(budgets)
-    summary = {"uxperf": {}, "bench": None}
+    sizes, only, terminal = plan(budgets)
+    summary = {"uxperf": {}, "bench": None, "termbench": None}
     work = tempfile.mkdtemp(prefix="m3-budgets-")
     try:
         for size, sections in sorted(sizes.items()):
@@ -94,6 +99,12 @@ def measure(binary, budgets, runs=30, bench_runs=5, lines=100000):
                            check=True)
             with open(out) as f:
                 summary["bench"] = baseline.summarize_bench(json.load(f))
+        if terminal:
+            out = os.path.join(work, "termbench.json")
+            subprocess.run([sys.executable, os.path.join(HERE, "termbench.py"), "--m3d", binary, "--json", out],
+                           check=True)
+            with open(out) as f:
+                summary["termbench"] = json.load(f)
     finally:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
@@ -102,6 +113,8 @@ def measure(binary, budgets, runs=30, bench_runs=5, lines=100000):
 
 def values(budget, summary):
     """[(label, value or None)] for each item the budget covers."""
+    if budget["source"] == "termbench":
+        return [("terminal", (summary.get("termbench") or {}).get(budget["metric"]))]
     if budget["source"] == "bench":
         results = (summary.get("bench") or {}).get("results", {})
         return [(item, (results.get(item) or {}).get("m3")) for item in budget["items"]]
@@ -118,6 +131,12 @@ def check(budgets, summary, out=sys.stdout):
     print("|---|---|---|---|---|", file=out)
     for b in budgets:
         waived = b.get("waived_until")
+        if b["source"] == "termbench" and "termbench" not in summary:
+            # a stored summary (bench/baseline/*.json) has no terminal run: bench/termbench.py --check measures these;
+            # measure() always sets the key, so a measured run without them still fails as NOT MEASURED
+            print("| %s | terminal | - | %g %s | not in this summary (bench/termbench.py --check) |"
+                  % (b["id"], b["max"], b["unit"]), file=out)
+            continue
         for label, value in values(b, summary):
             if value is None or value != value:
                 status, failed = "NOT MEASURED", True

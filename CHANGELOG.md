@@ -6,9 +6,36 @@ in the next tag after it. These tags have no section: v0.0.1 to v0.0.3 and v0.1.
 `args` grammar, built against m31 v0.6.0). From 0.32.2 on, every section is tagged only once its
 CI is green, and a version whose CI is red is not tagged: the fix ships as the next patch version.
 
-## Unreleased
+## 0.32.3
 
-Perf tooling only; no editor change.
+The terminal that 0.32 promised and did not ship: a floating terminal that hides without ending the shell, terminals in splits, one floating shell per
+project, and a screen model that stays smooth under a flood. Re-applied by hand from `archive/term32-wip` (the parity worktree's work of 2026-11), without
+its tree-sitter seam; extension API 0.10.0. Also carries the perf tooling below (formerly "Unreleased").
+
+- **`:Term`** (`<Space>t`) toggles this project's floating terminal: it opens with the keys, `CTRL-\ CTRL-Q` (or `:Term`, `<Space>t`) hides it and the shell
+  keeps running, and the next `:Term` brings it back with its history. `CTRL-\ CTRL-N` gives the keys back to the editor and leaves the float on screen.
+  An ended shell is replaced by a new one on the next `:Term`.
+- **One floating shell per project.** The project of a buffer is the nearest directory above its file that holds `.git` (else the editor's project root);
+  each project's shell starts at its root, so a file of another repository gets its own shell, and going back brings the first one back.
+- **`:Term float|bottom|right [command]`** opens a new terminal in a float, a split below or a split beside; with a command it ends with the program
+  (`[Process exited N]`). **`:Terms`** is a menu of the terminals (name, place, running or ended, title). **`:TermSend`** sends the cursor line, or in
+  Visual mode the selected lines, to the last terminal (`<Space>t` in Visual mode, `<Space>T` in Normal mode).
+- **Smooth under flood.** A tick reads the pty in 16 KB slices for at most 8 ms and leaves the rest in the kernel (the program slows down, the editor does
+  not), and a screen is shown at most every 16 ms. The screen model (`MEDX_terminal_vt`) works on runs of bytes instead of characters, keeps each line's
+  length, keeps 5000 lines of scrollback in a ring (nothing is copied when the front falls off), caps a line at 20000 characters and joins a UTF-8
+  sequence split across two reads. It is still line oriented: full-screen programs stay out of scope.
+- **Terminal budgets** in `bench/budgets.toml` (`source = "termbench"`): while `yes | head -c 50M` runs in a split, a key typed in the text window is on the
+  screen in under 16 ms (p99) and m3 never goes more than 50 ms without writing a frame. New **`bench/termbench.py --m3d ./m3 --check`** measures them
+  (0.32.3: echo p99 12.1 ms, worst frame gap 38.9 ms; a thread types 60 keys a second so that a gap means a stall, not an unchanged screen of `y`
+  lines; docs/UX-PERF.md "Terminal"); `./dev budgets` measures them with the others, and a stored baseline without a terminal run lists them as
+  "not in this summary". `bench/vt_bench.sh` measures the screen model alone.
+- Extension API **0.10.0** (additive; 0.9 plugins are refused until rebuilt): `Ctx.pty_read_up_to` (a bounded read), `Ctx.pty_open_in` (a start
+  directory), `Ctx.pane_open_in` (a pane in a new split), `Ctx.selection_rows` (docs/EXTENSIONS.md section 0.8).
+- Tests: `plugins/terminal/tests/terminal_pty.py` (in the suite through the plugin's `tests/test.sh`) drives the float and its toggle, both splits, one
+  float per project, `:Terms`, `:TermSend`, the editor's keys during a flood and no process left after quit; `t_vt` gains the ring, split UTF-8, runs and
+  the line cap.
+
+### Perf tooling (no editor change)
 
 - **`bench/compare.py` is spread-aware.** A single run on the shared reference host is too noisy to compare with fixed floors: one binary against
   itself moved a first-byte p50 by up to 3.5x and start-up by 2x, so 0.32.2's floors (3 ms, 60 ms, 20 MB) had to be larger than most of the numbers they

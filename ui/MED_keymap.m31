@@ -123,7 +123,9 @@ List<Binding> default_rows() {
     tree(rows, "lsp", "Dd", "Diagnostics (workspace)", "picker:diagnostics");
     tree(rows, "lsp", "Db", "Diagnostics of this buffer", "picker:buffer_diagnostics");
     // t: terminal (one key opens it), u: ui toggles, q: quit
-    tree(rows, "terminal", "t", "Terminal", "ex:terminal");
+    tree(rows, "terminal", "t", "Terminal (toggle the floating terminal)", "ex:Term");
+    rows.push(visual_row("m3", "terminal", "t", "Send the selected lines to the terminal", "ex:TermSend"));
+    tree(rows, "terminal", "T", "Send this line to the terminal", "ex:TermSend");
     tree(rows, "core", "u", "+ui toggles", "");
     tree(rows, "lsp", "uh", "Toggle inlay hints", "app:lsp_hints");
     tree(rows, "finder", "uC", "Colour schemes (themes)", "picker:themes");

@@ -1,6 +1,6 @@
 # Extending m3
 
-Status: API 0.9.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.9.0 added is sections 0.1 to 0.7; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
+Status: API 0.10.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.10.0 added is sections 0.1 to 0.8; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
 
@@ -253,6 +253,17 @@ docs/TOOLKIT-ADOPTION.md ranks the shipped plugins by what a port would remove.
 
 **Asked of m31, not built here.** The standard library should carry the generic parts, and m3 does not copy them: path helpers (`join`, `dirname`, `basename`, `relative`, `extension`), a
 monotonic clock readable from the plugin layer, and a process runner with a timeout and a streaming reader that is not tied to a pty.
+
+### 0.8 API 0.10.0 (m3 0.32.3): what the 0.32 terminal needed
+
+Additive; `0.9` plugins are refused until rebuilt (`Spec` defaults to `0.10`). Four calls the floating, split and per-project terminal needed:
+
+| addition | what it is | used by |
+|---|---|---|
+| `Ctx.pty_read_up_to(id, limit)` | at most `limit` bytes of what the program printed, without waiting: a plugin feeding a screen stops when its time slice is used and the rest waits in the kernel (the program slows down, the editor does not) | terminal |
+| `Ctx.pty_open_in(argv, rows, columns, directory)` | `pty_open` with a start directory ("" is the editor's): a project's shell starts at the project's root | terminal |
+| `Ctx.pane_open_in(pane, title, how)` | `pane_open` in a new window: `how` 1 a split below, 2 a split beside (0 the current window) | terminal |
+| `Ctx.selection_rows()` | the first and last row of the Visual selection (a `<Cmd>` mapping keeps Visual mode), else the cursor row twice; 0-based | terminal (`:TermSend`) |
 
 ## 1. What an extension is
 

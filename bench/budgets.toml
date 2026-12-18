@@ -15,13 +15,14 @@
 # Fields:
 #   id            the name --set and the report use
 #   what          one line for people
-#   source        "uxperf" (bench/uxperf.py in a pty at `size`) or "bench" (bench/bench.py, m3 only)
+#   source        "uxperf" (bench/uxperf.py in a pty at `size`), "bench" (bench/bench.py, m3 only) or
+#                 "termbench" (bench/termbench.py: the terminal under `yes | head -c 50M`, 100x30)
 #   size          COLSxROWS of the uxperf run
 #   section       uxperf section: key, wrap, hold, resize, idle
 #   items         rows of that section (key actions, held keys); none for resize and idle,
 #                 whose metrics are plain numbers; for bench: bench.py measurement labels
 #   only          bench.py --only names the items need (bench only)
-#   metric        the summary field (bench/baseline.py summarize_ux), unused for bench
+#   metric        the summary field (bench/baseline.py summarize_ux; for termbench a key of its --json), unused for bench
 #   max, unit     the limit, in the unit of the measurement
 #
 # Absolute numbers are for a local machine with the heavy slot to itself (~/mine/ai-kit/toolkit/bin/heavy).
@@ -116,6 +117,26 @@ only = "edits"
 items = ["peak RSS 100000 lines + 1000 edits (MB)"]
 max = 120
 unit = "MB"
+
+# The terminal (0.32.3): a split below the text runs `yes | head -c 50M` while keys are typed in the text window
+# (bench/termbench.py --m3d ./m3 --check). A stored baseline without a terminal run reports these as "not in this
+# summary"; a measured run (termbench.py, or uxperf.py --check-budgets) fails when they are missing.
+
+[[budget]]
+id = "term-flood-echo-p99"
+what = "input to echo under a terminal flood: a key typed in the text window until it is on the screen, p99"
+source = "termbench"
+metric = "flood_key_echo_p99_ms"
+max = 16.0
+unit = "ms"
+
+[[budget]]
+id = "term-flood-frame-gap"
+what = "the longest time between two writes of m3 while a terminal floods and keys are typed 60 a second in the text window (first key to the exit message)"
+source = "termbench"
+metric = "flood_frame_gap_max_ms"
+max = 50.0
+unit = "ms"
 
 # Ratio guards: m3 time / nvim time for the same bench/bench.py step on the same machine, so a slow CI
 # runner slows both. Each step is one short timing, so a ratio moves a lot between runs: over four local

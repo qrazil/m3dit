@@ -1,29 +1,60 @@
-/* The `terminal` plugin: `:terminal [command]` (and `<Space>t`) runs a shell, or `sh -c command`, on a pty in a buffer. It was the Term
- * type and about 300 lines of the App module. The host now gives plugins two services (API 0.8.0): ptys (`Ctx.pty_open`, `pty_write`,
- * `pty_read`, `is_pty_open`) and panes (`Ctx.pane_open`, `pane_set`, `pane_input`, and the `PaneDriver` the keys and the timer go
- * through). The plugin keeps what runs: the screen model (MEDX_terminal_vt), the bytes, the leave-input state.
+/* The `terminal` plugin: a shell, or `sh -c command`, on a pty in a buffer (`:terminal`), in a floating window that hides without
+ * ending the shell (`:Term`, `<Space>t`), or in a split (`:Term bottom`, `:Term right`). It was the Term type and about 300 lines of the
+ * App module (0.29.0); the host gives plugins ptys and panes (API 0.8.0) and floats (API 0.9.0), the plugin keeps what runs: the screen
+ * model (MEDX_terminal_vt), the sessions, the key handling.
  *
- * In a terminal buffer the keys go to the program until CTRL-\ CTRL-N; `i` `a` `I` `A` give them back. Full-screen programs need a real
- * emulator and are out of scope (MEDX_terminal_vt). */
+ *   :terminal [command]          a terminal buffer in the current window (Normal mode, yank and search work on it)
+ *   :Term                        toggle this project's floating terminal: it opens, takes the keys, and closes without ending the shell
+ *   :Term float|bottom|right [command]   a new terminal (a float, a split below, a split beside); a command ends with the program
+ *   :Terms                       a menu of the terminals; Enter shows the one chosen
+ *   :TermSend                    send the cursor line (the selected lines in Visual mode) to the last terminal
+ *
+ * In a terminal the keys go to the program. `CTRL-\ CTRL-N` leaves to Normal mode (a buffer: the editor's keys; a float: the float stays
+ * and the keys go back to the editor, `<Space>t` hides it), `CTRL-\ CTRL-Q` hides a float, `i a I A` in a buffer give the keys back.
+ *
+ * Smooth under flood: a tick reads in 16 KB slices for at most 8 ms and leaves the rest in the kernel (the program slows, the editor does
+ * not); the screen is shown at most every 16 ms; the screen model works on runs of bytes and keeps its scrollback in a ring. Full-screen
+ * programs need a real emulator and are out of scope. */
 
 import engine.MED_key;
 import ext.MED_ext;
+import ext.MED_ui;
+import fs;
 import plugins.terminal.MEDX_terminal_vt;
+import timer;
 
-/// One terminal buffer: the pty, the screen model and the input state.
+/** The longest a tick spends reading and feeding (ms), and the size of one read: the time is checked between reads, and the
+ * screen model eats 16 KB of the worst case (`yes`, a line every 2 bytes) in about 2 ms (bench/vt_bench.m31). */
+const int SLICE_MS = 8;
+const int READ_BYTES = 16384;
+/** The shortest time between two shows of a screen (ms): about 60 a second. The host ticks every 16 ms while a terminal streams
+ * (whole ms, so a tick can count 15): 14 lets every tick show. */
+const int SHOW_MS = 14;
+
+/// One terminal: the pty, the screen model and the input state.
 type Term {
-    str pane;
+    str name;
     int pty;
-    MEDX_terminal_vt.Screen screen = MEDX_terminal_vt.Screen();
+    /// "pane" (a buffer) or "float".
+    str place;
+    str title = "";
+    /// The project root of the float that `:Term` toggles ("" for the others).
+    str session = "";
+    MEDX_terminal_vt.Screen screen = MEDX_terminal_vt.start_screen();
     bool is_input = true;
     bool is_alive = true;
     bool is_leaving = false;
-    bytes pending = [];
+    bool is_dirty = false;
+    int since_show = 0;
+    int rows = 24;
+    int columns = 80;
 }
 
 type State {
     List<Term> terms = [];
-    int next_pane = 1;
+    int next_number = 1;
+    /// The name of the terminal `:TermSend` writes to.
+    str last = "";
 }
 
 /// Engine key to the bytes a terminal program expects.
@@ -61,74 +92,133 @@ bytes terminal_bytes(int key) {
     return str.from_chars([key]).to_bytes();
 }
 
-// The text of `pending` up to a complete UTF-8 sequence; the rest stays.
-str decode_terminal(bytes pending) {
-    for (int cut in 0 .. 4) {
-        if (pending.size() - cut < 0) {
-            break;
-        }
-        match (pending.substr(0, pending.size() - cut).utf8()) {
-            case Some(str text): {
-                return text;
-            }
-            case None: {
-            }
-        }
-    }
-    return "";
-}
-
-int term_of(State state, str pane) {
+int term_named(State state, str name) {
     for (int position in 0 .. state.terms.size()) {
-        if (state.terms[position].pane == pane) {
+        if (state.terms[position].name == name) {
             return position;
         }
     }
     return -1;
 }
 
-/// `:terminal [command]`: a shell (or `sh -c command`) on a pty in a new buffer.
-Result<bool, str> run_terminal(State state, MED_ext.Ctx context, str command) {
-    List<str> argv = [context.environment("SHELL")];
-    if (argv[0].size() == 0) {
-        argv = ["sh"];
+/// The float terminal of the project, if there is one.
+int session_of(State state, str root) {
+    for (int position in 0 .. state.terms.size()) {
+        if (state.terms[position].session == root && state.terms[position].place == "float") {
+            return position;
+        }
     }
-    str title = argv[0];
-    if (command.size() > 0) {
-        argv = ["sh", "-c", command];
-        title = command;
-    }
-    List<int> size = context.pane_size();
-    int columns = size[1];
-    if (columns < 20) {
-        columns = 80;
-    }
-    int pty = context.pty_open(argv, size[0], columns);
-    if (pty < 0) {
-        return Result<bool, str>.Ok(true);
-    }
-    str pane = "terminal" + state.next_pane.to_str();
-    state.next_pane = state.next_pane + 1;
-    context.pane_open(pane, "term://" + title);
-    state.terms.push(Term(pane, pty));
-    context.pane_busy(true);
-    return Result<bool, str>.Ok(true);
+    return -1;
 }
 
-/// Copy a terminal's screen into its buffer and put the cursor on its cursor.
-void show(MED_ext.Ctx context, Term term_state) {
-    List<str> lines = term_state.screen.lines.slice(0, term_state.screen.lines.size());
-    int row = term_state.screen.row;
-    if (row >= lines.size()) {
-        row = lines.size() - 1;
+/** The project the current buffer belongs to: the nearest directory above its file that holds `.git`, else the editor's
+ * project root. `:Term` keeps one floating terminal per project, so a file of another repository gets its own shell. */
+str project_of(MED_ext.Ctx context) {
+    str path = context.absolute_path();
+    if (path.size() == 0) {
+        return context.project_root();
     }
-    List<int> cells = lines[row].chars();
-    int column = term_state.screen.col;
-    if (column > cells.size()) {
-        column = cells.size();
+    str directory = parent_of(path);
+    for (int level in 0 .. 64) {
+        if (directory.size() == 0) {
+            break;
+        }
+        if (fs.is_present(directory + "/.git")) {
+            return directory;
+        }
+        if (directory == "/") {
+            break;
+        }
+        directory = parent_of(directory);
     }
-    context.pane_set(term_state.pane, lines, row, str.from_chars(cells.slice(0, column)).size());
+    return context.project_root();
 }
+
+/// The directory above an absolute path ("/" above "/x", "" above "/").
+str parent_of(str path) {
+    List<int> cells = path.chars();
+    int cut = -1;
+    for (int position in 0 .. cells.size()) {
+        if (cells[position] == 47) {
+            cut = position;
+        }
+    }
+    if (cut < 0 || path == "/") {
+        return "";
+    }
+    if (cut == 0) {
+        return "/";
+    }
+    return str.from_chars(cells.slice(0, cut));
+}
+
+// ------------------------------------------------------------------ the keys
+
+/** Send one key to the program of `term_state`; CTRL-\ CTRL-N and CTRL-\ CTRL-Q are for the plugin. Returns 0 when the key went
+ * to the program, 1 for "leave to Normal mode", 2 for "hide". */
+int send_key(MED_ext.Ctx context, Term term_state, int key) {
+    if (term_state.is_leaving) {
+        term_state.is_leaving = false;
+        if (key == 14) {
+            return 1;
+        }
+        if (key == 17) {
+            return 2;
+        }
+        context.pty_write(term_state.pty, [28]);
+    } else if (key == 28) {
+        term_state.is_leaving = true;
+        return 0;
+    }
+    context.pty_write(term_state.pty, terminal_bytes(key));
+    return 0;
+}
+
+// ------------------------------------------------------------------ a float
+
+type TermFloat {
+    Term term;
+}
+
+void TermFloat.draw(MED_ext.Canvas canvas, bool is_focused) {
+    List<str> shown = term.screen.tail(canvas.height);
+    for (int y in 0 .. canvas.height) {
+        canvas.fill(0, y, canvas.width, "ui.text", false);
+        if (y < shown.size()) {
+            canvas.text(0, y, shown[y], "ui.text", false, canvas.width);
+        }
+    }
+    if (is_focused && term.is_input && term.is_alive) {
+        canvas.cursor(term.screen.col, term.screen.row_in_tail(canvas.height));
+    }
+    term.screen.clean();
+}
+
+bool TermFloat.did_key(MED_ext.Ctx context, int key) {
+    if (!term.is_input) {
+        return false;
+    }
+    int what = send_key(context, term, key);
+    if (what == 1) {
+        context.float_blur("term-" + term.name);
+    } else if (what == 2) {
+        context.float_close("term-" + term.name);
+    }
+    return true;
+}
+
+bool TermFloat.did_tick(MED_ext.Ctx context, int elapsed_ms) {
+    return false;
+}
+
+void TermFloat.did_close(MED_ext.Ctx context) {
+}
+
+MED_ext.FloatSpec float_spec(Term term_state) {
+    return MED_ext.FloatSpec("term-" + term_state.name, title: term_state.title, width: 80, height: 70, is_relative: true, layer: 40);
+}
+
+// ------------------------------------------------------------------ the buffers
 
 type Panes {
     State state;
@@ -137,7 +227,7 @@ type Panes {
 /** A typed key in a terminal buffer: CTRL-\ CTRL-N leaves to Normal mode, every other key goes to the program; in Normal mode
  * `i` `a` `I` `A` give the keys back to it. */
 bool Panes.did_key(MED_ext.Ctx context, str pane, int key) {
-    int found = term_of(state, pane);
+    int found = term_named(state, pane);
     if (found < 0) {
         return false;
     }
@@ -150,61 +240,239 @@ bool Panes.did_key(MED_ext.Ctx context, str pane, int key) {
         }
         return false;
     }
-    if (term_state.is_leaving) {
-        term_state.is_leaving = false;
-        if (key == 14) {
-            term_state.is_input = false;
-            context.pane_input(pane, false);
-            return true;
-        }
-        context.pty_write(term_state.pty, [28]);
-    } else if (key == 28) {
-        term_state.is_leaving = true;
-        return true;
+    int what = send_key(context, term_state, key);
+    if (what == 1) {
+        term_state.is_input = false;
+        context.pane_input(pane, false);
     }
-    context.pty_write(term_state.pty, terminal_bytes(key));
     return true;
 }
 
-/// Read what the programs printed and show it. True when a screen changed.
+/// Read what the programs printed for at most SLICE_MS and show it at most every SHOW_MS. True when something should be redrawn.
 bool Panes.did_tick(MED_ext.Ctx context, int elapsed_ms) {
     bool is_changed = false;
     bool is_busy = false;
+    int started = timer.monotonic_ns();
+    int budget = SLICE_MS * 1000000;
     for (int position in 0 .. state.terms.size()) {
         Term term_state = state.terms[position];
+        term_state.since_show = term_state.since_show + elapsed_ms;
         if (!term_state.is_alive) {
             continue;
         }
-        bytes data = context.pty_read(term_state.pty);
-        bool is_read = data.size() > 0;
-        if (is_read) {
-            term_state.pending.extend(data);
-            str text = decode_terminal(term_state.pending);
-            int used = text.to_bytes().size();
-            if (used > 0) {
-                term_state.pending.drop_front(used);
-                term_state.screen.feed(text);
-            } else if (term_state.pending.size() > 8) {
-                term_state.pending = [];
+        while (timer.monotonic_ns() - started < budget) {
+            bytes data = context.pty_read_up_to(term_state.pty, READ_BYTES);
+            if (data.size() == 0) {
+                break;
             }
-            is_changed = true;
+            term_state.screen.feed_bytes(data);
+            term_state.is_dirty = true;
         }
         if (!context.is_pty_open(term_state.pty)) {
             term_state.is_alive = false;
             int code = context.pty_exit_code(term_state.pty);
             term_state.screen.feed("\r\n[Process exited " + code.to_str() + "]");
             term_state.is_input = false;
-            context.pane_input(term_state.pane, false);
-            is_changed = true;
+            if (term_state.place == "pane") {
+                context.pane_input(term_state.name, false);
+            }
+            term_state.is_dirty = true;
+            term_state.since_show = SHOW_MS;
         } else {
             is_busy = true;
         }
-        if (is_changed) {
+        if (term_state.is_dirty && term_state.since_show >= SHOW_MS) {
             show(context, term_state);
+            is_changed = true;
         }
     }
     context.pane_busy(is_busy);
     return is_changed;
+}
+
+/// Show a terminal's screen in its buffer (a float draws itself).
+void show(MED_ext.Ctx context, Term term_state) {
+    term_state.since_show = 0;
+    term_state.is_dirty = false;
+    if (term_state.place != "pane") {
+        return;
+    }
+    List<str> lines = term_state.screen.snapshot();
+    int row = term_state.screen.row;
+    if (row >= lines.size()) {
+        row = lines.size() - 1;
+    }
+    List<int> cells = lines[row].chars();
+    int column = term_state.screen.col;
+    if (column > cells.size()) {
+        column = cells.size();
+    }
+    context.pane_set(term_state.name, lines, row, str.from_chars(cells.slice(0, column)).size());
+}
+
+// ------------------------------------------------------------------ commands
+
+/// Start `command` (or a shell) on a pty of the size a terminal of `place` gets.
+Term start(State state, MED_ext.Ctx context, str place, str command, str session) {
+    List<str> argv = [context.environment("SHELL")];
+    if (argv[0].size() == 0) {
+        argv = ["sh"];
+    }
+    str title = argv[0];
+    if (command.size() > 0) {
+        argv = ["sh", "-c", command];
+        title = command;
+    }
+    List<int> size = context.pane_size();
+    int rows = size[0];
+    int columns = size[1];
+    if (place == "float") {
+        rows = rows * 70 / 100 - 2;
+        columns = columns * 80 / 100 - 2;
+    }
+    if (rows < 5) {
+        rows = 5;
+    }
+    if (columns < 20) {
+        columns = 80;
+    }
+    str name = "term" + state.next_number.to_str();
+    int pty = context.pty_open_in(argv, rows, columns, session);
+    Term made = Term(name, pty, place);
+    made.pty = pty;
+    made.title = "term://" + title;
+    made.session = session;
+    made.rows = rows;
+    made.columns = columns;
+    if (pty < 0) {
+        made.is_alive = false;
+        return made;
+    }
+    state.next_number = state.next_number + 1;
+    state.terms.push(made);
+    state.last = name;
+    context.pane_busy(true);
+    return made;
+}
+
+/// `:terminal [command]`: a terminal buffer in the current window.
+Result<bool, str> run_terminal(State state, MED_ext.Ctx context, str command) {
+    Term made = start(state, context, "pane", command, "");
+    if (made.pty >= 0) {
+        context.pane_open(made.name, made.title);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// `:Term [float|bottom|right] [command]`.
+Result<bool, str> run_term(State state, MED_ext.Ctx context, str arguments) {
+    str place = "";
+    str command = arguments.trim();
+    List<str> places = ["float", "bottom", "right"];
+    for (str word in places) {
+        if (command == word || command.starts_with(word + " ")) {
+            place = word;
+            command = command.substr(word.size(), command.size()).trim();
+        }
+    }
+    if (place == "bottom" || place == "right") {
+        Term made = start(state, context, "pane", command, "");
+        if (made.pty >= 0) {
+            int how = 1;
+            if (place == "right") {
+                how = 2;
+            }
+            context.pane_open_in(made.name, made.title, how);
+        }
+        return Result<bool, str>.Ok(true);
+    }
+    if (place == "float" || command.size() > 0) {
+        Term made = start(state, context, "float", command, "");
+        if (made.pty >= 0) {
+            context.float_open(float_spec(made), TermFloat(made));
+        }
+        return Result<bool, str>.Ok(true);
+    }
+    // the project's terminal: made once, then toggled
+    str root = project_of(context);
+    int found = session_of(state, root);
+    if (found >= 0 && !state.terms[found].is_alive) {
+        state.terms.remove_at(found);
+        found = -1;
+    }
+    Term mine = Term("", -1, "float");
+    if (found < 0) {
+        mine = start(state, context, "float", "", root);
+        if (mine.pty < 0) {
+            return Result<bool, str>.Ok(true);
+        }
+    } else {
+        mine = state.terms[found];
+    }
+    state.last = mine.name;
+    // visible: hide it (the shell goes on); hidden: show it with the keys
+    if (context.is_float_open("term-" + mine.name)) {
+        context.float_close("term-" + mine.name);
+    } else {
+        context.float_open(float_spec(mine), TermFloat(mine));
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+type ShowChosen {
+    State state;
+    List<str> names;
+}
+
+void ShowChosen.run(MED_ext.Ctx context, int index) {
+    int found = term_named(state, names[index]);
+    if (found < 0) {
+        return;
+    }
+    Term chosen = state.terms[found];
+    state.last = chosen.name;
+    if (chosen.place == "float") {
+        context.float_open(float_spec(chosen), TermFloat(chosen));
+    }
+}
+
+/// `:Terms`: a menu of the terminals.
+Result<bool, str> run_terms(State state, MED_ext.Ctx context) {
+    List<str> rows = [];
+    List<str> names = [];
+    for (Term one in state.terms) {
+        str status = "running";
+        if (!one.is_alive) {
+            status = "ended";
+        }
+        rows.push(one.name + "  " + one.place + "  " + status + "  " + one.title);
+        names.push(one.name);
+    }
+    if (rows.size() == 0) {
+        context.say("No terminals (:Term opens one)");
+        return Result<bool, str>.Ok(true);
+    }
+    MED_ui.select(context, "terms", "Terminals", rows, ShowChosen(state, names));
+    return Result<bool, str>.Ok(true);
+}
+
+/// `:TermSend`: the cursor line, or the selected lines, to the last terminal (the project's float when there is none).
+Result<bool, str> run_send(State state, MED_ext.Ctx context) {
+    List<int> rows = context.selection_rows();
+    List<str> lines = [];
+    for (int row in rows[0] .. rows[1] + 1) {
+        lines.push(context.line(row));
+    }
+    int found = term_named(state, state.last);
+    if (found < 0 || !state.terms[found].is_alive) {
+        Result<bool, str> opened = run_term(state, context, "");
+        found = term_named(state, state.last);
+    }
+    if (found < 0) {
+        return Result<bool, str>.Ok(true);
+    }
+    context.pty_write(state.terms[found].pty, (lines.join("\n") + "\n").to_bytes());
+    return Result<bool, str>.Ok(true);
 }
 
 type Terminal {
@@ -215,11 +483,17 @@ Result<bool, str> Terminal.activate(MED_ext.Registry api) {
     State kept = state;
     api.did_panes(Panes(kept));
     api.did_command("terminal", "a shell, or `sh -c COMMAND`, on a pty in a new buffer", (MED_ext.Ctx context, str arguments, bool is_bang) => run_terminal(kept, context, arguments.trim()));
+    api.did_command("Term", "toggle the project's floating terminal, or open one: float, bottom, right [COMMAND]", (MED_ext.Ctx context, str arguments, bool is_bang) => run_term(kept, context, arguments));
+    api.did_command("Terms", "a menu of the terminals", (MED_ext.Ctx context, str arguments, bool is_bang) => run_terms(kept, context));
+    api.did_command("TermSend", "send the cursor line, or the selected lines, to the last terminal", (MED_ext.Ctx context, str arguments, bool is_bang) => run_send(kept, context));
     return Result<bool, str>.Ok(true);
 }
 
 pub void register(MED_ext.Registry api) {
-    MED_ext.Spec spec = MED_ext.Spec("terminal", summary: ":terminal, <Space>t, a shell or command on a pty in a buffer");
+    MED_ext.Spec spec = MED_ext.Spec("terminal", summary: ":terminal, :Term, <Space>t, a shell or command on a pty in a buffer, a float or a split, one float per project");
     spec.commands.push(MED_ext.command("terminal", "a shell, or `sh -c COMMAND`, on a pty in a new buffer"));
+    spec.commands.push(MED_ext.command("Term", "toggle the project's floating terminal, or open one: float, bottom, right [COMMAND]"));
+    spec.commands.push(MED_ext.command("Terms", "a menu of the terminals"));
+    spec.commands.push(MED_ext.command("TermSend", "send the cursor line, or the selected lines, to the last terminal"));
     api.did_plugin(spec, Terminal());
 }

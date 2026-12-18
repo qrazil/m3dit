@@ -1,71 +1,185 @@
-/* A small terminal screen model for the built-in terminal pane: the text a
- * program prints, kept as lines, with the control characters and escape
- * sequences that line-oriented programs use (shells, build tools, `git`, `ls`):
- * carriage return, line feed, backspace, tab, erase in line, clear screen,
- * cursor left/right/up/down and column, and the colour and mode sequences,
- * which are read and dropped. Full-screen programs (editors, pagers, htop)
- * need a real emulator and are out of scope; see DESIGN.md.
+/* A small terminal screen model for the terminal plugin: the text a program prints, kept as lines, with the control characters and
+ * escape sequences that line-oriented programs use (shells, build tools, `git`, `ls`): carriage return, line feed, backspace, tab,
+ * erase in line, clear screen, cursor left/right/up/down and column, and the colour and mode sequences, which are read and dropped.
+ * Full-screen programs (editors, pagers, htop) need a real emulator and are out of scope; see DESIGN.md.
+ *
+ * Built for floods (`yes`, `cat` of a big file, a build log): `feed_bytes` works on the bytes the pty gave, in runs (one string
+ * operation per run of printable text, not per character), keeps the length of every line so that appending never counts it again,
+ * and keeps the scrollback in a ring of MAX_LINES lines (the oldest line is overwritten; nothing is copied or trimmed).
  *
  *   MEDX_terminal_vt.Screen screen = MEDX_terminal_vt.Screen();
- *   screen.feed(text)        process printed text
- *   screen.lines             the lines so far (scrollback is capped) */
+ *   screen.feed_bytes(data)  process what a program printed (an unfinished UTF-8 sequence is held for the next call)
+ *   screen.feed(text)        the same for a string
+ *   screen.count()           the lines so far (at most MAX_LINES); screen.line_at(i) one of them, oldest first
+ *   screen.snapshot()        all of them as a list; screen.tail(n) the last n */
 
-/// Lines kept; older ones are dropped.
+/// Lines kept; older ones are overwritten.
 const int MAX_LINES = 5000;
+/// Characters kept of one line: what a program prints past it (a minified file on one line) is dropped, so that a flood of long lines costs no more than a flood of short ones.
+const int LINE_CAP = 20000;
 
 pub type Screen {
-    pub List<str> lines = [""];
+    List<str> ring = [];
+    List<int> sizes = [];
+    /// Physical slot of the oldest line.
+    int start = 0;
+    int used = 1;
     pub int row = 0;
     pub int col = 0;
     /// 0 text, 1 after ESC, 2 inside CSI, 3 inside OSC, 4 after ESC ( or similar
     int state = 0;
     str parameters = "";
     bool is_osc_escape = false;
-    /// A partial UTF-8 sequence is not possible: `feed` takes whole text.
+    /// The lines that fell off the front of the ring.
     pub int dropped = 0;
+    /// The bytes of an unfinished UTF-8 sequence.
+    bytes held = [];
+    /// Something changed since `clean`.
+    pub bool is_dirty = false;
 }
 
-// The code points of line `row`, padded to at least `col` columns.
-List<int> Screen.cells(int at_row) {
-    return lines[at_row].chars();
+pub int Screen.count() {
+    ensure_started();
+    return used;
 }
 
-void Screen.ensure_row() {
-    while (row >= lines.size()) {
-        lines.push("");
+void Screen.ensure_started() {
+    if (ring.size() == 0) {
+        ring.push("");
+        sizes.push(0);
     }
-    if (lines.size() > MAX_LINES) {
-        int extra = lines.size() - MAX_LINES;
-        lines = lines.slice(extra, lines.size());
-        row = row - extra;
+}
+
+int Screen.slot(int at_row) {
+    return (start + at_row) % MAX_LINES;
+}
+
+/// Line `index` (0 is the oldest kept).
+pub str Screen.line_at(int index) {
+    ensure_started();
+    return ring[slot(index)];
+}
+
+void Screen.set_line(int at_row, str text, int size) {
+    ring[slot(at_row)] = text;
+    sizes[slot(at_row)] = size;
+    is_dirty = true;
+}
+
+/// All the lines, oldest first.
+pub List<str> Screen.snapshot() {
+    ensure_started();
+    List<str> out = [];
+    for (int index in 0 .. used) {
+        out.push(ring[slot(index)]);
+    }
+    return out;
+}
+
+/// The last `rows` lines (fewer when there are fewer), oldest first.
+pub List<str> Screen.tail(int rows) {
+    ensure_started();
+    List<str> out = [];
+    int first = used - rows;
+    if (first < 0) {
+        first = 0;
+    }
+    for (int index in first .. used) {
+        out.push(ring[slot(index)]);
+    }
+    return out;
+}
+
+/// The row of the cursor counted from the first of the last `rows` lines (it can be above them when the program moved up).
+pub int Screen.row_in_tail(int rows) {
+    int first = used - rows;
+    if (first < 0) {
+        first = 0;
+    }
+    return row - first;
+}
+
+/// The caller drew the screen: nothing is new until the next change.
+pub void Screen.clean() {
+    is_dirty = false;
+}
+
+/// Add an empty line at the end (the ring overwrites its oldest line when it is full).
+void Screen.append_line() {
+    if (used < MAX_LINES) {
+        int where = slot(used);
+        if (where >= ring.size()) {
+            ring.push("");
+            sizes.push(0);
+        } else {
+            ring[where] = "";
+            sizes[where] = 0;
+        }
+        used = used + 1;
+    } else {
+        ring[start] = "";
+        sizes[start] = 0;
+        start = (start + 1) % MAX_LINES;
+        dropped = dropped + 1;
+        row = row - 1;
         if (row < 0) {
             row = 0;
         }
-        dropped = dropped + extra;
     }
 }
 
-void Screen.put(int code_point) {
+void Screen.ensure_row() {
+    ensure_started();
+    while (row >= used) {
+        append_line();
+    }
+}
+
+/// Print a run of `count` characters (`text`) at the cursor.
+void Screen.put_run(str text, int count) {
     ensure_row();
-    List<int> cells = lines[row].chars();
-    while (cells.size() < col) {
-        cells.push(32);
+    if (col >= LINE_CAP) {
+        col = col + count;
+        return;
     }
-    if (col < cells.size()) {
-        cells[col] = code_point;
+    if (col + count > LINE_CAP) {
+        List<int> head = text.chars();
+        int room = LINE_CAP - col;
+        put_run(str.from_chars(head.slice(0, room)), room);
+        col = col + count - room;
+        return;
+    }
+    int size = sizes[slot(row)];
+    if (col == size) {
+        set_line(row, ring[slot(row)] + text, size + count);
+    } else if (col > size) {
+        set_line(row, ring[slot(row)] + spaces(col - size) + text, col + count);
     } else {
-        cells.push(code_point);
+        List<int> cells = ring[slot(row)].chars();
+        List<int> added = text.chars();
+        for (int index in 0 .. added.size()) {
+            if (col + index < cells.size()) {
+                cells[col + index] = added[index];
+            } else {
+                cells.push(added[index]);
+            }
+        }
+        set_line(row, str.from_chars(cells), cells.size());
     }
-    lines[row] = str.from_chars(cells);
-    col = col + 1;
+    col = col + count;
+}
+
+void Screen.put(int code_point) {
+    put_run(str.from_chars([code_point]), 1);
 }
 
 void Screen.erase_in_line(int how) {
     ensure_row();
-    List<int> cells = lines[row].chars();
+    List<int> cells = ring[slot(row)].chars();
     if (how == 0) {
         if (col < cells.size()) {
-            lines[row] = str.from_chars(cells.slice(0, col));
+            List<int> kept = cells.slice(0, col);
+            set_line(row, str.from_chars(kept), kept.size());
         }
     } else if (how == 1) {
         for (int index in 0 .. cells.size()) {
@@ -73,16 +187,21 @@ void Screen.erase_in_line(int how) {
                 cells[index] = 32;
             }
         }
-        lines[row] = str.from_chars(cells);
+        set_line(row, str.from_chars(cells), cells.size());
     } else {
-        lines[row] = "";
+        set_line(row, "", 0);
     }
 }
 
 void Screen.clear() {
-    lines = [""];
+    ensure_started();
+    start = 0;
+    used = 1;
+    ring[0] = "";
+    sizes[0] = 0;
     row = 0;
     col = 0;
+    is_dirty = true;
 }
 
 // A complete CSI sequence: `parameters` and the final byte.
@@ -97,7 +216,8 @@ void Screen.run_csi(int final_byte) {
         } else if (first == 0 || first == -1) {
             ensure_row();
             erase_in_line(0);
-            lines = lines.slice(0, row + 1);
+            used = row + 1;
+            is_dirty = true;
         }
     } else if (final_byte == 72 || final_byte == 102) {
         /* cursor position: rows are relative to the top of what was printed
@@ -129,14 +249,18 @@ void Screen.run_csi(int final_byte) {
     } else if (final_byte == 80) {
         // delete characters
         ensure_row();
-        List<int> cells = lines[row].chars();
+        List<int> cells = ring[slot(row)].chars();
         int count = at_least(first, 1);
         if (col < cells.size()) {
             int stop = col + count;
             if (stop > cells.size()) {
                 stop = cells.size();
             }
-            lines[row] = str.from_chars(cells.slice(0, col)) + str.from_chars(cells.slice(stop, cells.size()));
+            List<int> joined = cells.slice(0, col);
+            for (int index in stop .. cells.size()) {
+                joined.push(cells[index]);
+            }
+            set_line(row, str.from_chars(joined), joined.size());
         }
     }
     // everything else (SGR colours, modes, scrolling regions) is dropped
@@ -144,70 +268,167 @@ void Screen.run_csi(int final_byte) {
 
 /// Process printed text.
 pub void Screen.feed(str text) {
-    for (int code_point in text.chars()) {
+    feed_bytes(text.to_bytes());
+}
+
+/// Print the printable bytes source[from .. until) (`count` characters).
+void Screen.print_bytes(bytes source, int from, int until, int count) {
+    match (source.substr(from, until).utf8()) {
+        case Some(str text): {
+            put_run(text, count);
+        }
+        case None: {
+            // not UTF-8: print what is ASCII, a ? for the rest
+            List<int> cells = [];
+            for (int index in from .. until) {
+                int one = source[index];
+                if (one < 128) {
+                    cells.push(one);
+                } else if (one >= 192) {
+                    cells.push(63);
+                }
+            }
+            put_run(str.from_chars(cells), cells.size());
+        }
+    }
+}
+
+/// Process the bytes a program printed.
+pub void Screen.feed_bytes(bytes data) {
+    ensure_started();
+    bytes input = data;
+    if (held.size() > 0) {
+        input = held;
+        input.extend(data);
+        held = [];
+    }
+    int total = input.size();
+    int index = 0;
+    while (index < total) {
+        int one = input[index];
+        if (state == 0) {
+            if (one >= 32 && one != 127 && one != 27) {
+                int stop = index + 1;
+                int characters = 1;
+                if ((one & 192) == 128) {
+                    characters = 0;
+                }
+                while (stop < total) {
+                    int next = input[stop];
+                    if (next < 32 || next == 127 || next == 27) {
+                        break;
+                    }
+                    if ((next & 192) != 128) {
+                        characters = characters + 1;
+                    }
+                    stop = stop + 1;
+                }
+                if (stop == total) {
+                    // an unfinished UTF-8 sequence at the very end waits for the next call
+                    int back = stop - 1;
+                    int limit = stop - 4;
+                    if (limit < index) {
+                        limit = index;
+                    }
+                    while (back > limit && (input[back] & 192) == 128) {
+                        back = back - 1;
+                    }
+                    if (input[back] >= 192 && back + sequence_length(input[back]) > total) {
+                        held = input.substr(back, total);
+                        stop = back;
+                        characters = characters - 1;
+                    }
+                }
+                if (stop > index) {
+                    print_bytes(input, index, stop, characters);
+                }
+                index = stop;
+                continue;
+            }
+            if (one == 27) {
+                state = 1;
+            } else if (one == 13) {
+                col = 0;
+            } else if (one == 10) {
+                row = row + 1;
+                ensure_row();
+            } else if (one == 8) {
+                if (col > 0) {
+                    col = col - 1;
+                }
+            } else if (one == 9) {
+                int next_stop = (col / 8 + 1) * 8;
+                put_run(spaces(next_stop - col), next_stop - col);
+            }
+            index = index + 1;
+            continue;
+        }
         if (state == 1) {
-            if (code_point == 91) {
+            if (one == 91) {
                 state = 2;
                 parameters = "";
-            } else if (code_point == 93) {
+            } else if (one == 93) {
                 state = 3;
                 is_osc_escape = false;
-            } else if (code_point == 40 || code_point == 41 || code_point == 35) {
+            } else if (one == 40 || one == 41 || one == 35) {
                 state = 4;
             } else {
                 state = 0;
             }
-            continue;
-        }
-        if (state == 2) {
-            if (code_point >= 64 && code_point <= 126) {
-                run_csi(code_point);
+        } else if (state == 2) {
+            if (one >= 64 && one <= 126) {
+                run_csi(one);
                 state = 0;
             } else if (parameters.size() < 64) {
-                parameters = parameters + str.from_chars([code_point]);
+                parameters = parameters + str.from_chars([one]);
             }
-            continue;
-        }
-        if (state == 3) {
+        } else if (state == 3) {
             // OSC runs to BEL or ST (ESC \)
-            if (code_point == 7) {
+            if (one == 7) {
                 state = 0;
-            } else if (code_point == 27) {
+            } else if (one == 27) {
                 is_osc_escape = true;
-            } else if (is_osc_escape && code_point == 92) {
+            } else if (is_osc_escape && one == 92) {
                 state = 0;
                 is_osc_escape = false;
             } else {
                 is_osc_escape = false;
             }
-            continue;
-        }
-        if (state == 4) {
-            state = 0;
-            continue;
-        }
-        if (code_point == 27) {
-            state = 1;
-        } else if (code_point == 13) {
-            col = 0;
-        } else if (code_point == 10) {
-            row = row + 1;
-            ensure_row();
-        } else if (code_point == 8) {
-            if (col > 0) {
-                col = col - 1;
-            }
-        } else if (code_point == 9) {
-            int next = (col / 8 + 1) * 8;
-            while (col < next) {
-                put(32);
-            }
-        } else if (code_point == 7 || code_point < 32) {
-            // bell and other controls
         } else {
-            put(code_point);
+            state = 0;
         }
+        index = index + 1;
     }
+}
+
+/// A screen with its first (empty) line.
+pub Screen start_screen() {
+    Screen made = Screen();
+    made.ring.push("");
+    made.sizes.push(0);
+    return made;
+}
+
+str spaces(int count) {
+    List<int> cells = [];
+    for (int index in 0 .. count) {
+        cells.push(32);
+    }
+    return str.from_chars(cells);
+}
+
+/// How many bytes the UTF-8 sequence that starts with `lead` has (1 for ASCII and for a stray continuation byte).
+int sequence_length(int lead) {
+    if (lead >= 240) {
+        return 4;
+    }
+    if (lead >= 224) {
+        return 3;
+    }
+    if (lead >= 192) {
+        return 2;
+    }
+    return 1;
 }
 
 int parameter_at(List<str> parts, int index, int fallback) {

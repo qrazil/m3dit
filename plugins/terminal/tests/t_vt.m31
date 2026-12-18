@@ -4,33 +4,59 @@ import tests.MED_check;
 import plugins.terminal.MEDX_terminal_vt;
 
 MED_check.Check check = MED_check.Check();
-MEDX_terminal_vt.Screen screen = MEDX_terminal_vt.Screen();
+MEDX_terminal_vt.Screen screen = MEDX_terminal_vt.start_screen();
 screen.feed("hello\r\nworld");
-check.eq_int("two lines", screen.lines.size(), 2);
-check.eq_str("first", screen.lines[0], "hello");
-check.eq_str("second", screen.lines[1], "world");
+check.eq_int("two lines", screen.count(), 2);
+check.eq_str("first", screen.line_at(0), "hello");
+check.eq_str("second", screen.line_at(1), "world");
 screen.feed("\rWO");
-check.eq_str("carriage return overwrites", screen.lines[1], "WOrld");
+check.eq_str("carriage return overwrites", screen.line_at(1), "WOrld");
 screen.feed("\x08\x08xx");
-check.eq_str("backspace moves left", screen.lines[1], "xxrld");
+check.eq_str("backspace moves left", screen.line_at(1), "xxrld");
 screen.feed("\x1b[1;31mred\x1b[0m");
-check.eq_str("colour is dropped", screen.lines[1], "xxred");
+check.eq_str("colour is dropped", screen.line_at(1), "xxred");
 screen.feed("\r\x1b[K");
-check.eq_str("erase to end of line", screen.lines[1], "");
+check.eq_str("erase to end of line", screen.line_at(1), "");
 screen.feed("a\tb");
-check.eq_str("tab pads to 8", screen.lines[1], "a       b");
+check.eq_str("tab pads to 8", screen.line_at(1), "a       b");
 screen.feed("\x1b]0;title\x07ok");
-check.eq_str("osc is dropped", screen.lines[1], "a       bok");
+check.eq_str("osc is dropped", screen.line_at(1), "a       bok");
 screen.feed("\x1b[2J");
-check.eq_int("clear", screen.lines.size(), 1);
-check.eq_str("cleared line", screen.lines[0], "");
+check.eq_int("clear", screen.count(), 1);
+check.eq_str("cleared line", screen.line_at(0), "");
 screen.feed("caf\u{e9} \u{4e16}");
-check.eq_str("utf-8", screen.lines[0], "caf\u{e9} \u{4e16}");
+check.eq_str("utf-8", screen.line_at(0), "caf\u{e9} \u{4e16}");
 screen.feed("\r\x1b[3C!");
-check.eq_str("cursor right overwrites", screen.lines[0], "caf! \u{4e16}");
-MEDX_terminal_vt.Screen long_screen = MEDX_terminal_vt.Screen();
+check.eq_str("cursor right overwrites", screen.line_at(0), "caf! \u{4e16}");
+MEDX_terminal_vt.Screen long_screen = MEDX_terminal_vt.start_screen();
 for (int index in 0 .. 6000) {
     long_screen.feed("line\r\n");
 }
-check.ok("scrollback is capped", long_screen.lines.size() <= 5001);
+check.eq_int("scrollback is a ring of 5000 lines", long_screen.count(), 5000);
+check.eq_int("the front fell off", long_screen.dropped, 1001);
+check.eq_str("the newest lines are the last", long_screen.line_at(4998), "line");
+check.eq_int("the cursor stays on the last line", long_screen.row, 4999);
+// bytes: a UTF-8 sequence split across two reads
+MEDX_terminal_vt.Screen split = MEDX_terminal_vt.start_screen();
+bytes whole = "caf\u{e9}!".to_bytes();
+split.feed_bytes(whole.substr(0, 4));
+split.feed_bytes(whole.substr(4, whole.size()));
+check.eq_str("a split UTF-8 sequence is joined", split.line_at(0), "caf\u{e9}!");
+// runs: a long line printed in pieces costs no recount
+MEDX_terminal_vt.Screen runs = MEDX_terminal_vt.start_screen();
+for (int piece in 0 .. 200) {
+    runs.feed("0123456789");
+}
+check.eq_int("a line of 2000 characters", runs.col, 2000);
+check.eq_str("tail returns the last lines", runs.tail(1)[0].substr(0, 12), "012345678901");
+check.ok("a change marks the screen dirty and clean resets it", runs.is_dirty);
+runs.clean();
+check.ok("clean", !runs.is_dirty);
+// a line past the cap is cut: a flood of long lines costs no more than short ones
+MEDX_terminal_vt.Screen wide = MEDX_terminal_vt.start_screen();
+for (int piece in 0 .. 5000) {
+    wide.feed("0123456789");
+}
+check.eq_int("the cursor went the whole way", wide.col, 50000);
+check.eq_int("but the line keeps 20000 characters", wide.line_at(0).chars().size(), 20000);
 check.finish("t_vt");

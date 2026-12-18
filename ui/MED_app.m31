@@ -241,6 +241,8 @@ pub type App {
     int ext_row = 0;
     int ext_col = 0;
     int ext_tick = 0;
+    /// Ms since a terminal (a plugin pane or float) last printed or took a key: frame-rate ticks while under MED_glide.STREAM_KEEP_MS.
+    int stream_quiet_ms = 1000000;
     int ext_buffer = 0;
     /// The generic lists (docs/LIST.md): the finder's CTRL-Q, `:grep`, `:make`, references and plugins fill them, `:l` and `]l` walk them.
     pub MED_lists.Store lists = MED_lists.Store();
@@ -3483,6 +3485,8 @@ List<MED_keymap.Binding> App.prefix_table(str typed) {
 
 /// The timer: animation frames, then the app's own work (`tick_work`).
 pub TUI_app.Action App.tick(int elapsed_ms) {
+    stream_quiet_ms = stream_quiet_ms + elapsed_ms;
+    motion.is_streaming = ext.is_pane_busy && stream_quiet_ms < MED_glide.STREAM_KEEP_MS;
     motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_floats() || servers.size() > 0 || is_lsp_wanted() || panel_columns(screen_rect().width) > 0 || is_grep_due || !source.is_done || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
     bool is_frame_due = motion.did_tick(elapsed_ms);
     if (did_autoscroll(elapsed_ms)) {
@@ -3617,22 +3621,33 @@ void App.ext_fire_pending(str typed, bool is_pending_leader, int waited, bool is
 /// The timer: which-key after a pending leader waits, and the grep debounce.
 TUI_app.Action App.tick_work(int elapsed_ms) {
     bool is_ext_changed = !ext.is_empty() && did_tick_ext(elapsed_ms);
+    // the plugins' panes and floats (a terminal) tick every time, whatever else the tick does
+    bool is_live_changed = false;
+    if (ext.is_panes_live() && did_pane_tick(elapsed_ms)) {
+        is_live_changed = true;
+    }
+    if (ext.has_floats() && did_float_tick(elapsed_ms)) {
+        is_live_changed = true;
+    }
+    if (is_live_changed && ext.is_pane_busy) {
+        did_stream();
+    }
     TUI_app.Action action = tick_rest(elapsed_ms);
-    if (is_ext_changed) {
+    if (is_ext_changed || is_live_changed) {
         return TUI_app.Action.Redraw;
     }
     return action;
 }
 
+/// A terminal printed something or took a key: frame-rate ticks for the next MED_glide.STREAM_KEEP_MS.
+void App.did_stream() {
+    stream_quiet_ms = 0;
+    motion.stream_now();
+}
+
 /// What `tick_work` does besides the plugins' Tick.
 TUI_app.Action App.tick_rest(int elapsed_ms) {
     if (did_tick_pending(elapsed_ms)) {
-        return TUI_app.Action.Redraw;
-    }
-    if (ext.is_panes_live() && did_pane_tick(elapsed_ms)) {
-        return TUI_app.Action.Redraw;
-    }
-    if (ext.has_floats() && did_float_tick(elapsed_ms)) {
         return TUI_app.Action.Redraw;
     }
     // a yank or delete reaches the system clipboard here, not in the key that made it (no process is started per keystroke)
@@ -6496,6 +6511,10 @@ bool App.did_pane_key(int key) {
     MED_ext.Ctx context = pane_context();
     bool did_take = ext.pane_driver.did_key(context, pane_of(current_id), key);
     ext_finish(context);
+    if (did_take && ext.is_pane_busy) {
+        // the program's echo comes back through the pane tick: poll at frame rate
+        did_stream();
+    }
     return did_take;
 }
 
@@ -6635,6 +6654,10 @@ void App.did_float_key(int key) {
         context.float_close(one.spec.id);
     }
     ext_finish(context);
+    if (did_take && ext.is_pane_busy) {
+        // a floating terminal: its echo comes back through the pane tick
+        did_stream();
+    }
 }
 
 /// The floats' timer; true when one wants a redraw.
@@ -6659,6 +6682,11 @@ bool App.did_float_tick(int elapsed_ms) {
 /// One `Ctx.pane_open` / `pane_set` / `pane_input` of a plugin.
 void App.apply_pane_op(MED_ext.PaneOp operation) {
     if (operation.kind == "open") {
+        if (operation.row == 1) {
+            did_split(false);
+        } else if (operation.row == 2) {
+            did_split(true);
+        }
         new_buffer();
         Slot fresh = slots[index_of(current_id)];
         fresh.title = operation.title;

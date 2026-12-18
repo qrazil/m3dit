@@ -29,6 +29,32 @@ is a `./dev baseline` file or several runs, not one; p99s are shown, not failed)
 | idle | no animation timer; 4 ticks a second | 0.32.1: 6.7-7.0 % CPU, about 910 context switches/s, all from the m31 runtime's carriers (docs/PERF-ATTRIBUTION.md) |
 | gross-regression guard in `tests/test.sh` (`--check`) | key to frame p99 under 100 ms, a cell move under 400 bytes, held key at least 10 frames/s, idle under 30 wakeups/s, 1 MB storms survive | enforced; everything else is reported, not failed |
 
+## Terminal
+
+Since 0.32.3 the terminal plugin (float, splits, one float per project) is held to two budgets of `bench/budgets.toml`
+(`source = "termbench"`), measured by `bench/termbench.py` (a real m3 in a 100x30 pty):
+
+    heavy --mem 1G -- python3 bench/termbench.py --m3d tmp/m3 --check [--json OUT] [--flood-bytes 50M] [--place bottom|float]
+
+| what | budget | 0.32.3 (2026-12-17, shared host in the heavy slot) |
+|---|---|---|
+| input to echo while `yes \| head -c 50M` runs in a split below the text: a key typed in the text window (Insert mode) until it is on the screen | p99 under 16 ms | p50 3.0 ms, p99 12.1 ms, worst 31.3 ms (1280 keys, none missed) |
+| frame gaps over the same flood: the longest time between two writes of m3 | under 50 ms | worst 38.9 ms, p99 19.6 ms, 89 writes a second |
+| idle echo in the floating shell (informational) | none | p50 9.8 ms, p99 12.0 ms |
+| the flood itself (informational) | none | 50 MB in 21.4 s (2.3 MB/s); resident size 9.5 MB before, 17.0 MB after |
+
+How the frame gap is measured: a screen of `y` lines looks the same from one frame to the next, and m3 writes nothing
+for a frame that changed nothing, so a quiet pty alone would show "nothing to draw", not a stall (the first runs, with a
+key every 100 ms, reported gaps of about 100 ms that were exactly the key interval). termbench therefore types 60 keys a
+second from a thread at a steady rate; every key changes the text window, so a gap over 50 ms is m3 not drawing.
+
+Why the editor stays smooth: a tick reads the pty 16 KB at a time for at most 8 ms and leaves the rest in the kernel, so
+the program is slowed and the editor is not (the throughput is bounded by design); a screen is shown at most every
+16 ms; the screen model (`MEDX_terminal_vt`) works on runs of bytes and keeps its 5000 lines of scrollback in a ring.
+`bench/vt_bench.sh` measures the screen model alone (MB/s per kind of output and the slowest 16 KB slice; printed, never
+compared). 0.32.3: `yes` 11 MB/s (slowest slice 2.7 ms), 80-byte lines 172 MB/s, one long line 476 MB/s, a progress bar
+of carriage returns 12 MB/s, colour codes 16 MB/s. Full-screen programs stay out of scope: the model is line oriented.
+
 ## Results
 
 ### 0.32.1 baseline (2026-12-15)

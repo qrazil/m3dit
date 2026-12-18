@@ -32,7 +32,7 @@ The owner's definition of 1.0, in his words: *"if we complete all in-built and c
 ## 3. Non-goals (unless the owner changes them)
 
 A debugger (DAP) before 1.0; spell checking; remote files; a startup dashboard; a Vimscript or Lua interpreter (the extension language is m31); AI assistants inside the editor.
-Full-screen programs in the terminal pane were a non-goal while the pane was line oriented; the 0.32.3 VT rewrite decides whether that stays. Tree-sitter used to be on this list;
+Full-screen programs in the terminal (editors, pagers, htop): the 0.32.3 screen model is still line oriented (a flood-proof rewrite, not an emulator), so they stay out of scope. Tree-sitter used to be on this list;
 it is a requirement now (section 4).
 
 ## 4. Owner decisions for this plan (2026-12)
@@ -59,7 +59,7 @@ static set, the run-time set and the fallback are written into docs/TREE-SITTER.
 | LSP: diagnostics, hover, definition, references, rename, code action, format, completion, signature, inlay hints, semantic tokens | done (core) |
 | LSP navigation (document and workspace symbols, type definition, implementation, call hierarchy) and the `:LspInstall` server installer | 0.33.0; the installer is a requirement |
 | Virtual text API (one decorator for diagnostics, blame and plugins) | 0.37.0 |
-| Terminal | done as a line-oriented pane (plugin `terminal`, 0.29.0; API 0.8.0 ptys and panes). Float, split, per-project sessions and the VT rewrite were promised for 0.32 and **not shipped**: 0.32.3 |
+| Terminal | done (plugin `terminal`): the buffer terminal (0.29.0, API 0.8.0), the float, the splits, one floating shell per project and the flood-proof screen model (0.32.3, API 0.10.0; `bench/termbench.py --check`). Line oriented: full-screen programs are out of scope |
 | Plugin toolkit (floats, popup, prompt, select, layout, timing helpers) | done (0.32.0, API 0.9.0); no bundled plugin is ported yet (docs/TOOLKIT-ADOPTION.md): 0.41.0 |
 | Plugins reading and editing a buffer other than the active one | not possible yet (no buffer handle in the API): comes with the `ui/MED_app.m31` split before 0.33.0 |
 | Surround, autopairs, comment, which-key, harpoon, jump, move, guides, TODO, notifications, statusline, bufferline, session | done |
@@ -85,7 +85,7 @@ commit as the CHANGELOG heading. Gaps the owner hits while dogfooding (docs/DOGF
 | 0.32.0 | the plugin toolkit (floats, popup, prompt, select, layout, timing helpers), extension API 0.9.0 (untagged: its CI was red, 0.32.1 is the tag) | shipped v0.32.1 |
 | 0.32.1 | the tests read the API version; the CI of 0.32.0 is green again | shipped v0.32.1 |
 | 0.32.2 | m31 v0.15.0 everywhere (CI, release, local SDK); perf budgets in `bench/budgets.toml` enforced by `bench/uxperf.py --check-budgets`; `perf.yml` (scheduled, ratios against nvim); the dev loop (`./dev`, `TOOLS.md`, `scripts/check_skips.sh`, `scripts/check_docs.py`) | shipped v0.32.2 |
-| 0.32.3 | the 0.32 terminal: float and split terminals, per-project sessions, the VT rewrite, smooth under a flood (`yes \| head -c 50M`), re-applied from `archive/term32-wip` | queued |
+| 0.32.3 | the 0.32 terminal: float and split terminals, per-project sessions, the VT rewrite, smooth under a flood (`yes \| head -c 50M`), re-applied from `archive/term32-wip` | shipped v0.32.3 |
 | (no release) | `ui/MED_app.m31` split into files of at most 2500 lines, and a buffer handle in the extension API (plugins read and edit non-active buffers); m3-side perf fixes from docs/PERF-ATTRIBUTION.md | queued |
 | 0.33.0 | LSP navigation (`gri grt gO`, document and workspace symbols, type definition, implementation, call hierarchy, all into the generic list) and `:LspInstall` (user-local servers), re-implemented on the split app (reference: `archive/lsp33`) | queued |
 | 0.34.0 | tree-sitter core on grove: core grammars embedded, others loaded at run time, incremental re-parse, highlights with injections and the lexical `syntax` fallback, `treesitter_maxfile` and `treesitter_maxline` | queued |

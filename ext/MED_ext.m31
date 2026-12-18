@@ -69,9 +69,9 @@ import ui.MED_theme;
 /** The API version: major.minor.patch. While the major is 0 a plugin built for 0.M.p runs on a host 0.M.q with
  * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
 pub const int API_MAJOR = 0;
-pub const int API_MINOR = 9;
+pub const int API_MINOR = 10;
 pub const int API_PATCH = 0;
-pub const str API_VERSION = "0.9.0";
+pub const str API_VERSION = "0.10.0";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 /// The longest `context.run` may block the editor.
@@ -710,7 +710,7 @@ pub type Spec {
     pub str name;
     pub str summary = "";
     pub int api_major = 0;
-    pub int api_minor = 9;
+    pub int api_minor = 10;
     pub int api_patch = 0;
     /// Not registered unless every one of these is built in and on.
     pub List<str> requires = [];
@@ -2867,6 +2867,22 @@ pub int Ctx.pty_open(List<str> argv, int rows, int columns) {
     }
 }
 
+/** Like `pty_open`, with the program started in directory `directory` ("" is the editor's) (0.10.0): a project's terminal
+ * starts at the project's root. */
+pub int Ctx.pty_open_in(List<str> argv, int rows, int columns, str directory) {
+    match (proc.start_pty(argv, rows: rows, columns: columns, cwd: directory)) {
+        case Ok(proc.Pty pty): {
+            registry.ptys.items.push(pty);
+            registry.ptys.is_open.push(true);
+            return registry.ptys.items.size() - 1;
+        }
+        case Err(proc.Error error): {
+            notice = "terminal: " + error.to_str();
+            return -1;
+        }
+    }
+}
+
 /// Send bytes to the program on pty `id` (0.8.0).
 pub void Ctx.pty_write(int id, bytes data) {
     if (id < 0 || id >= registry.ptys.items.size() || data.size() == 0 || !registry.ptys.is_open[id]) {
@@ -2900,6 +2916,27 @@ pub bytes Ctx.pty_read(int id) {
         }
     }
     return out;
+}
+
+/** What the program on pty `id` printed, at most `limit` bytes in one read, without waiting (0.10.0). A plugin that feeds a screen with it can
+ * stop when its time slice is used, and the rest waits in the kernel (the program is slowed, the editor is not). */
+pub bytes Ctx.pty_read_up_to(int id, int limit) {
+    bytes out = [];
+    if (id < 0 || id >= registry.ptys.items.size() || !registry.ptys.is_open[id]) {
+        return out;
+    }
+    registry.ptys.items[id].master.set_deadline_ns(timer.monotonic_ns() + 20000);
+    match (registry.ptys.items[id].master.read(limit)) {
+        case Ok(bytes data): {
+            if (data.size() == 0) {
+                registry.ptys.is_open[id] = false;
+            }
+            return data;
+        }
+        case Err(io.Error error): {
+            return out;
+        }
+    }
 }
 
 /// Whether the program on pty `id` is still there (0.8.0).
@@ -3012,6 +3049,11 @@ pub void Ctx.pane_open(str pane, str title) {
     pane_ops.push(PaneOp("open", pane, title: title));
 }
 
+/** Like `pane_open`, in a new window: `how` 1 below, 2 beside the current one (0 is the current window) (0.10.0). */
+pub void Ctx.pane_open_in(str pane, str title, int how) {
+    pane_ops.push(PaneOp("open", pane, title: title, row: how));
+}
+
 /// Replace the text of pane `pane` and put the cursor at `row`, `column` (0-based; column in characters) (0.8.0).
 pub void Ctx.pane_set(str pane, List<str> lines, int row, int column) {
     pane_ops.push(PaneOp("set", pane, lines: lines, row: row, column: column));
@@ -3035,6 +3077,21 @@ pub List<int> Ctx.pane_size() {
 /// The first and last row the last plugin operator (`gh{motion}`, `gH{motion}`) covered; [-1, -1] before any (0.5.0).
 pub List<int> Ctx.operator_range() {
     return [editor.op_first, editor.op_last];
+}
+
+/** The first and last row of the Visual selection when the editor is in Visual mode (a mapping with `<Cmd>` keeps it), else both the cursor row;
+ * the rows are 0-based (0.10.0). */
+pub List<int> Ctx.selection_rows() {
+    if (editor.mode == MED_editor.VISUAL) {
+        int low = editor.vrow;
+        int high = editor.row;
+        if (high < low) {
+            low = editor.row;
+            high = editor.vrow;
+        }
+        return [low, high];
+    }
+    return [editor.row, editor.row];
 }
 
 /// The editor's working directory (0.6.0).

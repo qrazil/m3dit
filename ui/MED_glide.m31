@@ -34,6 +34,10 @@ pub const int IDLE_TICK_MS = 50;
 pub const int SLEEP_TICK_MS = 250;
 /// How long after the last input the quicker tick is kept.
 pub const int AWAKE_MS = 1500;
+/** The ms between ticks while a terminal streams (its program printed, or a key went to it, in the last STREAM_KEEP_MS):
+ * a frame's time, so output and echo reach the screen within one frame. */
+pub const int STREAM_TICK_MS = 16;
+pub const int STREAM_KEEP_MS = 300;
 /// How long the yank flash lasts, and a popup's fade.
 pub const int FLASH_MS = 200;
 pub const int FADE_MS = 90;
@@ -63,6 +67,8 @@ pub type Glide {
      * (a language server, a picker, a pending key, a drag...): set by the app. */
     int quiet_ms = 0;
     pub bool is_app_busy = false;
+    /// A terminal (a plugin's pane or float) is streaming: ticks at STREAM_TICK_MS (set by the app).
+    pub bool is_streaming = false;
     /// Whether this frame may animate (decided once, when the window is drawn).
     bool is_frame_allowed = false;
     /// Where the active window's text is on screen (set by `place`).
@@ -158,6 +164,14 @@ pub bool Glide.did_shift(MED_editor.Editor subject, int key, int rows) {
     }
     scroll_frames = scroll_frames + 1;
     return true;
+}
+
+/// A terminal printed or took a key: ticks at frame rate from now on (until `is_streaming` is turned off).
+pub void Glide.stream_now() {
+    is_streaming = true;
+    if (loop.animate_ms == 0 || loop.animate_ms > STREAM_TICK_MS) {
+        loop.animate_ms = STREAM_TICK_MS;
+    }
 }
 
 /// An event arrived: the quick tick again, at once.
@@ -376,6 +390,8 @@ pub bool Glide.did_tick(int elapsed_ms) {
         if (loop.animate_ms == 0) {
             loop.animate_ms = IDLE_TICK_MS;
         }
+    } else if (is_streaming) {
+        loop.animate_ms = STREAM_TICK_MS;
     } else if (is_app_busy || quiet_ms < AWAKE_MS) {
         loop.animate_ms = IDLE_TICK_MS;
     } else {

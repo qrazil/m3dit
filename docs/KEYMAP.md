@@ -71,7 +71,9 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>D` | Normal | +diagnostics | lsp | m3 |
 | `<Space>Dd` | Normal | Diagnostics (workspace) | lsp | m3 |
 | `<Space>Db` | Normal | Diagnostics of this buffer | lsp | m3 |
-| `<Space>t` | Normal | Terminal | terminal | m3 |
+| `<Space>t` | Normal | Terminal (toggle the floating terminal) | terminal | m3 |
+| `<Space>t` | Visual | Send the selected lines to the terminal | terminal | m3 |
+| `<Space>T` | Normal | Send this line to the terminal | terminal | m3 |
 | `<Space>u` | Normal | +ui toggles | core | m3 |
 | `<Space>uh` | Normal | Toggle inlay hints | lsp | m3 |
 | `<Space>uC` | Normal | Colour schemes (themes) | finder | m3 |
