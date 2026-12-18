@@ -42,6 +42,14 @@ bytes whole = "caf\u{e9}!".to_bytes();
 split.feed_bytes(whole.substr(0, 4));
 split.feed_bytes(whole.substr(4, whole.size()));
 check.eq_str("a split UTF-8 sequence is joined", split.line_at(0), "caf\u{e9}!");
+// a read that is only the first byte of a sequence, then one that is only part of the rest
+MEDX_terminal_vt.Screen lone = MEDX_terminal_vt.start_screen();
+bytes wide_char = "\u{4e16}".to_bytes();
+lone.feed_bytes(wide_char.substr(0, 1));
+lone.feed_bytes(wide_char.substr(1, 2));
+check.eq_int("nothing is printed while a sequence is unfinished", lone.col, 0);
+lone.feed_bytes(wide_char.substr(2, 3));
+check.eq_str("three reads make one character", lone.line_at(0), "\u{4e16}");
 // runs: a long line printed in pieces costs no recount
 MEDX_terminal_vt.Screen runs = MEDX_terminal_vt.start_screen();
 for (int piece in 0 .. 200) {

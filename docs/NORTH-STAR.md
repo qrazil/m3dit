@@ -1,6 +1,6 @@
 # North Star
 
-Version 2, written 2026-12-15, current at m3 0.32.2 (version 1: 2026-11-07 to 2026-11-09). This is the plan of record: the one page that says where m3 is going, in what order, and what
+Version 2, written 2026-12-15, current at m3 0.32.3 (version 1: 2026-11-07 to 2026-11-09). This is the plan of record: the one page that says where m3 is going, in what order, and what
 "1.0" means. When another document disagrees with this one, this one wins and the other is the one to fix (`python3 scripts/check_docs.py` catches the known kinds of drift).
 The details are in `docs/DAILY-DRIVER.md` (what a working day needs), `docs/CORE-AND-PLUGINS.md` (what is core and what is a plugin), `docs/DIVERGENCE-AUDIT.md` and
 `docs/CORE-STATUS.md` (where m3 differs from vim and why), `docs/TREE-SITTER.md`, `docs/UX-PERF.md`, `docs/DOGFOOD.md` and `docs/KEYMAP.md`. `docs/ROADMAP.md` is the older

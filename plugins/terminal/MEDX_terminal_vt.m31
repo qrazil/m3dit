@@ -337,6 +337,8 @@ pub void Screen.feed_bytes(bytes data) {
                         held = input.substr(back, total);
                         stop = back;
                         characters = characters - 1;
+                        // the held bytes are the end of this call: without this the loop would find them again forever
+                        total = back;
                     }
                 }
                 if (stop > index) {

@@ -8,11 +8,11 @@ remembered. A day without nvim is the goal of this protocol, not a gate for 1.0 
 Each release is installed side by side, and the old ones stay, so that going back is one command:
 
 ```sh
-v=0.32.2                                              # the release to install
+v=0.32.3                                              # the release to install
 mkdir -p ~/.local/opt/m3dit/v$v
 # unpack the release asset for this machine (or copy a local build of the tagged commit) into it, then:
 ln -sfn ~/.local/opt/m3dit/v$v/m3 ~/.local/bin/m3
-m3 --version                                           # prints: m3 0.32.2 (api ...; plugins: ...)
+m3 --version                                           # prints: m3 0.32.3 (api ...; plugins: ...)
 ```
 
 Going back: point `~/.local/bin/m3` at the previous `~/.local/opt/m3dit/vX.Y.Z/m3`. The state directory (`~/.local/state/m3`) is shared between versions; a release that
