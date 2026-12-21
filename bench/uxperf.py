@@ -4,7 +4,7 @@
     python3 bench/uxperf.py --m3d ./m3 [--rows 60 --cols 200] [--runs 30]
                             [--only key,hold,resize,storm,idle,wrap,pum] [--json OUT]
                             [--env M3_NO_ANIM=1] [--check] [--no-sync-reply]
-    python3 bench/uxperf.py --m3d ./m3 --check-budgets [--set ID=MAX] [--json OUT]
+    python3 bench/uxperf.py --m3d ./m3 --check-budgets [--core ./m3-core] [--set ID=MAX] [--json OUT]
     python3 bench/uxperf.py --check-budgets --summary bench/baseline/0.32.1.json
 
 Everything runs the real binary in a pty. A "frame" is one burst of output: the
@@ -33,6 +33,8 @@ this file are generous soft limits, see docs/UX-PERF.md for the real ones).
 bench/bench.py for m3 alone for startup and memory) and exits 1 when a budget is
 missed or not measured; a waived budget is printed with its baseline, never failed.
 With --summary it checks a stored summary (bench/baseline/*.json) without measuring.
+The plugincost budgets (what the default plugins cost) need --core, a `scripts/build.sh
+--no-plugins` binary: its key, start-up and memory legs run right after the default binary's.
 The logic is in bench/budgets.py.
 
 Portable: no /proc needed (idle CPU and wakeups are reported only where
@@ -673,7 +675,8 @@ def check_budgets(args):
         print("checking %s" % args.summary)
     elif args.m3d:
         summary = budget_file.measure(os.path.abspath(args.m3d), budgets, runs=args.runs,
-                                      bench_runs=args.bench_runs, lines=args.lines)
+                                      bench_runs=args.bench_runs, lines=args.lines,
+                                      core=os.path.abspath(args.core) if args.core else None)
         if args.json:
             with open(args.json, "w") as f:
                 json.dump(summary, f, indent=1)
@@ -703,6 +706,7 @@ def main():
     ap.add_argument("--budgets", default=None, help="budgets file (default bench/budgets.toml)")
     ap.add_argument("--summary", help="with --check-budgets: check this bench/baseline/*.json instead of measuring")
     ap.add_argument("--set", action="append", default=[], metavar="ID=MAX", help="with --check-budgets: change one limit")
+    ap.add_argument("--core", help="with --check-budgets: the --no-plugins build the plugincost budgets compare with")
     ap.add_argument("--bench-runs", type=int, default=5)
     ap.add_argument("--lines", type=int, default=100000)
     args = ap.parse_args()

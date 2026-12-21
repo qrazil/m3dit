@@ -1,0 +1,15 @@
+# The only golden-screen changes a move of plan core-1.0 may make (docs/CORE-AND-PLUGINS.md 7.6 step 6).
+# Any other change of tests/golden/screens.json since ee466b9 (the 0.32.3 release) fails the plan's "same UX" check;
+# new scenarios are free. Each re-record is named in its commit body and the CHANGELOG, and its line is added here in the
+# same commit, with the reason.
+#
+# Three tab-separated columns:
+#   scenario   a tests/screen_pty.py scenario
+#   rows       the text rows (0-based) that may change: N, N-M, or N,M,...; `*` is the whole screen
+#   reason     why the rows move
+# When an allowed row changes, the scenario's style hash, cursor and byte counts may change with it; a change of those
+# alone needs `*`.
+plugins_list	25	the "Compiled plugins (api X.Y.Z)" line names the API version, which every API slice bumps
+keys_browser	0	the title counts the keys ("Keymap N/N"): a moved plugin's keys are counted when it registers them
+command_palette	0	the title counts the commands ("Commands N/N"): a moved plugin's commands are counted when it registers them
+which_key_leader	1-26	the popup lists the leader keys in registration order, cut at the screen height: a key that moves into a plugin shifts the rows after it

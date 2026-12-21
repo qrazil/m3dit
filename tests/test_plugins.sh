@@ -8,7 +8,8 @@
 #   check_plugins.sh            the import and access rules (R2, R3) for plugins/ and the fixtures
 #   selection                   --without refuses a plugin another one requires; --plugins adds requires
 #   fixtures                    builds with the fixture plugins (tests/fixtures/plugins) and plugins_pty.py
-#   core_only.sh                the --no-plugins build passes the core gate
+#   core_only.sh                the --no-plugins build passes the core gate (with scripts/check_moved.sh --all)
+#   t_check_moved.sh            check_moved.sh fails a wrong probe, a present removed path, a leak and a bad table
 if [ ! -x "$WORK/m3" ]; then
     build m3 m3.m31
 fi
@@ -78,6 +79,14 @@ if [ -f tests/core_only.sh ]; then
         note "core_only.sh: $(printf '%s\n' "$out" | tail -1)"
     else
         bad "core_only.sh" "$(printf '%s\n' "$out" | tail -15)"
+    fi
+fi
+# scripts/check_moved.sh fails what it should (a wrong probe, a removed path still there, a leak, a bad table)
+if [ -f tests/t_check_moved.sh ] && [ -x "$WORK/m3" ] && [ -x "$WORK/m3-core" ]; then
+    if out=$(bash tests/t_check_moved.sh "$WORK/m3" "$WORK/m3-core" 2>&1); then
+        note "$(printf '%s\n' "$out" | tail -1)"
+    else
+        bad "t_check_moved.sh" "$(printf '%s\n' "$out" | grep -v '^ok ' | tail -15)"
     fi
 fi
 

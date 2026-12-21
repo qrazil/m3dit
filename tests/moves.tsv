@@ -1,0 +1,25 @@
+# The features that left the core, one row each: scripts/check_moved.sh reads it (docs/CORE-AND-PLUGINS.md 7.6 step 5).
+# A move adds its row in the commit that moves the code; `bash scripts/check_moved.sh NAME` must then pass.
+#
+# Seven tab-separated columns; `-` is empty:
+#   feature        the name check_moved.sh takes
+#   plugin         the plugin that has it now (listed by `m3 --list-plugins` on the default build)
+#   goldens        tests/screen_pty.py scenarios (comma separated) that must pass on the default build
+#   probes         `;` separated: diff:SCENARIO (a golden of this row that differs on the core build), cmd:NAME (`:NAME`
+#                  is E492 on the core build only), keys:FILES|KEYS|NEEDLE (NEEDLE on the default screen only; KEYS in
+#                  Python escapes); tests/moved_probe.py runs the cmd: and keys: ones
+#   removed_paths  core files (comma separated) that must not exist
+#   leak_regex     grep -E over engine/ ui/ ext/ *.m31 (not the generated ext/MED_ext_enabled.m31)
+#   allowed_names  the only identifiers leak_regex may find (comma separated): a ratchet, kept exact both ways
+#
+# session has no probe: in a fresh project its positions and recent files show nothing; it is checked as listed.
+move	move	move_line	diff:move_line	-	-	-
+bracketed	bracketed	git_hunk_jump	keys:main.py notes.md|]b|first paragraph with the word needle	-	-	-
+harpoon	harpoon	harpoon_pin	diff:harpoon_pin;cmd:HarpoonAdd;cmd:Harpoon	-	[A-Za-z0-9_]*[Hh]arpoon[A-Za-z0-9_]*	harpoon,HarpoonPrev
+todo	todo	open_python	diff:open_python;cmd:Todo	-	-	-
+notify	notify	notify_toast	diff:notify_toast;cmd:Notify;cmd:Notifications	-	-	-
+statusline	statusline	bufferline,statusline_full	diff:bufferline;diff:statusline_full	-	-	-
+session	session	-	-	-	-	-
+git	git	git_gutter_status,git_hunk_jump,git_branches	diff:git_gutter_status;diff:git_hunk_jump;cmd:Git;cmd:Hunk	ui/MED_git.m31,ui/MED_gitcmd.m31,ui/MED_gitlib.m31,ui/MED_gitstatus.m31	MED_git[A-Za-z0-9_]*	-
+explorer	explorer	file_tree,git_tree_letters	diff:file_tree;cmd:Neotree	ui/MED_tree.m31	MED_tree[A-Za-z0-9_]*	-
+terminal	terminal	terminal_split	diff:terminal_split;cmd:Term;cmd:terminal	ui/MED_vt.m31	MED_vt[A-Za-z0-9_]*	-

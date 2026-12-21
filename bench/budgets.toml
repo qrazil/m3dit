@@ -7,7 +7,9 @@
 #   python3 bench/compare.py ratios BENCH.json                      the [[ratio]] guards (perf.yml)
 #
 # A [[budget]] fails the check when any of its items measures above `max`. A budget that is not met
-# yet carries `waived_until` (the plan milestone or release that has to meet it) and `baseline`
+# yet carries `waived_until` (the plan milestone or release that has to meet it: a milestone id of
+# .north-star/core-1.0 such as "C12", or "m31" for a cost of the m31 runtime that the m31 plans own), `reason`
+# (one line: why, and what meets it) and `baseline`
 # (what it measured when the waiver was written): a missed waived budget is printed, never failed,
 # and a waived budget that is met is printed as "waiver can go". A budget whose measurement is
 # missing fails: coverage never drops silently.
@@ -15,8 +17,9 @@
 # Fields:
 #   id            the name --set and the report use
 #   what          one line for people
-#   source        "uxperf" (bench/uxperf.py in a pty at `size`), "bench" (bench/bench.py, m3 only) or
-#                 "termbench" (bench/termbench.py: the terminal under `yes | head -c 50M`, 100x30)
+#   source        "uxperf" (bench/uxperf.py in a pty at `size`), "bench" (bench/bench.py, m3 only),
+#                 "termbench" (bench/termbench.py: the terminal under `yes | head -c 50M`, 100x30) or
+#                 "plugincost" (the default build against the --no-plugins build: `--check-budgets --core BIN`)
 #   size          COLSxROWS of the uxperf run
 #   section       uxperf section: key, wrap, hold, resize, idle
 #   items         rows of that section (key actions, held keys); none for resize and idle,
@@ -62,8 +65,9 @@ max = 150
 unit = "B"
 # 0.32.2 at 80x24 (fixtures opened by relative name, so the status line's position segment is on screen): j 148, l 80, w 83,
 # a typed character 187, the same in all three runs of bench/baseline/0.32.2.json. 0.32.1 measured 145 for a typed character only
-# because a long fixture path pushed the position segment off screen. The m3-side perf fixes (the plan's M8) meet it or move this waiver
-waived_until = "M8"
+# because a long fixture path pushed the position segment off screen
+waived_until = "C12"
+reason = "the m3-side perf fixes of plan core-1.0 (C12, the old M8: fewer bytes per typed character and per j) meet it"
 baseline = 187
 
 [[budget]]
@@ -76,8 +80,9 @@ items = ["hold j"]
 metric = "bytes_per_frame"
 max = 200
 unit = "B"
-# 0.8.0 wrote 176; docs/PERF-ATTRIBUTION.md fix m3-7 (the plan's M8) restores row-diffed scrolling
-waived_until = "M8"
+# 0.8.0 wrote 176
+waived_until = "C12"
+reason = "docs/PERF-ATTRIBUTION.md fix m3-7 (plan core-1.0 C12, the old M8) restores row-diffed scrolling"
 baseline = 1641.5
 
 [[budget]]
@@ -89,9 +94,8 @@ section = "idle"
 metric = "wakeups_per_s"
 max = 30
 unit = "/s"
-# all from the m31 runtime's idle carriers (docs/PERF-ATTRIBUTION.md m31-6, owned by the m31 C-parity
-# plan); M8 re-measures on the m31 release that fixes it, or moves this waiver with its reason
-waived_until = "M8"
+waived_until = "m31"
+reason = "all from the m31 runtime's idle carriers (docs/PERF-ATTRIBUTION.md m31-6, owned by the m31 C-parity plan); re-measured on the m31 release that fixes it"
 baseline = 910.2
 
 [[budget]]
@@ -104,9 +108,9 @@ max = 0.060
 unit = "s"
 # met on a host with free memory (16 ms in 30 interleaved runs, 28.5 ms in the 0.32.1 baseline), missed under
 # memory pressure on the shared host (50 to 70 ms for 0.32.1 and 0.32.2 alike): 86 % of start-up is kernel time,
-# the runtime zero-filling a 4 MiB green-thread table and starting its carriers (docs/PERF-ATTRIBUTION.md m31-5,
-# owned by the m31 C-parity plan); M8 re-measures on the m31 release that fixes it, or moves this waiver with its reason
-waived_until = "M8"
+# the runtime zero-filling a 4 MiB green-thread table and starting its carriers
+waived_until = "m31"
+reason = "86 % of start-up is the m31 runtime's kernel time (docs/PERF-ATTRIBUTION.md m31-5, owned by the m31 C-parity plan); re-measured on the m31 release that fixes it"
 baseline = 0.0605
 
 [[budget]]
@@ -137,6 +141,47 @@ source = "termbench"
 metric = "flood_frame_gap_max_ms"
 max = 50.0
 unit = "ms"
+
+# What the default plugins cost (docs/CORE-AND-PLUGINS.md 7.4 gate 6): the default build against the core alone
+# (`scripts/build.sh --no-plugins`), the same uxperf and bench.py steps run one after the other on one machine
+# (`./dev budgets` builds tmp/m3-core when it is missing or older than tmp/m3). Every move of plan core-1.0 keeps them.
+# Metrics (bench/budgets.py PLUGINCOST_METRICS): startup_delta_ms (the median difference of five ABBA start-up rounds, 21
+# starts per leg), key_p99_delta_ms (the mean over `items`), rss_ratio, binary_bytes (recorded: `recorded` is the
+# size when the budget was written, `max` a ceiling).
+
+[[budget]]
+id = "plugin-cost-startup"
+what = "start-up on a 1k-line file: the default build minus the core build"
+source = "plugincost"
+metric = "startup_delta_ms"
+max = 10.0
+unit = "ms"
+
+[[budget]]
+id = "plugin-cost-key-p99"
+what = "key to first byte p99 at 80x24, single-cell actions: the default build minus the core build"
+source = "plugincost"
+metric = "key_p99_delta_ms"
+items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
+max = 1.0
+unit = "ms"
+
+[[budget]]
+id = "plugin-cost-rss"
+what = "peak resident memory, 100k-line file plus 1000 edits: the default build over the core build"
+source = "plugincost"
+metric = "rss_ratio"
+max = 1.10
+unit = "x"
+
+[[budget]]
+id = "binary-size-default"
+what = "the size of the default binary (recorded: 4562744 B for 0.32.3 on Linux x86-64; the ceiling, about 1.5 times that, catches a jump, not a drift)"
+source = "plugincost"
+metric = "binary_bytes"
+max = 6800000
+recorded = 4562744
+unit = "B"
 
 # Ratio guards: m3 time / nvim time for the same bench/bench.py step on the same machine, so a slow CI
 # runner slows both. Each step is one short timing, so a ratio moves a lot between runs: over four local

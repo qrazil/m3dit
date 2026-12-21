@@ -101,6 +101,7 @@ def make_git(root):
 
 # (name, args, rows, cols, git?, steps). A step is keys to type, ("wait", seconds) or ("resize", rows, cols).
 LEADER = " "
+LSP = ("lsp",)  # a step: copy tests/fixtures/lsp/golden_lsp.py into the project and start it for Python files
 SCENARIOS = [
     ("start", [], ROWS, COLS, False, []),
     ("open_python", ["main.py"], ROWS, COLS, False, []),
@@ -152,7 +153,28 @@ SCENARIOS = [
     ("git_hunk_jump", ["numbers.txt"], ROWS, COLS, True, ["]h"]),
     ("git_branches", [], ROWS, COLS, True, [":Branches\r"]),
     ("git_tree_letters", ["main.py"], ROWS, COLS, True, [LEADER + "e"]),
+    # Recorded on 0.32.3 before any feature left the core (plan core-1.0, C2): the "same UX" oracle of the moves
+    # (tests/moves.tsv). The LSP ones talk to tests/fixtures/lsp/golden_lsp.py, never to a real server.
+    ("lsp_diagnostics", ["app.py"], ROWS, COLS, False, [LSP]),
+    ("lsp_hover", ["app.py"], ROWS, COLS, False, [LSP, "5Gww", "K"]),
+    ("lsp_completion_popup", ["app.py"], ROWS, COLS, False, [LSP, ":set lspcomplete=auto\r", "Go", "hel"]),
+    ("lsp_signature", ["app.py"], ROWS, COLS, False, [LSP, "Go", "greet("]),
+    ("snippet_expand", ["app.py"], ROWS, COLS, False,
+     [LSP, ":set lspcomplete=auto\r", "Go", "sni", "\t", "\x19", "first", "\t", "second"]),
+    ("completion_ctrl_n", ["notes.md"], ROWS, COLS, False, ["Go", "i", "\x0e", "\x0e"]),
+    ("indent_guides_on", ["indent.txt"], ROWS, COLS, False, [":set shiftwidth=4 indentguides\r", "3j"]),
+    ("statusline_full", ["main.py"], ROWS, COLS, True, [LSP]),
+    ("terminal_split", ["main.py"], ROWS, COLS, False, [":Term bottom echo golden_split\r"]),
 ]
+
+# Files a scenario adds to the fixed project (before git, so a git scenario has them committed).
+APP_PY = ("def greet(name, greeting):\n    return greeting + name\n\n\n"
+          "value = greet(\"you\", \"hello\")  # BUG: wrong order\n")
+EXTRA_FILES = {name: {"app.py": APP_PY}
+               for name in ("lsp_diagnostics", "lsp_hover", "lsp_completion_popup", "lsp_signature", "snippet_expand")}
+# Environment a scenario adds: the terminal runs its command with a known shell.
+EXTRA_ENV = {"terminal_split": {"SHELL": "/bin/sh", "PS1": "$ "}}
+GOLDEN_LSP = os.path.join(HERE, "fixtures", "lsp", "golden_lsp.py")
 
 
 class Term:
@@ -233,14 +255,23 @@ def run_scenario(binary, scratch, spec):
     shutil.rmtree(root, ignore_errors=True)
     os.makedirs(root)
     make_project(root)
+    for path, body in EXTRA_FILES.get(name, {}).items():
+        with open(os.path.join(root, path), "w", encoding="utf-8") as handle:
+            handle.write(body)
     if is_git:
         make_git(root)
     env = {"M3_NO_ANIM": "1", "TUI_WIDTH_PROBE": "off", "PWD": root, "GIT_CEILING_DIRECTORIES": os.path.dirname(root),
            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+    env.update(EXTRA_ENV.get(name, {}))
+    if LSP in steps:
+        # the command line shows the server's command: a short relative name keeps the screen the same in every scratch
+        shutil.copy(GOLDEN_LSP, os.path.join(root, ".golden_lsp.py"))
     term = Term(binary, root, args, rows, cols, env)
     try:
         for step in steps:
-            if isinstance(step, tuple):
+            if step == LSP:
+                term.type(":Lsp server python python3 .golden_lsp.py\r")   # configures and starts it
+            elif isinstance(step, tuple):
                 if step[0] == WAIT:
                     term.ed.settle(step[1], 8)
                     term.settle(0.3)
@@ -283,6 +314,10 @@ def is_loose(name):
 # The file tree asks git for its letters in the background: under load the cursor and the frame boundaries move while the
 # text and styles do not.
 TIMING_SENSITIVE = ("git_tree_letters",)
+# A language server or a child process answers in its own time: where its answer falls among the editor's frames moves
+# the byte count and the byte stream, never the settled screen (text, styles, cursor), which is compared exactly.
+ASYNC_FRAMES = ("lsp_diagnostics", "lsp_hover", "lsp_completion_popup", "lsp_signature", "snippet_expand",
+                "statusline_full", "terminal_split")
 
 
 def diff_text(old, new):
@@ -375,7 +410,7 @@ def main():
                 problems.append("cell styles differ")
             if name not in TIMING_SENSITIVE and name not in ORDER_FREE and gold["cursor"] != now["cursor"]:
                 problems.append("cursor golden %s now %s" % (gold["cursor"], now["cursor"]))
-            loose = is_loose(name) or name in TIMING_SENSITIVE
+            loose = is_loose(name) or name in TIMING_SENSITIVE or name in ASYNC_FRAMES
             if not loose and gold["bytes"] != now["bytes"]:
                 problems.append("pty bytes golden %d now %d" % (gold["bytes"], now["bytes"]))
             if raw and not loose and gold["raw"] != now["raw"]:

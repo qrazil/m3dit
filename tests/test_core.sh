@@ -69,8 +69,10 @@ fi
 if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null; then
     base=bench/baseline/0.32.2.json
     if out=$(python3 bench/uxperf.py --check-budgets --summary "$base" 2>&1) &&
-        printf '%s\n' "$out" | grep -q 'waived until M8' && printf '%s\n' "$out" | grep -qx 'budgets: 0 failed'; then
-        note "uxperf --check-budgets passes $base (waived budgets reported)"
+        printf '%s\n' "$out" | grep -q 'waived until C12' && printf '%s\n' "$out" | grep -q 'waived until m31' &&
+        printf '%s\n' "$out" | grep -q '| plugin-cost-key-p99 | default vs core | - | .* | not in this summary' &&
+        printf '%s\n' "$out" | grep -qx 'budgets: 0 failed'; then
+        note "uxperf --check-budgets passes $base (waived budgets reported, plugin-cost ones not in a stored summary)"
     else
         bad "uxperf --check-budgets on $base" "$out"
     fi
@@ -81,6 +83,41 @@ if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null
         note "uxperf --check-budgets fails a missed budget"
     else
         bad "uxperf --check-budgets named the wrong budgets" "$out"
+    fi
+    # the plugin-cost budgets: default minus core from two legs; a missing core leg is NOT MEASURED, a cost over a limit MISSED
+    if out=$(python3 - <<'PY' 2>&1
+import io, os, sys
+sys.path.insert(0, "bench")
+import budgets as b
+items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
+budgets, _ = b.load()
+def leg(p99, startup, rss):
+    return {"uxperf": {"80x24": {"key": {i: {"first_byte_p99_ms": p99} for i in items}}},
+            "bench": {"results": {"startup 1k lines (s, median)": {"m3": startup},
+                                  "peak RSS 100000 lines + 1000 edits (MB)": {"m3": rss}}}}
+core = leg(2.0, 0.020, 50.0)
+cost = lambda default: dict(leg(0, 0, 0), plugincost=b.plugin_cost(budgets, "m3.m31", default, core, 100000))
+only = [x for x in budgets if x["source"] == "plugincost"]
+def run(summary):
+    out = io.StringIO()
+    return b.check(only, summary, out), out.getvalue()
+fails, text = run(cost(leg(2.5, 0.025, 53.0)))
+assert fails == 0, text
+fails, text = run(cost(leg(3.5, 0.035, 60.0)))
+assert fails == 3 and text.count("MISSED") == 3, text
+fails, text = run(dict(leg(0, 0, 0), plugincost=b.plugin_cost(budgets, "m3.m31", leg(2.5, 0.025, 53.0), None, 100000)))
+assert fails == 3 and text.count("NOT MEASURED") == 3, text
+# the ABBA start-up rounds win over the bench legs: per-round differences 5, 4 and 20 ms have the median 5 ms
+rounds = [[0.030, 0.025, 0.025, 0.030], [0.040, 0.036, 0.036, 0.040], [0.080, 0.060, 0.060, 0.080]]
+summary = dict(leg(0, 0, 0), plugincost=b.plugin_cost(budgets, "m3.m31", leg(2.5, 0.090, 53.0), core, 100000, rounds))
+assert summary["plugincost"]["startup_delta_ms"] == 5.0, summary["plugincost"]
+assert run(summary)[0] == 0
+print("ok")
+PY
+    ); then
+        note "bench/budgets.py: the plugin-cost budgets pass a cheap plugin set, miss a dear one, fail without a core leg"
+    else
+        bad "bench/budgets.py plugin-cost budgets" "$out"
     fi
     # a 2x regression: one run whose numbers are the baseline's middle run, two of them doubled
     python3 - "$base" "$WORK/regressed.json" <<'PY'

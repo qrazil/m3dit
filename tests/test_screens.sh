@@ -1,6 +1,6 @@
 # sourced by tests/test.sh: the golden screens.
 #
-#   screen_pty.py   49 scripted scenarios on the real binary in a pty, fed to the pyte emulator; text, cell styles,
+#   screen_pty.py   59 scripted scenarios on the real binary in a pty, fed to the pyte emulator; text, cell styles,
 #                   cursor and byte counts are compared with tests/golden/screens.json, which was recorded from
 #                   m3 0.15.0 before the core/plugins reorganisation (docs/CORE-AND-PLUGINS.md 7.5). The default build
 #                   must reproduce it exactly. Re-record only for a change that is meant to alter the screens:
