@@ -516,3 +516,30 @@ should share the one event dispatch (`MED_ext.Event` is named after Vim's events
    recovery file on a trap if m31 ever gives a hook; ask for that in m31 (`on_trap` or process-level handler), do not work around it.
 7. **Keeping `ext/MEDX_trim_whitespace`** in the tree. Recommendation: keep it as the documented, tested sample; it is off by default.
 8. **Blocking `context.run` cap** (1000 ms). Recommendation: keep it; lower to 250 ms once the async path is common.
+
+## 15. Planned slices: API 0.11 to 0.15 and 1.0.0 (plan `core-1.0`, 2026-12-21)
+
+Under the scope of 2026-12-21 (docs/NORTH-STAR.md section 2) every feature outside the pure core becomes a bundled plugin,
+so the API grows until it carries all of them. The rules for these slices: each is additive (a plugin of the previous minor
+is refused until rebuilt, as before, but no call is removed until 1.0.0-rc1); each lands right before the moves that need
+it, in its own commits; each addition names the plugin that uses it, here and in the slice's own section when it ships; and
+one mock big plugin in `tests/fixtures/plugins/` proves each slice on the day it lands. The milestone ids are those of the
+plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.8
+above are the record.
+
+| slice | release | what it adds | used by | proven by |
+|---|---|---|---|---|
+| 0.11.0 (C5) | 0.34.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows and columns of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `editorconfig`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
+| 0.12.0 (C7) | 0.34.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste and a macro); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | fixture plugins in `tests/t_ext.m31`, the oracle corpora 88 to 92 |
+| 0.13.0 (C10) | 0.35.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
+| 0.14.0 (C14) | 0.36.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
+| 0.15.0 (C23) | 0.39.0 | read-only selections (`Win.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |
+| 1.0.0 (C27) | 1.0.0-rc1, 1.0.0 | the freeze: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0), and section 3's 1.x rule applies; `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
+
+**The inventory.** `python3 scripts/check_docs.py --api` lists every `pub` function and method of `ext/MED_ext.m31`,
+`ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
+(it exits 0 whatever the count); from 1.0.0-rc1 it is a gate (1.0 bar row 8). A function counts as named when its name
+appears as a whole word inside a code span of this file (`Ctx.name(...)`, `api.name`, `name`).
+
+**After 1.0, with the API proven in 1.0:** a debugger (DAP), AI assistants, remote files and collaborative editing are
+plugins that 1.0 does not ship; the four mock plugins above are their proof that the API carries them.

@@ -1,6 +1,6 @@
 # m3: a small core and first-party plugins on a stable API
 
-> Decision record: the core/plugins design proposed on 2026-10-23 and decided in its section 4, kept as written. Later decisions win: miller columns were reversed to planned (docs/PLUGIN-LANDSCAPE.md D2; 0.38.0), and the quickfix list became the generic list (0.25.0, docs/LIST.md). The current state and the plan are docs/NORTH-STAR.md.
+> Decision record: the core/plugins design proposed on 2026-10-23 and decided in its section 4, kept as written. Later decisions win: the owner's scope change of 2026-12-21 (the next section, "Decision record 2026-12-21: the pure core") supersedes every earlier split of core and plugins, including the decision of 2026-10-24 and the core_vs_plugin answer of 2026-12-15; miller columns were reversed to planned (docs/PLUGIN-LANDSCAPE.md D2; 0.38.0), and the quickfix list became the generic list (0.25.0, docs/LIST.md). The current state and the plan are docs/NORTH-STAR.md.
 
 Status: design proposal, 2026-10-23, written against m3 0.15.0 (commit d24d514, branch `arch`). Documentation only:
 nothing in this change touches code. It reorganises m3 the way the owner already organised his earlier editor `nox`
@@ -24,7 +24,46 @@ repos `nox-*.git` in the hoard server, `nox-config.git` (`init.lua`) and the Neo
 
 ---
 
+## Decision record 2026-12-21: the pure core
+
+Decided by the owner on 2026-12-21, and approved with the plan `core-1.0` the same day: **the m3 core is a pure nvim-like
+editor, and every other feature is a plugin.** This supersedes the decision of 2026-10-24 below, the rule of 2026-11-05 in
+the first lines of "What ships where" (its table is rewritten), and the owner's core_vs_plugin answer of 2026-12-15, which
+had kept surround, autopairs, which-key, indent guides and label jump built in.
+
+**CORE**, the owner's list: buffers, windows, splits, modal editing, ex commands, registers, marks, macros, undo, search and
+replace in a buffer, folds, lexical syntax highlighting, and the plugin API. **Also core** (Q1 = A, vim-native features the
+list does not name): CTRL-N/CTRL-P buffer-word completion and the completion popup (the pum widget; plugins add sources);
+the generic list with `:make`, `:grep` and `:vimgrep`; `gc` comments; digraphs; tags; undo files; clipboard, mouse and
+bracketed paste; `.m3.toml` project options; the minimal statusline and tab line; the theme engine with one default theme;
+`:Session`; the `:Keys` and `:Plugins` browsers; the picker primitive (`MED_picker`, `MED_picker_view`) and the
+`MED_fuzzy` scorer, which are API today. **The plugin manager** is core too (owner, nvim_gap_review), and so is
+**multi-cursor** (owner, 2026-12-15, design D1: modal editing is on the core list).
+
+**BUNDLED PLUGINS**, everything else: in `plugins/profiles/default.txt`, compiled into the one binary, enabled by default,
+with the same UX (byte-identical default golden screens, except the lines of `tests/golden/allowed_diffs.txt`), each
+removable with `--without NAME` and switched with `:PluginDisable NAME`. Already plugins: `move`, `bracketed`, `harpoon`,
+`todo`, `notify`, `statusline`, `session`, `git`, `explorer`, `terminal`. They move out of the core: the 13 extra themes
+(`themes`), glide and animation (`smooth`), the which-key popup (`whichkey`), `editorconfig`, `:Explore` (into
+`explorer`), label jump (`jump`), `autopairs`, `surround`, indent guides (`guides`), the finder sources and commands with
+the palette (`finder`; Branches, Commits and Changed go into `git`), LSP with semantic tokens, format-on-save and Symbols
+(`lsp`, which gains `:LspInstall`), and `snippets`. New: `treesitter` (grove compiled in, Q2 = B: the parse runs off the
+key path and the first frame is lexical; no helper executable), `search`, `diff`, `miller`, `icons`, and the statusline
+extras through service slots.
+
+**PLUGINS AFTER 1.0, API PROVEN IN 1.0**: a debugger (DAP), AI assistants, remote files and collaborative editing. 1.0
+ships the mock plugins `mock_dap`, `mock_ai`, `mock_remote` and `mock_collab` in `tests/fixtures/plugins/` to show the API
+carries them.
+
+What does not change: no code is loaded at run time (plugins are m31 source compiled in; the plugin manager rebuilds), a
+plugin never imports `engine/`, `ui/` or `proc` (`scripts/check_plugins.sh`), option names stay (`whichkey`, `surround`,
+`autopairs`, ...), and a user plugin with the same name replaces a default one. The order of the moves, with the API slice
+each needs, is section 7.2 (re-pointed to the milestones C0 to C29); the recipe for one move is section 7.6.
+
 ## Decision record: core, default plugins, optional plugins
+
+Superseded by the decision record 2026-12-21 above; kept as written.
+
 
 Decided by the owner on 2026-10-24: "the goal is the decisions on what is core and what are plugins; m3 is already better
 on everything else", and then: all themes stay in core, and **one** plugin is built now, to test the API and the plugin
@@ -72,70 +111,73 @@ Implemented so far: steps S0, S1 and S2 (0.16.0), and since 0.18.0 the default p
 
 ## What ships where
 
-The rule (owner, 2026-11-05): **core is what Helix, Zed and Kakoune ship in the box**; everything else is a plugin, on by
-default when it is part of a batteries-included editor, off by default when it is an extra; and **bare vi stays possible and
-small** (`--no-plugins` is the core, guarded by `tests/core_only.sh`). Three profiles say it in one line each:
+The rule (owner, 2026-12-21, the decision record above): **the core is a pure nvim-like editor; everything else is a
+bundled plugin, on by default.** It replaces the rule of 2026-11-05 ("core is what Helix, Zed and Kakoune ship in the box"),
+which had kept LSP, the finder, snippets, the themes and the renderer's animation in the core. **Bare vi stays possible
+and small**: `--no-plugins` is the core, guarded by `tests/core_only.sh` and `scripts/check_moved.sh --all`. Three
+profiles say it in one line each:
 
 | profile | what it is | how |
 |---|---|---|
-| `minimal` | bare vi: the core editing engine, the renderer, LSP, pickers and the themes, and no plugin | `scripts/build.sh --no-plugins` (or `--profile minimal`); `tests/core_only.sh` is its gate: version, absence of every plugin command and key, golden screens |
-| `default` | batteries included: the core plus the default plugins below | `plugins/profiles/default.txt`, what a release contains; `:PluginDisable NAME` switches one off at run time |
+| `minimal` | the pure core: the engine, the renderer, lexical syntax, the vim-native features of Q1, the picker primitive, one theme, the plugin manager, and no plugin | `scripts/build.sh --no-plugins` (or `--profile minimal`); `tests/core_only.sh` is its gate: version, the absence of every plugin command and key (`tests/moves.tsv` probes), golden screens |
+| `default` | batteries included: the core plus every bundled plugin | `plugins/profiles/default.txt`, what a release contains; `:PluginDisable NAME` switches one off at run time |
 | `nvim` | the owner's Neovim maps and options on top of `default` | `:Profile nvim` (`engine/MED_profile.m31`, docs/NVIM-PARITY.md); a keymap profile, not a build |
 
 State words are those of docs/CORE-STATUS.md and docs/NVIM-PARITY.md: **done** (works, tested), **partial** (the gap is named
-there), **missing** (not built). "Ships as": **CORE** always on, **DEFAULT PLUGIN** on by default and removable (`plugins/NAME/` when it
-is a compiled plugin, "in core code" while its extraction is still open), **OPT-IN PLUGIN** not in the default profile,
-**NOT PLANNED**.
+there), **missing** (not built). "Ships as" is the target of 1.0: **CORE** always on, **BUNDLED PLUGIN** `plugins/NAME/`, on
+by default and removable, **OPT-IN PLUGIN** not in the default profile, **AFTER 1.0** a plugin whose API 1.0 proves with a
+mock. "Moves in" names the release and the milestone of the plan `core-1.0` (docs/NORTH-STAR.md section 6) that takes the
+code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 
-| feature | ships as | state |
-|---|---|---|
-| Vim engine: motions, operators, text objects, registers, marks, macros, dot, undo tree, folds, ex subset | CORE | done (nvim oracle, 42k cases) |
-| vi/ex requirements of POSIX (`:args`, tags, `:a :i :c`, Ex mode, `-c` `-t`) | CORE | done, see docs/VI-CORE.md (CTRL-Z, `:stop`, `:shell`, `-s` missing) |
-| Search and substitute, patterns, `:g`, `:v` | CORE | done |
-| Windows, splits, tab pages, buffers, generic list (was quickfix; docs/LIST.md), message ring | CORE | done (0.25.0; no per-window location list) |
-| Renderer, animation, smooth scroll, resize | CORE | done |
-| Themes (14), transparency | CORE | done |
-| LSP client: diagnostics, hover, definition, references, rename, code action, completion popup, semantic tokens, format | CORE (`lsp` switch) | done (LSP document symbols partial) |
-| Syntax highlighting (the `syntax` library, not tree-sitter) | CORE | done |
-| Completion popup and snippets (VS Code grammar) | CORE | done |
-| Pickers: primitive and sources (files, grep, buffers, recent, lines, commands, keys, options, marks, registers, themes, symbols, diagnostics, quickfix) | CORE | done (the finder is core by decision) |
-| Directory buffer (`:Explore`, `m3 DIR`) | CORE | done |
-| Undo files, `.editorconfig` and `.m3.toml`, auto-reload, autosave, recovery files | CORE | done |
-| Clipboard, OSC 52, mouse, bracketed paste | CORE | done |
-| Minimal statusline and tab line | CORE | done |
-| Extension API, `:Plugins`, key help (`<Space>?`, `:Keys`) | CORE | done |
-| Which-key popup (leader menu and prefix help, `:set whichkey`) | CORE (owner, 2026-11-05; on in `default` and `nvim`, off in `minimal`) | done |
-| Statusline extras (branch, hunks, diagnostics, server activity) and the buffer line | DEFAULT PLUGIN `statusline` | done |
-| Git: gutter signs, hunk stage / reset / undo / preview / next / prev, `ih` `ah`, `:Git log show diff blame`, branch | DEFAULT PLUGIN `git` | done (0.21.0, API 0.5.0); word diff and a two-pane diff missing |
-| Bracketed pairs `[b ]b [l ]l [d ]d [h ]h [t ]t` | DEFAULT PLUGIN `bracketed` | done |
-| Harpoon: pinned files | DEFAULT PLUGIN `harpoon` | done |
-| TODO highlight and list | DEFAULT PLUGIN `todo` | done |
-| Notifications (toasts) | DEFAULT PLUGIN `notify` | done |
-| Session: cursor positions, recent files, frecency | DEFAULT PLUGIN `session` | done (`:Session` layout stays core) |
-| Move a line or selection (Alt keys) | DEFAULT PLUGIN `move` | done |
-| File tree sidebar (`<Space>e`, `:Neotree`) | DEFAULT PLUGIN `explorer` (0.24.0, API 0.6.0) | done; miller columns (`<Space>E`) planned |
-| Terminal (`:terminal`, `<Space>t`; the `:!` filters stay core) | DEFAULT PLUGIN `terminal` | done, 0.29.0 |
-| Surround (`ys ds cs S`) | CORE (owner decision 0.28.0: not a plugin; `'surround'` switches it off) | partial (find / highlight keys missing) |
-| Autopairs | CORE (owner decision 0.28.0: not a plugin; `'autopairs'` switches it off) | done |
-| Comment operator (`gc`) | CORE (an engine feature checked against nvim) | done |
-| Label jump (`<Space>j`) | OPT-IN PLUGIN `jump` (in core code today, on by default) | done as code |
-| Indent guides | DEFAULT PLUGIN `guides` (in core code, a renderer feature) | done |
-| Formatters on save (`:Formatter`) | CORE (a small hook of `:w`) | done |
-| `:Profile nvim` | profile, not a plugin | done |
-| git-conflict markers and keys | OPT-IN PLUGIN | missing |
-| In-buffer markdown rendering | OPT-IN PLUGIN (the tui-markdown library) | missing |
-| Centered window (no-neck-pain) | OPT-IN PLUGIN, needs a core renderer option | missing |
-| Colour swatches (highlight-colors) | OPT-IN PLUGIN over `did_decorate` | missing |
-| File icons | OPT-IN PLUGIN | missing |
-| Two-pane diff (`:diffthis`, diffview) | OPT-IN PLUGIN, needs the docked-panel API | missing |
-| Multiple cursors | OPT-IN PLUGIN | missing |
-| AI chat and completion (Copilot, Avante, CodeCompanion, minuet, claude-code) | NOT PLANNED | out of scope |
-| Plugin manager, Mason, neotest, nvim-java, DAP, spell checking | NOT PLANNED | out of scope (DAP and spell are post 1.0 in docs/ROADMAP.md) |
-| Lazygit-style dashboard, miller-columns explorer | NOT PLANNED | out of scope |
+| feature | ships as | state | moves in |
+|---|---|---|---|
+| Vim engine: motions, operators, text objects, registers, marks, macros, dot, undo tree, folds, ex subset | CORE | done (nvim oracle, 42k cases) | - |
+| vi/ex requirements of POSIX (`:args`, tags, `:a :i :c`, Ex mode, `-c` `-t`) | CORE | done, see docs/VI-CORE.md (CTRL-Z, `:stop`, `:shell`, `-s` missing) | - |
+| Search and substitute, patterns, `:g`, `:v` | CORE | done | - |
+| Windows, splits, tab pages, buffers, the generic list with `:make`, `:grep`, `:vimgrep` (docs/LIST.md), message ring | CORE | done (0.25.0; no per-window location list) | - |
+| Syntax highlighting (the lexical `syntax` library) | CORE | done | - |
+| CTRL-N/CTRL-P buffer-word completion and the completion popup (plugins add sources from API 0.13) | CORE (Q1 = A) | done | - |
+| Comment operator (`gc`), digraphs, tags | CORE (Q1 = A) | done | - |
+| Undo files, `.m3.toml`, auto-reload, autosave, recovery files | CORE | done | - |
+| Clipboard, OSC 52, mouse, bracketed paste | CORE | done | - |
+| Minimal statusline and tab line | CORE | done | - |
+| The theme engine with one default theme, transparency | CORE | done | - |
+| `:Session` (layout), `:Keys`, `:Plugins`, key help (`<Space>?`) | CORE | done | - |
+| Picker primitive (`MED_picker`, `MED_picker_view`, `MED_fuzzy`) and its API (`Ctx.pick_files`, `pick_lines`, `pick_list`) | CORE (UI kit) | done | - |
+| Extension API | CORE | 0.10.0; 0.11 to 0.15 and 1.0.0 planned (docs/EXTENSIONS.md section 15) | - |
+| Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | missing | 0.33.0 MVP (C3), complete 0.39.0 (C24) |
+| Multiple cursors | CORE (D1; plugins read selections in API 0.15) | missing | 0.39.0 (C23) |
+| The 13 extra themes | BUNDLED PLUGIN `themes` | done, in `ui/MED_theme_data.m31` | 0.34.0 (C6) |
+| Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done, in `ui/MED_glide.m31`, `ui/MED_anim.m31` | 0.34.0 (C6) |
+| Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done, in `ui/` | 0.34.0 (C6) |
+| `.editorconfig` | BUNDLED PLUGIN `editorconfig` | done, in `engine/MED_projconf.m31` | 0.34.0 (C6) |
+| Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done, in `ui/` | 0.34.0 (C6) |
+| Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done, in `ui/` | 0.34.0 (C8) |
+| Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done, in `engine/MED_autopair.m31` | 0.34.0 (C8) |
+| Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing), in `engine/MED_surround.m31` | 0.34.0 (C8) |
+| Indent guides | BUNDLED PLUGIN `guides` (virtual text and render hook, API 0.13) | done, in the renderer | 0.35.0 (C11) |
+| Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done, in `ui/MED_files`, `MED_grep`, `MED_frecency`, `MED_sources` | 0.35.0 (C11) |
+| LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done, in `ui/MED_lsp.m31`, `engine/MED_semtok.m31` | 0.36.0 (C15) |
+| Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `engine/MED_snippet.m31`, `MED_snipops.m31` | 0.36.0 (C15) |
+| `:LspInstall` (user-local servers) | part of the `lsp` plugin | missing | 0.36.0 (C16) |
+| Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | spike done | 0.37.0 (C18) |
+| Project search and replace | BUNDLED PLUGIN `search` | partial (`:ldo`, `:lfdo` on the list) | 0.38.0 (C20) |
+| Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | missing | 0.38.0 (C20) |
+| Miller columns (`<Space>E`) | BUNDLED PLUGIN `miller` | missing | 0.38.0 (C21) |
+| File icons (`:set icons=auto\|nerd\|unicode\|ascii`, docs/FONTS.md) | BUNDLED PLUGIN `icons` | missing | 0.38.0 (C21) |
+| Statusline extras (branch, hunks, diagnostics, server activity) and the buffer line | BUNDLED PLUGIN `statusline` (service slots from API 0.14) | done | - (slots in 0.38.0, C21) |
+| Git: gutter signs, hunks, `:Git log show diff blame`, branch | BUNDLED PLUGIN `git` | done (0.21.0, API 0.5.0) | - |
+| Bracketed pairs, harpoon, TODO, notifications, session positions, move | BUNDLED PLUGINS `bracketed`, `harpoon`, `todo`, `notify`, `session`, `move` | done | - |
+| File tree sidebar (`<Space>e`, `:Neotree`) | BUNDLED PLUGIN `explorer` | done (0.24.0) | - |
+| Terminal (`:terminal`, `<Space>t`; the `:!` filters stay core) | BUNDLED PLUGIN `terminal` | done (0.29.0, 0.32.3) | - |
+| `:Profile nvim` | profile, not a plugin | done | - |
+| git-conflict markers, in-buffer markdown, centered window, colour swatches | OPT-IN PLUGIN | missing | not scheduled |
+| Debugger (DAP), AI chat and completion, remote files, collaborative editing | AFTER 1.0 (`mock_dap`, `mock_ai`, `mock_remote`, `mock_collab` prove the API) | out of 1.0 | - |
+| Spell checking, lazygit-style dashboard | NOT PLANNED | out of scope | - |
 
-Rows marked "in core code (extraction open)" are the work of docs/CORE-AND-PLUGINS.md section 10: each moves behind the API it
-names, and no copy stays behind in the core once it lands (`git` is the first: the sign column, the hunk and `:Git` commands, the
-branch timer and the three git modules left `ui/`, and `--no-plugins` has none of them).
+The rule for a row that still says "in `engine/`" or "in `ui/`": it moves by the recipe of section 7.6, and no copy stays
+behind in the core once it lands. `git` was the first that did (0.21.0): the sign column, the hunk and `:Git` commands, the
+branch timer and the three git modules left `ui/`, and `--no-plugins` has none of them.
 
 ---
 
@@ -1195,6 +1237,35 @@ add features (`notify`, `colors`) are marked N and come after the API they need 
 
 ### 7.2 The steps
 
+**Re-pointed 2026-12-21 to the milestones of the plan `core-1.0`** (docs/NORTH-STAR.md section 6). The S steps below are
+the record of 2026-10-23; this table says where each one stands now and which milestone finishes it. The API slices A to E
+of the old ladder became the API minors: E (engine hooks) is 0.12, the virtual-text and provider half of B and C is 0.13,
+the process and service half of D is 0.14.
+
+| step | state on 2026-12-21 | finished by |
+|---|---|---|
+| S0 foundation, S1 `<Cmd>`/`<buffer>` maps, S2 `move` | done (0.16.0) | - |
+| S3 `themes` (the 13 extra themes; the 2026-10-24 "all themes in core" is superseded) | open | C6 (0.34.0) |
+| S4 `bracketed`, S5 `harpoon`, S6 decorations and `todo`, S12 `notify` | done (0.18.0) | - |
+| S7 `statusline` | done (0.18.0); the extras move onto service slots | C14 (API 0.14), C21 (0.38.0) |
+| S8 `jump` | open: needs key capture with a label overlay | C7 (API 0.12), C8 (0.34.0) |
+| S9 `whichkey` | was a plugin in 0.18.0, folded back into the core in 0.22.0; the popup moves out again, the pending-key state stays core | C6 (0.34.0) |
+| S10 `finder` | open: the sources, commands, palette and frecency move; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (0.35.0) |
+| S11 `git` | done (0.21.0); the branch, commit and changed-file pickers join it, and the leaky git calls become service slots | C11, C14 |
+| S13 `explorer` | done (0.24.0); `:Explore`, `:Sexplore`, `:Vexplore` join it | C6 (0.34.0) |
+| S14 `terminal` | done (0.29.0, 0.32.3) | - |
+| S15 `session` | done (0.19.0); `:Session` stays core | - |
+| S16 `colors` | not in the plan `core-1.0` (opt-in, after 1.0) | - |
+| S17 `surround`, `autopairs` | open: the operator registry and insert hooks of API 0.12, the oracle corpora 88 to 92 as the gate; surround goes last | C7, C8 (0.34.0) |
+| S18 `trouble`, `icons`, `indentscope` | `icons` is in the plan; `trouble` and `indentscope` are not | C21 (0.38.0) |
+| new: `smooth`, `editorconfig` | open | C6 (0.34.0) |
+| new: `guides` | open: virtual text and the render hook of API 0.13 | C10, C11 (0.35.0) |
+| new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | open: the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |
+| new: `treesitter` | open (Q2 = B, grove compiled in) | C18 (0.37.0) |
+| new: `search`, `diff`, `miller` | open | C20, C21 (0.38.0) |
+
+The old table, as written on 2026-10-23:
+
 Effort: S under a day, M one to three days, L a week or more (ROADMAP legend). Risk: L, M, H for the chance of a
 visible or oracle-visible change. "API" names the slice of section 4 that must land first: **A** foundation
 (`Spec`, registry metadata, profiles, services slots, event rename, handles, keymaps all modes with `<Cmd>` and
@@ -1260,16 +1331,21 @@ shipped before the first plugin that needs it.
    time next to `default`).
 2. **Unit gate.** Every core unit test passes (`tests/test_units.sh` minus the tests that moved to plugins).
 3. **Oracle gate.** All corpora whose `#plugins:` header is absent or satisfied: the engine corpus, regex corpora,
-   folds, snippets, windows. Until S17 the surround and autopairs corpora run (they are still core); afterwards they are skipped with
-   the existing "plugin(s) not found" note, and the `default` build runs everything: **the whole corpus (about 40,000
+   folds, windows. The surround and autopairs corpora run on the core until they move (C8, 0.34.0) and the snippet corpus
+   until it moves (C15, 0.36.0); afterwards each carries a `#plugins:` header and is skipped on the core with the existing
+   "plugin(s) not found" note, and the `default` build runs everything: **the whole corpus (about 40,000
    cases, 40,840 lines) stays green in the default build at every step.**
-4. **Behaviour gate (pty).** A scripted session on `m3-core`: open a file, edit with an operator and a text
-   object, search and `:s`, split, tab page, `:Explore`, fold, snippet expansion, `:set`, a map from a keymap file,
-   undo, write, quit; LSP against `tests/fake_lsp.py` (diagnostics sign, hover, definition, completion popup,
-   format on save); the picker primitive through `:Commands` and a buffers pick.
-5. **Absence gate.** `:Plugins` lists none; `<Space>ff` is "not an editor command" or unbound, and nothing crashes;
-   `:Git`, `:Neotree`, `:terminal` are E492.
-6. **Budgets.** `uxperf --check`, startup at most the 0.15.0 baseline.
+4. **Behaviour gate (pty).** A scripted session on `m3-core` (re-pointed 2026-12-21 to the pure core): open a file, edit
+   with an operator and a text object, search and `:s`, split, tab page, fold, `:set`, a map from a keymap file, CTRL-N
+   and CTRL-P completion in the popup, `:make` and `:grep` into the generic list, `gc`, the picker primitive through
+   `:Commands` and a buffers pick, `:Session`, undo, write, quit. `:Explore`, snippet expansion and the LSP steps against
+   `tests/fake_lsp.py` left this gate: they run on the default build, in the plugins' own tests and in the golden screens
+   recorded before the move (`lsp_diagnostics`, `lsp_hover`, `lsp_completion_popup`, `lsp_signature`, `snippet_expand`).
+5. **Absence gate.** `:Plugins` lists none, and every probe of `tests/moves.tsv` holds (`bash scripts/check_moved.sh --all`):
+   each moved command is E492 and each moved key is unbound, nothing crashes; `:Git`, `:Neotree`, `:terminal`, `:Lsp`,
+   `:Explore` are E492.
+6. **Budgets.** `uxperf --check`, and the plugin-cost budgets of `bench/budgets.toml` (the default build at most 10 ms
+   slower to start than `m3-core`, at most 1 ms on key p99, at most 1.10 times its resident memory).
 
 A step is done when the **default** build passes the full suite and the golden screens, **and** `minimal` passes
 `core_only.sh` for the features that have left so far.
@@ -1284,6 +1360,28 @@ A step is done when the **default** build passes the full suite and the golden s
 | **Screens** | new `tests/screen_pty.py`: about 25 scripted scenarios on the `pyte` emulator the width tests already use, dumping text and a style hash; **baseline recorded from 0.15.0 in S0**, compared at every step for default and, where the feature remains, minimal | DESIGN says there is no nvim oracle for pickers and buffers; this is the oracle for the UI: the old build |
 | Performance | `bench/uxperf.py --check --json`, `bench/bench.py`, `bench/finder_bench.m31` | bytes columns are deterministic and must be equal; latency within the budget; startup +1 ms at most |
 | Hygiene | `m31c -fmt --check --recursive .`, `m31c -lint .`, `scripts/check_plugins.sh` | in the gate |
+
+### 7.6 The recipe for one move (2026-12-21)
+
+Every move of the plan `core-1.0` follows these steps, and `scripts/check_moved.sh` checks the result:
+
+1. **The API lands first**, in its own commit, with a unit test or a fixture plugin; the move never imports `engine/`,
+   `ui/` or `proc` to get around a missing call (`scripts/check_plugins.sh` refuses it). A missing call is added to the next
+   API slice instead.
+2. **The golden screens of the feature exist before the move** (recorded in 0.33.0 for the ones that had none), on the
+   unchanged default build.
+3. **The code moves into `plugins/NAME/` and no copy stays behind**: its modules are deleted from `engine/` and `ui/`, and
+   the core keeps only names allow-listed in the feature's `tests/moves.tsv` row.
+4. **Generated files are regenerated in the same commit** (`ext/MED_ext_enabled.m31`, docs/KEYMAP.md, docs/OPTIONS.md).
+5. **A `tests/moves.tsv` row** names the feature, the plugin, its golden scenarios, the core-absence probes and the removed
+   core paths, and `bash scripts/check_moved.sh NAME` passes: the same golden on the default build, absent on
+   `--no-plugins`, the removed paths gone.
+6. **Same UX and same speed**: the default goldens stay byte-identical except the lines of `tests/golden/allowed_diffs.txt`
+   (each re-record named in the commit body and the CHANGELOG), the nvim oracle and `tests/oracles/divergences.tsv` do not
+   change, `bench/compare.py` stays within 10 percent, and the plugin-cost budgets pass.
+
+One commit per move, so the history stays bisectable. When a move cannot pass, the API is fixed forward; nothing returns to
+the core.
 
 ---
 

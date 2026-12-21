@@ -1,6 +1,6 @@
 # Tree-sitter in m3: the feasibility spike
 
-Status: **spike done 2026-12-17 (section 8): grove missed gate B, so the route for 0.34.0 is design B, the helper process; no grammar vendored yet, the licence table is in docs/GRAMMAR-LICENCES.md.** Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
+Status: **route decided 2026-12-21 (section 9): tree-sitter is the bundled plugin `treesitter` on grove, compiled into the one binary, parsing in a background job off the key path, the first frame lexical; no `m3-ts` helper executable (owner's answer Q2 = B). It ships in 0.37.0.** The spike of 2026-12-17 (section 8) is the record of the numbers; its design-B decision was superseded by section 9. No grammar is vendored yet; the licence table is in docs/GRAMMAR-LICENCES.md. Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
 the options; section 7 (2026-12-15) holds the owner's answer and the gates the spike must pass. Written 2026-11-09 at m3 0.32. The owner's decision: tree-sitter is a must before 1.0 (Helix, Zed and nvim all depend on it); structural
 text objects, indent, folds and injections have to work with no language server. This replaces the earlier "declined" in ROADMAP, DAILY-DRIVER and NORTH-STAR. The questions at the end are for the
 owner; grammar vendoring starts only after they are answered.
@@ -93,10 +93,14 @@ helper (design B) or the C archive (design A) from it. A vendored directory insi
 
 | version | content |
 |---|---|
-| 0.33 | LSP navigation and the installer (the earlier work is kept on the local branch `archive/lsp33` as a reference; it is re-implemented after the `ui/MED_app.m31` split) |
-| 0.34 | tree-sitter core in the `m3-ts` helper (design B, section 8; grove stays behind the same seam for later), parse and incremental re-parse, highlights with injections, the large-file fallback, the build option; the first grammar set; docs/UX-PERF.md budgets |
-| 0.35 | tree-sitter text objects, indent, folds and incremental selection, with the text-object registry (sources: tree-sitter, LSP ranges, lexical, user-defined) |
-| then | project search and replace, virtual text, miller columns, `:diffthis` |
+Re-planned 2026-12-21 (docs/NORTH-STAR.md section 6); the rows of 2026-12-15 put a helper process in 0.34 and 0.35, which section 9 replaced.
+
+| version | content |
+|---|---|
+| 0.34.0 | API 0.12: the operator and text-object registries the plugin's text objects use (C7) |
+| 0.35.0 | API 0.13: highlight namespaces, fold and indent providers (C10) |
+| 0.36.0 | API 0.14: background jobs and service slots (C14) |
+| 0.37.0 | the `treesitter` plugin (C18): grove behind the `MED_ts` seam, the core grammars, parse and incremental re-parse in a background job, highlights with injections, text objects, indent, folds and incremental selection, the lexical first frame and fallback, `treesitter_maxfile` / `treesitter_maxline`, `:TSInstall`, `:TSUpdate`, `:TSInfo`; budgets in `bench/budgets.toml` |
 
 ## 6. Questions for the owner (answered 2026-12: section 7)
 
@@ -129,8 +133,8 @@ for every file, and every licence is MIT, Apache-2.0 or MPL-2.0. The default cor
 `~/.config/nvim`.
 
 **Spike result (2026-12-17):** gate A passed, gate B failed (full parse of 10k-line C 146 to 166 ms against 50; the first tree-sitter frame
-about 150 ms after the lexical one against 60 ms), gate C passed for the core six only. The route for 0.34.0 is therefore design B. Numbers, the
-core static set, the run-time set and the fallback: section 8.
+about 150 ms after the lexical one against 60 ms), gate C passed for the core six only. By the rule above that meant design B (section 8); the owner
+answered differently on 2026-12-21 (section 9: grove compiled in, off the key path). Numbers: section 8.
 
 The remaining questions of section 6 (the language list, query policy, size budget, whether tree-sitter replaces the `syntax` highlighter where a grammar exists, platforms) are
 answered by the spike's report, with the defaults: the list of section 4 trimmed to what grove builds, queries under the licence rule above, gate C as the size budget, tree-sitter
@@ -183,7 +187,7 @@ passes gate A. The same rule holds for any backend: the key path never waits on 
 
 ### Decision
 
-**Q1 answer (route for 0.34.0 and 0.35.0): design B, the helper process.** grove misses both parts of gate B, so by the
+**Q1 answer (route for 0.34.0 and 0.35.0): design B, the helper process.** (Superseded on 2026-12-21 by section 9; kept as written.) grove misses both parts of gate B, so by the
 rule of section 7 m3 takes the agreed fallback. grove is not dropped: it stays behind the same `MED_ts` seam, and m3 can
 switch back when grove meets the gates (see "What grove needs" below). No m31 change either way.
 
@@ -240,3 +244,42 @@ docs/GRAMMAR-LICENCES.md lists all 133 files of the proposed set (15 grammars an
 licence: 13 MIT, 120 Apache-2.0, none unknown; the tree-sitter runtime (MIT) and grove (MIT) are checked there too.
 `scripts/grammar_licences.py` regenerates and checks the table. Vendoring starts only with the owner's approval of that
 table (it goes to the owner with the 0.32.3 release approval).
+
+## 9. Decision (2026-12-21): grove compiled in, off the key path
+
+**The owner's answer (Q2 = B of the plan `core-1.0`, approved 2026-12-21).** Tree-sitter is the bundled plugin `treesitter`,
+on by default, built on **grove** (pure m31, `qrazil/grove`) compiled into the one m3 binary. Parsing runs as a background
+job, off the key path, and the first frame of a file is lexical. **There is no `m3-ts` helper executable**: the release
+stays one binary per target, the plugin manager has nothing extra to rebuild, and the CI and release workflows need no
+second asset. This replaces the design-B decision of section 8; the spike's numbers stand.
+
+- **Where it lives.** `plugins/treesitter/` (from 0.37.0, milestone C18): grove behind the `MED_ts` seam (the spike's
+  `engine/MED_ts.m31` and `MED_ts_grove.m31` are the reference, branch `ns2/ts-spike`, commit `fd0d85a`); highlights
+  through the highlight namespaces of API 0.13; text objects through the registry of API 0.12; fold and indent providers
+  (API 0.13); the background job and service slots of API 0.14. The plugin never imports `engine/` or `ui/`.
+  `--without treesitter` and `--no-plugins` keep the lexical `syntax` library only.
+- **The key path.** The rule of section 8 holds for any backend: the frame for a key keeps the spans of the last tree, and
+  the edit, the reparse and the span fetch run in later ticks. Gate A is the budget (key-to-first-byte p99 under 8 ms on
+  a 10k-line C file while it reparses).
+- **Gate B becomes "off the key path".** A full grove parse of the 10k-line fixture takes 146 to 166 ms and the table
+  decode about 90 ms for C, so the first tree-sitter frame of a file comes after the lexical one. Neither may delay a key,
+  a frame or start-up: the tables are decoded in the background job when the first file of a language opens, never at
+  start-up (the plugin-cost start-up budget of `bench/budgets.toml` covers it). The measured first tree-sitter frame is
+  recorded as the `ts-first-highlight` budget and compared with the 50 ms figure in the commit that lands it.
+- **Core grammars.** c, lua, json, python, javascript, typescript and tsx, embedded as grove tables. Gate C (at most 15 MB
+  more binary) is the budget; the spike estimated about 13.5 MB for the core six, so 0.37.0 measures the seven, and a
+  grammar that does not fit moves to the run-time set. python, javascript and typescript need grove's external scanners,
+  which exist only as uncommitted work in the grove checkout (section 8, "What grove needs", point 3): grove is tagged and
+  pinned with them, after the licence table, before the plugin lands.
+- **Run-time grammars.** Grammar tables are data that grove reads, not code, so a run-time grammar needs no shared object
+  and no `dlopen`: `:TSInstall <lang>` fetches the grammar and its queries at the pinned commit of docs/GRAMMAR-LICENCES.md
+  into `~/.local/share/m3/grammars/` and builds the table there, `:TSInstall --rollback` restores the previous set, and
+  nothing is downloaded without the user asking. The exact steps are settled in C18 and written into this section when it
+  ships.
+- **Fallback.** The lexical `syntax` library: the first frame, a language without a grammar, a file above
+  `treesitter_maxfile` / `treesitter_maxline`, and a grammar whose tables fail to load (reported once).
+- **Licences.** Unchanged: grammar and query files are vendored, and grove is tagged and pinned, only after
+  docs/GRAMMAR-LICENCES.md lists every file with a permissive licence (MIT, Apache-2.0 or MPL-2.0) and its commit;
+  `python3 scripts/grammar_licences.py --check docs/GRAMMAR-LICENCES.md` exits 0.
+- **The 1.0 bar.** Row 7 of docs/NORTH-STAR.md section 8: `bash plugins/treesitter/tests/test.sh`, the goldens
+  `ts_highlight_c` and `ts_fold_python`, the lexical first frame (`ts_fallback`), and the licence table.

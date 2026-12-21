@@ -1,6 +1,6 @@
 # Roadmap: 0.7.0 to 1.0.0
 
-> **Not the plan of record.** The plan of record is [NORTH-STAR.md](NORTH-STAR.md): the laws, the queue from 0.32.2 to 1.0.0, the 1.0 bar and the perf targets. This file is the older queue (0.7 to 0.15), kept for the decisions and reasons in its rows; its state columns are as of 0.15 and docs/CORE-STATUS.md section B has the checked state of each item. Where the two disagree, NORTH-STAR wins.
+> **Not the plan of record.** The plan of record is [NORTH-STAR.md](NORTH-STAR.md): the laws, the queue from 0.33.0 to 1.0.0, the 1.0 bar and the perf targets. This file is the older queue (0.7 to 0.15), kept for the decisions and reasons in its rows; its state columns are as of 0.15 and docs/CORE-STATUS.md section B has the checked state of each item. Where the two disagree, NORTH-STAR wins. Since the owner's scope change of 2026-12-21 the core is a pure nvim-like editor and every other feature is a bundled plugin, on by default (NORTH-STAR sections 2 and 4, docs/CORE-AND-PLUGINS.md "Decision record 2026-12-21"); rows below that place LSP, the finder, snippets, surround, autopairs or which-key in the core are the old split.
 
 Written 2026-10-15 from DESIGN.md (sections 9, 11, 12, 13, 14), CHANGELOG.md, docs/KEYMAP.md,
 `tests/oracles/known_divergences.txt`, `tests/oracles/pending/` and the open items of the 0.4.x line. The
@@ -155,7 +155,7 @@ Replaced by the numbered 1.0 bar of NORTH-STAR.md section 8 (2026-12), which kee
 
 ### Deliberately never in scope
 
-Tree-sitter was the first entry of this list until 2026-11-09; the owner withdrew it, and it is required before 1.0 (docs/TREE-SITTER.md). The rest stands:
+Tree-sitter was the first entry of this list until 2026-11-09; the owner withdrew it, and it is required before 1.0, as the bundled plugin `treesitter` (docs/TREE-SITTER.md section 9). Since 2026-12-21 AI assistants, remote file protocols and a debugger are no longer refused outright: they are plugins after 1.0, with the API proven in 1.0 by mock plugins (NORTH-STAR section 3). The rest stands, and the list as written was:
 
 An embedded scripting language (Lua, Vimscript beyond the listed ex subset); AI assistants inside the editor; a browser-based markdown preview; fugitive-style full git UI (that is `mgit`/`gitui`); devicons by default; neoscroll-style animation of buffer scrolling beyond what `feat/smooth` ships; netrw's remote file protocols; spell checking in 1.x; the command-line window `q:` (listed divergence); Vim9script.
 

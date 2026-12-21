@@ -153,6 +153,18 @@ if command -v python3 >/dev/null 2>&1; then
     else
         bad "check_docs.py" "$out"
     fi
+    # the stale-claim rules catch every fixture of tests/fixtures/check_docs, and the real docs give 0 findings
+    if out=$(python3 scripts/check_docs.py --self-test 2>&1) && printf '%s\n' "$out" | grep -q 'check_docs --self-test: ok'; then
+        note "check_docs.py --self-test: every stale-claim fixture is caught"
+    else
+        bad "check_docs.py --self-test" "$out"
+    fi
+    # the API inventory runs as a report (a gate from 1.0.0-rc1, docs/NORTH-STAR.md section 8 row 8)
+    if out=$(python3 scripts/check_docs.py --api 2>&1) && printf '%s\n' "$out" | grep -q '^check_docs --api: [0-9]* of [0-9]* pub functions'; then
+        note "check_docs.py --api: $(printf '%s\n' "$out" | tail -n 1 | sed 's/^check_docs --api: //')"
+    else
+        bad "check_docs.py --api" "$out"
+    fi
     if out=$(python3 scripts/check_docs.py tests/fixtures/docs_bad 2>&1); then
         bad "check_docs.py passed tests/fixtures/docs_bad" "$out"
     elif printf '%s\n' "$out" | grep -q 'DAILY-DRIVER.md:5: stale (quickfix-c)' &&
