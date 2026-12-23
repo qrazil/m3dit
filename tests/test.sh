@@ -2,6 +2,7 @@
 # Every check for this repo.
 #
 #   M31_ROOT=/path/to/m31 LANGC=/path/to/m31c bash tests/test.sh
+#   ... bash tests/test.sh --units t_buffer,t_ext     only these unit programs (./dev unit)
 #
 # The editing engine is checked against an oracle that is not this program:
 # `nvim --headless -u NONE` (see tests/test_engine.sh and DESIGN.md section 7).
@@ -92,6 +93,14 @@ unit() {
         bad "$name" "$(printf '%s\n' "$out" | tail -15)"
     fi
 }
+
+if [ "${1:-}" = "--units" ]; then
+    for t in $(printf '%s' "${2:?--units needs a list}" | tr ',' ' '); do unit "$t"; done
+    echo
+    echo "$pass passed, $fail failed"
+    [ "$fail" = 0 ]
+    exit
+fi
 
 # --- house style ---------------------------------------------------------------
 

@@ -1,0 +1,113 @@
+/* Event.TextChanged with its rows (docs/EXTENSIONS.md 0.11): what `start_row`, `old_end` and `new_end` say about each edit
+ * the editor makes. The strongest check keeps a copy of the text and brings it up to date from the events alone. */
+
+import term;
+import tests.MED_check;
+import ui.MED_app;
+import engine.MED_buffer;
+import ext.MED_ext;
+
+/// A listener: the events as text, and a copy of each buffer kept up to date from them.
+type Mirror {
+    pub List<str> seen = [];
+    pub Map<str, List<str>> copies = {};
+}
+
+/// The events since the last call.
+str Mirror.take() {
+    str joined = seen.join(" | ");
+    seen = [];
+    return joined;
+}
+
+Result<bool, str> note(Mirror mirror, MED_ext.Ctx context, MED_ext.Info info) {
+    mirror.seen.push(info.buffer_id.to_str() + ": " + info.start_row.to_str() + " " + info.old_end.to_str() + " " + info.new_end.to_str() + info.origin);
+    str key = info.buffer_id.to_str();
+    List<str> old = mirror.copies.get(key).or([""]);
+    List<str> fresh = old.slice(0, info.start_row);
+    for (int row in info.start_row .. info.new_end) {
+        fresh.push(context.line(row));
+    }
+    for (int row in info.old_end .. old.size()) {
+        fresh.push(old[row]);
+    }
+    mirror.copies.set(key, fresh);
+    return Result<bool, str>.Ok(true);
+}
+
+void type_text(MED_app.App app, str text) {
+    for (int code in text.chars()) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+MED_check.Check check = MED_check.Check();
+// the buffer's own list: neighbours become one entry, another origin starts a new one
+MED_buffer.Buffer plain = MED_buffer.load("a\nb\nc\nd\n");
+plain.splice(MED_buffer.Pos(1, 0), MED_buffer.Pos(2, 0), "");
+plain.splice(MED_buffer.Pos(2, 1), MED_buffer.Pos(2, 1), "\nx\ny");
+check.eq_int("two changes, one entry", plain.changes.size(), 1);
+MED_buffer.Change hull = plain.changes[0];
+check.eq_str("the rows of both", hull.start_row.to_str() + " " + hull.old_end.to_str() + " " + hull.new_end.to_str(), "1 4 5");
+plain.origin = "peer";
+plain.splice(MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "z");
+check.eq_int("another origin is another entry", plain.take_changes().size(), 2);
+check.eq_int("taken", plain.changes.size(), 0);
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        Mirror mirror = Mirror();
+        app.ext.did_declare("Mirror", "x", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+        app.ext.did_hook(MED_ext.Event.TextChanged, (MED_ext.Ctx context, MED_ext.Info info) => note(mirror, context, info));
+        app.ext_install();
+        app.ext_started();
+        type_text(app, "ione\rtwo\rthree\rfour\x1b");
+        mirror.take();
+        check.eq_str("the copy follows typing", mirror.copies.get("1").or([]).join("|"), "one|two|three|four");
+        type_text(app, "ggx");
+        check.eq_str("x: one row", mirror.take(), "1: 0 1 1");
+        type_text(app, "jdd");
+        check.eq_str("dd: a row went", mirror.take(), "1: 1 2 1");
+        type_text(app, "u");
+        check.eq_str("undo: it is back", mirror.take(), "1: 1 1 2");
+        type_text(app, "yyp");
+        check.eq_str("p: a row more", mirror.take(), "1: 2 2 3");
+        type_text(app, "ggJ");
+        check.eq_str("J: two rows are one", mirror.take(), "1: 0 2 1");
+        type_text(app, "j");
+        check.eq_str("a motion changes nothing", mirror.take(), "");
+        type_text(app, "Gdd");
+        check.eq_str("dd in the last row", mirror.take(), "1: 3 4 3");
+        type_text(app, ":%s/t/T/g\r");
+        check.eq_str("the copy follows :s", mirror.copies.get("1").or([]).join("|"), app.editor.buffer.lines.join("|"));
+        mirror.take();
+        type_text(app, ":enew!\riother\x1b");
+        check.ok("another buffer is told by its number", mirror.take().starts_with("2: 0 1 1"));
+        check.eq_str("and has its own text", mirror.copies.get("2").or([]).join("|"), "other");
+        type_text(app, ":bufdo %s/e/E/g\r");
+        check.eq_int("both buffers changed in one command", mirror.seen.size(), 2);
+        check.eq_str("the copy of the one that is not shown", mirror.copies.get("1").or([]).join("|"), app.slots[0].editor.buffer.lines.join("|"));
+        check.eq_str("and of the other", mirror.copies.get("2").or([]).join("|"), app.slots[1].editor.buffer.lines.join("|"));
+        // a longer session, checked after every key
+        int wrong = 0;
+        List<str> session = ["gg", "Oabc\x1b", "3p", "dG", "u", "ggVGd", "ia\rb\rc\rd\x1b", "ggdj", "yyP", "2J", ".", "u", "u", "\x12", ">>", ":g/a/m0\r", ":sort!\r", "ggddGp", "o\x1b", "cchello\x1b", ":1,2t.\r", "u"];
+        for (str keys in session) {
+            type_text(app, keys);
+            if (mirror.copies.get("2").or([]).join("\n") != app.editor.buffer.lines.join("\n") && app.current_id == 2) {
+                wrong = wrong + 1;
+                print("after " + keys + ": " + mirror.copies.get("2").or([]).join("|") + " for " + app.editor.buffer.lines.join("|"));
+            }
+        }
+        check.eq_int("the copy follows every command", wrong, 0);
+        check.eq_int("in the second buffer", app.current_id, 2);
+    }
+    case Err(str message): {
+        check.ok("open: " + message, false);
+    }
+}
+check.finish("t_ext_ranges");

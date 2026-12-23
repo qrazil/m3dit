@@ -209,17 +209,13 @@ pub type App {
     pub MED_shell.Stream source = MED_shell.Stream();
     pub str source_kind = "";
     pub int source_ms = 0;
-    /** Extensions built in (docs/EXTENSIONS.md): empty unless the build named some. The mode, cursor, text tick and
-     * buffer the Mode/Cursor/Text events last saw, and the extension command names. */
+    /** Extensions built in (docs/EXTENSIONS.md): empty unless the build named some, their command names, and what they
+     * see of the buffers (MED_host). */
     pub MED_ext.Registry ext = MED_ext.Registry();
     List<str> ext_commands = [];
-    int ext_mode = 0;
-    int ext_row = 0;
-    int ext_col = 0;
-    int ext_tick = 0;
+    MED_host.Buffers buffers = MED_host.Buffers();
     /// Ms since a terminal (a plugin pane or float) last printed or took a key: frame-rate ticks while under MED_glide.STREAM_KEEP_MS.
     int stream_quiet_ms = 1000000;
-    int ext_buffer = 0;
     /// The generic lists (docs/LIST.md): the finder's CTRL-Q, `:grep`, `:make`, references and plugins fill them, `:l` and `]l` walk them.
     pub MED_lists.Store lists = MED_lists.Store();
     /// The argument list (`:args`, `:next`, `:argdo`): the files named on the command line, and where `:next` is.
@@ -800,6 +796,7 @@ bool App.did_reload_active() {
         case Ok(MED_host.Slot fresh): {
             MED_editor.Editor old = editor;
             MED_host.share_state(old, fresh.editor);
+            fresh.editor.buffer.note_rows(0, old.buffer.line_count(), fresh.editor.buffer.line_count());
             apply_project(fresh);
             editor = fresh.editor;
             saved_current = fresh.saved_current;
@@ -6053,11 +6050,7 @@ void App.run_git_command(str spec) {
 /// A new unnamed buffer holding `lines`, shown as unmodified.
 void App.open_scratch(str title, List<str> lines) {
     new_buffer();
-    editor.buffer.lines = lines;
-    editor.buffer.dirty_row = 0;
-    if (editor.buffer.lines.size() == 0) {
-        editor.buffer.lines = [""];
-    }
+    editor.buffer.replace_all(lines);
     editor.row = 0;
     editor.col = 0;
     editor.init_marks();
@@ -6684,9 +6677,7 @@ void App.apply_pane_op(MED_ext.PaneOp operation) {
         if (operation.kind == "input") {
             one.is_pane_input = operation.is_on;
         } else if (operation.lines.size() > 0) {
-            one.editor.buffer.lines = operation.lines;
-            one.editor.buffer.dirty_row = 0;
-            one.editor.buffer.tick = one.editor.buffer.tick + 1;
+            one.editor.buffer.replace_all(operation.lines);
             int row = MED_num.smaller(operation.row, operation.lines.size() - 1);
             one.editor.row = row;
             one.editor.col = MED_num.smaller(operation.column, operation.lines[row].size());
@@ -8826,6 +8817,7 @@ str App.write_hooked_inner(MED_host.Slot slot, str target) {
  * (so the user's keymap file, read next, overrides them). */
 pub void App.ext_install() {
     ext.feed = StatusReader(this);
+    buffers.slots = slots;
     ext.root = root;
     ext.abs_root = absolute_root();
     MED_ext_enabled.install(ext);
@@ -8865,11 +8857,7 @@ pub void App.ext_started() {
         return;
     }
     save_active();
-    ext_buffer = current_id;
-    ext_mode = editor.mode;
-    ext_row = editor.row;
-    ext_col = editor.col;
-    ext_tick = editor.buffer.tick;
+    buffers.look(current_id, editor);
     ext.activate_eager();
     for (MED_host.Slot slot in slots) {
         if (!slot.is_listing) {
@@ -8896,48 +8884,17 @@ pub void App.ext_stop() {
     }
     if (ext.has_handler(MED_ext.Event.Shutdown)) {
         MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        context.buffer_id = current_id;
         ext.fire(MED_ext.Event.Shutdown, context, MED_ext.Info(file: path, buffer_id: current_id));
     }
     ext.stop_jobs();
 }
 
-/** After an event is handled: ModeChanged, CursorMoved and TextChanged for the active buffer, each at most once.
- * Changes the handlers make are not reported back to them. */
+/// After an event is handled: ModeChanged, TextChanged and CursorMoved (MED_host.Buffers.watch).
 void App.ext_watch() {
-    if (!ext.has_handler(MED_ext.Event.ModeChanged) && !ext.has_handler(MED_ext.Event.CursorMoved) && !ext.has_handler(MED_ext.Event.TextChanged)) {
-        return;
+    for (MED_ext.Ctx context in buffers.watch(ext, current_id, editor, path)) {
+        ext_finish(context);
     }
-    if (current_id != ext_buffer) {
-        // another buffer: its state is the new baseline, not a change
-        ext_buffer = current_id;
-        ext_mode = editor.mode;
-        ext_row = editor.row;
-        ext_col = editor.col;
-        ext_tick = editor.buffer.tick;
-        return;
-    }
-    bool is_mode = editor.mode != ext_mode;
-    bool is_cursor = editor.row != ext_row || editor.col != ext_col;
-    bool is_text = editor.buffer.tick != ext_tick;
-    if (!is_mode && !is_cursor && !is_text) {
-        return;
-    }
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
-    MED_ext.Info info = MED_ext.Info(file: path, buffer_id: current_id, mode_before: ext_mode, mode_after: editor.mode, row: editor.row, col: editor.col);
-    if (is_mode) {
-        ext.fire(MED_ext.Event.ModeChanged, context, info);
-    }
-    if (is_text) {
-        ext.fire(MED_ext.Event.TextChanged, context, info);
-    }
-    if (is_cursor) {
-        ext.fire(MED_ext.Event.CursorMoved, context, info);
-    }
-    ext_mode = editor.mode;
-    ext_row = editor.row;
-    ext_col = editor.col;
-    ext_tick = editor.buffer.tick;
-    ext_finish(context);
 }
 
 /// The timer: events that no key caused (a mouse move), jobs, Tick. True when the screen should be redrawn.
@@ -8949,6 +8906,8 @@ bool App.did_tick_ext(int elapsed_ms) {
     int waited = ext.tick_ms;
     ext.tick_ms = 0;
     bool is_changed = false;
+    // what no key caused is reported before the handlers of this tick change anything
+    ext_watch();
     MED_ext.Ctx context = MED_ext.context(ext, editor, path);
     context.buffer_id = current_id;
     if (ext.is_tick_wanted()) {

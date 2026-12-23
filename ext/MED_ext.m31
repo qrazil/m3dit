@@ -122,7 +122,8 @@ pub enum Event {
     ModeChanged;
     /// The cursor moved (after a key or a mouse event).
     CursorMoved;
-    /// The text of the active buffer changed.
+    /** Rows of a buffer (`info.buffer_id`; any buffer since 0.11.0, before: the active one) changed: `info.start_row` up to
+     * `info.old_end` of the text before are now `info.start_row` up to `info.new_end` (the ends are not included). */
     TextChanged;
     /// About every TICK_MS while the editor runs.
     Tick;
@@ -248,6 +249,12 @@ pub type Info {
     /// The cursor, for CursorMoved.
     pub int row = 0;
     pub int col = 0;
+    /** TextChanged (0.11.0): the changed rows, 0-based, before (`start_row` .. `old_end`) and now (`start_row` .. `new_end`),
+     * and the plugin whose remote transaction brought the change ("" when the change was made here). */
+    pub int start_row = 0;
+    pub int old_end = 0;
+    pub int new_end = 0;
+    pub str origin = "";
     /// Milliseconds since the last Tick (for PendingKeys: since the last key).
     pub int elapsed_ms = 0;
     /// PendingKeys: the keys typed so far (after `<Space>` for a leader; "" when the pending keys ended).

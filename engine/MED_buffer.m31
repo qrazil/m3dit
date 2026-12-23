@@ -9,6 +9,8 @@
  *     buffer.splice(from, to, new_text) replace that range; returns the Edit that was applied
  *   MED_buffer.advance(from, text)    where the end of `text` lands if it starts at `from`
  *   MED_buffer.Edit                   one splice, enough to apply it again or undo it
+ *   buffer.changes                    the rows changed since the front end last took them (MED_buffer.Change)
+ *   buffer.replace_all(lines)         new text without edits (a terminal pane): nothing to undo
  *   MED_buffer.load(text)             a Buffer from file text
  *   MED_buffer.Buffer.dump()          file text back (with the final newline the file had)
  *
@@ -55,6 +57,15 @@ pub type Edit {
     pub str inserted;
 }
 
+/** Rows `start_row` up to `old_end` (not included) of the text before became rows `start_row` up to `new_end` of the text
+ * now. `origin` names the plugin that brought the change from outside ("" for everything else). */
+pub type Change {
+    pub int start_row;
+    pub int old_end;
+    pub int new_end;
+    pub str origin = "";
+}
+
 pub type Buffer {
     pub List<str> lines = [""];
     /// Whether the loaded file ended with a newline (kept on save).
@@ -76,6 +87,52 @@ pub type Buffer {
     /** The first row changed since the highlighter last looked (a big number
      * when none): lines above it keep their syntax state. */
     pub int dirty_row = 1000000000;
+    /** What changed since the front end last took this list: neighbouring changes of one origin are one entry that covers
+     * them all, so without a taker the list stays one entry long. */
+    pub List<Change> changes = [];
+    /// The origin of the changes being made now.
+    pub str origin = "";
+}
+
+/// Note that rows `start` up to `old_end` became `start` up to `new_end`.
+pub void Buffer.note_rows(int start, int old_end, int new_end) {
+    int count = changes.size();
+    if (count == 0 || changes[count - 1].origin != origin) {
+        changes.push(Change(start, old_end, new_end, origin: origin));
+        return;
+    }
+    // `last` ends at `new_end` in the text this change was made in
+    Change last = changes[count - 1];
+    int end = last.new_end;
+    if (old_end > end) {
+        end = old_end;
+    }
+    last.old_end = last.old_end + end - last.new_end;
+    last.new_end = end + new_end - old_end;
+    if (start < last.start_row) {
+        last.start_row = start;
+    }
+}
+
+/// The changes noted since the last call, oldest first, and forget them.
+pub List<Change> Buffer.take_changes() {
+    List<Change> taken = changes;
+    if (taken.size() > 0) {
+        changes = [];
+    }
+    return taken;
+}
+
+/// Give the buffer `rows` as its text, without an edit to undo.
+pub void Buffer.replace_all(List<str> rows) {
+    int before = lines.size();
+    lines = rows;
+    if (lines.size() == 0) {
+        lines = [""];
+    }
+    dirty_row = 0;
+    tick = tick + 1;
+    note_rows(0, before, lines.size());
 }
 
 pub int Buffer.line_count() {
@@ -120,10 +177,21 @@ pub Edit Buffer.splice(Pos from, Pos position, str replacement) {
     str tail = lines[position.row].substr(position.col, lines[position.row].size());
     if (from.row == position.row && replacement.index_of("\n").is_none()) {
         lines[from.row] = head + replacement + tail;
+        note_rows(from.row, from.row + 1, from.row + 1);
         return Edit(from, removed, replacement);
     }
     List<str> pieces = (head + replacement + tail).split("\n");
     int count = position.row - from.row + 1;
+    // the first and the last row may be as they were (a line inserted or deleted): they are not part of the change
+    int same_head = 0;
+    if (pieces[0] == lines[from.row]) {
+        same_head = 1;
+    }
+    int same_tail = 0;
+    if (count > same_head && pieces.size() > same_head && pieces[pieces.size() - 1] == lines[position.row]) {
+        same_tail = 1;
+    }
+    note_rows(from.row + same_head, position.row + 1 - same_tail, from.row + pieces.size() - same_tail);
     if (count == pieces.size()) {
         for (int i in 0 .. count) {
             lines[from.row + i] = pieces[i];

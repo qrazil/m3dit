@@ -55,6 +55,7 @@ usage: ./dev <verb> [args] [--yes]
   stop       n/a
   status     branch, HEAD, SDK, tmp/ size, the heavy-job slot
   test       tests/test.sh in this tree (heavy 1G), log in tmp/test.log, then the skip check
+  unit A[,B] only these unit programs of tests/ (t_buffer, t_ext ...; heavy 1G)
   logs       tail of the last tmp/test.log or tmp/gate/m3-prepush.log
   clean      empty tmp/ except tmp/sdk (never build outputs elsewhere or live binaries)
   env        print the M31_ROOT and LANGC exports (eval "$(./dev env)")
@@ -109,6 +110,10 @@ case "$verb" in
     tail -3 "$log"
     bash scripts/check_skips.sh "$log" || status=1
     exit "$status"
+    ;;
+  unit)
+    toolchain
+    heavy --mem 1G -- bash tests/test.sh --units "${1:?unit needs a list: ./dev unit t_buffer,t_ext}"
     ;;
   logs)
     for log in "$TMPDIR/test.log" "$TMPDIR/gate/m3-prepush.log"; do
