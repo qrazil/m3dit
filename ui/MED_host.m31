@@ -224,18 +224,6 @@ MED_ext.Ctx Buffers.key_context(MED_editor.Editor editor) {
     return context;
 }
 
-MED_ext.Area area_to(MED_plugkeys.Area area) {
-    return MED_ext.Area(area.from, area.stop, is_linewise: area.is_linewise);
-}
-
-MED_ext.Operation operation_of(MED_plugkeys.Call call) {
-    List<MED_ext.Area> parts = [];
-    for (MED_plugkeys.Area part in call.parts) {
-        parts.push(area_to(part));
-    }
-    return MED_ext.Operation(area_to(call.area), parts: parts, is_block: call.is_block, is_visual: call.is_visual, is_doubled: call.is_doubled, count: call.count, register: call.reg, input: call.input, repeat: call.repeat);
-}
-
 pub int Buffers.wants(MED_editor.Editor editor, MED_plugkeys.Call call) {
     bool is_nested = ext.edits.is_busy();
     MED_ext.Ctx context = key_context(editor);
@@ -368,6 +356,18 @@ pub MED_complete.Wanted Buffers.wanted(MED_ext.Registry ext, MED_editor.Editor e
     MED_ext.Ctx context = MED_ext.context(ext, editor, path);
     context.buffer_id = id;
     return ext.complete(typed.command, context, typed.argument);
+}
+
+MED_ext.Area area_to(MED_plugkeys.Area area) {
+    return MED_ext.Area(area.from, area.stop, is_linewise: area.is_linewise);
+}
+
+MED_ext.Operation operation_of(MED_plugkeys.Call call) {
+    List<MED_ext.Area> parts = [];
+    for (MED_plugkeys.Area part in call.parts) {
+        parts.push(area_to(part));
+    }
+    return MED_ext.Operation(area_to(call.area), parts: parts, is_block: call.is_block, is_visual: call.is_visual, is_doubled: call.is_doubled, count: call.count, register: call.reg, input: call.input, repeat: call.repeat);
 }
 
 /// The rows of one buffer that changed, taken out of it to be reported.

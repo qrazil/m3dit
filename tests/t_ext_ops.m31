@@ -64,7 +64,6 @@ match (MED_app.open("")) {
         app.editor.view_height = 20;
         // the core's own pairs, until they are a plugin
         type_keys(app, ":set noautopairs<CR>");
-
         // an operator with an input stage: motions, objects, counts, the line, a selection
         same(check, app, "one two three four", "gziw(", "(one) two three four");
         same(check, app, "one two three four", "wgz2w[", "one [two three ]four");
@@ -77,7 +76,6 @@ match (MED_app.open("")) {
         same(check, app, "a (b) c", "fbdz(", "a b c");
         same(check, app, "((b))", "fb2dz(", "b");
         check.eq_str("its two commands did not reach the unnamed register", run(app, "zz (b)", "yiwfbdz(") + app.editor.regs.get("\"").is_some().to_str(), "zz btrue");
-
         // one undo step, dot with its input, another count, a macro
         same(check, app, "one two", "gziw(u", "one two");
         same(check, app, "one two", "gziw(u<C-r>", "(one) two");
@@ -91,7 +89,6 @@ match (MED_app.open("")) {
         same(check, app, "one\ntwo\nthree", "qqgziw(j0q2@q", "(one)|(two)|(three)");
         same(check, app, "one\ntwo", ":%normal gziw(<CR>", "(one)|(two)");
         same(check, app, "one\ntwo", ":%normal gziw(<CR>u", "one|two");
-
         // text changed between two input keys is part of the same undo step, also when the command is given up after it
         same(check, app, "a (b) c", "fbcz([", "a [b] c");
         same(check, app, "a (b) c", "fbcz([u", "a (b) c");
@@ -99,7 +96,6 @@ match (MED_app.open("")) {
         same(check, app, "a (b) c", "fbcz(<Esc>", "a b c");
         same(check, app, "a (b) c", "fbcz(<Esc>u", "a (b) c");
         same(check, app, "a b c", "fbcz([", "a b c");
-
         // given up: nothing changes, `.` is what it was, the next key is a command
         same(check, app, "one two", "gziw<Esc>x", "ne two");
         same(check, app, "one two", "gziwtab<Esc>x", "ne two");
@@ -108,7 +104,6 @@ match (MED_app.open("")) {
         same(check, app, "one", ":normal gziw<CR>x", "ne");
         same(check, app, "one", "gziw ", " one ");
         check.ok("nothing waits", !app.editor.op_wait.is_active && !app.editor.is_block_open && app.editor.block_hold == 0);
-
         // the text object: operators, the editor's own and the fixture's, and Visual mode
         same(check, app, "key = some value", "div", "key = ");
         same(check, app, "key = some value", "dav", "key ");
@@ -119,7 +114,6 @@ match (MED_app.open("")) {
         same(check, app, "key = some value", "vivU", "key = SOME VALUE");
         same(check, app, "no value", "divx", "o value");
         same(check, app, "no value", "vivx", "o value");
-
         // the hooks: the pair, stepping over, <BS>, <CR>; one undo step, dot, macro, paste, Replace mode
         same(check, app, "", "if(x)y<Esc>", "f(x)y");
         same(check, app, "", "if(<BS><Esc>", "f");
@@ -130,11 +124,9 @@ match (MED_app.open("")) {
         same(check, app, "a\nb", "qqA(x)<Esc>jq@q", "a(x)|b(x)");
         same(check, app, "ab", "R(<Esc>", "(b");
         same(check, app, "(", "", "(");
-
         same(check, app, "one\ntwo\nthree", "jix#y<Esc>", "oney|three");
         same(check, app, "one\ntwo\nthree", "jix#y<Esc>u", "one|two|three");
         same(check, app, "one\ntwo", ":set sw=3 et<CR>x", "ne|two");
-
         // switched off, nothing of it is left
         type_keys(app, ":PluginDisable opfixture<CR>");
         same(check, app, "one two", "i(<Esc>", "(one two");
@@ -142,7 +134,6 @@ match (MED_app.open("")) {
         same(check, app, "one two", "wgziw<Esc>", "one wtwo");
         type_keys(app, "<Esc>:PluginEnable opfixture<CR>");
         same(check, app, "one two", "gziw(", "(one) two");
-
         // key capture: every key goes to the plugin until it is done
         run(app, "one two\nthree four\ntwo", "gl");
         check.ok("the keys are captured", app.ext.is_capturing());
@@ -165,7 +156,6 @@ match (MED_app.open("")) {
         check.ok("open: " + message, false);
     }
 }
-
 // registration
 MED_ext.Registry registry = MED_ext.Registry();
 registry.did_declare("One", "x", MED_ext.API_MAJOR, MED_ext.API_MINOR);

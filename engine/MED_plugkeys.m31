@@ -101,23 +101,21 @@ pub type InsertHook {
     pub bool is_on = true;
 }
 
+/// Whether the hook wants `key`.
+pub bool InsertHook.is_wanted(int key) {
+    if (!is_on) {
+        return false;
+    }
+    if (keys.size() == 0) {
+        return key >= 32 && key < 63232 && key != 127;
+    }
+    return keys.contains(key);
+}
+
 pub type Table {
     pub List<Operator> operators = [];
     pub List<Object> objects = [];
     pub List<InsertHook> inserts = [];
-}
-
-// Whether `wanted` stands in `keys` from `index` on, as far as `keys` goes.
-bool is_match(List<int> wanted, List<int> keys, int index) {
-    for (int offset in 0 .. wanted.size()) {
-        if (index + offset >= keys.size()) {
-            return true;
-        }
-        if (keys[index + offset] != wanted[offset]) {
-            return false;
-        }
-    }
-    return true;
 }
 
 pub int Table.operator_at(List<int> keys, int index, bool is_visual) {
@@ -155,17 +153,6 @@ pub int Table.object_at(int key) {
     return -1;
 }
 
-/// Whether the hook wants `key`.
-pub bool InsertHook.is_wanted(int key) {
-    if (!is_on) {
-        return false;
-    }
-    if (keys.size() == 0) {
-        return key >= 32 && key < 63232 && key != 127;
-    }
-    return keys.contains(key);
-}
-
 pub bool Table.is_insert_key(int key) {
     for (InsertHook one in inserts) {
         if (one.is_wanted(key)) {
@@ -191,4 +178,17 @@ pub void Table.set_owner(int owner, bool is_on) {
             inserts[position].is_on = is_on;
         }
     }
+}
+
+// Whether `wanted` stands in `keys` from `index` on, as far as `keys` goes.
+bool is_match(List<int> wanted, List<int> keys, int index) {
+    for (int offset in 0 .. wanted.size()) {
+        if (index + offset >= keys.size()) {
+            return true;
+        }
+        if (keys[index + offset] != wanted[offset]) {
+            return false;
+        }
+    }
+    return true;
 }

@@ -17,6 +17,17 @@ import ext.MED_ext;
 type Fixture {
 }
 
+Result<bool, str> Fixture.activate(MED_ext.Registry api) {
+    api.did_operator(MED_ext.OperatorSpec("gz", input: WrapInput(), desc: "wrap (gz{motion}{char})"), (MED_ext.Ctx context, MED_ext.Operation operation) => wrap(context, operation));
+    api.did_operator(MED_ext.OperatorSpec("Z", mode: MED_ext.MapMode.Visual, input: WrapInput(), desc: "wrap the selection"), (MED_ext.Ctx context, MED_ext.Operation operation) => wrap(context, operation));
+    api.did_operator(MED_ext.OperatorSpec("dz", has_motion: false, input: OneKey(), desc: "unwrap (dz{char})"), (MED_ext.Ctx context, MED_ext.Operation operation) => unwrap(context, operation));
+    ChangeInput old = ChangeInput();
+    api.did_operator(MED_ext.OperatorSpec("cz", has_motion: false, input: old, desc: "change the wrapping (cz{old}{new})"), (MED_ext.Ctx context, MED_ext.Operation operation) => change(context, operation, old));
+    api.did_text_object(MED_ext.TextObjectSpec("v", desc_inner: "value after =", desc_around: "= and its value"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => value(context, query));
+    api.did_insert_hook("()<BS><CR>", (MED_ext.Ctx context, int key) => pairs(context, key));
+    return Result<bool, str>.Ok(true);
+}
+
 // ------------------------------------------------------------------ gz, Z
 
 /// One key: the character; after `t` a tag name, ended by <CR>.
@@ -248,17 +259,6 @@ Result<bool, str> start_jump(MED_ext.Ctx context) {
 }
 
 // ------------------------------------------------------------------ the plugin
-
-Result<bool, str> Fixture.activate(MED_ext.Registry api) {
-    api.did_operator(MED_ext.OperatorSpec("gz", input: WrapInput(), desc: "wrap (gz{motion}{char})"), (MED_ext.Ctx context, MED_ext.Operation operation) => wrap(context, operation));
-    api.did_operator(MED_ext.OperatorSpec("Z", mode: MED_ext.MapMode.Visual, input: WrapInput(), desc: "wrap the selection"), (MED_ext.Ctx context, MED_ext.Operation operation) => wrap(context, operation));
-    api.did_operator(MED_ext.OperatorSpec("dz", has_motion: false, input: OneKey(), desc: "unwrap (dz{char})"), (MED_ext.Ctx context, MED_ext.Operation operation) => unwrap(context, operation));
-    ChangeInput old = ChangeInput();
-    api.did_operator(MED_ext.OperatorSpec("cz", has_motion: false, input: old, desc: "change the wrapping (cz{old}{new})"), (MED_ext.Ctx context, MED_ext.Operation operation) => change(context, operation, old));
-    api.did_text_object(MED_ext.TextObjectSpec("v", desc_inner: "value after =", desc_around: "= and its value"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => value(context, query));
-    api.did_insert_hook("()<BS><CR>", (MED_ext.Ctx context, int key) => pairs(context, key));
-    return Result<bool, str>.Ok(true);
-}
 
 pub void register(MED_ext.Registry api) {
     MED_ext.Spec spec = MED_ext.Spec("opfixture", summary: "fixture: an operator, a text object, insert hooks and a label jump");
