@@ -1469,6 +1469,17 @@ Step run_one(MED_editor.Editor editor, str text) {
         while (stop < text.size() && is_alpha(text.byte_at(stop))) {
             stop = stop + 1;
         }
+        if (stop < text.size() && is_digit(text.byte_at(stop))) {
+            // a plugin's or a user's command may have digits in its name
+            int wide = stop;
+            while (wide < text.size() && (is_alpha(text.byte_at(wide)) || is_digit(text.byte_at(wide)))) {
+                wide = wide + 1;
+            }
+            str word = text.substr(index, wide);
+            if (editor.user_commands.contains(word) || editor.user_defs.get(word).or("") != "") {
+                stop = wide;
+            }
+        }
         name = resolve(text.substr(index, stop));
         argstart = stop;
         if (name == "" && editor.user_commands.contains(text.substr(index, stop))) {
