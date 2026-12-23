@@ -350,6 +350,49 @@ MED_ext.Registry none = MED_ext.Registry();
 MED_ext_enabled.install(none);
 none.finish_install();
 check.ok("the default registry holds the default profile's plugins and no extension", none.plugin_names().size() == none.extensions.size());
+// options a plugin declares: checked when it registers, known to :set, :let & and Ctx.option
+MED_ext.Registry asked = MED_ext.Registry();
+MED_ext.Spec stray = spec("stray");
+stray.options.push(MED_ext.new_option("port", "num", "1", "x"));
+check.ok("an option without the plugin's name is refused", !asked.did_plugin(stray, fake(log, "stray")));
+MED_ext.Spec no_number = spec("nonum");
+no_number.options.push(MED_ext.new_option("nonum_port", "num", "many", "x"));
+check.ok("a num with a default that is none is refused", !asked.did_plugin(no_number, fake(log, "nonum")));
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        MED_ext.Spec opt_spec = spec("peer");
+        opt_spec.triggers.push(MED_ext.on_command("Peer"));
+        opt_spec.options.push(MED_ext.new_option("peer_port", "num", "8080", "the port"));
+        opt_spec.options.push(MED_ext.new_option("peer_name", "str", "me", "who"));
+        opt_spec.options.push(MED_ext.new_option("peer_quiet", "bool", "true", "say nothing"));
+        app.ext.did_plugin(opt_spec, fake(Log(), "peer"));
+        app.ext_install();
+        MED_ext.Ctx context = MED_ext.context(app.ext, app.editor, "");
+        check.eq_int("the default", context.option_number("peer_port"), 8080);
+        check.ok("a bool that is on by default", context.is_option_on("peer_quiet"));
+        type_text(app, ":set peer_port?\r");
+        check.eq_str(":set shows it", app.editor.message, "  peer_port=8080");
+        type_text(app, ":set peer_port=9 peer_name=you nopeer_quiet\r");
+        check.eq_int(":set peer_port=9", context.option_number("peer_port"), 9);
+        check.eq_str(":set peer_name=you", context.option("peer_name"), "you");
+        check.ok(":set nopeer_quiet", !context.is_option_on("peer_quiet"));
+        type_text(app, ":set peer_port+=2\r");
+        check.eq_int(":set peer_port+=2", context.option_number("peer_port"), 11);
+        type_text(app, ":set peer_port=x\r");
+        check.ok("a num takes a number", app.editor.message.starts_with("E521"));
+        type_text(app, ":set peer_port&\r");
+        check.eq_int(":set peer_port& is the default", context.option_number("peer_port"), 8080);
+        type_text(app, ":set peer_q\t\r");
+        check.ok("Tab completes it", context.is_option_on("peer_quiet"));
+        type_text(app, ":enew\r:set peer_name?\r");
+        check.eq_str("another buffer has it too", app.editor.message, "  peer_name=you");
+        type_text(app, ":set peer_other=1\r");
+        check.ok("one that is not declared is unknown", app.editor.message.starts_with("E518"));
+    }
+    case Err(str message): {
+        print("cannot open: " + message);
+    }
+}
 // the App: a plugin registered before the install, :Plugins, a lazy command, :PluginDisable and :PluginEnable
 match (MED_app.open("")) {
     case Ok(MED_app.App app): {

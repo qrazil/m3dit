@@ -3,17 +3,18 @@
  *
  * API */
 // ---
-/*   MED_complete.complete(line, position, buffers, extra, themes)  -> Result
+/*   MED_complete.complete(line, position, buffers, extra, themes, options)  -> Result
  *
  * `line` is the whole command line, `position` the cursor byte offset,
  * `buffers` the buffer names `:b` completes, `extra` more command names (the
- * front end's own) and `themes` the names `:theme` completes. `Result.start` is where the word being completed
+ * front end's own), `themes` the names `:theme` completes and `options` those plugins declared. `Result.start` is where the word being completed
  * begins in `line`; `Result.items` replace `line[start:position]`. */
 
 import fs;
 import io;
 import os;
 import engine.MED_complete_data;
+import engine.MED_option;
 
 pub type Completion {
     pub List<str> items = [];
@@ -199,7 +200,7 @@ List<str> command_matches(str prefix, List<str> extra) {
 /* Option names completing `prefix`, in the order of Vim's option table: a name
  * or its short name that starts with it, then the `no` and `inv` forms of the
  * boolean ones. */
-List<str> option_matches(str prefix) {
+List<str> option_matches(str prefix, List<MED_option.Spec> declared) {
     List<str> found = [];
     List<str> names = MED_complete_data.OPTIONS;
     List<str> shorts = MED_complete_data.OPTION_SHORT_NAMES;
@@ -219,6 +220,15 @@ List<str> option_matches(str prefix) {
             if (prefix.starts_with("inv") && (("inv" + name).starts_with(prefix) || (short_name != "" && ("inv" + short_name).starts_with(prefix)))) {
                 found.push("inv" + name);
             }
+        }
+    }
+    for (MED_option.Spec one in declared) {
+        if (one.name.starts_with(prefix)) {
+            found.push(one.name);
+        } else if (one.kind == "bool" && prefix.starts_with("no") && ("no" + one.name).starts_with(prefix)) {
+            found.push("no" + one.name);
+        } else if (one.kind == "bool" && prefix.starts_with("inv") && ("inv" + one.name).starts_with(prefix)) {
+            found.push("inv" + one.name);
         }
     }
     return found;
@@ -350,7 +360,7 @@ List<str> buffer_matches(str word, List<str> buffers) {
     return found;
 }
 
-pub Completion complete(str line, int position, List<str> buffers, List<str> extra, List<str> themes = []) {
+pub Completion complete(str line, int position, List<str> buffers, List<str> extra, List<str> themes = [], List<MED_option.Spec> options = []) {
     Completion result = Completion();
     int limit = position;
     if (limit > line.size()) {
@@ -394,7 +404,7 @@ pub Completion complete(str line, int position, List<str> buffers, List<str> ext
         if (argument.contains("=") || argument.contains(":")) {
             return result;
         }
-        result.items = option_matches(argument);
+        result.items = option_matches(argument, options);
     } else if (is_buffer_command(word)) {
         result.items = buffer_matches(argument, buffers);
     } else if (is_directory_command(word)) {

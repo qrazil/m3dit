@@ -52,6 +52,7 @@
 import engine.MED_buffer;
 import engine.MED_editor;
 import engine.MED_ex;
+import engine.MED_option;
 import engine.MED_register;
 import engine.MED_shell;
 import ext.MED_ext_buf;
@@ -731,6 +732,18 @@ pub type Spec {
     /** Labels of key prefixes ("<Space>h" = "harpoon"), data so that which-key can show them before the plugin
      * has activated (0.3.0). */
     pub List<GroupSpec> groups = [];
+    /// The plugin's own options, for `:set` and `Ctx.option` (0.11.0).
+    pub List<OptionSpec> options = [];
+}
+
+/** An option of a plugin (0.11.0): `name` begins with the plugin's name and `_` (`collab_port`), `kind` is "bool", "num" or
+ * "str", `default` the value as text ("true", "8080"). `:set` knows it before the keymap file is read, whether or not the
+ * plugin has activated; `docs/OPTIONS.md` lists it with its summary. */
+pub type OptionSpec {
+    pub str name;
+    pub str kind;
+    pub str default;
+    pub str summary = "";
 }
 
 /// A label for the keys that begin with `prefix`.
@@ -777,6 +790,11 @@ pub MapSpec map_call(MapMode mode, str keys, KeyFn run, str desc) {
 /// A mapping that types `typed` (Vim notation, as the right-hand side of `:noremap`).
 pub MapSpec map_keys(MapMode mode, str keys, str typed, str desc) {
     return MapSpec(mode, keys, Action.Keys(typed), desc: desc);
+}
+
+/// An option of kind "bool", "num" or "str" with its default as text (0.11.0).
+pub OptionSpec new_option(str name, str kind, str default, str summary) {
+    return OptionSpec(name, kind, default, summary: summary);
 }
 
 /// A command description with a name and a summary.
@@ -913,6 +931,8 @@ pub type Registry {
     List<CommandEntry> commands = [];
     pub List<MapEntry> maps = [];
     pub List<GroupEntry> groups = [];
+    /// The options the plugins declared, as `:set` looks them up.
+    pub List<MED_option.Spec> options = [];
     List<JobEntry> job_handlers = [];
     List<DecorEntry> decorators = [];
     pub StatusFeed feed = no_feed();
@@ -1211,6 +1231,9 @@ void Registry.install_data(PluginEntry entry) {
                 waiting[INDEX_BUFFER_OPEN] = waiting[INDEX_BUFFER_OPEN] + 1;
             }
         }
+    }
+    for (OptionSpec one in spec.options) {
+        options.push(MED_option.Spec(name: one.name, kind: one.kind, default: one.default));
     }
     if (spec.triggers.size() > 0) {
         extensions[owner].state = STATE_LAZY;
@@ -2225,6 +2248,12 @@ str spec_problem(Spec spec) {
             return "map " + one.keys + ": buffer-local maps are set from a handler with Ctx.did_map";
         }
     }
+    for (OptionSpec one in spec.options) {
+        str why = MED_option.problem(spec.name, MED_option.Spec(name: one.name, kind: one.kind, default: one.default));
+        if (why.size() > 0) {
+            return why;
+        }
+    }
     for (str need in spec.requires) {
         if (!is_valid_plugin_name(need)) {
             return "requires '" + need + "' is not a plugin name";
@@ -2458,13 +2487,30 @@ pub bool Ctx.is_flag_on(str name, bool is_default) {
     return editor.is_option_on(name, is_default);
 }
 
-/// An option as `:set` holds it ("" when unset). Read only.
+/// An option as `:set` holds it, else the default the plugin that declared it gave ("" for one of the editor's that is unset). Read only.
 pub str Ctx.option(str name) {
-    return editor.opts.get(name).or("");
+    match (editor.opts.get(name)) {
+        case Some(str text): {
+            return text;
+        }
+        case None: {
+            for (MED_option.Spec one in registry.options) {
+                if (one.name == name) {
+                    return one.default;
+                }
+            }
+            return "";
+        }
+    }
 }
 
 pub bool Ctx.is_option_on(str name) {
-    return editor.is_option_on(name, false);
+    return option(name) == "true";
+}
+
+/// The number option `name` (0 when it holds no number) (0.11.0).
+pub int Ctx.option_number(str name) {
+    return option(name).parse_int().or(0);
 }
 
 /// The text of register `name` (lines joined with "\n"); "" when empty.

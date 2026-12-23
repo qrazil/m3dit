@@ -3,12 +3,18 @@
 
     python3 scripts/options_doc.py            write docs/OPTIONS.md
     python3 scripts/options_doc.py --check    exit 1 when docs/OPTIONS.md is out of date
+    python3 scripts/options_doc.py --plugin-dir DIR --out FILE    the same page with the plugins of DIR too (fixtures,
+                                              third-party plugins); --out is required so docs/ stays the bundle's
+
+The options plugins declare come after the core's, one table per plugin: every `MED_ext.new_option("NAME", "KIND",
+"DEFAULT", "SUMMARY")` in the plugin's sources, which is how a Spec declares them (docs/EXTENSIONS.md 0.9).
 
 An option "acts" when its name (or its short name, if that has three letters or more: two-letter short names such
 as "sb" are also key names) is read somewhere in engine/, ui/, ext/ or a plugin's own sources (a quoted string outside
 the table, the completion data and the key tables). Since 0.27.0 `:set` refuses an option that does nothing, so a
 "stored only" row is a bug in the table: the check is a text search, so it can still err towards "acts".
 """
+import argparse
 import os
 import re
 import sys
@@ -23,6 +29,39 @@ def specs():
     for match in re.finditer(r'^\s+"([a-z0-9]+):([a-z0-9]*):(bool|num|str):([^"]*)",?\s*$', text, re.M):
         out.append(match.groups())
     return out
+
+
+def plugin_options(folders):
+    """[(plugin, [(name, kind, default, summary)])] of the plugins in `folders` that declare options."""
+    out = []
+    text = r'"((?:[^"\\\\]|\\\\.)*)"'
+    call = re.compile(r'new_option\(\s*' + r'\s*,\s*'.join([text] * 4) + r'\s*\)')
+    for folder in folders:
+        for plugin in sorted(os.listdir(folder)):
+            base = os.path.join(folder, plugin)
+            if not os.path.isfile(os.path.join(base, "plugin.txt")):
+                continue
+            found = []
+            for name in sorted(os.listdir(base)):
+                if name.endswith(".m31"):
+                    with open(os.path.join(base, name)) as handle:
+                        found += [match.groups() for match in call.finditer(handle.read())]
+            if found:
+                out.append((plugin, found))
+    return out
+
+
+def plugin_section(folders):
+    declared = plugin_options(folders)
+    if not declared:
+        return ""
+    out = ["", "## Options of plugins", "", "Declared by the plugin (`Spec.options`), known to `:set` while the plugin is built in, whether or not it has "
+           "started. The names begin with the plugin's name."]
+    for plugin, options in declared:
+        out += ["", "### %s" % plugin, "", "| option | kind | default | what it does |", "|---|---|---|---|"]
+        for name, kind, default, summary in options:
+            out.append("| `%s` | %s | `%s` | %s |" % (name, kind, (default or "(empty)").replace("|", "\\|"), summary.replace("|", "\\|")))
+    return "\n".join(out) + "\n"
 
 
 def source_text():
@@ -40,7 +79,7 @@ def source_text():
     return "\n".join(parts)
 
 
-def render():
+def render(folders):
     code = source_text()
     rows = []
     acts = 0
@@ -57,13 +96,20 @@ def render():
             "config loads). Since 0.27.0 an option m3 does not read is not stored: `:set` refuses it with `E518: Unknown option: NAME (reason)` "
             "(the reasons are in `engine/MED_removed.m31`, the audit in docs/DIVERGENCE-AUDIT.md).\n\n%d options, %d act, %d stored only.\n\n"
             "| option | short | kind | default | status |\n|---|---|---|---|---|\n" % (len(rows), acts, len(rows) - acts))
-    return head + "\n".join(rows) + "\n"
+    return head + "\n".join(rows) + "\n" + plugin_section(folders)
 
 
 def main():
-    path = os.path.join(ROOT, "docs", "OPTIONS.md")
-    text = render()
-    if "--check" in sys.argv:
+    parser = argparse.ArgumentParser(description="Generate docs/OPTIONS.md")
+    parser.add_argument("--check", action="store_true", help="exit 1 when docs/OPTIONS.md is out of date")
+    parser.add_argument("--plugin-dir", action="append", default=[], help="one more directory of plugins (needs --out)")
+    parser.add_argument("--out", help="write here instead of docs/OPTIONS.md")
+    args = parser.parse_args()
+    if args.plugin_dir and not args.out:
+        parser.error("--plugin-dir needs --out: docs/OPTIONS.md lists the bundled plugins only")
+    path = args.out or os.path.join(ROOT, "docs", "OPTIONS.md")
+    text = render([os.path.join(ROOT, "plugins")] + args.plugin_dir)
+    if args.check:
         current = open(path).read() if os.path.exists(path) else ""
         if current != text:
             print("docs/OPTIONS.md is out of date: run python3 scripts/options_doc.py")

@@ -22,6 +22,7 @@ import engine.MED_snippet;
 import engine.MED_num;
 import engine.MED_motion;
 import engine.MED_cmdtab;
+import engine.MED_option;
 import engine.MED_map;
 import engine.MED_regex;
 import syntax.core.SYN_highlight;
@@ -317,6 +318,8 @@ pub type Editor {
     /** Ex commands extensions defined (`:Name args` becomes the request "Name args" for the front end). Empty unless
      * an extension is built in (docs/EXTENSIONS.md). */
     pub List<str> user_commands = [];
+    /// The options plugins declared (`Spec.options`); their values are in `opts` like the others.
+    pub List<MED_option.Spec> plugin_options = [];
     /// `:autocmd` records (MED_autocmd) and the group a `:augroup` block is in ("" outside one).
     pub List<str> autocmds = [];
     pub str autocmd_group = "";

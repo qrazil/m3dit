@@ -29,6 +29,8 @@ pub type Context {
     pub Map<str, str> variables = {};
     /// The names `exists(":Name")` knows: user commands and registered extension commands.
     pub List<str> commands = [];
+    /// The options plugins declared, which `exists("&name")` knows too.
+    pub List<MED_option.Spec> options = [];
 }
 
 pub type Evaluated {
@@ -709,7 +711,7 @@ Value Parser.call(str name, List<Value> arguments) {
                 return number_value(0);
             }
             if (what.starts_with("&")) {
-                if (MED_option.find(what.substr(1, what.size())).name != "") {
+                if (MED_option.find_in(what.substr(1, what.size()), context.options).name != "") {
                     return number_value(1);
                 }
                 return number_value(0);

@@ -5790,8 +5790,8 @@ bool App.did_open_list_picker(str name, str arg) {
         }
     } else if (name == "options") {
         title = "Options";
-        for (str option in MED_option.names()) {
-            MED_option.Spec spec = MED_option.find(option);
+        for (str option in MED_option.names_with(editor.plugin_options)) {
+            MED_option.Spec spec = MED_option.find_in(option, editor.plugin_options);
             str value = MED_ex.option_text(editor, spec);
             str action = "ex:set " + option + "?";
             if (spec.kind == "bool") {
@@ -8843,8 +8843,10 @@ pub void App.ext_install() {
     ext_commands = ext.command_names();
     for (int position in 0 .. slots.size()) {
         slots[position].editor.user_commands = ext_commands;
+        slots[position].editor.plugin_options = ext.options;
     }
     editor.user_commands = ext_commands;
+    editor.plugin_options = ext.options;
     for (str line in ext.map_lines()) {
         MED_ex.did_run_line(editor, line);
     }

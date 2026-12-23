@@ -551,6 +551,7 @@ MED_expr.Context expression_context(MED_editor.Editor editor) {
     context.line_now = editor.row + 1;
     context.line_last = editor.buffer.line_count();
     context.variables = editor.vars;
+    context.options = editor.plugin_options;
     for (str known in editor.user_commands) {
         context.commands.push(known);
     }
@@ -674,7 +675,7 @@ Step let_option(MED_editor.Editor editor, str text) {
     if (name.starts_with("l:") || name.starts_with("g:")) {
         name = name.substr(2, name.size());
     }
-    MED_option.Spec spec = MED_option.find(name);
+    MED_option.Spec spec = MED_option.find_in(name, editor.plugin_options);
     if (spec.name == "") {
         return fail(editor, "E355: Unknown option: " + name);
     }
@@ -2529,13 +2530,13 @@ Step cmd_set(MED_editor.Editor editor, Cmd cmd) {
             is_reset = true;
             word = word.substr(0, word.size() - 1);
         }
-        MED_option.Spec spec = MED_option.find(word);
+        MED_option.Spec spec = MED_option.find_in(word, editor.plugin_options);
         if (spec.name == "" && word.starts_with("no")) {
-            spec = MED_option.find(word.substr(2, word.size()));
+            spec = MED_option.find_in(word.substr(2, word.size()), editor.plugin_options);
             is_negate = spec.name != "";
         }
         if (spec.name == "" && word.starts_with("inv")) {
-            spec = MED_option.find(word.substr(3, word.size()));
+            spec = MED_option.find_in(word.substr(3, word.size()), editor.plugin_options);
             is_invert = spec.name != "";
         }
         if (spec.name == "") {

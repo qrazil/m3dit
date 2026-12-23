@@ -3,6 +3,8 @@
  * API */
 // ---
 /*   MED_option.find(word)    the Spec of an option name or short name; Spec.name is "" when unknown
+ *   MED_option.find_in(word, extra)   the same with the options plugins declared (`Editor.plugin_options`)
+ *   MED_option.problem(owner, spec)   what is wrong with an option plugin `owner` declares ("" when nothing)
  *   MED_option.SPECS         every known option
  *
  * Kinds are "bool", "num" and "str". Defaults are the text `:set name?` would
@@ -201,4 +203,57 @@ pub Spec find(str word) {
         }
     }
     return Spec();
+}
+
+/// The option that `word` names: the core's own, else one of `extra`.
+pub Spec find_in(str word, List<Spec> extra) {
+    Spec found = find(word);
+    if (found.name != "") {
+        return found;
+    }
+    for (Spec one in extra) {
+        if (one.name == word) {
+            return one;
+        }
+    }
+    return found;
+}
+
+/// Every option name: the core's in table order, then those of `extra`.
+pub List<str> names_with(List<Spec> extra) {
+    List<str> out = names();
+    for (Spec one in extra) {
+        out.push(one.name);
+    }
+    return out;
+}
+
+/** What is wrong with the option `spec` of the plugin `owner`. The names are flat and carry the plugin's name
+ * (`collab_port`), so two plugins never share one and `:set` needs no new syntax. */
+pub str problem(str owner, Spec spec) {
+    str name = spec.name;
+    if (!name.starts_with(owner + "_") || name.size() <= owner.size() + 1) {
+        return "option '" + name + "' must be named " + owner + "_something";
+    }
+    for (int index in 0 .. name.size()) {
+        int code = name.byte_at(index);
+        if (!(code >= 97 && code <= 122) && !(code >= 48 && code <= 57) && code != 95) {
+            return "option '" + name + "' must use lower case letters, digits and _";
+        }
+    }
+    if (find(name).name != "") {
+        return "option " + name + " is the editor's";
+    }
+    if (spec.kind == "bool") {
+        if (spec.default != "true" && spec.default != "false") {
+            return "option " + name + ": the default of a bool is true or false";
+        }
+    } else if (spec.kind == "num") {
+        if (spec.default.parse_int().is_none()) {
+            return "option " + name + ": the default of a num is a number";
+        }
+    } else if (spec.kind != "str") {
+        return "option " + name + ": the kind is bool, num or str";
+    }
+    return "";
 }
