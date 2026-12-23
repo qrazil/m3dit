@@ -1,0 +1,629 @@
+/* The plugin manager's two files as data: `plugins.toml` (what the user wants) and `m3.lock` (what was built).
+ * Pure text in, values out; ui/MED_pluginmgr.m31 does the files and the processes (docs/PLUGIN-MANAGER.md).
+ *
+ * API */
+// ---
+/*   MED_pkgcfg.parse(text)                -> Config, or "plugins.toml:LINE: what is wrong"
+ *   MED_pkgcfg.expand(config, profiles)   the plugin names the starters stand for (`include` followed)
+ *   MED_pkgcfg.wanted(config, names, compiled)   the plugins to build: the starters' and the user's
+ *   MED_pkgcfg.parse_lock(text) / lock_text(lock)   m3.lock, byte for byte the same for the same content
+ *   MED_pkgcfg.is_build_needed(...)       false when only `enabled` or `options` changed
+ *
+ * plugins.toml is a subset of TOML: `starters = ["default"]` at the top, then `[[plugin]]` tables with `name`,
+ * `source`, `rev` or `tag`, and `enabled`, each optionally followed by `[plugin.options]` with scalar values.
+ * Strings, integers, booleans and one-line arrays of strings; anything else is an error with its line number. */
+
+pub type Entry {
+    pub str name = "";
+    /// A git URL, a path, or OWNER/REPO on GitHub; "" for a plugin that comes with m3.
+    pub str source = "";
+    pub str rev = "";
+    pub str tag = "";
+    pub bool is_enabled = true;
+    /// Option names and their values, as `:set` holds them, in the order of the file.
+    pub List<str> option_names = [];
+    pub List<str> option_values = [];
+    pub int line = 0;
+}
+
+pub type Config {
+    pub List<str> starters = ["default"];
+    pub List<Entry> plugins = [];
+}
+
+/// m3.lock, and (with `requested` and `compiled`) the receipt kept beside a binary the manager built.
+pub type Lock {
+    /// The m3 tag and the m31 release the build used.
+    pub str m3_tag = "";
+    pub str m31_tag = "";
+    pub List<str> requested = [];
+    pub List<str> compiled = [];
+    /// The plugins from outside the m3 repository; `rev` is the full commit.
+    pub List<Entry> plugins = [];
+}
+
+/// One TOML value: `kind` is "string", "int", "bool" or "list".
+type Value {
+    str kind = "";
+    str text = "";
+    List<str> items = [];
+}
+
+/// The two files share this reader: the statements of a text, with what is wrong in `problem`.
+type Reader {
+    str text;
+    int offset = 0;
+    str problem = "";
+}
+
+int Reader.peek() {
+    if (offset >= text.size()) {
+        return -1;
+    }
+    return text.byte_at(offset);
+}
+
+void Reader.skip_blanks() {
+    while (is_blank(peek())) {
+        offset = offset + 1;
+    }
+}
+
+void Reader.fail(str why) {
+    if (problem.size() == 0) {
+        problem = why;
+    }
+}
+
+// A quoted string at the cursor: "..." with \" \\ \n \t escapes, or '...' as it stands.
+str Reader.quoted() {
+    int quote = peek();
+    offset = offset + 1;
+    int start = offset;
+    str out = "";
+    while (peek() >= 0) {
+        int byte = peek();
+        if (byte == quote) {
+            out = out + text.substr(start, offset);
+            offset = offset + 1;
+            return out;
+        }
+        if (byte == 92 && quote == 34) {
+            out = out + text.substr(start, offset);
+            offset = offset + 1;
+            int escaped = peek();
+            if (escaped == 34) {
+                out = out + "\"";
+            } else if (escaped == 92) {
+                out = out + "\\";
+            } else if (escaped == 110) {
+                out = out + "\n";
+            } else if (escaped == 116) {
+                out = out + "\t";
+            } else {
+                fail("unknown escape in a string");
+                return "";
+            }
+            start = offset + 1;
+        }
+        offset = offset + 1;
+    }
+    fail("a string is not closed");
+    return "";
+}
+
+Value Reader.value() {
+    Value out = Value();
+    skip_blanks();
+    int byte = peek();
+    if (byte == 34 || byte == 39) {
+        out.kind = "string";
+        out.text = quoted();
+        return out;
+    }
+    if (byte == 91) {
+        out.kind = "list";
+        offset = offset + 1;
+        skip_blanks();
+        while (peek() != 93) {
+            if (peek() != 34 && peek() != 39) {
+                fail("an array holds quoted strings and closes on the same line");
+                return out;
+            }
+            out.items.push(quoted());
+            skip_blanks();
+            if (peek() == 44) {
+                offset = offset + 1;
+                skip_blanks();
+            } else if (peek() != 93) {
+                fail("an array holds quoted strings and closes on the same line");
+                return out;
+            }
+        }
+        offset = offset + 1;
+        return out;
+    }
+    int start = offset;
+    while (peek() >= 0 && !is_blank(peek()) && peek() != 35) {
+        offset = offset + 1;
+    }
+    out.text = text.substr(start, offset);
+    if (out.text == "true" || out.text == "false") {
+        out.kind = "bool";
+    } else if (out.text.parse_int().is_some()) {
+        out.kind = "int";
+    } else {
+        fail("expected a quoted string, a number, true, false or an array, and got '" + out.text + "'");
+    }
+    return out;
+}
+
+// Only blanks and a comment may follow.
+void Reader.finish() {
+    skip_blanks();
+    if (peek() >= 0 && peek() != 35) {
+        fail("unexpected text after the value: " + text.substr(offset, text.size()));
+    }
+}
+
+bool is_blank(int byte) {
+    return byte == 32 || byte == 9;
+}
+
+/// A line as a statement: a table header, `key = value`, or neither (blank, comment).
+type Statement {
+    str header = "";
+    str key = "";
+    Value value = Value();
+    str problem = "";
+}
+
+Statement statement(str line) {
+    Statement out = Statement();
+    Reader reader = Reader(line);
+    reader.skip_blanks();
+    if (reader.peek() < 0 || reader.peek() == 35) {
+        return out;
+    }
+    if (reader.peek() == 91) {
+        int start = reader.offset;
+        while (reader.peek() >= 0 && reader.peek() != 35) {
+            reader.offset = reader.offset + 1;
+        }
+        out.header = line.substr(start, reader.offset).trim();
+        return out;
+    }
+    int equals = line.index_of("=").or(-1);
+    if (equals < 0) {
+        out.problem = "expected 'key = value' or a [table]";
+        return out;
+    }
+    out.key = line.substr(0, equals).trim();
+    if (!is_word(out.key)) {
+        out.problem = "bad key '" + out.key + "'";
+        return out;
+    }
+    reader.offset = equals + 1;
+    out.value = reader.value();
+    if (reader.problem.size() == 0) {
+        reader.finish();
+    }
+    out.problem = reader.problem;
+    return out;
+}
+
+// Letters, digits, `_` and `-`, at least one, not starting with `-`.
+bool is_word(str word) {
+    if (word.size() == 0 || word.starts_with("-")) {
+        return false;
+    }
+    for (int index in 0 .. word.size()) {
+        int byte = word.byte_at(index);
+        bool is_letter = (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90);
+        if (!is_letter && !(byte >= 48 && byte <= 57) && byte != 95 && byte != 45) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// A plugin name: a lower-case letter, then lower-case letters, digits and `_` (it is a module and a directory).
+pub bool is_plugin_name(str name) {
+    if (name.size() == 0 || name.byte_at(0) < 97 || name.byte_at(0) > 122) {
+        return false;
+    }
+    return is_word(name) && !name.contains("-") && name.to_lower() == name;
+}
+
+// 7 to 40 hexadecimal digits.
+bool is_commit(str rev) {
+    if (rev.size() < 7 || rev.size() > 40) {
+        return false;
+    }
+    for (int index in 0 .. rev.size()) {
+        int byte = rev.byte_at(index);
+        if (!(byte >= 48 && byte <= 57) && !(byte >= 97 && byte <= 102)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A source or a tag goes to git as an argument and into a tab-separated plan: no option, no blank, no control byte.
+bool is_plain(str text) {
+    if (text.size() == 0 || text.starts_with("-")) {
+        return false;
+    }
+    for (int index in 0 .. text.size()) {
+        if (text.byte_at(index) <= 32 || text.byte_at(index) == 127) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The address git clones: OWNER/REPO is a GitHub repository, everything else is used as it is.
+pub str url_of(str source) {
+    if (source.contains(":") || source.starts_with("/") || source.starts_with(".") || source.starts_with("~") || source.split("/").size() != 2) {
+        return source;
+    }
+    return "https://github.com/" + source;
+}
+
+// Set `key` of a [[plugin]] table; the text says what is wrong, "" when nothing is.
+str take_field(Entry entry, str key, Value value) {
+    if (key == "enabled") {
+        if (value.kind != "bool") {
+            return "enabled is true or false";
+        }
+        entry.is_enabled = value.text == "true";
+        return "";
+    }
+    if (key != "name" && key != "source" && key != "rev" && key != "tag") {
+        return "unknown key '" + key + "' (a plugin has name, source, rev, tag, enabled and [plugin.options])";
+    }
+    if (value.kind != "string") {
+        return key + " is a quoted string";
+    }
+    if (key == "name") {
+        if (!is_plugin_name(value.text)) {
+            return "bad plugin name '" + value.text + "' (lower-case letters, digits and _)";
+        }
+        entry.name = value.text;
+    } else if (key == "rev") {
+        if (!is_commit(value.text)) {
+            return "rev is a commit: 7 to 40 hexadecimal digits";
+        }
+        entry.rev = value.text;
+    } else if (!is_plain(value.text)) {
+        return "bad " + key + " '" + value.text + "'";
+    } else if (key == "source") {
+        entry.source = value.text;
+    } else {
+        entry.tag = value.text;
+    }
+    return "";
+}
+
+// What is wrong with a finished [[plugin]] table, "" when nothing is.
+str entry_problem(Entry entry, List<Entry> earlier) {
+    if (entry.name.size() == 0) {
+        return "a [[plugin]] needs a name";
+    }
+    for (Entry other in earlier) {
+        if (other.name == entry.name) {
+            return "plugin " + entry.name + " is listed twice (first on line " + other.line.to_str() + ")";
+        }
+    }
+    if (entry.rev.size() > 0 && entry.tag.size() > 0) {
+        return "plugin " + entry.name + " has both rev and tag; keep one";
+    }
+    if (entry.source.size() == 0 && (entry.rev.size() > 0 || entry.tag.size() > 0)) {
+        return "plugin " + entry.name + " has a rev or tag but no source";
+    }
+    return "";
+}
+
+Result<Config, str> wrong(int line, str why) {
+    return Result<Config, str>.Err("plugins.toml:" + line.to_str() + ": " + why);
+}
+
+/// Read plugins.toml. The error names the line.
+pub Result<Config, str> parse(str text) {
+    Config config = Config();
+    Entry current = Entry();
+    bool has_current = false;
+    bool is_options = false;
+    int number = 0;
+    for (str line in text.split("\n")) {
+        number = number + 1;
+        Statement got = statement(line.trim());
+        if (got.problem.size() > 0) {
+            return wrong(number, got.problem);
+        }
+        if (got.header == "[[plugin]]") {
+            if (has_current) {
+                str problem = entry_problem(current, config.plugins);
+                if (problem.size() > 0) {
+                    return wrong(current.line, problem);
+                }
+                config.plugins.push(current);
+            }
+            current = Entry();
+            current.line = number;
+            has_current = true;
+            is_options = false;
+        } else if (got.header == "[plugin.options]") {
+            if (!has_current || is_options) {
+                return wrong(number, "[plugin.options] follows its [[plugin]], once");
+            }
+            is_options = true;
+        } else if (got.header.size() > 0) {
+            return wrong(number, "unknown table " + got.header + " (write [[plugin]] or [plugin.options])");
+        } else if (got.key.size() == 0) {
+            continue;
+        } else if (is_options) {
+            if (got.value.kind == "list") {
+                return wrong(number, "an option is a string, a number, true or false");
+            }
+            if (current.option_names.contains(got.key)) {
+                return wrong(number, "option " + got.key + " is set twice");
+            }
+            current.option_names.push(got.key);
+            current.option_values.push(got.value.text);
+        } else if (has_current) {
+            str problem = take_field(current, got.key, got.value);
+            if (problem.size() > 0) {
+                return wrong(number, problem);
+            }
+        } else if (got.key != "starters") {
+            return wrong(number, "unknown key '" + got.key + "' (starters, or a key of a [[plugin]])");
+        } else {
+            if (got.value.kind != "list") {
+                return wrong(number, "starters is an array of names, such as [\"default\"]");
+            }
+            for (str starter in got.value.items) {
+                if (!is_word(starter)) {
+                    return wrong(number, "bad starter name '" + starter + "'");
+                }
+            }
+            config.starters = got.value.items;
+        }
+    }
+    if (has_current) {
+        str problem = entry_problem(current, config.plugins);
+        if (problem.size() > 0) {
+            return wrong(current.line, problem);
+        }
+        config.plugins.push(current);
+    }
+    return Result<Config, str>.Ok(config);
+}
+
+// ---------------------------------------------------------------- which plugins
+
+// Add the names of starter `name` to `out`; what is wrong, or "".
+str expand_into(str name, Map<str, str> profiles, int depth, List<str> out) {
+    if (depth > 4) {
+        return "starter " + name + ": includes are nested too deep";
+    }
+    match (profiles.get(name)) {
+        case Some(str text): {
+            for (str raw in text.split("\n")) {
+                str line = raw.trim();
+                if (line.size() == 0 || line.starts_with("#")) {
+                    continue;
+                }
+                if (line.starts_with("include ")) {
+                    str problem = expand_into(line.substr(8, line.size()).trim(), profiles, depth + 1, out);
+                    if (problem.size() > 0) {
+                        return problem;
+                    }
+                    continue;
+                }
+                for (str word in line.split(",").join(" ").split(" ")) {
+                    if (word.size() > 0 && !out.contains(word)) {
+                        out.push(word);
+                    }
+                }
+            }
+            return "";
+        }
+        case None: {
+            return "no such starter: " + name + " (plugins/profiles/" + name + ".txt)";
+        }
+    }
+}
+
+/// The plugins of the config's starters; `profiles` maps a name to the text of plugins/profiles/NAME.txt.
+pub Result<List<str>, str> expand(Config config, Map<str, str> profiles) {
+    List<str> out = [];
+    for (str starter in config.starters) {
+        str problem = expand_into(starter, profiles, 0, out);
+        if (problem.size() > 0) {
+            return Result<List<str>, str>.Err(problem);
+        }
+    }
+    return Result<List<str>, str>.Ok(out);
+}
+
+/** The plugins to build: `names` (the starters') and the config's own. One with `enabled = false` stays when the
+ * running binary has it (`compiled`), so that switching it needs no build, and is left out when it has not. */
+pub List<str> wanted(Config config, List<str> names, List<str> compiled) {
+    List<str> out = [];
+    List<str> off = [];
+    for (Entry entry in config.plugins) {
+        if (!entry.is_enabled && !compiled.contains(entry.name)) {
+            off.push(entry.name);
+        }
+    }
+    for (str name in names) {
+        if (!off.contains(name)) {
+            out.push(name);
+        }
+    }
+    for (Entry entry in config.plugins) {
+        if (!off.contains(entry.name) && !out.contains(entry.name)) {
+            out.push(entry.name);
+        }
+    }
+    return out;
+}
+
+bool is_same_set(List<str> left, List<str> right) {
+    if (left.size() != right.size()) {
+        return false;
+    }
+    for (str one in left) {
+        if (!right.contains(one)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The locked entry of plugin `name` (an empty name when there is none).
+pub Entry locked(Lock lock, str name) {
+    for (Entry entry in lock.plugins) {
+        if (entry.name == name) {
+            return entry;
+        }
+    }
+    return Entry();
+}
+
+/** The commit `entry` is pinned to: its `rev`, else the locked one while the source and the tag are the ones that
+ * were locked, else "" (the tag, or the default branch, is looked up). */
+pub str pin_of(Entry entry, Lock lock) {
+    Entry known = locked(lock, entry.name);
+    bool is_known = known.source == entry.source && known.source.size() > 0;
+    if (entry.rev.size() > 0) {
+        if (is_known && known.rev.starts_with(entry.rev)) {
+            return known.rev;
+        }
+        return entry.rev;
+    }
+    if (is_known && known.tag == entry.tag) {
+        return known.rev;
+    }
+    return "";
+}
+
+/** Whether the binary must be built again for `names` (from `wanted`). `receipt` is what the manager noted when it
+ * built the binary (an empty Lock when it did not), `lock` the pins, `compiled` what the binary really contains. */
+pub bool is_build_needed(Config config, List<str> names, Lock lock, Lock receipt, List<str> compiled) {
+    // the receipt says which plugins only came along because another one requires them
+    if (receipt.compiled.size() > 0 && is_same_set(receipt.compiled, compiled)) {
+        if (!is_same_set(receipt.requested, names)) {
+            return true;
+        }
+    } else if (!is_same_set(names, compiled)) {
+        return true;
+    }
+    for (Entry entry in config.plugins) {
+        if (entry.source.size() == 0 || !names.contains(entry.name)) {
+            continue;
+        }
+        Entry built = locked(receipt, entry.name);
+        str pin = pin_of(entry, lock);
+        if (pin.size() == 0 || built.source != entry.source || !built.rev.starts_with(pin)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------- the lock
+
+str quoted_text(str text) {
+    return "\"" + text.split("\\").join("\\\\").split("\"").join("\\\"") + "\"";
+}
+
+str quoted_list(List<str> items) {
+    List<str> out = [];
+    for (str item in items) {
+        out.push(quoted_text(item));
+    }
+    return "[" + out.join(", ") + "]";
+}
+
+// Byte order of two names.
+bool is_before(str left, str right) {
+    int index = 0;
+    while (index < left.size() && index < right.size()) {
+        if (left.byte_at(index) != right.byte_at(index)) {
+            return left.byte_at(index) < right.byte_at(index);
+        }
+        index = index + 1;
+    }
+    return left.size() < right.size();
+}
+
+/// m3.lock as text: plugins sorted by name, fixed key order, no time stamp.
+pub str lock_text(Lock lock) {
+    List<str> lines = ["# Written by m3 --plugin-sync; keep it beside plugins.toml, do not edit it."];
+    lines.push("m3 = " + quoted_text(lock.m3_tag));
+    lines.push("m31 = " + quoted_text(lock.m31_tag));
+    if (lock.compiled.size() > 0) {
+        lines.push("requested = " + quoted_list(lock.requested));
+        lines.push("compiled = " + quoted_list(lock.compiled));
+    }
+    List<Entry> sorted = [];
+    for (Entry entry in lock.plugins) {
+        int place = 0;
+        while (place < sorted.size() && is_before(sorted[place].name, entry.name)) {
+            place = place + 1;
+        }
+        sorted.insert(place, entry);
+    }
+    for (Entry entry in sorted) {
+        lines.push("");
+        lines.push("[[plugin]]");
+        lines.push("name = " + quoted_text(entry.name));
+        lines.push("source = " + quoted_text(entry.source));
+        if (entry.tag.size() > 0) {
+            lines.push("tag = " + quoted_text(entry.tag));
+        }
+        lines.push("rev = " + quoted_text(entry.rev));
+    }
+    return lines.join("\n") + "\n";
+}
+
+/// Read m3.lock (or a receipt). The error names the line.
+pub Result<Lock, str> parse_lock(str text) {
+    Lock lock = Lock();
+    int number = 0;
+    for (str line in text.split("\n")) {
+        number = number + 1;
+        str where = "m3.lock:" + number.to_str() + ": ";
+        Statement got = statement(line.trim());
+        if (got.problem.size() > 0) {
+            return Result<Lock, str>.Err(where + got.problem);
+        }
+        if (got.header == "[[plugin]]") {
+            Entry entry = Entry();
+            entry.line = number;
+            lock.plugins.push(entry);
+        } else if (got.header.size() > 0) {
+            return Result<Lock, str>.Err(where + "unknown table " + got.header);
+        } else if (got.key.size() == 0) {
+            continue;
+        } else if (lock.plugins.size() > 0) {
+            str problem = take_field(lock.plugins[lock.plugins.size() - 1], got.key, got.value);
+            if (problem.size() > 0) {
+                return Result<Lock, str>.Err(where + problem);
+            }
+        } else if (got.key == "m3") {
+            lock.m3_tag = got.value.text;
+        } else if (got.key == "m31") {
+            lock.m31_tag = got.value.text;
+        } else if (got.key == "requested") {
+            lock.requested = got.value.items;
+        } else if (got.key == "compiled") {
+            lock.compiled = got.value.items;
+        } else {
+            return Result<Lock, str>.Err(where + "unknown key '" + got.key + "'");
+        }
+    }
+    return Result<Lock, str>.Ok(lock);
+}

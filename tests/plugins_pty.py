@@ -80,9 +80,10 @@ def check(name, condition, detail=""):
 
 
 class Session:
-    def __init__(self, binary, root, files=("a.txt",), keymap="NONE"):
+    def __init__(self, binary, root, files=("a.txt",), keymap="NONE", extra=None):
         env = {"PWD": root, "GIT_CEILING_DIRECTORIES": os.path.dirname(root), "M3_NO_ANIM": "1",
                "TUI_WIDTH_PROBE": "off"}
+        env.update(extra or {})
         self.ed = uxperf.Editor(binary, root, list(files), ROWS, COLS, env=env, keymap=keymap)
         self.screen = pyte.Screen(COLS, ROWS)
         self.stream = pyte.ByteStream(self.screen)
