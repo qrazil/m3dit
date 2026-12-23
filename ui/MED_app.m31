@@ -52,6 +52,7 @@ import ui.MED_lsp;
 import ui.MED_lists;
 import ui.MED_pum;
 import ui.MED_glide;
+import ui.MED_host;
 import ui.MED_picker;
 import ui.MED_plugin;
 import engine.MED_shell;
@@ -95,31 +96,6 @@ const int WHICH_KEY_MS = 400;
 const int VKIND_CHAR = 118;
 const int VKIND_LINE = 86;
 
-/** One buffer of the session: its engine state (a reference, so the active
- * buffer's editor is the very object the App drives) and its file. */
-pub type Slot {
-    /// Buffer number, as `:ls` shows it; never reused.
-    pub int id;
-    pub MED_editor.Editor editor;
-    pub str path;
-    pub int saved_current = 0;
-    pub int left_column = 0;
-    /** A directory listing (`:Explore`): `path` is the directory, the text is
-     * read-only and Enter opens the entry under the cursor. */
-    pub bool is_listing = false;
-    /// A pane's title ("" for an ordinary buffer), the pane a plugin owns in it ("" for none) and whether its keys go to the plugin's program.
-    pub str title = "";
-    pub str pane = "";
-    pub bool is_pane_input = false;
-    /** The `:set` lines `.editorconfig` / `.m3.toml` gave this buffer; run again whenever it becomes active
-     * (options are shared between buffers, these are not). */
-    pub List<str> local_lines = [];
-    /// The file on disk as last read or written (MED_persist.disk_stamp), to notice an outside change.
-    pub str stamp = "";
-    /// `editor.buffer.tick` when the recovery file was last written (-1: never).
-    pub int recover_tick = -1;
-}
-
 pub type App {
     pub MED_editor.Editor editor;
     /** The git gutter of each file path, and how long since HEAD was last read.
@@ -143,7 +119,7 @@ pub type App {
     pub int left_column = 0;
     /** Every buffer; `editor`, `path`, `saved_current` and `left_column` belong
      * to the active one (`current_id`) and are stored back by `save_active`. */
-    pub List<Slot> slots = [];
+    pub List<MED_host.Slot> slots = [];
     pub int current_id = 1;
     /// The buffer `:b#` and CTRL-^ go to; 0 when there is none.
     pub int alternate_id = 0;
@@ -392,7 +368,7 @@ List<int> App.alt_key_of(term.Event event, List<int> keys) {
 }
 
 /// The slot of the active buffer, brought up to date.
-Slot App.active_slot() {
+MED_host.Slot App.active_slot() {
     save_active();
     return slots[index_of(current_id)];
 }
@@ -403,7 +379,7 @@ void App.save_active() {
     if (position < 0) {
         return;
     }
-    Slot slot = slots[position];
+    MED_host.Slot slot = slots[position];
     slot.editor = editor;
     slot.path = path;
     slot.saved_current = saved_current;
@@ -442,7 +418,7 @@ int App.index_of(int id) {
 
 /// Write the active buffer to `target` (the buffer's own file when empty).
 void App.write_file(str target) {
-    Slot slot = active_slot();
+    MED_host.Slot slot = active_slot();
     notice = write_hooked(slot, target);
     path = slot.path;
     saved_current = slot.saved_current;
@@ -458,7 +434,7 @@ void App.write_file(str target) {
 void App.write_all() {
     save_active();
     int written = 0;
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (!is_slot_modified(slot)) {
             continue;
         }
@@ -474,7 +450,7 @@ void App.write_all() {
         save_undo(slot);
         written = written + 1;
     }
-    Slot active = slots[index_of(current_id)];
+    MED_host.Slot active = slots[index_of(current_id)];
     path = active.path;
     saved_current = active.saved_current;
     if (written > 0) {
@@ -489,8 +465,8 @@ void App.activate(int id) {
     if (position < 0 || id == current_id) {
         return;
     }
-    Slot target = slots[position];
-    share_state(editor, target.editor);
+    MED_host.Slot target = slots[position];
+    MED_host.share_state(editor, target.editor);
     run_local(target);
     alternate_id = current_id;
     current_id = id;
@@ -505,7 +481,7 @@ void App.activate(int id) {
 }
 
 /// Run the project settings of `slot` on its editor.
-void App.run_local(Slot slot) {
+void App.run_local(MED_host.Slot slot) {
     for (str line in slot.local_lines) {
         if (!MED_ex.did_run_line(slot.editor, line)) {
             slot.editor.message = "";
@@ -514,7 +490,7 @@ void App.run_local(Slot slot) {
 }
 
 /// Read `.editorconfig` and `.m3.toml` for `slot` and apply them (`is_project_conf`).
-pub void App.apply_project(Slot slot) {
+pub void App.apply_project(MED_host.Slot slot) {
     if (!is_project_conf || slot.is_listing || slot.path.size() == 0) {
         return;
     }
@@ -534,14 +510,14 @@ pub void App.apply_project(Slot slot) {
 /// Apply the project settings to every buffer opened so far (the startup files).
 pub void App.apply_project_all() {
     is_project_conf = true;
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         apply_project(slot);
         apply_fold_start(slot);
     }
 }
 
 /// 'foldlevelstart' (when 0 or more) sets 'foldlevel' as a buffer is first shown, as nvim does for a buffer it loads.
-void App.apply_fold_start(Slot slot) {
+void App.apply_fold_start(MED_host.Slot slot) {
     int start = slot.editor.option_number("foldlevelstart", -1);
     if (start >= 0) {
         slot.editor.opts.set("foldlevel", start.to_str());
@@ -549,7 +525,7 @@ void App.apply_fold_start(Slot slot) {
 }
 
 /// Add `slot` to the session and make it active.
-void App.adopt(Slot slot) {
+void App.adopt(MED_host.Slot slot) {
     apply_project(slot);
     slots.push(slot);
     next_id = slot.id + 1;
@@ -566,7 +542,7 @@ void App.adopt(Slot slot) {
 pub void App.apply_session_cursors(MED_session.Session session) {
     for (MED_session.Entry entry in session.entries) {
         for (int index in 0 .. slots.size()) {
-            Slot slot = slots[index];
+            MED_host.Slot slot = slots[index];
             if (slot.path == entry.path && !slot.is_listing) {
                 slot.editor.row = MED_num.smaller(entry.row, slot.editor.buffer.line_count() - 1);
                 slot.editor.col = entry.col;
@@ -581,7 +557,7 @@ pub void App.apply_session_cursors(MED_session.Session session) {
 List<MED_session.Entry> App.session_entries() {
     save_active();
     List<MED_session.Entry> out = [];
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (slot.is_listing || slot.title.size() > 0 || slot.path.size() == 0) {
             continue;
         }
@@ -639,7 +615,7 @@ List<MED_session.Page> App.session_pages() {
                 if (win.id == order[position]) {
                     int slot_position = index_of(win.buffer_id);
                     if (slot_position >= 0) {
-                        Slot slot = slots[slot_position];
+                        MED_host.Slot slot = slots[slot_position];
                         if (!slot.is_listing && slot.title.size() == 0 && slot.path.size() > 0) {
                             window_path = absolute_of(slot.path);
                         }
@@ -710,7 +686,7 @@ MED_window.Node App.parse_layout(str text, MED_session.Page record, List<MED_win
             next_win = id + 1;
             MED_session.Entry entry = record.windows[placed_wins.size()];
             int buffer_id = current_id;
-            for (Slot slot in slots) {
+            for (MED_host.Slot slot in slots) {
                 if (slot.path.size() > 0 && absolute_of(slot.path) == entry.path) {
                     buffer_id = slot.id;
                 }
@@ -821,9 +797,9 @@ bool App.did_reload_active() {
     int row = editor.row;
     int col = editor.col;
     match (read_slot(current_id, path)) {
-        case Ok(Slot fresh): {
+        case Ok(MED_host.Slot fresh): {
             MED_editor.Editor old = editor;
-            share_state(old, fresh.editor);
+            MED_host.share_state(old, fresh.editor);
             apply_project(fresh);
             editor = fresh.editor;
             saved_current = fresh.saved_current;
@@ -846,7 +822,7 @@ bool App.did_reload_active() {
 /** Notice a change of the active buffer's file on disk ('autoread'): an unmodified buffer is read again, a modified
  * one only gets the warning, once per change. `:checktime` and every tick of a quiet Normal mode run this. */
 void App.check_disk() {
-    Slot slot = active_slot();
+    MED_host.Slot slot = active_slot();
     if (slot.is_listing || slot.path.size() == 0 || slot.title.size() > 0) {
         return;
     }
@@ -887,7 +863,7 @@ void App.autowrite(bool is_all_command) {
         return;
     }
     save_active();
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (!is_slot_modified(slot) || slot.path.size() == 0 || slot.is_listing) {
             continue;
         }
@@ -895,7 +871,7 @@ void App.autowrite(bool is_all_command) {
             save_undo(slot);
         }
     }
-    Slot active = slots[index_of(current_id)];
+    MED_host.Slot active = slots[index_of(current_id)];
     path = active.path;
     saved_current = active.saved_current;
 }
@@ -915,7 +891,7 @@ void App.autosave_idle(int elapsed_ms) {
     quiet_ms = 0;
     save_active();
     int written = 0;
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (is_slot_modified(slot) && slot.path.size() > 0 && !slot.is_listing && slot.title.size() == 0) {
             if (!write_hooked(slot, "").starts_with("E")) {
                 save_undo(slot);
@@ -924,7 +900,7 @@ void App.autosave_idle(int elapsed_ms) {
         }
     }
     if (written > 0) {
-        Slot active = slots[index_of(current_id)];
+        MED_host.Slot active = slots[index_of(current_id)];
         path = active.path;
         saved_current = active.saved_current;
         if (written == 1) {
@@ -973,7 +949,7 @@ void App.preserve_now() {
 void App.write_recoveries() {
     save_active();
     for (int position in 0 .. slots.size()) {
-        Slot slot = slots[position];
+        MED_host.Slot slot = slots[position];
         if (!is_recoverable(slot) || slot.recover_tick == slot.editor.buffer.tick) {
             continue;
         }
@@ -989,7 +965,7 @@ void App.write_recoveries() {
 /// The editor ends on purpose (:q! and :qa!): the unsaved text is given up, so no recovery file stays behind.
 void App.forget_recovery() {
     save_active();
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (is_recoverable(slot)) {
             MED_persist.remove_recovery(state_directory, absolute_of(slot.path));
         }
@@ -997,7 +973,7 @@ void App.forget_recovery() {
 }
 
 /// The buffer is saved (or given up): its recovery file is stale.
-void App.drop_recovery(Slot slot) {
+void App.drop_recovery(MED_host.Slot slot) {
     if (state_directory.size() == 0 || !is_recoverable(slot) || is_slot_modified(slot)) {
         return;
     }
@@ -1025,7 +1001,7 @@ void App.check_recovery() {
 
 /// `:recover` loads the recovery file into the active buffer as one undoable change; `:recover!` removes it.
 void App.recover(bool is_forced) {
-    Slot slot = active_slot();
+    MED_host.Slot slot = active_slot();
     if (!is_recoverable(slot) || !MED_persist.has_recovery(state_directory, absolute_of(slot.path))) {
         notice = "E305: No swap file found for " + slot.path;
         return;
@@ -1077,7 +1053,7 @@ void App.edit(str target, bool is_forced) {
         return;
     }
     autowrite(true);
-    for (Slot known in slots) {
+    for (MED_host.Slot known in slots) {
         if (known.path == name) {
             activate(known.id);
             notice = file_note(path, editor);
@@ -1085,7 +1061,7 @@ void App.edit(str target, bool is_forced) {
         }
     }
     match (read_slot(next_id, name)) {
-        case Ok(Slot fresh): {
+        case Ok(MED_host.Slot fresh): {
             adopt(fresh);
             notice = file_note(name, editor);
         }
@@ -1098,7 +1074,7 @@ void App.edit(str target, bool is_forced) {
 /// `:enew`: a buffer with no name.
 void App.new_buffer() {
     match (read_slot(next_id, "")) {
-        case Ok(Slot fresh): {
+        case Ok(MED_host.Slot fresh): {
             adopt(fresh);
         }
         case Err(str message): {
@@ -1139,7 +1115,7 @@ int App.find_buffer(str arg) {
     }
     int found = 0;
     int matches = 0;
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (slot.path.contains(word)) {
             found = slot.id;
             matches = matches + 1;
@@ -1203,7 +1179,7 @@ void App.delete_buffer(str arg, bool is_forced) {
         return;
     }
     int position = index_of(id);
-    Slot victim = slots[position];
+    MED_host.Slot victim = slots[position];
     if (is_slot_modified(victim) && !is_forced) {
         notice = "E89: No write since last change for buffer " + id.to_str() + " (add ! to override)";
         return;
@@ -1219,7 +1195,7 @@ void App.delete_buffer(str arg, bool is_forced) {
     }
     if (slots.size() == 1) {
         match (read_slot(next_id, "")) {
-            case Ok(Slot fresh): {
+            case Ok(MED_host.Slot fresh): {
                 slots.push(fresh);
                 next_id = fresh.id + 1;
             }
@@ -1233,7 +1209,7 @@ void App.delete_buffer(str arg, bool is_forced) {
         int target = alternate_id;
         if (target == 0 || target == id || index_of(target) < 0) {
             target = 0;
-            for (Slot slot in slots) {
+            for (MED_host.Slot slot in slots) {
                 if (slot.id != id && target == 0) {
                     target = slot.id;
                 }
@@ -1253,7 +1229,7 @@ void App.delete_buffer(str arg, bool is_forced) {
 List<str> App.buffer_list() {
     save_active();
     List<str> lines = [];
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         str flags = " ";
         if (slot.id == current_id) {
             flags = "%a";
@@ -1633,7 +1609,7 @@ void App.run_plugin_command(str name, str arg) {
     str option = MED_plugin.find(arg).option;
     if (option.size() > 0) {
         for (int position in 0 .. slots.size()) {
-            Slot slot = slots[position];
+            MED_host.Slot slot = slots[position];
             if (is_disable) {
                 slot.editor.opts.set(option, "false");
             } else {
@@ -1754,7 +1730,7 @@ bool App.did_finish() {
         notice = "E37: No write since last change (add ! to override)";
         return false;
     }
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (is_slot_modified(slot)) {
             notice = "E162: No write since last change for buffer \"" + slot_name(slot) + "\" (add ! to override)";
             return false;
@@ -1784,7 +1760,7 @@ pub int App.tabline_rows() {
         return 0;
     }
     int count = 0;
-    for (Slot one in slots) {
+    for (MED_host.Slot one in slots) {
         if (!one.is_listing) {
             count = count + 1;
         }
@@ -1819,7 +1795,7 @@ void App.draw_tabline(TUI_buffer.Buffer buffer, TUI_geometry.Rect area) {
         return;
     }
     List<MED_ext.BufferInfo> infos = [];
-    for (Slot one in slots) {
+    for (MED_host.Slot one in slots) {
         if (one.is_listing) {
             continue;
         }
@@ -1878,8 +1854,8 @@ void App.focus_window(int id) {
         return;
     }
     if (target.buffer_id != current_id) {
-        Slot slot = slots[buffer_position];
-        share_state(editor, slot.editor);
+        MED_host.Slot slot = slots[buffer_position];
+        MED_host.share_state(editor, slot.editor);
         current_id = slot.id;
         editor = slot.editor;
         path = slot.path;
@@ -2537,7 +2513,7 @@ void App.open_listing(str directory, str focus) {
         reload_listing(target, focus);
         return;
     }
-    for (Slot known in slots) {
+    for (MED_host.Slot known in slots) {
         if (known.is_listing && known.path == target) {
             activate(known.id);
             reload_listing(target, focus);
@@ -2549,8 +2525,8 @@ void App.open_listing(str directory, str focus) {
 
 /// Re-read the listing in the active buffer, now for `directory`.
 void App.reload_listing(str directory, str focus) {
-    Slot fresh = listing_slot(current_id, directory, focus, is_dotfiles_listed);
-    share_state(editor, fresh.editor);
+    MED_host.Slot fresh = listing_slot(current_id, directory, focus, is_dotfiles_listed);
+    MED_host.share_state(editor, fresh.editor);
     fresh.editor.view_height = current_text_rows();
     editor = fresh.editor;
     path = directory;
@@ -2922,7 +2898,7 @@ void App.load_marks() {
 void App.load_buffers() {
     save_active();
     List<MED_picker.Entry> entries = [];
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         str text = slot.id.to_str() + "  " + slot_name(slot);
         if (is_slot_modified(slot)) {
             text = text + " [+]";
@@ -3045,7 +3021,7 @@ void App.update_preview() {
                 save_active();
                 int position = index_of(entry.id);
                 if (position >= 0) {
-                    Slot slot = slots[position];
+                    MED_host.Slot slot = slots[position];
                     preview = MED_picker_view.Preview(title: slot_name(slot), lines: preview_ready(slot.editor.buffer.dump().split("\n")), focus: slot.editor.row);
                 }
                 return;
@@ -4059,7 +4035,7 @@ pub TUI_app.Action App.handle(term.Event event) {
     is_prefix_help = false;
     if (editor.mode != MED_editor.CMDLINE || editor.comp_items.size() == 0) {
         editor.buffer_names = [];
-        for (Slot known in slots) {
+        for (MED_host.Slot known in slots) {
             if (!known.is_listing && known.path.size() > 0) {
                 editor.buffer_names.push(known.path);
             }
@@ -4939,7 +4915,7 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
     int kept_height = subject.view_height;
     int kept_left = subject.view_left;
     if (!is_active) {
-        Slot slot = slots[index_of(win.buffer_id)];
+        MED_host.Slot slot = slots[index_of(win.buffer_id)];
         subject = slot.editor;
         file = slot.path;
         if (slot.is_listing) {
@@ -5528,7 +5504,7 @@ void App.fire_autocmd(str event, str subject) {
 }
 
 /// A buffer was loaded: BufNewFile (the file does not exist yet) or BufReadPost, then FileType.
-void App.fire_autocmd_opened(Slot slot) {
+void App.fire_autocmd_opened(MED_host.Slot slot) {
     if (slot.editor.autocmds.size() == 0 || slot.path.size() == 0) {
         return;
     }
@@ -5548,7 +5524,7 @@ void App.autocmd_started() {
     if (editor.autocmds.size() == 0) {
         return;
     }
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (!slot.is_listing) {
             fire_autocmd_opened(slot);
         }
@@ -6043,7 +6019,7 @@ pub void App.restore_undo() {
 }
 
 /// Write the undo history of `slot` after its file was written ('undofile').
-void App.save_undo(Slot slot) {
+void App.save_undo(MED_host.Slot slot) {
     drop_recovery(slot);
     if (state_directory.size() == 0 || slot.path.size() == 0 || slot.is_listing || !slot.editor.is_option_on("undofile", false)) {
         return;
@@ -6104,7 +6080,7 @@ void App.run_do(str name, str line) {
     List<str> files = [];
     List<int> window_ids = [];
     if (name == "bufdo") {
-        for (Slot one in slots) {
+        for (MED_host.Slot one in slots) {
             if (!one.is_listing) {
                 ids.push(one.id);
             }
@@ -6688,7 +6664,7 @@ void App.apply_pane_op(MED_ext.PaneOp operation) {
             did_split(true);
         }
         new_buffer();
-        Slot fresh = slots[index_of(current_id)];
+        MED_host.Slot fresh = slots[index_of(current_id)];
         fresh.title = operation.title;
         fresh.pane = operation.pane;
         fresh.is_pane_input = true;
@@ -6701,7 +6677,7 @@ void App.apply_pane_op(MED_ext.PaneOp operation) {
         return;
     }
     for (int position in 0 .. slots.size()) {
-        Slot one = slots[position];
+        MED_host.Slot one = slots[position];
         if (one.pane != operation.pane) {
             continue;
         }
@@ -6856,7 +6832,7 @@ void App.start_server(str lang) {
 }
 
 /// The path key of buffer slot `slot` (absolute), "" when it has no file.
-str App.slot_key(Slot slot) {
+str App.slot_key(MED_host.Slot slot) {
     if (slot.path.size() == 0 || slot.is_listing || slot.title.size() > 0) {
         return "";
     }
@@ -6873,7 +6849,7 @@ int App.slot_with_path(str file) {
     return -1;
 }
 
-str App.text_of_slot(Slot slot) {
+str App.text_of_slot(MED_host.Slot slot) {
     return slot.editor.buffer.lines.join("\n") + "\n";
 }
 
@@ -6919,7 +6895,7 @@ bool App.did_tick_lsp(int elapsed_ms) {
         // open and change: full-text sync of every buffer of this language
         str lang = server_languages[position];
         for (int index in 0 .. slots.size()) {
-            Slot slot = slots[index];
+            MED_host.Slot slot = slots[index];
             str key = slot_key(slot);
             if (key.size() == 0) {
                 continue;
@@ -7063,7 +7039,7 @@ bool App.did_handle_server_message(int position, MED_lsp.Message message) {
                 int col = one.col;
                 int end_col = one.end_col;
                 if (found >= 0) {
-                    Slot slot = slots[found];
+                    MED_host.Slot slot = slots[found];
                     if (one.row < slot.editor.buffer.line_count()) {
                         col = MED_lsp.byte_of(slot.editor.buffer.line(one.row), one.col);
                     }
@@ -8165,7 +8141,7 @@ void App.add_formatter(str arg) {
 
 /** Run the first usable formatter of `slot` over the whole buffer (as `:%!COMMAND` does, so it is one undo step).
  * True when one ran and succeeded. */
-bool App.did_format_externally(Slot slot) {
+bool App.did_format_externally(MED_host.Slot slot) {
     if (formatter_keys.size() == 0 || slot.is_listing || slot.path.size() == 0 || !slot.editor.is_option_on("formatonsave", true)) {
         return false;
     }
@@ -8204,7 +8180,7 @@ bool App.did_format_externally(Slot slot) {
 
 /** `:set lspformat`: before a buffer is written, its language server formats it (`textDocument/formatting`; a
  * short wait for the answer, then the write goes on either way). */
-void App.lsp_format_before_write(Slot slot) {
+void App.lsp_format_before_write(MED_host.Slot slot) {
     if (servers.size() == 0 || slot.is_listing || slot.path.size() == 0 || !slot.editor.is_option_on("lspformat", false) || !is_plugin_on("lsp")) {
         return;
     }
@@ -8286,7 +8262,7 @@ pub void App.load_snippets(str file) {
         }
     }
     editor.snippets = all;
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         MED_editor.Editor holder = slot.editor;
         holder.snippets = all;
     }
@@ -8470,7 +8446,7 @@ str App.lsp_capability_for(str sub) {
 str App.line_of_file(str file, int row) {
     int found = slot_with_path(file);
     if (found >= 0) {
-        Slot slot = slots[found];
+        MED_host.Slot slot = slots[found];
         if (row < slot.editor.buffer.line_count()) {
             return slot.editor.buffer.line(row);
         }
@@ -8512,7 +8488,7 @@ bool App.did_apply_file_edits(str file, List<MED_lsp.TextEdit> edits) {
     int found = slot_with_path(file);
     if (found < 0) {
         match (read_slot(next_id, openable(file))) {
-            case Ok(Slot fresh): {
+            case Ok(MED_host.Slot fresh): {
                 slots.push(fresh);
                 next_id = fresh.id + 1;
                 found = slots.size() - 1;
@@ -8523,7 +8499,7 @@ bool App.did_apply_file_edits(str file, List<MED_lsp.TextEdit> edits) {
             }
         }
     }
-    Slot slot = slots[found];
+    MED_host.Slot slot = slots[found];
     List<str> before = slot.editor.buffer.lines;
     List<str> after = MED_lsp.apply_edits(before, edits);
     if (after.join("\n") == before.join("\n")) {
@@ -8789,7 +8765,7 @@ void App.ext_finish(MED_ext.Ctx context) {
 }
 
 /// Run the handlers of `event` for the buffer in `slot`.
-void App.ext_fire_slot(MED_ext.Event event, Slot slot, str file) {
+void App.ext_fire_slot(MED_ext.Event event, MED_host.Slot slot, str file) {
     if (!ext.has_handler(event)) {
         return;
     }
@@ -8804,7 +8780,7 @@ void App.ext_fire_slot(MED_ext.Event event, Slot slot, str file) {
 }
 
 /// `write_slot` with the BufWritePre / BufWritePost events around it.
-str App.write_hooked(Slot slot, str target) {
+str App.write_hooked(MED_host.Slot slot, str target) {
     str file = target.trim();
     if (file.size() == 0) {
         file = slot.path;
@@ -8820,7 +8796,7 @@ str App.write_hooked(Slot slot, str target) {
     return result;
 }
 
-str App.write_hooked_inner(Slot slot, str target) {
+str App.write_hooked_inner(MED_host.Slot slot, str target) {
     if (!did_format_externally(slot)) {
         lsp_format_before_write(slot);
     }
@@ -8895,7 +8871,7 @@ pub void App.ext_started() {
     ext_col = editor.col;
     ext_tick = editor.buffer.tick;
     ext.activate_eager();
-    for (Slot slot in slots) {
+    for (MED_host.Slot slot in slots) {
         if (!slot.is_listing) {
             ext_fire_slot(MED_ext.Event.BufferOpen, slot, slot.path);
         }
@@ -9022,12 +8998,12 @@ MED_ext.Status StatusReader.status() {
 }
 
 /// The text of `slot` as `:w` would write it.
-str slot_text(Slot slot) {
+str slot_text(MED_host.Slot slot) {
     return slot.editor.buffer.dump();
 }
 
 /// Whether a buffer has a file whose unsaved text is worth a recovery file.
-bool is_recoverable(Slot slot) {
+bool is_recoverable(MED_host.Slot slot) {
     return slot.path.size() > 0 && !slot.is_listing && slot.title.size() == 0;
 }
 
@@ -9281,7 +9257,7 @@ str number_text(MED_editor.Editor shown, int row, int gutter) {
 
 /** Write `slot`'s text to `target` (its own file when `target` is empty) and
  * say what happened, in Vim's words. */
-str write_slot(Slot slot, str target) {
+str write_slot(MED_host.Slot slot, str target) {
     if (slot.is_listing) {
         return "E382: Cannot write, 'buftype' option is set";
     }
@@ -9347,7 +9323,7 @@ Result<int, str> write_text(MED_buffer.Buffer buffer, str name, str text) {
 }
 
 /// Whether the buffer of `slot` differs from its file.
-bool is_slot_modified(Slot slot) {
+bool is_slot_modified(MED_host.Slot slot) {
     if (slot.is_listing) {
         return false;
     }
@@ -9355,7 +9331,7 @@ bool is_slot_modified(Slot slot) {
 }
 
 /// How `:ls` and the errors name a buffer.
-str slot_name(Slot slot) {
+str slot_name(MED_host.Slot slot) {
     if (slot.title.size() > 0) {
         return slot.title;
     }
@@ -9397,7 +9373,7 @@ str listing_text(str directory, bool is_hidden_shown) {
 
 /** A listing slot for `directory`, the cursor on the line `focus` (the first
  * entry when there is no such line). */
-Slot listing_slot(int id, str directory, str focus, bool is_hidden_shown) {
+MED_host.Slot listing_slot(int id, str directory, str focus, bool is_hidden_shown) {
     MED_editor.Editor loaded = MED_editor.new(listing_text(directory, is_hidden_shown));
     loaded.buffer.path = directory;
     int row = 0;
@@ -9412,69 +9388,7 @@ Slot listing_slot(int id, str directory, str focus, bool is_hidden_shown) {
     loaded.row = row;
     loaded.clamp();
     loaded.want_from_cursor();
-    return Slot(id, loaded, directory, is_listing: true);
-}
-
-/** What the engine keeps across buffers: registers, search and substitute
- * state, the dot command, histories and the options. */
-void share_state(MED_editor.Editor from, MED_editor.Editor into) {
-    into.regs = from.regs;
-    into.message_log = from.message_log;
-    into.autocmds = from.autocmds;
-    into.autocmd_group = from.autocmd_group;
-    into.user_defs = from.user_defs;
-    into.message_logged = from.message_logged;
-    into.notice_logged = from.notice_logged;
-    into.search_pattern = from.search_pattern;
-    into.search_directory = from.search_directory;
-    into.sub_pattern = from.sub_pattern;
-    into.sub_replacement = from.sub_replacement;
-    into.sub_flags = from.sub_flags;
-    into.sub_old = from.sub_old;
-    into.is_sub_has = from.is_sub_has;
-    into.is_last_is_sub = from.is_last_is_sub;
-    into.is_search_no_scs = from.is_search_no_scs;
-    into.is_search_off_line = from.is_search_off_line;
-    into.is_search_off_end = from.is_search_off_end;
-    into.search_off = from.search_off;
-    into.search_typed = from.search_typed;
-    into.is_no_hl = from.is_no_hl;
-    into.hist_ex = from.hist_ex;
-    into.hist_search = from.hist_search;
-    into.last_macro = from.last_macro;
-    into.dot = from.dot;
-    into.dot_reg = from.dot_reg;
-    into.dot_count = from.dot_count;
-    into.dot_body = from.dot_body;
-    into.dot_tail = from.dot_tail;
-    into.dot_vkind = from.dot_vkind;
-    into.dot_vlines = from.dot_vlines;
-    into.dot_vcols = from.dot_vcols;
-    into.dot_vwant = from.dot_vwant;
-    into.find = from.find;
-    into.is_hexupper = from.is_hexupper;
-    into.tab = from.tab;
-    into.snippets = from.snippets;
-    into.shiftwidth = from.shiftwidth;
-    into.textwidth = from.textwidth;
-    into.view_width = from.view_width;
-    into.commentstring = from.commentstring;
-    into.is_expandtab = from.is_expandtab;
-    into.is_autoindent = from.is_autoindent;
-    into.is_ignorecase = from.is_ignorecase;
-    into.is_smartcase = from.is_smartcase;
-    into.is_wrapscan = from.is_wrapscan;
-    into.is_joinspaces = from.is_joinspaces;
-    into.is_startofline = from.is_startofline;
-    into.softtabstop = from.softtabstop;
-    into.is_smarttab = from.is_smarttab;
-    into.is_shiftround = from.is_shiftround;
-    for (str name in from.opts.keys()) {
-        into.opts.set(name, from.opts.get(name).or(""));
-    }
-    into.scroll_opt = from.scroll_opt;
-    into.view_height = from.view_height;
-    into.maps = from.maps;
+    return MED_host.Slot(id, loaded, directory, is_listing: true);
 }
 
 /// Vim's "file info" message for a buffer just read.
@@ -9490,14 +9404,14 @@ str file_note(str name, MED_editor.Editor loaded) {
 
 /** A new slot holding `name` (an empty buffer when the file does not exist yet
  * or `name` is empty); an error for a directory or an unreadable file. */
-Result<Slot, str> read_slot(int id, str name) {
+Result<MED_host.Slot, str> read_slot(int id, str name) {
     str text = "";
     str format = "unix";
     str encoding = "utf-8";
     bool is_bomb = false;
     if (name.size() > 0) {
         if (fs.is_directory(name)) {
-            return Result<Slot, str>.Err("\"" + name + "\" is a directory");
+            return Result<MED_host.Slot, str>.Err("\"" + name + "\" is a directory");
         }
         if (fs.is_present(name)) {
             match (io.read_bytes(name)) {
@@ -9509,7 +9423,7 @@ Result<Slot, str> read_slot(int id, str name) {
                     is_bomb = decoded.is_bomb;
                 }
                 case Err(io.Error error): {
-                    return Result<Slot, str>.Err("\"" + name + "\": " + error.to_str());
+                    return Result<MED_host.Slot, str>.Err("\"" + name + "\": " + error.to_str());
                 }
             }
         }
@@ -9520,9 +9434,9 @@ Result<Slot, str> read_slot(int id, str name) {
     loaded.buffer.is_bomb = is_bomb;
     loaded.buffer.path = name;
     loaded.commentstring = comment_for(name);
-    Slot made = Slot(id, loaded, name);
+    MED_host.Slot made = MED_host.Slot(id, loaded, name);
     made.stamp = MED_persist.disk_stamp(name);
-    return Result<Slot, str>.Ok(made);
+    return Result<MED_host.Slot, str>.Ok(made);
 }
 
 /** The 'commentstring' for a file name ("" when the language is unknown or
@@ -9620,9 +9534,9 @@ pub Result<App, str> open(str path) {
 }
 
 /// The slot of one command line argument: a directory is its listing (`m3 .` is `:Explore .`), as in nvim.
-Result<Slot, str> startup_slot(int id, str path) {
+Result<MED_host.Slot, str> startup_slot(int id, str path) {
     if (path.size() > 0 && fs.is_directory(path)) {
-        return Result<Slot, str>.Ok(listing_slot(id, plain_directory(path), "", true));
+        return Result<MED_host.Slot, str>.Ok(listing_slot(id, plain_directory(path), "", true));
     }
     return read_slot(id, path);
 }
@@ -9634,7 +9548,7 @@ pub Result<App, str> open_all(List<str> paths) {
     bool is_first = true;
     for (str path in paths) {
         match (startup_slot(app.next_id, path)) {
-            case Ok(Slot slot): {
+            case Ok(MED_host.Slot slot): {
                 if (is_first) {
                     app.slots.push(slot);
                     app.wins.push(MED_window.Win(1, slot.id));
