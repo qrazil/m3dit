@@ -1,0 +1,451 @@
+/* Programs a plugin starts and talks to while they run (extension API 0.14.0, docs/EXTENSIONS.md 0.12): a language server, a
+ * debugger, a search. `Ctx.proc_spawn(spec, run)` starts one; what happens to it comes to `run` as a ProcEvent, on a tick of
+ * the editor. Nothing here waits for the program.
+ *
+ * API */
+// ---
+/*   MED_ext_proc.ProcSpec(name, argv)     what to start, where, and how often to start it again
+ *   MED_ext_proc.ProcEvent                Started, Output(bytes), Errors(text), Exited(code), Failed(reason)
+ *   MED_ext_proc.Process                  the running program
+ *     process.did_write(data)             send it bytes; they are queued when it does not read them yet
+ *     process.close_input()               it reads the end of its input, once the queue is written
+ *     process.stop(grace_ms)  kill()      end it; Exited comes either way, and no restart
+ *     process.is_running() pid() exit_code() log() queued() restarts()
+ *   MED_ext_proc.LineReader               the bytes of Output events as whole lines
+ *
+ * `begin`, `collect`, `take_events`, `end_now`, `is_over` and `wake` are the editor's side. */
+
+import io;
+import os;
+import proc;
+import timer;
+
+/// The bytes read from one program on one tick; the rest waits in the pipe, which slows the program and not the editor.
+const int READ_BUDGET = 1048576;
+const int CHUNK = 65536;
+/// How much of its standard error is kept for `Process.log`.
+const int LOG_BYTES = 4000;
+/// Between SIGTERM and SIGKILL.
+const int TERM_MS = 1000;
+/// What a program gets to end after it closed its output.
+const int END_MS = 20;
+/// The first pause before a restart; it doubles with each one in a row.
+const int RESTART_MS = 250;
+/// A program that ran this long starts counting its restarts anew.
+const int STABLE_MS = 10000;
+const int MILLISECOND = 1000000;
+
+pub type ProcSpec {
+    /// For messages: "clangd".
+    pub str name;
+    /// The program and its arguments. No shell: nothing is split or expanded.
+    pub List<str> argv;
+    /// Where it runs; "" for the project's root.
+    pub str directory = "";
+    /// "NAME=value" entries on top of the editor's own environment.
+    pub List<str> environment = [];
+    /// How many times in a row it is started again when it ends by itself.
+    pub int restarts = 0;
+}
+
+pub enum ProcEvent {
+    /// It runs (the first time, and after each restart): say hello.
+    Started;
+    /// Bytes from its standard output, cut anywhere.
+    Output(bytes);
+    /// Text from its standard error.
+    Errors(str);
+    /// It ended: the exit code, or 128 and the signal. The last of its output came before.
+    Exited(int);
+    /// It could not be started.
+    Failed(str);
+}
+
+pub type Process {
+    pub ProcSpec spec;
+    /// The editor's number for it.
+    pub int number = 0;
+    List<proc.Proc> children = [];
+    bytes queue = [];
+    List<ProcEvent> inbox = [];
+    str error_tail = "";
+    int code = -1;
+    int restart_count = 0;
+    /// Monotonic times; 0 for "not set".
+    int started_ns = 0;
+    int restart_ns = 0;
+    int term_ns = 0;
+    int kill_ns = 0;
+    int end_ns = 0;
+    bool is_input_open = false;
+    bool is_input_closing = false;
+    bool is_output_open = false;
+    bool is_error_open = false;
+    bool is_stopping = false;
+}
+
+/// Whether the program runs now (between two restarts it does not).
+pub bool Process.is_running() {
+    return children.size() > 0;
+}
+
+/// The process number; 0 when it does not run.
+pub int Process.pid() {
+    if (children.size() == 0) {
+        return 0;
+    }
+    return children[0].pid;
+}
+
+/// How it last ended: the exit code, or 128 and the signal; -1 before that.
+pub int Process.exit_code() {
+    return code;
+}
+
+/// The end of what it wrote to standard error.
+pub str Process.log() {
+    return error_tail;
+}
+
+/// Bytes it has not taken yet.
+pub int Process.queued() {
+    return queue.size();
+}
+
+/// How many times in a row it was started again.
+pub int Process.restarts() {
+    return restart_count;
+}
+
+/** Send `data` to its standard input. What the program does not read yet is queued and written on later ticks, so this never waits.
+ * False when it does not run or its input is closed. */
+pub bool Process.did_write(bytes data) {
+    if (children.size() == 0 || !is_input_open || is_input_closing) {
+        return false;
+    }
+    queue.extend(data);
+    flush();
+    return is_input_open;
+}
+
+/// Close its standard input once the queue is written.
+pub void Process.close_input() {
+    if (is_input_open) {
+        is_input_closing = true;
+        flush();
+    }
+}
+
+/// End it: its input is closed, SIGTERM follows after `grace_ms` and SIGKILL a second later.
+pub void Process.stop(int grace_ms) {
+    is_stopping = true;
+    restart_ns = 0;
+    if (children.size() == 0) {
+        return;
+    }
+    close_input();
+    int now = timer.monotonic_ns();
+    term_ns = now + grace_ms * MILLISECOND;
+    kill_ns = term_ns + TERM_MS * MILLISECOND;
+}
+
+/// End it at once.
+pub void Process.kill() {
+    is_stopping = true;
+    restart_ns = 0;
+    if (children.size() > 0) {
+        Result<bool, proc.Error> sent = children[0].kill(proc.SIGKILL);
+    }
+}
+
+// ------------------------------------------------------------------ the editor's side
+
+// Write what the pipe takes now.
+void Process.flush() {
+    while (is_input_open && queue.size() > 0) {
+        // a deadline in the past: an answer now or not at all
+        children[0].stdin.set_deadline_ns(1);
+        match (children[0].stdin.write_some(queue)) {
+            case Ok(int count): {
+                queue.drop_front(count);
+            }
+            case Err(io.Error error): {
+                if (is_timeout(error)) {
+                    return;
+                }
+                // it does not read any more; how it ends is seen on its output
+                shut_input();
+            }
+        }
+    }
+    if (is_input_open && is_input_closing) {
+        shut_input();
+    }
+}
+
+void Process.shut_input() {
+    Result<bool, io.Error> closed = children[0].stdin.close();
+    is_input_open = false;
+    is_input_closing = false;
+    queue = [];
+}
+
+/// A start that was asked for: not a restart.
+pub void Process.begin(str root) {
+    if (children.size() == 0) {
+        is_stopping = false;
+        restart_count = 0;
+        launch(root);
+    }
+}
+
+// Start the program (again). The outcome is an event.
+void Process.launch(str root) {
+    str where = spec.directory;
+    if (where.size() == 0) {
+        where = root;
+    }
+    Option<Map<str, str>> wanted = Option<Map<str, str>>.None;
+    if (spec.environment.size() > 0) {
+        Map<str, str> table = os.env_map();
+        for (str entry in spec.environment) {
+            int equals = entry.index_of("=").or(-1);
+            if (equals > 0) {
+                table.set(entry.substr(0, equals), entry.substr(equals + 1, entry.size()));
+            }
+        }
+        wanted = Option<Map<str, str>>.Some(table);
+    }
+    restart_ns = 0;
+    queue = [];
+    match (proc.start(spec.argv, cwd: where, env: wanted)) {
+        case Ok(proc.Proc child): {
+            children = [child];
+            is_input_open = true;
+            is_input_closing = false;
+            is_output_open = true;
+            is_error_open = true;
+            started_ns = timer.monotonic_ns();
+            term_ns = 0;
+            kill_ns = 0;
+            end_ns = 0;
+            inbox.push(ProcEvent.Started);
+        }
+        case Err(proc.Error error): {
+            str program = "";
+            if (spec.argv.size() > 0) {
+                program = spec.argv[0];
+            }
+            inbox.push(ProcEvent.Failed(program + ": " + error.to_str()));
+        }
+    }
+}
+
+/// Read what has arrived, waiting at most `wait_ms` for the first of it; see to the end of the program and to its restart.
+pub void Process.collect(int wait_ms, str root) {
+    int now = timer.monotonic_ns();
+    if (restart_ns > 0 && now >= restart_ns) {
+        restart_count = restart_count + 1;
+        launch(root);
+        return;
+    }
+    if (children.size() == 0) {
+        return;
+    }
+    flush();
+    read_errors();
+    if (is_output_open) {
+        read_output(wait_ms);
+    }
+    read_errors();
+    now = timer.monotonic_ns();
+    if (!is_output_open && end_ns == 0) {
+        // it is ending: a moment to do so by itself (longer when somebody still holds its standard error), then it is ended
+        end_ns = now + END_MS * MILLISECOND;
+        kill_ns = now + TERM_MS * MILLISECOND;
+    }
+    if (is_output_open || is_error_open) {
+        if (term_ns > 0 && now >= term_ns) {
+            term_ns = 0;
+            Result<bool, proc.Error> asked = children[0].kill(proc.SIGTERM);
+        }
+        if (kill_ns == 0 || now < kill_ns) {
+            return;
+        }
+    } else if (now < end_ns) {
+        if (wait_ms > 0) {
+            timer.sleep_ms(END_MS);
+        }
+        return;
+    }
+    // harmless when it has ended; else it would be waited for without a limit
+    Result<bool, proc.Error> killed = children[0].kill(proc.SIGKILL);
+    finish();
+}
+
+void Process.read_output(int wait_ms) {
+    int taken = 0;
+    int deadline = 1;
+    if (wait_ms > 0) {
+        int patience = wait_ms;
+        if (queue.size() > 0 && patience > 5) {
+            // it may answer only when it has read the rest of the queue
+            patience = 5;
+        }
+        deadline = timer.monotonic_ns() + patience * MILLISECOND;
+    }
+    while (taken < READ_BUDGET) {
+        children[0].stdout.set_deadline_ns(deadline);
+        deadline = 1;
+        match (children[0].stdout.read(CHUNK)) {
+            case Ok(bytes data): {
+                if (data.size() == 0) {
+                    is_output_open = false;
+                    return;
+                }
+                taken = taken + data.size();
+                inbox.push(ProcEvent.Output(data));
+            }
+            case Err(io.Error error): {
+                return;
+            }
+        }
+    }
+}
+
+// It is always read: a program whose standard error is full or closed stops working (clangd among them).
+void Process.read_errors() {
+    int taken = 0;
+    while (is_error_open && taken < READ_BUDGET) {
+        children[0].stderr.set_deadline_ns(1);
+        match (children[0].stderr.read(CHUNK)) {
+            case Ok(bytes data): {
+                if (data.size() == 0) {
+                    is_error_open = false;
+                    return;
+                }
+                taken = taken + data.size();
+                str text = data.utf8().or("");
+                error_tail = tail_of(error_tail + text, LOG_BYTES);
+                inbox.push(ProcEvent.Errors(text));
+            }
+            case Err(io.Error error): {
+                return;
+            }
+        }
+    }
+}
+
+// The program is gone: its exit code, and the time of the next start when there is one.
+void Process.finish() {
+    code = -1;
+    match (children[0].wait()) {
+        case Ok(os.ExitStatus status): {
+            match (status) {
+                case Exited(int answer): {
+                    code = answer;
+                }
+                case Signaled(int signal): {
+                    code = 128 + signal;
+                }
+            }
+        }
+        case Err(proc.Error error): {
+        }
+    }
+    children = [];
+    queue = [];
+    is_input_open = false;
+    inbox.push(ProcEvent.Exited(code));
+    int now = timer.monotonic_ns();
+    if (now - started_ns >= STABLE_MS * MILLISECOND) {
+        restart_count = 0;
+    }
+    if (!is_stopping && restart_count < spec.restarts) {
+        int pause = RESTART_MS;
+        for (int step in 0 .. restart_count) {
+            if (pause < STABLE_MS) {
+                pause = pause * 2;
+            }
+        }
+        restart_ns = now + pause * MILLISECOND;
+    }
+}
+
+/// End it and wait for that; no event follows.
+pub void Process.end_now() {
+    kill();
+    if (children.size() > 0) {
+        finish();
+    }
+    inbox = [];
+}
+
+/// The events since the last call.
+pub List<ProcEvent> Process.take_events() {
+    List<ProcEvent> taken = inbox;
+    inbox = [];
+    return taken;
+}
+
+/// Whether nothing more will come from it.
+pub bool Process.is_over() {
+    return children.size() == 0 && restart_ns == 0 && inbox.size() == 0;
+}
+
+/// Have the handler called on the next tick though nothing arrives (an Output event without bytes).
+pub void Process.wake() {
+    inbox.push(ProcEvent.Output([]));
+}
+
+// Whether an operation only found that it would have to wait.
+bool is_timeout(io.Error error) {
+    return proc.error_of(error).to_str() == proc.Error.TimedOut.to_str();
+}
+
+// The last `limit` bytes of `text` or a little less, from the start of a character.
+str tail_of(str text, int limit) {
+    if (text.size() <= limit) {
+        return text;
+    }
+    int start = text.size() - limit;
+    while (start < text.size() && text.byte_at(start) >= 128 && text.byte_at(start) < 192) {
+        start = start + 1;
+    }
+    return text.substr(start, text.size());
+}
+
+/// Puts the bytes of Output events together to lines.
+pub type LineReader {
+    bytes partial = [];
+}
+
+/// Add `data`: the lines that are complete now, without their line break. A line that is not UTF-8 is left out.
+pub List<str> LineReader.feed(bytes data) {
+    List<str> lines = [];
+    partial.extend(data);
+    int start = 0;
+    for (int offset in 0 .. partial.size()) {
+        if (partial[offset] == 10) {
+            match (partial.substr(start, offset).utf8()) {
+                case Some(str text): {
+                    lines.push(text);
+                }
+                case None: {
+                }
+            }
+            start = offset + 1;
+        }
+    }
+    if (start > 0) {
+        partial.drop_front(start);
+    }
+    return lines;
+}
+
+/// The text after the last line break, once the program ended.
+pub str LineReader.rest() {
+    str text = partial.utf8().or("");
+    partial = [];
+    return text;
+}

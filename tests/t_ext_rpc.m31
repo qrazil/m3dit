@@ -1,0 +1,445 @@
+/* Programs, JSON-RPC, HTTP, services, write hooks and buffer sources of API 0.14 (docs/EXTENSIONS.md 0.12). The server is
+ * tests/fixtures/fake_rpc.py. */
+
+import encoding.json;
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_ext_proc;
+import ext.MED_rpc;
+import ext.MED_service;
+import ext.MED_util;
+import fs;
+import io;
+import os;
+import term;
+import tests.MED_check;
+import timer;
+import ui.MED_app;
+
+MED_check.Check check = MED_check.Check();
+str scratch = os.env("M3_TEST_TMP").or("/tmp");
+
+Result<bool, str> done() {
+    return Result<bool, str>.Ok(true);
+}
+
+str read_text(str file) {
+    match (io.read(file)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "?";
+        }
+    }
+}
+
+void write_text(str file, str text) {
+    match (io.write(file, text)) {
+        case Ok(int count): {
+        }
+        case Err(io.Error error): {
+            trap("write " + file);
+        }
+    }
+}
+
+MED_app.App open_app(str file) {
+    match (MED_app.open(file)) {
+        case Ok(MED_app.App app): {
+            return app;
+        }
+        case Err(str reason): {
+            trap(reason);
+        }
+    }
+}
+
+/// What the handlers saw, in order.
+type Log {
+    pub List<str> lines = [];
+}
+
+Result<bool, str> Log.note(str line) {
+    lines.push(line);
+    return done();
+}
+
+str Log.text() {
+    return lines.join("|");
+}
+
+/// An editor without a front end.
+type Bench {
+    pub MED_ext.Registry api;
+    pub MED_ext.Ctx context;
+}
+
+/// Tick until the log has `count` lines or `limit_ms` passed.
+void Bench.run_until(Log log, int count, int limit_ms) {
+    int stop = timer.monotonic_ns() + limit_ms * 1000000;
+    while (log.lines.size() < count && timer.monotonic_ns() < stop) {
+        api.did_poll_procs(context);
+        timer.sleep_ms(2);
+    }
+}
+
+Bench new_bench() {
+    MED_ext.Registry api = MED_ext.Registry();
+    api.did_declare("Test", "a test", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+    api.abs_root = ".";
+    return Bench(api, MED_ext.context(api, open_app("").editor, ""));
+}
+
+// ------------------------------------------------------------------ framing
+
+MED_rpc.Reader reader = MED_rpc.Reader();
+bytes stream = ("noise\n" + MED_rpc.frame("{\"a\":\"\u{e9}\"}") + MED_rpc.frame("") + "Content-Type: x\r\ncontent-length: 2\r\n\r\n[]").to_bytes();
+List<str> bodies = [];
+for (int index in 0 .. stream.size()) {
+    for (str body in reader.feed(stream.substr(index, index + 1))) {
+        bodies.push(body);
+    }
+}
+check.eq_str("byte by byte", bodies.join("|"), "{\"a\":\"\u{e9}\"}||[]");
+reader = MED_rpc.Reader();
+check.eq_str("all at once", reader.feed(stream).join("|"), "{\"a\":\"\u{e9}\"}||[]");
+check.eq_str("a header without a length is passed over", reader.feed("Oops: 1\r\n\r\nContent-Length: -5\r\n\r\nContent-Length: 1\r\n\r\n7".to_bytes()).join("|"), "7");
+json.Value value = MED_rpc.object(["n", "list"], [MED_rpc.number(3), MED_rpc.array([MED_rpc.text("x"), MED_rpc.flag(true)])]);
+check.eq_int("member", MED_rpc.int_of(MED_rpc.member(value, "n"), 0), 3);
+check.ok("items", MED_rpc.is_true(MED_rpc.items_of(MED_rpc.member(value, "list"))[1]) && MED_rpc.is_null(MED_rpc.member(value, "none")));
+MED_ext_proc.LineReader lines = MED_ext_proc.LineReader();
+check.eq_str("lines", lines.feed("one\ntw".to_bytes()).join("|") + "/" + lines.feed("o\nthr".to_bytes()).join("|") + "/" + lines.rest(), "one/two/thr");
+
+// ------------------------------------------------------------------ programs
+
+Result<bool, str> note_event(Log log, MED_ext_proc.ProcEvent event) {
+    match (event) {
+        case Started: {
+            return log.note("started");
+        }
+        case Output(bytes data): {
+            return log.note("out:" + data.size().to_str());
+        }
+        case Errors(str text): {
+            return log.note("err:" + text.trim());
+        }
+        case Exited(int code): {
+            return log.note("exit:" + code.to_str());
+        }
+        case Failed(str reason): {
+            return log.note("failed");
+        }
+    }
+}
+
+Bench bench = new_bench();
+
+MED_ext_proc.Process spawn_logged(Bench bench, Log log, List<str> argv, List<str> environment) {
+    MED_ext_proc.ProcSpec spec = MED_ext_proc.ProcSpec("test", argv, environment: environment);
+    return bench.context.proc_spawn(spec, (MED_ext.Ctx context, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event) => note_event(log, event));
+}
+
+Log said = Log();
+MED_ext_proc.Process shell = spawn_logged(bench, said, ["sh", "-c", "echo $WORD >&2; exit 5"], ["WORD=hello"]);
+check.ok("it runs", shell.is_running() && shell.pid() > 0 && bench.api.has_procs());
+bench.run_until(said, 3, 3000);
+check.eq_str("its environment, its errors, its exit code", said.text(), "started|err:hello|exit:5");
+check.ok("it is over", !shell.is_running() && shell.exit_code() == 5 && shell.log() == "hello\n" && !bench.api.has_procs() && !shell.did_write("x".to_bytes()));
+said = Log();
+spawn_logged(bench, said, ["/no/such/program"], []);
+bench.run_until(said, 1, 1000);
+check.eq_str("a program that is not there", said.text(), "failed");
+// more than a pipe holds, to a program that is slow to read
+said = Log();
+MED_ext_proc.Process counter = spawn_logged(bench, said, ["sh", "-c", "sleep 0.2; wc -c >&2"], []);
+int began = timer.monotonic_ns();
+counter.did_write("0123456789".repeat(100000).to_bytes());
+check.ok("a write does not wait", timer.monotonic_ns() - began < 100000000 && counter.queued() > 0);
+counter.close_input();
+bench.run_until(said, 3, 5000);
+check.eq_str("all of it arrives", said.text(), "started|err:1000000|exit:0");
+said = Log();
+MED_ext_proc.Process stubborn = spawn_logged(bench, said, ["sh", "-c", "trap '' TERM; echo ready; while :; do sleep 0.05; done"], []);
+bench.run_until(said, 2, 2000);
+stubborn.stop(0);
+bench.run_until(said, 3, 4000);
+check.eq_str("one that ignores SIGTERM is killed", said.text(), "started|out:6|exit:137");
+
+// ------------------------------------------------------------------ JSON-RPC
+
+Result<bool, str> note_message(Log log, MED_rpc.Client client, MED_rpc.Message message) {
+    if (message.kind == "request") {
+        client.respond(message, MED_rpc.text("yes"));
+    }
+    if (message.kind == "exited") {
+        return log.note("exited:" + message.error_code.to_str());
+    }
+    return log.note((message.kind + " " + message.method + " " + MED_rpc.encode(message.body)).trim());
+}
+
+Result<bool, str> note_reply(Log log, MED_rpc.Message message) {
+    if (message.is_error) {
+        return log.note("error " + message.error_code.to_str() + " " + message.error_text);
+    }
+    return log.note("reply " + MED_rpc.encode(message.body));
+}
+
+MED_rpc.ReplyFn to_log(Log log) {
+    return (MED_ext.Ctx context, MED_rpc.Message message) => note_reply(log, message);
+}
+
+bool has_python = false;
+match (io.read("tests/fixtures/fake_rpc.py")) {
+    case Ok(str source): {
+        has_python = bench.context.run(["python3", "-c", ""], 1000).code == 0;
+    }
+    case Err(io.Error error): {
+    }
+}
+if (has_python) {
+    str starts = scratch + "/rpc_starts.txt";
+    Log log = Log();
+    MED_ext_proc.ProcSpec server = MED_ext_proc.ProcSpec("fake", ["python3", "tests/fixtures/fake_rpc.py", starts], restarts: 1);
+    MED_rpc.Client client = MED_rpc.start(bench.context, MED_rpc.ClientSpec(server), (MED_ext.Ctx context, MED_rpc.Client one, MED_rpc.Message message) => note_message(log, one, message));
+    bench.run_until(log, 1, 1000);
+    check.eq_str("the first message is its start", log.text(), "started  null");
+    log.lines = [];
+    client.request("echo", MED_rpc.text("h\u{e9}"), to_log(log));
+    client.request("split", MED_rpc.number(2), to_log(log));
+    bench.run_until(log, 2, 5000);
+    check.eq_str("answers, one of them in pieces", log.text(), "reply \"h\u{e9}\"|reply 2");
+    log.lines = [];
+    client.request("burst", MED_rpc.number(9), to_log(log));
+    bench.run_until(log, 4, 5000);
+    check.eq_str("notifications around an answer keep their order", log.text(), "notification note 1|notification note 2|reply 9|notification note 3");
+    log.lines = [];
+    client.request("noise", MED_rpc.number(4), to_log(log));
+    client.request("fail", json.Value.Null, to_log(log));
+    bench.run_until(log, 2, 5000);
+    check.eq_str("noise around it, and an error", log.text(), "reply 4|error -32000 no luck");
+    check.ok("the end of the log is kept", client.process.log().ends_with("the end\n") && client.process.log().size() <= 4000);
+    log.lines = [];
+    client.notify("ask", json.Value.Null);
+    bench.run_until(log, 2, 5000);
+    check.ok("its request is answered under its own id", log.lines.size() == 2 && log.lines[0] == "request workspace/question {\"n\":7}" && log.lines[1].contains("\"from-server\"") && log.lines[1].contains("\"yes\""));
+    log.lines = [];
+    int unwanted = client.request("echo", MED_rpc.number(1), to_log(log));
+    client.cancel(unwanted);
+    Option<MED_rpc.Message> waited = client.await(bench.context, "burst", MED_rpc.number(5), 900);
+    check.ok("await has the answer", waited.is_some() && MED_rpc.int_of(waited.or(MED_rpc.Message("")).body, 0) == 5);
+    check.eq_int("the rest waits for the tick", log.lines.size(), 0);
+    bench.run_until(log, 3, 3000);
+    check.eq_str("and comes then, without the cancelled one", log.text(), "notification note 1|notification note 2|notification note 3");
+    began = timer.monotonic_ns();
+    check.ok("await gives up", client.await(bench.context, "slow", MED_rpc.object(["ms"], [MED_rpc.number(400)]), 100).is_none() && timer.monotonic_ns() - began < 300000000);
+    // a crash, a restart, and the end of it
+    log.lines = [];
+    client.request("crash", json.Value.Null, to_log(log));
+    client.request("echo", MED_rpc.number(1), to_log(log));
+    bench.run_until(log, 4, 5000);
+    check.eq_str("a crash answers what was asked, then it runs again", log.text(), "error 0 the server ended|error 0 the server ended|exited:3|started  null");
+    log.lines = [];
+    client.request("echo", MED_rpc.number(8), to_log(log));
+    bench.run_until(log, 1, 5000);
+    check.eq_str("the new one answers", log.text(), "reply 8");
+    log.lines = [];
+    client.request("crash", json.Value.Null, to_log(log));
+    bench.run_until(log, 3, 1200);
+    check.eq_str("no second restart", log.text(), "error 0 the server ended|exited:3");
+    check.ok("a request to nobody", client.request("echo", json.Value.Null, to_log(log)) == 0 && !bench.api.has_procs());
+    check.eq_str("two starts", read_text(starts), "start\nstart\n");
+    // switched off: the program goes, and no handler runs
+    log.lines = [];
+    MED_rpc.Client last = MED_rpc.start(bench.context, MED_rpc.ClientSpec(server), (MED_ext.Ctx context, MED_rpc.Client one, MED_rpc.Message message) => note_message(log, one, message));
+    bench.run_until(log, 1, 1000);
+    bench.api.set_off(0, true);
+    check.ok("switching the plugin off ends its programs", !last.process.is_running() && !bench.api.has_procs());
+    bench.api.set_off(0, false);
+} else {
+    print("skip JSON-RPC: python3 or the fixture is not there");
+}
+
+// ------------------------------------------------------------------ HTTP
+
+str absolute_of(str directory) {
+    match (fs.realpath(directory)) {
+        case Ok(str real): {
+            return real;
+        }
+        case Err(io.Error error): {
+            return directory;
+        }
+    }
+}
+
+Result<bool, str> note_http(Log log, MED_util.HttpAnswer answer) {
+    return log.note(answer.is_ok().to_str() + ":" + answer.body.utf8().or("?") + ":" + answer.problem.contains("curl").to_str());
+}
+
+if (bench.context.run(["curl", "--version"], 1000).code == 0) {
+    str page = absolute_of(scratch) + "/page \"1\".txt";
+    write_text(page, "content\n");
+    Log web = Log();
+    MED_util.HttpFn to_web = (MED_ext.Ctx context, MED_util.HttpAnswer answer) => note_http(web, answer);
+    MED_util.fetch(bench.context, MED_util.HttpRequest("file://" + page.split(" ").join("%20").split("\"").join("%22")), to_web);
+    bench.run_until(web, 1, 3000);
+    MED_util.fetch(bench.context, MED_util.HttpRequest("file://" + page.split(" ").join("%20").split("\"").join("%22"), output: page + ".copy"), to_web);
+    bench.run_until(web, 2, 3000);
+    MED_util.fetch(bench.context, MED_util.HttpRequest("file:///no/such/file"), to_web);
+    bench.run_until(web, 3, 3000);
+    MED_util.fetch(bench.context, MED_util.HttpRequest("ftp://localhost/x"), to_web);
+    bench.run_until(web, 4, 3000);
+    check.eq_str("fetch: a body, a download, a failure, a scheme that is refused", web.text(), "true:content\n:false|true::false|false::true|false::true");
+    check.eq_str("the download", read_text(page + ".copy"), "content\n");
+} else {
+    print("skip HTTP: curl is not there");
+}
+
+// ------------------------------------------------------------------ services
+
+bool did_take_snippet(Log log, str body, MED_buffer.Pos from, MED_buffer.Pos stop) {
+    log.lines.push(body + "@" + from.col.to_str() + "-" + stop.col.to_str());
+    return true;
+}
+
+Option<MED_service.Icon> icon_of(str name, str kind) {
+    if (kind == "directory") {
+        return Option<MED_service.Icon>.None;
+    }
+    return Option<MED_service.Icon>.Some(MED_service.Icon("*", scope: name));
+}
+
+MED_ext.Ctx asking = bench.context;
+check.ok("no provider: every consumer gets nothing", MED_service.icon(asking, "a.py", "file").is_none() && MED_service.diagnostics(asking, MED_service.of_buffer(1)).is_none() && MED_service.vcs(asking, MED_service.of_path("/x")).is_none() && MED_service.hunks(asking, 1).size() == 0 && !MED_service.did_expand_snippet(asking, "$1", MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0)) && !asking.has_service(MED_service.SNIPPET));
+Log asked = Log();
+bench.api.did_declare("Provider", "answers", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+MED_service.did_provide_icons(bench.api, (MED_ext.Ctx context, str name, str kind) => icon_of(name, kind));
+MED_service.did_provide_diagnostics(bench.api, (MED_ext.Ctx context, MED_service.Subject subject) => Option<MED_service.Diagnostics>.Some(MED_service.Diagnostics(errors: subject.buffer_id, hints: 4, busy: "owner " + context.owner.to_str())));
+MED_service.did_provide_vcs(bench.api, (MED_ext.Ctx context, MED_service.Subject subject) => Option<MED_service.Vcs>.Some(MED_service.Vcs(branch: subject.path, has_hunks: true, removed: 2, state: "M")));
+MED_service.did_provide_hunks(bench.api, (MED_ext.Ctx context, int buffer_id) => [MED_service.Hunk(buffer_id, 2), MED_service.Hunk(9, 0)]);
+MED_service.did_provide_snippets(bench.api, (MED_ext.Ctx context, str body, MED_buffer.Pos from, MED_buffer.Pos stop) => did_take_snippet(asked, body, from, stop));
+check.ok("a second provider is refused", !bench.api.did_service(MED_service.ICON, (MED_ext.Ctx context, json.Value request) => Option<json.Value>.None) && bench.api.take_problems().size() == 1);
+MED_service.Icon icon = MED_service.icon(asking, "a.py", "file").or(MED_service.Icon("?"));
+check.eq_str("icon", icon.text + icon.scope, "*a.py");
+check.ok("the provider may have no answer", MED_service.icon(asking, "src", "directory").is_none());
+MED_service.Diagnostics counted = MED_service.diagnostics(asking, MED_service.of_buffer(3)).or(MED_service.Diagnostics());
+check.ok("diagnostics", counted.errors == 3 && counted.warnings == 0 && counted.hints == 4);
+check.eq_str("the provider runs as itself", counted.busy, "owner 1");
+check.eq_int("and the asking plugin goes on as itself", asking.owner, 0);
+MED_service.Vcs repository = MED_service.vcs(asking, MED_service.of_path("/a/b")).or(MED_service.Vcs());
+check.ok("vcs", repository.branch == "/a/b" && repository.has_hunks && repository.removed == 2 && repository.state == "M");
+List<MED_service.Hunk> hunks = MED_service.hunks(asking, 5);
+check.ok("hunks", hunks.size() == 2 && hunks[0].row == 5 && hunks[0].count == 2 && hunks[1].count == 0);
+check.ok("snippet", MED_service.did_expand_snippet(asking, "f(${1:x})", MED_buffer.Pos(0, 2), MED_buffer.Pos(0, 4)) && asked.text() == "f(${1:x})@2-4");
+bench.api.set_off(1, true);
+check.ok("a provider that is off is absent", MED_service.icon(asking, "a.py", "file").is_none() && !asking.has_service(MED_service.VCS));
+
+// ------------------------------------------------------------------ write hooks and buffer sources, in the App
+
+/// Texts by name, as a remote host would keep them.
+type Shelf {
+    pub Map<str, str> texts = {};
+    pub int count = 0;
+    pub bool is_down = false;
+}
+
+Result<str, str> Shelf.read(MED_ext.Ctx context, str name) {
+    return Result<str, str>.Ok(texts.get(name).or(""));
+}
+
+Result<bool, str> Shelf.write(MED_ext.Ctx context, str name, str text) {
+    if (is_down) {
+        return Result<bool, str>.Err("the host is down");
+    }
+    texts.set(name, text);
+    count = count + 1;
+    return done();
+}
+
+Result<Option<MED_ext.SourceStat>, str> Shelf.stat(MED_ext.Ctx context, str name) {
+    if (is_down) {
+        return Result<Option<MED_ext.SourceStat>, str>.Err("the host is down");
+    }
+    if (!texts.contains(name)) {
+        return Result<Option<MED_ext.SourceStat>, str>.Ok(Option<MED_ext.SourceStat>.None);
+    }
+    return Result<Option<MED_ext.SourceStat>, str>.Ok(Option<MED_ext.SourceStat>.Some(MED_ext.SourceStat(count.to_str())));
+}
+
+void press(MED_app.App app, str text) {
+    for (int code in text.chars()) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+Result<bool, str> stamp_first(MED_ext.Ctx context) {
+    context.did_set_line(0, context.line(0) + "!");
+    return done();
+}
+
+Result<bool, str> hang(MED_ext.Ctx context, Log log) {
+    log.lines.push(context.time_for(5000).to_str());
+    context.run(["sleep", "2"], 5000);
+    log.lines.push(context.time_for(5000).to_str());
+    return done();
+}
+
+str file = scratch + "/hooked.txt";
+write_text(file, "one\n");
+MED_app.App app = open_app(file);
+Shelf shelf = Shelf();
+shelf.texts.set("mem://host/a.txt", "alpha\nbeta\n");
+app.ext.did_declare("Hooks", "a test", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+app.ext.did_hook(MED_ext.Event.BufferWritePre, (MED_ext.Ctx context, MED_ext.Info info) => stamp_first(context));
+check.ok("a scheme", app.ext.did_buffer_source("mem", shelf) && !app.ext.did_buffer_source("mem", shelf) && !app.ext.did_buffer_source("No", shelf));
+app.ext.take_problems();
+app.ext_install();
+app.ext_started();
+press(app, ":w\r");
+check.eq_str("a write hook edits what is written", read_text(file), "one!\n");
+press(app, "u");
+check.eq_str("in one undo step", app.editor.buffer.line(0), "one");
+Log waits = Log();
+app.ext.did_declare("Slow", "a test", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+app.ext.did_hook(MED_ext.Event.BufferWritePre, (MED_ext.Ctx context, MED_ext.Info info) => hang(context, waits));
+began = timer.monotonic_ns();
+press(app, ":w\r");
+int took = (timer.monotonic_ns() - began) / 1000000;
+check.ok("a hook that hangs is cut off", took >= 450 && took <= 700);
+check.eq_str("the file is written", read_text(file), "one!\n");
+check.ok("and the plugin named", app.notice.contains("written") && app.notice.contains("Slow: took longer than 500 ms"));
+check.eq_str("the time a hook has", waits.lines[1], "0");
+app.ext.set_off(1, true);
+press(app, ":e mem://host/a.txt\r");
+check.eq_str("a buffer from a source", app.editor.buffer.lines.join("|"), "alpha|beta");
+check.ok("its message", app.notice == "\"mem://host/a.txt\" 2L, 11B");
+press(app, "x");
+press(app, ":w\r");
+check.eq_str("a write goes to the source", shelf.texts.get("mem://host/a.txt").or(""), "lpha!\nbeta\n");
+check.ok("the buffer is saved", !app.is_modified() && app.notice.contains("written"));
+shelf.is_down = true;
+press(app, "x");
+press(app, ":w\r");
+check.ok("a failure keeps the buffer modified", app.is_modified() && app.notice.contains("the host is down"));
+shelf.is_down = false;
+press(app, ":e!\r");
+check.eq_str("read again", app.editor.buffer.line(0), "lpha!");
+shelf.texts.set("mem://host/a.txt", "from elsewhere\n");
+shelf.count = shelf.count + 1;
+press(app, ":checktime\r");
+check.eq_str(":checktime sees a new stamp", app.editor.buffer.line(0), "from elsewhere");
+press(app, ":e mem://host/new.txt\r");
+check.ok("a text that is not there yet", app.notice == "\"mem://host/new.txt\" [New]" && app.editor.buffer.line_count() == 1);
+press(app, "ifresh\x1b:w\r");
+check.eq_str("is made by the write", shelf.texts.get("mem://host/new.txt").or(""), "fresh!\n");
+press(app, ":w mem://host/copy.txt\r");
+check.eq_str("a copy under another name", shelf.texts.get("mem://host/copy.txt").or(""), "fresh!!\n");
+check.eq_str("schemes", MED_ext.scheme_of("ssh://x/y") + MED_ext.scheme_of("/a/b://c") + MED_ext.scheme_of("a.txt"), "ssh");
+check.finish("t_ext_rpc");

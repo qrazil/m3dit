@@ -259,7 +259,8 @@ def self_test(root):
     return 0
 
 
-API_FILES = ("ext/MED_ext.m31", "ext/MED_ext_buf.m31", "ext/MED_ext_vt.m31", "ext/MED_ext_complete.m31", "ext/MED_ui.m31", "ext/MED_util.m31")
+API_FILES = ("ext/MED_ext.m31", "ext/MED_ext_buf.m31", "ext/MED_ext_vt.m31", "ext/MED_ext_complete.m31",
+             "ext/MED_ext_proc.m31", "ext/MED_rpc.m31", "ext/MED_service.m31", "ext/MED_ui.m31", "ext/MED_util.m31")
 # a top-level pub function or method: `pub RET name(` or `pub RET Type.name(`; types, consts, enums and interfaces are not functions
 PUB_FN = re.compile(r"^pub\s+(?!(?:type|const|enum|interface)\b)[^=(]*?\b((?:[A-Z]\w*\.)?[a-z_]\w*)\s*\(")
 CODE_SPAN = re.compile(r"`([^`\n]+)`")

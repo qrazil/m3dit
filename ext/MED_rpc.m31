@@ -1,0 +1,525 @@
+/* Conversations with a server on its standard streams (extension API 0.14.0, docs/EXTENSIONS.md 0.12): messages framed by a
+ * Content-Length header, requests with their answers, notifications both ways. The language server client and a debugger are
+ * plugins on top of it. JSON-RPC 2.0 is built in; another dialect over the same frames is a Codec of the plugin.
+ *
+ * API */
+// ---
+/*   MED_rpc.start(context, spec, run)     start the server; what it sends that answers no request goes to `run`
+ *     client.request(method, parameters, reply)      ask; `reply` gets the answer, or an error when the server ends first
+ *     client.await(context, method, parameters, ms)  ask and wait (in a write hook); None when the time ran out
+ *     client.notify(method, parameters)   client.respond(message, result)   client.refuse(message, code, text)
+ *     client.cancel(id)   client.stop(grace_ms)   client.process
+ *   MED_rpc.Message                       one message, decoded
+ *   MED_rpc.Codec                         how a dialect writes and reads the messages
+ *   MED_rpc.frame(body)  MED_rpc.Reader   the framing alone
+ *   JSON values: object(keys, values) text(s) number(n) flag(b) array(items);
+ *     member(value, key) text_of(value) int_of(value, fallback) items_of(value) keys_of(value) is_null(value) is_true(value)
+ *     encode(value) */
+
+import encoding.json;
+import ext.MED_ext;
+import ext.MED_ext_proc;
+import timer;
+
+/// A header longer than this is not one; a body longer than this is not taken.
+const int HEADER_LIMIT = 65536;
+const int BODY_LIMIT = 268435456;
+
+// ------------------------------------------------------------------ JSON values
+
+/// An object from parallel lists of keys and values.
+pub json.Value object(List<str> keys, List<json.Value> values) {
+    Map<str, json.Value> members = {};
+    for (int index in 0 .. keys.size()) {
+        members.set(keys[index], values[index]);
+    }
+    return json.Value.Object(members);
+}
+
+pub json.Value text(str value) {
+    return json.Value.Str(value);
+}
+
+pub json.Value number(int value) {
+    return json.Value.Int(value);
+}
+
+pub json.Value flag(bool is_set) {
+    return json.Value.Bool(is_set);
+}
+
+pub json.Value array(List<json.Value> items) {
+    return json.Value.Array(items);
+}
+
+Map<str, json.Value> members_of(json.Value value) {
+    match (value) {
+        case Object(Map<str, json.Value> members): {
+            return members;
+        }
+        case Array(List<json.Value> items): {
+        }
+        case Str(str words): {
+        }
+        case Int(int whole): {
+        }
+        case Float(float real): {
+        }
+        case Bool(bool answer): {
+        }
+        case Null: {
+        }
+    }
+    return {};
+}
+
+/// The member `key` of an object; Null when there is none.
+pub json.Value member(json.Value value, str key) {
+    return members_of(value).get(key).or(json.Value.Null);
+}
+
+/// The keys of an object.
+pub List<str> keys_of(json.Value value) {
+    return members_of(value).keys();
+}
+
+/// The text of a string; "" for anything else.
+pub str text_of(json.Value value) {
+    match (value) {
+        case Str(str words): {
+            return words;
+        }
+        case Array(List<json.Value> items): {
+        }
+        case Object(Map<str, json.Value> members): {
+        }
+        case Int(int whole): {
+        }
+        case Float(float real): {
+        }
+        case Bool(bool answer): {
+        }
+        case Null: {
+        }
+    }
+    return "";
+}
+
+/// A whole number; `fallback` for anything else.
+pub int int_of(json.Value value, int fallback) {
+    match (value) {
+        case Int(int whole): {
+            return whole;
+        }
+        case Array(List<json.Value> items): {
+        }
+        case Object(Map<str, json.Value> members): {
+        }
+        case Str(str words): {
+        }
+        case Float(float real): {
+        }
+        case Bool(bool answer): {
+        }
+        case Null: {
+        }
+    }
+    return fallback;
+}
+
+/// The items of an array; none for anything else.
+pub List<json.Value> items_of(json.Value value) {
+    match (value) {
+        case Array(List<json.Value> items): {
+            return items;
+        }
+        case Object(Map<str, json.Value> members): {
+        }
+        case Str(str words): {
+        }
+        case Int(int whole): {
+        }
+        case Float(float real): {
+        }
+        case Bool(bool answer): {
+        }
+        case Null: {
+        }
+    }
+    return [];
+}
+
+pub bool is_null(json.Value value) {
+    match (value) {
+        case Null: {
+            return true;
+        }
+        case Array(List<json.Value> items): {
+        }
+        case Object(Map<str, json.Value> members): {
+        }
+        case Str(str words): {
+        }
+        case Int(int whole): {
+        }
+        case Float(float real): {
+        }
+        case Bool(bool answer): {
+        }
+    }
+    return false;
+}
+
+/// Whether it is the boolean true.
+pub bool is_true(json.Value value) {
+    match (value) {
+        case Bool(bool answer): {
+            return answer;
+        }
+        case Array(List<json.Value> items): {
+        }
+        case Object(Map<str, json.Value> members): {
+        }
+        case Str(str words): {
+        }
+        case Int(int whole): {
+        }
+        case Float(float real): {
+        }
+        case Null: {
+        }
+    }
+    return false;
+}
+
+/// The value as JSON text.
+pub str encode(json.Value value) {
+    match (json.stringify(value)) {
+        case Ok(str written): {
+            return written;
+        }
+        case Err(json.Error error): {
+            return "null";
+        }
+    }
+}
+
+// ------------------------------------------------------------------ framing
+
+/// `body` under its Content-Length header.
+pub str frame(str body) {
+    return "Content-Length: " + body.size().to_str() + "\r\n\r\n" + body;
+}
+
+/// Collects the bytes a server writes and hands out whole message bodies, however the bytes were cut.
+pub type Reader {
+    bytes buffer = [];
+}
+
+/// Add `data`; the bodies that are complete now. What is no header is passed over, up to the next one.
+pub List<str> Reader.feed(bytes data) {
+    buffer.extend(data);
+    List<str> bodies = [];
+    while (true) {
+        int header_end = buffer.index_of("\r\n\r\n".to_bytes()).or(-1);
+        if (header_end < 0) {
+            if (buffer.size() > HEADER_LIMIT) {
+                // a program that prints something else: keep what may be the start of a header
+                buffer.drop_front(buffer.size() - 1024);
+            }
+            return bodies;
+        }
+        int length = length_in(buffer.substr(0, header_end));
+        if (length < 0 || length > BODY_LIMIT) {
+            buffer.drop_front(header_end + 4);
+            continue;
+        }
+        int total = header_end + 4 + length;
+        if (buffer.size() < total) {
+            return bodies;
+        }
+        match (buffer.substr(header_end + 4, total).utf8()) {
+            case Some(str body): {
+                bodies.push(body);
+            }
+            case None: {
+            }
+        }
+        buffer.drop_front(total);
+    }
+}
+
+// The Content-Length in a header, -1 for none. A line the server printed before the header does no harm.
+int length_in(bytes header) {
+    int length = -1;
+    for (str line in header.utf8().or("").split("\n")) {
+        if (line.to_lower().starts_with("content-length:")) {
+            length = line.substr(15, line.size()).trim().parse_int().or(-1);
+        }
+    }
+    return length;
+}
+
+// ------------------------------------------------------------------ messages
+
+/// One message. A request and a notification of the server have a `method`; an answer has the outcome.
+pub type Message {
+    /** "request" (the server waits for `Client.respond`), "notification", "response"; and from the client itself: "started" (say
+     * hello, also after a restart), "exited" (`error_code` is the exit code) and "failed" (`error_text` says why it did not start). */
+    pub str kind;
+    pub str method = "";
+    /// The parameters, or the result of an answer.
+    pub json.Value body = json.Value.Null;
+    pub bool is_error = false;
+    pub str error_text = "";
+    pub int error_code = 0;
+    /// The number of the request an answer is for.
+    pub int id = 0;
+    /// The server's own id of its request, as it wrote it.
+    pub json.Value id_value = json.Value.Null;
+}
+
+/// A dialect: how messages are written and read. `serial` numbers all messages of the client.
+pub interface Codec {
+    json.Value request(int serial, str method, json.Value parameters);
+    json.Value notification(int serial, str method, json.Value parameters);
+    /// The answer to `asked`: `result`, or an error when `problem` is not "".
+    json.Value response(int serial, Message asked, json.Value result, int error_code, str problem);
+    /// The message in `value`; its kind is "" when it is none.
+    Message decode(json.Value value);
+}
+
+/// JSON-RPC 2.0, as the Language Server Protocol uses it.
+type JsonRpc {
+}
+
+json.Value JsonRpc.request(int serial, str method, json.Value parameters) {
+    return object(["jsonrpc", "id", "method", "params"], [text("2.0"), number(serial), text(method), parameters]);
+}
+
+json.Value JsonRpc.notification(int serial, str method, json.Value parameters) {
+    return object(["jsonrpc", "method", "params"], [text("2.0"), text(method), parameters]);
+}
+
+json.Value JsonRpc.response(int serial, Message asked, json.Value result, int error_code, str problem) {
+    if (problem.size() > 0) {
+        return object(["jsonrpc", "id", "error"], [text("2.0"), asked.id_value, object(["code", "message"], [number(error_code), text(problem)])]);
+    }
+    return object(["jsonrpc", "id", "result"], [text("2.0"), asked.id_value, result]);
+}
+
+Message JsonRpc.decode(json.Value value) {
+    json.Value id = member(value, "id");
+    str method = text_of(member(value, "method"));
+    if (method.size() > 0) {
+        Message message = Message("notification", method: method, body: member(value, "params"));
+        if (!is_null(id)) {
+            message.kind = "request";
+            message.id_value = id;
+        }
+        return message;
+    }
+    if (is_null(id)) {
+        return Message("");
+    }
+    Message message = Message("response", body: member(value, "result"), id: int_of(id, 0));
+    json.Value problem = member(value, "error");
+    if (!is_null(problem)) {
+        message.is_error = true;
+        message.error_text = text_of(member(problem, "message"));
+        message.error_code = int_of(member(problem, "code"), 0);
+    }
+    return message;
+}
+
+pub Codec json_rpc() {
+    return JsonRpc();
+}
+
+// ------------------------------------------------------------------ the client
+
+/// Takes what the server sends on its own.
+pub interface MessageFn {
+    Result<bool, str> run(MED_ext.Ctx context, Client client, Message message);
+}
+
+/// Takes the answer to one request. When the server ends before it answers, the message says so (`is_error`).
+pub interface ReplyFn {
+    Result<bool, str> run(MED_ext.Ctx context, Message message);
+}
+
+pub type ClientSpec {
+    pub MED_ext_proc.ProcSpec process;
+    pub Codec codec = json_rpc();
+}
+
+type Waiting {
+    int id;
+    ReplyFn run;
+}
+
+/// A server and the conversation with it.
+pub type Client {
+    pub MED_ext_proc.Process process;
+    Codec codec;
+    MessageFn run;
+    Reader reader = Reader();
+    int serial = 0;
+    List<Waiting> waiting = [];
+    /// Messages read and not handed out yet.
+    List<Message> backlog = [];
+}
+
+Result<bool, str> Client.happened(MED_ext.Ctx context, MED_ext_proc.ProcEvent event) {
+    take(event);
+    return deliver(context);
+}
+
+// Turn what happened to the program into messages.
+void Client.take(MED_ext_proc.ProcEvent event) {
+    match (event) {
+        case Started: {
+            reader = Reader();
+            backlog.push(Message("started"));
+        }
+        case Output(bytes data): {
+            for (str body in reader.feed(data)) {
+                match (json.parse(body)) {
+                    case Ok(json.Value value): {
+                        Message message = codec.decode(value);
+                        if (message.kind.size() > 0) {
+                            backlog.push(message);
+                        }
+                    }
+                    case Err(json.Error error): {
+                    }
+                }
+            }
+        }
+        case Errors(str words): {
+        }
+        case Exited(int code): {
+            give_up("the server ended");
+            backlog.push(Message("exited", error_code: code));
+        }
+        case Failed(str reason): {
+            give_up(reason);
+            backlog.push(Message("failed", is_error: true, error_text: reason));
+        }
+    }
+}
+
+// No request will be answered any more.
+void Client.give_up(str reason) {
+    for (Waiting one in waiting) {
+        backlog.push(Message("response", id: one.id, is_error: true, error_text: reason));
+    }
+}
+
+Result<bool, str> Client.deliver(MED_ext.Ctx context) {
+    Result<bool, str> outcome = Result<bool, str>.Ok(true);
+    while (backlog.size() > 0) {
+        Message message = backlog.remove_at(0);
+        Result<bool, str> answer = Result<bool, str>.Ok(true);
+        if (message.kind == "response") {
+            for (int position in 0 .. waiting.size()) {
+                if (waiting[position].id == message.id) {
+                    Waiting asked = waiting.remove_at(position);
+                    answer = asked.run.run(context, message);
+                    break;
+                }
+            }
+        } else {
+            answer = run.run(context, this, message);
+        }
+        if (answer.is_err()) {
+            outcome = answer;
+        }
+    }
+    return outcome;
+}
+
+bool Client.did_send(json.Value value) {
+    return process.did_write(frame(encode(value)).to_bytes());
+}
+
+int Client.next_serial() {
+    serial = serial + 1;
+    return serial;
+}
+
+/// Ask the server. The number of the request, for `cancel`; 0 when the server does not run (`reply` is not called then).
+pub int Client.request(str method, json.Value parameters, ReplyFn reply) {
+    int id = next_serial();
+    if (!did_send(codec.request(id, method, parameters))) {
+        return 0;
+    }
+    waiting.push(Waiting(id, reply));
+    return id;
+}
+
+/// Forget request `id`: its `reply` is not called. (Whether to tell the server is the protocol's business.)
+pub void Client.cancel(int id) {
+    for (int position in 0 .. waiting.size()) {
+        if (waiting[position].id == id) {
+            waiting.remove_at(position);
+            return;
+        }
+    }
+}
+
+/** Ask the server and wait for the answer: for a write hook, which has to have it. At most `timeout_ms`, and never longer than the
+ * hook may take; the editor stands still meanwhile. What else arrives is handed out on the next tick. None when there was no answer. */
+pub Option<Message> Client.await(MED_ext.Ctx context, str method, json.Value parameters, int timeout_ms) {
+    int id = next_serial();
+    int deadline = timer.monotonic_ns() + context.time_for(timeout_ms) * 1000000;
+    if (!did_send(codec.request(id, method, parameters))) {
+        return Option<Message>.None;
+    }
+    while (true) {
+        int left = (deadline - timer.monotonic_ns()) / 1000000;
+        if (left <= 0) {
+            process.wake();
+            return Option<Message>.None;
+        }
+        for (MED_ext_proc.ProcEvent event in context.proc_wait(process, left)) {
+            take(event);
+        }
+        for (int position in 0 .. backlog.size()) {
+            if (backlog[position].kind == "response" && backlog[position].id == id) {
+                process.wake();
+                return Option<Message>.Some(backlog.remove_at(position));
+            }
+        }
+        if (!process.is_running()) {
+            process.wake();
+            return Option<Message>.None;
+        }
+    }
+}
+
+pub void Client.notify(str method, json.Value parameters) {
+    did_send(codec.notification(next_serial(), method, parameters));
+}
+
+/// Answer the server's request `asked`.
+pub void Client.respond(Message asked, json.Value result) {
+    did_send(codec.response(next_serial(), asked, result, 0, ""));
+}
+
+/// Answer the server's request `asked` with an error (-32601: no such method).
+pub void Client.refuse(Message asked, int error_code, str problem) {
+    did_send(codec.response(next_serial(), asked, json.Value.Null, error_code, problem));
+}
+
+/// End the server: its input is closed now, a signal follows after `grace_ms`. Say goodbye first where the protocol has a way.
+pub void Client.stop(int grace_ms) {
+    process.stop(grace_ms);
+}
+
+/// Start a server. Messages go to `run`, the first of them "started".
+pub Client start(MED_ext.Ctx context, ClientSpec spec, MessageFn run) {
+    Client client = Client(MED_ext_proc.Process(spec.process), spec.codec, run);
+    context.proc_start(client.process, (MED_ext.Ctx later, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event) => client.happened(later, event));
+    return client;
+}

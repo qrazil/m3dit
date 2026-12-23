@@ -1,6 +1,6 @@
 # Extending m3
 
-Status: API 0.13.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.13.0 added is sections 0.1 to 0.11; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
+Status: API 0.14.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.14.0 added is sections 0.1 to 0.12; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
 
@@ -107,8 +107,8 @@ keep its own data per buffer.
 | addition | what it is | used by |
 |---|---|---|
 | `Sign`, `Ctx.set_signs(signs, is_reserved)` | gutter signs of this buffer: row, one cell of text, theme scope. Marks and diagnostics have a row first; a plugin's sign shows where they leave it free. `is_reserved` keeps the sign column open with no sign in it (a tracked file). The last call for a buffer wins; `:PluginDisable` removes the signs | git |
-| `GitSummary`, `Ctx.set_git_summary(summary)` | the branch and hunk counts that `Ctx.status()` answers with (before: the core read them) | git, statusline |
-| `Ctx.set_hunk_spans(spans)` | first row and row count of each hunk, for the `ih` / `ah` text objects | git |
+| `GitSummary`, `Ctx.set_git_summary(summary)` | the branch and hunk counts that `Ctx.status()` answers with (before: the core read them) | deprecated in 0.14.0 (section 0.12) |
+| `Ctx.set_hunk_spans(spans)` | first row and row count of each hunk, for the `ih` / `ah` text objects | deprecated in 0.14.0 |
 | `Ctx.show_text(lines)`, `Ctx.open_scratch(title, lines)` | an overlay shown until a key is typed; a new unnamed unmodified buffer | git |
 | `PickEntry`, `Ctx.pick_list(title, entries, selected_line)` | a finder list built by the plugin; `detail` is previewed by the provider of `did_preview`, `action` (`ex:LINE`, `picker:NAME`, `keys:KEYS`) runs on Enter | git |
 | `PreviewFn`, `Registry.did_preview(kind, fn)` | the preview lines of finder entries whose `detail` is of that kind (the core asks for `commit` in its own commit list); `:PluginDisable` stops it | git |
@@ -457,6 +457,105 @@ The host's side, not for plugins: `Registry.has_renderers`, `paint`, `has_folds_
 Limits: a virtual line is one screen row and does not wrap; the wrap marks of `'showbreak'` count as text columns, so inline text is placed after them; with a
 language server and `lspcomplete` not `auto`, CTRL-Space asks the server only.
 
+### 0.12 API 0.14.0 (m3 0.36.0): programs, services, buffers that are not files
+
+Additive; `0.13` plugins are refused until rebuilt (`Spec` defaults to `0.14`). The proof is two fixture plugins in `tests/fixtures/plugins/`:
+`mock_dap` (a debugger on `tests/fixtures/fake_dap.py`) and `mock_remote` (files of another host), with `tests/t_ext_rpc.m31` and
+`python3 tests/plugins_pty.py --only mock_dap,mock_remote`. Consumers not bundled yet are named by the milestone that brings them.
+
+**Services** (`ext/MED_service.m31`). A plugin never imports another one. It asks for an id, and whoever provides the id answers. One provider for each
+id: a second one is refused with a message, unless the first is switched off. **No provider** means: not built in, switched off, or not activated yet. The consumer then gets the empty
+answer of the table and must work with it; it never waits and reports no error.
+
+| id (constant) | the provider calls, in `activate` | the consumer calls | without a provider | provider; consumers |
+|---|---|---|---|---|
+| `icon` (`ICON`) | `did_provide_icons(api, run)`, `run`: `(Ctx, str name, str kind) => Option<Icon>` | `Option<Icon> icon(Ctx, str name, str kind)` | None: draw no icon and no gap for one | icons (C21); explorer, finder, statusline, miller |
+| `diagnostics.summary` (`DIAGNOSTICS`) | `did_provide_diagnostics(api, run)`, `run`: `(Ctx, Subject) => Option<Diagnostics>` | `Option<Diagnostics> diagnostics(Ctx, Subject)` | None: show no counts | lsp (C15); statusline, explorer |
+| `vcs.summary` (`VCS`) | `did_provide_vcs(api, run)`, `run`: `(Ctx, Subject) => Option<Vcs>` | `Option<Vcs> vcs(Ctx, Subject)` | None: show no branch, no counts, no state | git; statusline, explorer |
+| `vcs.hunks` (`HUNKS`) | `did_provide_hunks(api, run)`, `run`: `(Ctx, int buffer_id) => List<Hunk>` | `List<Hunk> hunks(Ctx, int buffer_id)` | an empty list | git; diff |
+| `snippet.expand` (`SNIPPET`) | `did_provide_snippets(api, run)`, `run`: `(Ctx, str body, Pos from, Pos stop) => bool` | `bool did_expand_snippet(Ctx, str body, Pos from, Pos stop)` | false, and nothing changed: insert plain text | snippets (C15); lsp |
+
+* `Subject`: `of_buffer(id)` or `of_path(absolute)`. A provider answers None for a subject it knows nothing of.
+* `Icon(text, scope)`: one symbol of one or two cells and the theme scope of its colour. `name` is a file or directory name (a path will do), `kind`
+  is `"file"`, `"directory"` or `"open"` (an open directory). Ask when rows are made; `Panel.draw` has no `Ctx`.
+* `Diagnostics(errors, warnings, infos, hints, busy)`: for a directory, the sums of the files below it. `busy` is what the server does (`"LSP: indexing"`),
+  `""` when it is idle.
+* `Vcs(branch, has_hunks, added, changed, removed, state)`: `added`, `changed` and `removed` count hunks, and mean something only with `has_hunks`. `state` is
+  the letters of `git status --short` (`M A D R U ?? !!`), `" "` unchanged, `""` not known. Today git answers for open buffers only, with `state` `""`.
+* `Hunk(row, count)`: from top to bottom; `count` is 0 where lines were only removed.
+* `did_expand_snippet` replaces the text from `from` to `stop` (exclusive) of the context's buffer by `body` in the syntax of the Language Server
+  Protocol and puts the cursor in the first tabstop. It is part of the undo step that is open. A client that tells a server it takes snippets asks
+  `context.has_service(MED_service.SNIPPET)` first.
+
+A provider with triggers answers only once it is active: let it activate at `Ready`, or name in its triggers what makes the question sensible. Below the typed
+calls, for ids of your own:
+
+| addition | what it is | used by |
+|---|---|---|
+| `api.did_service(id, run)` | answer `id`; `run` is `(Ctx, json.Value) => Option<json.Value>` and runs as the provider, on the asker's buffer | git; icons, lsp, snippets |
+| `Ctx.service(id, request)`, `Ctx.has_service(id)` | the answer, or None. The call is direct, so a provider answers from what it has at hand: no file, no program | statusline, explorer, lsp |
+
+**Programs** (`ext/MED_ext_proc.m31`). `Ctx.run` waits and `Ctx.background` reports at the end; these talk to a program while it runs.
+
+| addition | what it is | used by |
+|---|---|---|
+| `Ctx.proc_spawn(spec, run)` | start `ProcSpec(name, argv, directory, environment, restarts)` and get a `Process`; `run` is `(Ctx, Process, ProcEvent)`: `Started`, `Output(bytes)`, `Errors(str)`, `Exited(int)`, `Failed(str)`, on the ticks that follow (every 50 ms while a program runs) | lsp, finder (rg), treesitter |
+| `Process.did_write(data)`, `Process.close_input()`, `Process.queued()` | send bytes. It never waits: what the program does not read yet is queued | lsp, `mock_dap` |
+| `Process.stop(grace_ms)`, `Process.kill()` | end it: closed input, after `grace_ms` SIGTERM, 1 s later SIGKILL. `Exited` follows, no restart | lsp |
+| `Process.is_running()`, `pid()`, `exit_code()`, `restarts()`, `log()` | how it is; `log` is the last 4,000 bytes of its standard error | lsp (`:Lsp`) |
+| `ProcSpec.restarts` | start it again that many times in a row when it ends by itself, after 250 ms, 500 ms ...; the count begins anew after 10 s of life | lsp |
+| `LineReader.feed(data)`, `rest()` | `Output` bytes as whole lines | finder |
+| `Ctx.proc_start(process, run)` | start a `Process(spec)` you made, or one that ended | MED_rpc |
+| `Ctx.proc_wait(process, ms)` | wait for its next events, in a write hook or a buffer source | MED_rpc |
+
+All programs of a plugin end with the editor (300 ms, then SIGKILL) and with `:PluginDisable`. At most 1 MB of one program is read on one tick; the rest
+waits in the pipe. The screen is drawn again only when a handler changed something it shows.
+
+**JSON-RPC** (`ext/MED_rpc.m31`).
+
+| addition | what it is | used by |
+|---|---|---|
+| `MED_rpc.start(ctx, ClientSpec(process, codec), run)` | a server on its standard streams. `run` is `(Ctx, Client, Message)` for what the server sends unasked: `kind` is `"notification"`, `"request"`, or `"started"` (say hello, also after a restart), `"exited"`, `"failed"` | lsp, `mock_dap` |
+| `Client.request(method, parameters, reply)`, `Client.cancel(id)` | ask; `reply` is `(Ctx, Message)` and comes once, with `is_error` when the server refuses or ends. The answer of `request` is the number for `cancel`; 0: the server does not run, and `reply` is not called. `cancel`: it does not come (telling the server is the plugin's: `$/cancelRequest`) | lsp |
+| `Client.await(ctx, method, parameters, ms)` | ask and wait, for format-on-save in `BufferWritePre`; None when the time ran out. Other messages wait for the next tick | lsp |
+| `Client.notify(method, parameters)`, `respond(message, result)`, `refuse(message, code, text)`, `stop(grace_ms)` | the rest of the conversation; `Client.process` is the `Process` | lsp |
+| `Codec`, `json_rpc()` | how messages are written and read. The default is JSON-RPC 2.0; `mock_dap` has the Debug Adapter Protocol in 40 lines | `mock_dap` |
+| `frame(body)`, `Reader.feed(data)` | the `Content-Length` framing alone | `mock_dap`, tests |
+| `object(keys, values)`, `array`, `text`, `number`, `flag`, `member(value, key)`, `keys_of`, `text_of`, `int_of`, `items_of`, `is_null`, `is_true`, `encode` | `json.Value` without a `match` for each member | lsp, MED_service |
+
+**HTTP** (`ext/MED_util.m31`). `MED_util.fetch(ctx, HttpRequest(url, method, headers, body, output, timeout_s, max_bytes), run)`: `run` is `(Ctx, HttpAnswer)` and
+comes once, with `status`, `body` and `problem`; `HttpAnswer.is_ok()` is a whole answer with a 2xx status. `output` downloads to a file. It runs the program `curl`,
+which has the user's certificates and proxy; without it `problem` says that it could not be started. Only `http`, `https` and `file` addresses; a redirect does
+not leave `https`. Headers and body go through a pipe, not the argument list. Used by lsp (`:LspInstall`) and treesitter (grammars).
+
+**Before a write.** A `BufferWritePre` handler may change the buffer: its edits are written and are one undo step. New is the limit.
+
+| addition | what it is | used by |
+|---|---|---|
+| `HookOpts.timeout_ms` | how long the handler may hold up the write: `WRITE_HOOK_MS` (500), at most `MAX_WRITE_HOOK_MS` (5,000). What waits in it (`run`, `run_in`, `proc_wait`, `Client.await`) is cut off then, the file is written, and the message line says `ext NAME: took longer than 500 ms before the write` | lsp (format on save), editorconfig |
+| `Ctx.time_for(ms)` | the part of `ms` a handler may still wait | MED_rpc |
+
+A handler that computes cannot be interrupted: it holds up the write until it returns and is reported then. Each handler has its own limit.
+
+**Buffer sources.** `api.did_buffer_source(scheme, source)`: `:e scheme://NAME`, `:w`, `:e!` and `:checktime` go to the plugin. Used by `mock_remote`.
+
+| `BufferSource` | what it answers |
+|---|---|
+| `read(ctx, name)` | the text. `name` is the whole `scheme://...` |
+| `write(ctx, name, text)` | Err keeps the buffer modified and shows the reason |
+| `stat(ctx, name)` | `SourceStat(stamp)`, any text that changes with the content; None: there is no such text yet, and the write makes it |
+
+Everything else is as for a file: encodings and line ends, hooks, undo files, recovery, the finder over open buffers (`Ctx.pick_files`). `MED_ext.scheme_of(name)` is
+the scheme, `""` for a path; `Ctx.absolute_path()` gives the name as it is, and `Ctx.directory()` is `""`. The editor waits for each call, at
+most `SOURCE_MS` (5,000), and only when the user asked for it; it does not look for changes by itself. A plugin with a source has no triggers: a scheme
+nobody has registered yet is a file name.
+
+**Deprecated**, removed in 1.0.0-rc1: `Ctx.editor` (use `Ctx.buffer()` and the calls of `Ctx`), `Ctx.set_git_summary`, `Registry.git_summary_of` (use `vcs.summary`),
+`Ctx.set_hunk_spans` (register `ih` and `ah` with `did_text_object`; others ask `vcs.hunks`). `Ctx.status()` stays; its branch and counts come from `vcs.summary`.
+
+The host's side, not for plugins: `Registry.has_source`, `source_stamp`, `source_read`, `source_write`, `has_procs`, `did_poll_procs`; `Process.begin`, `collect`,
+`take_events`, `end_now`, `is_over`, `wake`.
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),
@@ -716,7 +815,7 @@ so the API grows until it carries all of them. The rules for these slices: each 
 is refused until rebuilt, as before, but no call is removed until 1.0.0-rc1); each lands right before the moves that need
 it, in its own commits; each addition names the plugin that uses it, here and in the slice's own section when it ships; and
 one mock big plugin in `tests/fixtures/plugins/` proves each slice on the day it lands. The milestone ids are those of the
-plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.11
+plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.12
 above are the record.
 
 | slice | release | what it adds | used by | proven by |
@@ -724,12 +823,12 @@ above are the record.
 | 0.11.0 (C5, shipped: section 0.9) | 0.34.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `editorconfig`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
 | 0.12.0 (C7, shipped: section 0.10) | 0.34.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | `opfixture` (`tests/t_ext_ops.m31`), the oracle corpora 88 to 92 |
 | 0.13.0 (C10, shipped: section 0.11) | 0.35.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
-| 0.14.0 (C14) | 0.36.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
+| 0.14.0 (C14, shipped: section 0.12) | 0.36.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.did_service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.did_buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
 | 0.15.0 (C23) | 0.39.0 | read-only selections (`Win.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |
 | 1.0.0 (C27) | 1.0.0-rc1, 1.0.0 | the freeze: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0), and section 3's 1.x rule applies; `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
 
 **The inventory.** `python3 scripts/check_docs.py --api` lists every `pub` function and method of `ext/MED_ext.m31`,
-`ext/MED_ext_buf.m31`, `ext/MED_ext_vt.m31`, `ext/MED_ext_complete.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
+`ext/MED_ext_buf.m31`, `ext/MED_ext_vt.m31`, `ext/MED_ext_complete.m31`, `ext/MED_ext_proc.m31`, `ext/MED_rpc.m31`, `ext/MED_service.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
 (it exits 0 whatever the count); from 1.0.0-rc1 it is a gate (1.0 bar row 8). A function counts as named when its name
 appears as a whole word inside a code span of this file (`Ctx.name(...)`, `api.name`, `name`).
 

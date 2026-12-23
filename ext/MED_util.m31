@@ -1,11 +1,18 @@
-/* Small timing helpers for plugins (API 0.9.0): the debounce, throttle and once-guard that every plugin with a timer wrote for itself.
+/* Timers and HTTP for plugins.
+ *
+ * Small timing helpers (API 0.9.0): the debounce, throttle and once-guard that every plugin with a timer wrote for itself.
  * They count the milliseconds a plugin's Tick or `did_tick` hands it, so they need no clock of their own.
  *
  *   MED_util.Debounce(delay_ms)   touch() on every event; did_fire(elapsed_ms) is true once, `delay_ms` after the last touch
  *   MED_util.Throttle(interval)   is_due(elapsed_ms) is true at most once in `interval` ms
  *   MED_util.Once()               is_first() is true the first time and never again
  *
+ *   MED_util.fetch(context, request, run)   an HTTP request through the program curl (API 0.14.0); `run` gets the HttpAnswer
+ *
  * Generic path, process and time helpers are the standard library's business, not m3's (docs/EXTENSIONS.md lists what was asked of m31). */
+
+import ext.MED_ext;
+import ext.MED_ext_proc;
 
 pub type Debounce {
     pub int delay_ms;
@@ -64,4 +71,129 @@ pub bool Once.is_first() {
     }
     has_run = true;
     return true;
+}
+
+// ------------------------------------------------------------------ HTTP (0.14.0)
+
+/// What curl prints before the status, on standard error.
+const str STATUS_MARK = "m3-http-status:";
+
+pub type HttpRequest {
+    /// http, https or file.
+    pub str url;
+    pub str method = "GET";
+    /// "Name: value"
+    pub List<str> headers = [];
+    /// Sent when it is not "" (text; no NUL).
+    pub str body = "";
+    /// A file the answer goes to, for a download; "" for `HttpAnswer.body`.
+    pub str output = "";
+    pub int timeout_s = 60;
+    /// An answer kept in memory is given up when it is longer.
+    pub int max_bytes = 16777216;
+}
+
+pub type HttpAnswer {
+    /// 200, 404 ...; 0 when there was no answer (and for a file: URL).
+    pub int status = 0;
+    pub bytes body = [];
+    /// Why there is no answer, or none that is whole; "" when there is. A status like 404 is an answer.
+    pub str problem = "";
+}
+
+/// Whether the request succeeded: a whole answer, and no status that says otherwise.
+pub bool HttpAnswer.is_ok() {
+    return problem.size() == 0 && (status == 0 || (status >= 200 && status < 300));
+}
+
+pub interface HttpFn {
+    Result<bool, str> run(MED_ext.Ctx context, HttpAnswer answer);
+}
+
+/// A request under way.
+type Fetch {
+    HttpFn run;
+    HttpAnswer answer = HttpAnswer();
+    int limit;
+    str errors = "";
+}
+
+Result<bool, str> Fetch.happened(MED_ext.Ctx context, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event) {
+    match (event) {
+        case Started: {
+        }
+        case Output(bytes data): {
+            if (answer.body.size() + data.size() > limit) {
+                answer.problem = "the answer is longer than " + limit.to_str() + " bytes";
+                process.kill();
+            } else {
+                answer.body.extend(data);
+            }
+        }
+        case Errors(str text): {
+            errors = errors + text;
+        }
+        case Exited(int code): {
+            int mark = errors.index_of(STATUS_MARK).or(errors.size());
+            if (mark < errors.size()) {
+                answer.status = errors.substr(mark + STATUS_MARK.size(), errors.size()).trim().parse_int().or(0);
+            }
+            if (code != 0 && answer.problem.size() == 0) {
+                answer.problem = errors.substr(0, mark).trim();
+                if (answer.problem.size() == 0) {
+                    answer.problem = "curl ended with " + code.to_str();
+                }
+            }
+            return run.run(context, answer);
+        }
+        case Failed(str reason): {
+            answer.problem = reason;
+            return run.run(context, answer);
+        }
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/** Send `request` with curl, which must be installed; the answer comes to `run` on a later tick, once. `Process.kill` gives it up
+ * (then with a `problem`). Redirects are followed, `~/.curlrc` is not read, and the proxy variables of the environment count. The request goes to
+ * curl over a pipe: a token in a header is not in the list of processes. */
+pub MED_ext_proc.Process fetch(MED_ext.Ctx context, HttpRequest request, HttpFn run) {
+    Fetch under_way = Fetch(run, request.max_bytes);
+    str scheme = MED_ext.scheme_of(request.url);
+    if (scheme != "file" && scheme != "http") {
+        // whatever else is asked for, curl refuses
+        scheme = "https";
+    }
+    // a redirect never leaves https once the request was made with it
+    str redirects = "=https";
+    if (scheme == "http") {
+        redirects = "=http,https";
+    }
+    List<str> lines = ["url = " + quoted(request.url), "max-time = " + request.timeout_s.to_str(), "proto = " + quoted("=" + scheme), "proto-redir = " + quoted(redirects)];
+    for (str header in request.headers) {
+        lines.push("header = " + quoted(header));
+    }
+    if (request.body.size() > 0) {
+        lines.push("data-raw = " + quoted(request.body));
+    }
+    if (request.output.size() > 0) {
+        lines.push("output = " + quoted(request.output));
+    }
+    if (request.method == "HEAD") {
+        lines.push("head");
+    } else if (request.method != "GET" && !(request.method == "POST" && request.body.size() > 0)) {
+        // the others follow from the body, and a redirect may then change them as it should
+        lines.push("request = " + quoted(request.method));
+    }
+    List<str> argv = ["curl", "--disable", "--silent", "--show-error", "--location", "--globoff", "--write-out", "%{stderr}\n" + STATUS_MARK + "%{http_code}", "--config", "-"];
+    MED_ext_proc.Process process = context.proc_spawn(MED_ext_proc.ProcSpec("curl", argv), (MED_ext.Ctx later, MED_ext_proc.Process one, MED_ext_proc.ProcEvent event) => under_way.happened(later, one, event));
+    process.did_write((lines.join("\n") + "\n").to_bytes());
+    process.close_input();
+    return process;
+}
+
+// `text` as a value of curl's configuration: in quotes, on one line.
+str quoted(str text) {
+    str out = text.split("\\").join("\\\\").split("\"").join("\\\"");
+    return "\"" + out.split("\n").join("\\n").split("\r").join("\\r").split("\t").join("\\t") + "\"";
 }

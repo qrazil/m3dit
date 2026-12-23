@@ -8,6 +8,12 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Extension API 0.14.0** (docs/EXTENSIONS.md section 0.12); plugins built for 0.13 must be rebuilt. Programs a plugin talks to while they run
+  (`Ctx.proc_spawn`, with restarts), JSON-RPC over them (`MED_rpc`), HTTP through `curl` (`MED_util.fetch`), services by which plugins ask
+  each other (`MED_service`: icons, diagnostics, version control, snippets), buffers that are not files (`did_buffer_source`: `:e SCHEME://NAME`),
+  and a time limit for what a plugin does before a write: 500 ms, then the file is written and the message names the plugin. The fixture plugins `mock_dap`
+  (a debugger) and `mock_remote` (files of another host) prove it. `Ctx.set_git_summary`, `git_summary_of`, `set_hunk_spans` and `Ctx.editor` are
+  deprecated. Nothing changes for a user of the bundled plugins, except that what a plugin reports during `:w` is shown after the message of the write.
 - **Extension API 0.13.0** (docs/EXTENSIONS.md section 0.11); plugins built for 0.12 must be rebuilt. Marks on a buffer that move with its text
   (`Ctx.layer`: highlights, text after, between and over the characters, lines between the lines), a hook on each line as it is drawn
   (`did_render`), providers of folds (`:set foldmethod=expr`), indents (`=`, `o`, `O`, <CR>) and rows of the completion popup, and views for floats and

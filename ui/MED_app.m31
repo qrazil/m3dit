@@ -75,6 +75,7 @@ import engine.MED_wrapmap;
 import ext.MED_ext;
 import ext.MED_ext_complete;
 import ext.MED_ext_enabled;
+import ext.MED_service;
 import engine.MED_decor;
 
 /// Rows below the text: the status line and the command line.
@@ -218,6 +219,8 @@ pub type App {
     /** Extensions built in (docs/EXTENSIONS.md): empty unless the build named some, their command names, and what they
      * see of the buffers (MED_host). */
     pub MED_ext.Registry ext = MED_ext.Registry();
+    /// What a handler had to report during the write under way.
+    str write_problem = "";
     List<str> ext_commands = [];
     MED_host.Buffers buffers = MED_host.Buffers();
     /// Ms since a terminal (a plugin pane or float) last printed or took a key: frame-rate ticks while under MED_glide.STREAM_KEEP_MS.
@@ -478,7 +481,7 @@ void App.activate(int id) {
     left_column = target.left_column;
     editor.view_left = left_column;
     editor.view_height = current_text_rows();
-    check_disk();
+    check_disk(false);
     fire_autocmd("BufEnter", editor.buffer.path);
 }
 
@@ -798,7 +801,7 @@ void App.run_session(str arg) {
 bool App.did_reload_active() {
     int row = editor.row;
     int col = editor.col;
-    match (read_slot(current_id, path)) {
+    match (load_slot(current_id, path)) {
         case Ok(MED_host.Slot fresh): {
             MED_editor.Editor old = editor;
             MED_host.share_state(old, fresh.editor);
@@ -824,12 +827,12 @@ bool App.did_reload_active() {
 
 /** Notice a change of the active buffer's file on disk ('autoread'): an unmodified buffer is read again, a modified
  * one only gets the warning, once per change. `:checktime` and every tick of a quiet Normal mode run this. */
-void App.check_disk() {
+void App.check_disk(bool is_asked) {
     MED_host.Slot slot = active_slot();
     if (slot.is_listing || slot.path.size() == 0 || slot.title.size() > 0) {
         return;
     }
-    str now = MED_persist.disk_stamp(slot.path);
+    str now = stamp_of(slot, is_asked);
     if (now == slot.stamp) {
         return;
     }
@@ -1051,7 +1054,7 @@ void App.edit(str target, bool is_forced) {
             return;
         }
         if (did_reload_active()) {
-            notice = file_note(path, editor);
+            notice = active_note();
         }
         return;
     }
@@ -1059,14 +1062,14 @@ void App.edit(str target, bool is_forced) {
     for (MED_host.Slot known in slots) {
         if (known.path == name) {
             activate(known.id);
-            notice = file_note(path, editor);
+            notice = active_note();
             return;
         }
     }
-    match (read_slot(next_id, name)) {
+    match (load_slot(next_id, name)) {
         case Ok(MED_host.Slot fresh): {
             adopt(fresh);
-            notice = file_note(name, editor);
+            notice = active_note();
         }
         case Err(str message): {
             notice = message;
@@ -1093,7 +1096,7 @@ void App.switch_alternate() {
     }
     autowrite(false);
     activate(alternate_id);
-    notice = file_note(path, editor);
+    notice = active_note();
 }
 
 /** The buffer `:b ARG` names: a number, `#`, `%`, or part of a file name that
@@ -1150,7 +1153,7 @@ void App.go_buffer(str arg) {
         return;
     }
     activate(id);
-    notice = file_note(path, editor);
+    notice = active_note();
 }
 
 /// `:bn`, `:bp`, `:bf`, `:bl` by position in the list; `step` wraps around.
@@ -1167,7 +1170,7 @@ void App.go_relative(int step, bool is_absolute) {
         target = (position + step + count) % count;
     }
     activate(slots[target].id);
-    notice = file_note(path, editor);
+    notice = active_note();
 }
 
 /// `:bd [N]`: drop a buffer; the last one is replaced by an empty buffer.
@@ -1290,7 +1293,7 @@ void App.run_request(str request) {
     } else if (name == "Session") {
         run_session(arg);
     } else if (name == "checktime") {
-        check_disk();
+        check_disk(true);
     } else if (name == "recover") {
         recover(is_forced);
     } else if (name == "edit") {
@@ -3477,7 +3480,7 @@ List<MED_keymap.Binding> App.prefix_table(str typed) {
 pub TUI_app.Action App.tick(int elapsed_ms) {
     stream_quiet_ms = stream_quiet_ms + elapsed_ms;
     motion.is_streaming = ext.is_pane_busy && stream_quiet_ms < MED_glide.STREAM_KEEP_MS;
-    motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_floats() || servers.size() > 0 || is_lsp_wanted() || panel_columns(screen_rect().width) > 0 || is_grep_due || !source.is_done || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
+    motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || servers.size() > 0 || is_lsp_wanted() || panel_columns(screen_rect().width) > 0 || is_grep_due || !source.is_done || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
     bool is_frame_due = motion.did_tick(elapsed_ms);
     if (did_autoscroll(elapsed_ms)) {
         is_frame_due = true;
@@ -3493,12 +3496,26 @@ pub TUI_app.Action App.tick(int elapsed_ms) {
  * the language server is busy with. */
 MED_ext.Status App.status_now() {
     MED_ext.Status out = MED_ext.Status();
-    MED_ext.GitSummary summary = ext.git_summary_of(current_id);
-    out.branch = summary.branch;
-    out.has_hunks = summary.has_hunks;
-    out.added = summary.added;
-    out.changed = summary.changed;
-    out.removed = summary.removed;
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    context.buffer_id = current_id;
+    match (MED_service.vcs(context, MED_service.of_buffer(current_id))) {
+        case Some(MED_service.Vcs summary): {
+            out.branch = summary.branch;
+            out.has_hunks = summary.has_hunks;
+            out.added = summary.added;
+            out.changed = summary.changed;
+            out.removed = summary.removed;
+        }
+        case None: {
+            // a plugin that still uses the deprecated Ctx.set_git_summary
+            MED_ext.GitSummary summary = ext.git_summary_of(current_id);
+            out.branch = summary.branch;
+            out.has_hunks = summary.has_hunks;
+            out.added = summary.added;
+            out.changed = summary.changed;
+            out.removed = summary.removed;
+        }
+    }
     if (diagnostics.size() > 0) {
         List<int> counts = diagnostic_counts();
         out.errors = counts[0];
@@ -3611,8 +3628,8 @@ void App.ext_fire_pending(str typed, bool is_pending_leader, int waited, bool is
 /// The timer: which-key after a pending leader waits, and the grep debounce.
 TUI_app.Action App.tick_work(int elapsed_ms) {
     bool is_ext_changed = !ext.is_empty() && did_tick_ext(elapsed_ms);
-    // the plugins' panes and floats (a terminal) tick every time, whatever else the tick does
-    bool is_live_changed = false;
+    // the plugins' programs, panes and floats (a terminal) tick every time, whatever else the tick does
+    bool is_live_changed = ext.has_procs() && did_tick_procs();
     if (ext.is_panes_live() && did_pane_tick(elapsed_ms)) {
         is_live_changed = true;
     }
@@ -3667,7 +3684,7 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
         if (watch_ms >= WATCH_MS) {
             watch_ms = 0;
             str before = notice;
-            check_disk();
+            check_disk(false);
             if (notice != before) {
                 return TUI_app.Action.Redraw;
             }
@@ -5875,7 +5892,7 @@ str App.openable(str file) {
 }
 
 str App.absolute_of(str file) {
-    if (file.size() == 0 || file.starts_with("/")) {
+    if (file.size() == 0 || file.starts_with("/") || MED_ext.scheme_of(file).size() > 0) {
         return file;
     }
     match (fs.realpath(file)) {
@@ -6424,7 +6441,7 @@ void App.run_file_command(str arg) {
         notice = "\"" + arg + "\"";
         return;
     }
-    notice = file_note(path, editor);
+    notice = active_note();
 }
 
 /// Read the tags files of the 'tags' option for `name`; fills `tag_matches`.
@@ -6993,7 +7010,7 @@ void App.start_server(str lang) {
 
 /// The path key of buffer slot `slot` (absolute), "" when it has no file.
 str App.slot_key(MED_host.Slot slot) {
-    if (slot.path.size() == 0 || slot.is_listing || slot.title.size() > 0) {
+    if (slot.path.size() == 0 || slot.is_listing || slot.title.size() > 0 || MED_ext.scheme_of(slot.path).size() > 0) {
         return "";
     }
     return absolute_of(slot.path);
@@ -8792,7 +8809,7 @@ void App.jump_to_place(MED_lsp.Place one) {
 bool App.did_apply_file_edits(str file, List<MED_lsp.TextEdit> edits) {
     int found = slot_with_path(file);
     if (found < 0) {
-        match (read_slot(next_id, openable(file))) {
+        match (load_slot(next_id, openable(file))) {
             case Ok(MED_host.Slot fresh): {
                 slots.push(fresh);
                 next_id = fresh.id + 1;
@@ -8975,6 +8992,7 @@ void App.ext_finish(MED_ext.Ctx context) {
     str problem = ext_problem_text();
     if (problem.size() > 0) {
         notice = problem;
+        write_problem = problem;
     }
     if (context.visits.size() > 0) {
         List<str> visited = context.visits;
@@ -9089,6 +9107,111 @@ void App.ext_fire_slot(MED_ext.Event event, MED_host.Slot slot, str file) {
     ext_finish(context);
 }
 
+// The context of a call to a buffer source.
+MED_ext.Ctx App.source_context(str name) {
+    MED_ext.Ctx context = MED_ext.context(ext, editor, name);
+    context.buffer_id = current_id;
+    return context;
+}
+
+/// `read_slot`, or the text a plugin has for a name like `ssh://host/file` (docs/EXTENSIONS.md 0.12).
+Result<MED_host.Slot, str> App.load_slot(int id, str name) {
+    if (!ext.has_source(name)) {
+        return read_slot(id, name);
+    }
+    MED_ext.Ctx context = source_context(name);
+    str stamp = "";
+    str text = "";
+    match (ext.source_stamp(context, name)) {
+        case Ok(str found): {
+            stamp = found;
+        }
+        case Err(str reason): {
+            return Result<MED_host.Slot, str>.Err("E484: Can't open file " + name + ": " + reason);
+        }
+    }
+    if (stamp.size() > 0) {
+        match (ext.source_read(context, name)) {
+            case Ok(str found): {
+                text = found;
+            }
+            case Err(str reason): {
+                return Result<MED_host.Slot, str>.Err("E484: Can't open file " + name + ": " + reason);
+            }
+        }
+    }
+    ext_finish(context);
+    MED_host.Slot made = slot_of(id, name, MED_fileio.decode(text.to_bytes()));
+    made.stamp = stamp;
+    return Result<MED_host.Slot, str>.Ok(made);
+}
+
+/// `write_slot`, to the plugin that has the buffer when it is no file.
+str App.store_slot(MED_host.Slot slot, str target) {
+    str name = target.trim();
+    if (name.size() == 0) {
+        name = slot.path;
+    }
+    if (slot.is_listing || !ext.has_source(name)) {
+        return write_slot(slot, target);
+    }
+    if (slot.editor.is_option_on("trimtrailing", false)) {
+        MED_projconf.trim_trailing(slot.editor);
+    }
+    MED_buffer.Buffer buffer = slot.editor.buffer;
+    str text = buffer.dump();
+    if (!MED_fileio.is_plain(buffer)) {
+        match (MED_fileio.encode(text, buffer.format, buffer.encoding, buffer.is_bomb)) {
+            case Ok(bytes raw): {
+                text = raw.utf8().or(text);
+            }
+            case Err(str problem): {
+                return problem;
+            }
+        }
+    }
+    MED_ext.Ctx context = source_context(name);
+    match (ext.source_write(context, name, text)) {
+        case Ok(bool did_write): {
+            str stamp = source_stamp_or(name, "=");
+            ext_finish(context);
+            return wrote_slot(slot, name, stamp, text.size());
+        }
+        case Err(str reason): {
+            return "E212: Can't open file for writing: " + reason;
+        }
+    }
+}
+
+// What the buffer source says of `name` now; `known` when it cannot be reached.
+str App.source_stamp_or(str name, str known) {
+    match (ext.source_stamp(source_context(name), name)) {
+        case Ok(str stamp): {
+            return stamp;
+        }
+        case Err(str reason): {
+            return known;
+        }
+    }
+}
+
+/// The stamp of what is stored now under the name of `slot`; a buffer source is asked only when the user wants to know (`is_asked`).
+str App.stamp_of(MED_host.Slot slot, bool is_asked) {
+    if (!ext.has_source(slot.path)) {
+        return MED_persist.disk_stamp(slot.path);
+    }
+    if (!is_asked) {
+        return slot.stamp;
+    }
+    return source_stamp_or(slot.path, slot.stamp);
+}
+
+/// `file_note` for the active buffer, whose text may be a plugin's.
+str App.active_note() {
+    int position = index_of(current_id);
+    return note_text(path, editor, fs.is_present(path) || (position >= 0 && ext.has_source(path) && slots[position].stamp.size() > 0));
+}
+
 /// `write_slot` with the BufWritePre / BufWritePost events around it.
 str App.write_hooked(MED_host.Slot slot, str target) {
     str file = target.trim();
@@ -9111,21 +9234,24 @@ str App.write_hooked_inner(MED_host.Slot slot, str target) {
         lsp_format_before_write(slot);
     }
     if (!ext.has_handler(MED_ext.Event.BufferWritePre) && !ext.has_handler(MED_ext.Event.BufferWritePost)) {
-        return write_slot(slot, target);
+        return store_slot(slot, target);
     }
     str file = target.trim();
     if (file.size() == 0) {
         file = slot.path;
     }
     if (slot.is_listing) {
-        return write_slot(slot, target);
+        return store_slot(slot, target);
     }
+    write_problem = "";
     ext_fire_slot(MED_ext.Event.BufferWritePre, slot, file);
-    str result = write_slot(slot, target);
+    str result = store_slot(slot, target);
     if (!result.starts_with("E")) {
         ext_fire_slot(MED_ext.Event.BufferWritePost, slot, file);
     }
-    str problem = ext_problem_text();
+    // the message of the write would hide what a handler had to say
+    str problem = write_problem;
+    write_problem = "";
     if (problem.size() > 0) {
         return result + "  " + problem;
     }
@@ -9186,6 +9312,7 @@ pub void App.ext_started() {
     save_active();
     buffers.look(current_id, editor);
     ext.activate_eager();
+    load_startup_sources();
     for (MED_host.Slot slot in slots) {
         if (!slot.is_listing) {
             ext_fire_slot(MED_ext.Event.BufferOpen, slot, slot.path);
@@ -9200,6 +9327,40 @@ pub void App.ext_started() {
     str problem = ext_problem_text();
     if (problem.size() > 0) {
         notice = problem;
+    }
+}
+
+// The files of the command line were opened before the plugins were there: read those that are a plugin's.
+void App.load_startup_sources() {
+    for (int position in 0 .. slots.size()) {
+        MED_host.Slot slot = slots[position];
+        if (slot.is_listing || !ext.has_source(slot.path)) {
+            continue;
+        }
+        match (load_slot(slot.id, slot.path)) {
+            case Ok(MED_host.Slot fresh): {
+                MED_host.share_state(slot.editor, fresh.editor);
+                slot.editor = fresh.editor;
+                slot.stamp = fresh.stamp;
+                slot.saved_current = fresh.saved_current;
+                if (slot.id == current_id) {
+                    editor = fresh.editor;
+                    saved_current = fresh.saved_current;
+                    notice = active_note();
+                    buffers.look(current_id, editor);
+                    restore_undo();
+                }
+            }
+            case Err(str reason): {
+                // without its name the empty buffer cannot be written over the text that was not read
+                notice = reason;
+                slot.path = "";
+                slot.editor.buffer.path = "";
+                if (slot.id == current_id) {
+                    path = "";
+                }
+            }
+        }
     }
 }
 
@@ -9252,6 +9413,26 @@ bool App.did_tick_ext(int elapsed_ms) {
     }
     ext_finish(context);
     ext_watch();
+    return is_changed;
+}
+
+/// Hand the plugins what their programs wrote. True when the screen should be redrawn.
+bool App.did_tick_procs() {
+    ext_watch();
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    context.buffer_id = current_id;
+    if (!ext.did_poll_procs(context)) {
+        return false;
+    }
+    bool is_changed = ext.is_screen_dirty || context.notice.size() > 0 || context.has_pick || context.has_pick_list || context.note_texts.size() > 0 || context.picker_name.size() > 0 || ext.problems.size() > 0;
+    ext.is_screen_dirty = false;
+    ext_finish(context);
+    ext_watch();
+    if (editor.requests.size() > 0 && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && !has_picker) {
+        // a file to open (`Ctx.open_file`), when the user is not in the middle of something
+        run_requests();
+        is_changed = true;
+    }
     return is_changed;
 }
 
@@ -9560,22 +9741,27 @@ str write_slot(MED_host.Slot slot, str target) {
     str text = slot.editor.buffer.dump();
     match (write_text(slot.editor.buffer, name, text)) {
         case Ok(int count): {
-            if (slot.path.size() == 0) {
-                slot.path = name;
-                slot.editor.buffer.path = name;
-            }
-            if (name == slot.path) {
-                slot.stamp = MED_persist.disk_stamp(name);
-                slot.saved_current = slot.editor.current;
-                slot.editor.saved_nodes.push(slot.editor.current);
-                slot.editor.buffer.is_modified = false;
-            }
-            return "\"" + name + "\" " + slot.editor.buffer.line_count().to_str() + "L, " + count.to_str() + "B written";
+            return wrote_slot(slot, name, MED_persist.disk_stamp(name), count);
         }
         case Err(str problem): {
             return problem;
         }
     }
+}
+
+// The text of `slot` is stored under `name`: what the buffer notes, and the message.
+str wrote_slot(MED_host.Slot slot, str name, str stamp, int count) {
+    if (slot.path.size() == 0) {
+        slot.path = name;
+        slot.editor.buffer.path = name;
+    }
+    if (name == slot.path) {
+        slot.stamp = stamp;
+        slot.saved_current = slot.editor.current;
+        slot.editor.saved_nodes.push(slot.editor.current);
+        slot.editor.buffer.is_modified = false;
+    }
+    return "\"" + name + "\" " + slot.editor.buffer.line_count().to_str() + "L, " + count.to_str() + "B written";
 }
 
 /** The bytes of `text` for the file `name`: as they are in the common case, else with the buffer's line ending,
@@ -9680,10 +9866,14 @@ MED_host.Slot listing_slot(int id, str directory, str focus, bool is_hidden_show
 
 /// Vim's "file info" message for a buffer just read.
 str file_note(str name, MED_editor.Editor loaded) {
+    return note_text(name, loaded, fs.is_present(name));
+}
+
+str note_text(str name, MED_editor.Editor loaded, bool is_present) {
     if (name.size() == 0) {
         return "";
     }
-    if (fs.is_present(name)) {
+    if (is_present) {
         return "\"" + name + "\" " + loaded.buffer.line_count().to_str() + "L, " + loaded.buffer.dump().size().to_str() + "B";
     }
     return "\"" + name + "\" [New]";
@@ -9692,10 +9882,7 @@ str file_note(str name, MED_editor.Editor loaded) {
 /** A new slot holding `name` (an empty buffer when the file does not exist yet
  * or `name` is empty); an error for a directory or an unreadable file. */
 Result<MED_host.Slot, str> read_slot(int id, str name) {
-    str text = "";
-    str format = "unix";
-    str encoding = "utf-8";
-    bool is_bomb = false;
+    MED_fileio.Decoded decoded = MED_fileio.decode([]);
     if (name.size() > 0) {
         if (fs.is_directory(name)) {
             return Result<MED_host.Slot, str>.Err("\"" + name + "\" is a directory");
@@ -9703,11 +9890,7 @@ Result<MED_host.Slot, str> read_slot(int id, str name) {
         if (fs.is_present(name)) {
             match (io.read_bytes(name)) {
                 case Ok(bytes raw): {
-                    MED_fileio.Decoded decoded = MED_fileio.decode(raw);
-                    text = decoded.text;
-                    format = decoded.format;
-                    encoding = decoded.encoding;
-                    is_bomb = decoded.is_bomb;
+                    decoded = MED_fileio.decode(raw);
                 }
                 case Err(io.Error error): {
                     return Result<MED_host.Slot, str>.Err("\"" + name + "\": " + error.to_str());
@@ -9715,16 +9898,21 @@ Result<MED_host.Slot, str> read_slot(int id, str name) {
             }
         }
     }
-    MED_editor.Editor loaded = MED_editor.new(text);
-    loaded.buffer.format = format;
-    loaded.buffer.encoding = encoding;
-    loaded.buffer.is_bomb = is_bomb;
+    MED_host.Slot made = slot_of(id, name, decoded);
+    made.stamp = MED_persist.disk_stamp(name);
+    return Result<MED_host.Slot, str>.Ok(made);
+}
+
+// A slot with the text as it was read.
+MED_host.Slot slot_of(int id, str name, MED_fileio.Decoded decoded) {
+    MED_editor.Editor loaded = MED_editor.new(decoded.text);
+    loaded.buffer.format = decoded.format;
+    loaded.buffer.encoding = decoded.encoding;
+    loaded.buffer.is_bomb = decoded.is_bomb;
     loaded.buffer.path = name;
     loaded.commentstring = comment_for(name);
     loaded.number = id;
-    MED_host.Slot made = MED_host.Slot(id, loaded, name);
-    made.stamp = MED_persist.disk_stamp(name);
-    return Result<MED_host.Slot, str>.Ok(made);
+    return MED_host.Slot(id, loaded, name);
 }
 
 /** The 'commentstring' for a file name ("" when the language is unknown or

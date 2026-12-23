@@ -1,0 +1,242 @@
+/* What plugins ask of each other (extension API 0.14.0, docs/EXTENSIONS.md 0.12). A plugin never imports another one: the provider
+ * answers under an id (`Registry.did_service`), the consumer asks for the id (`Ctx.service`). This module has the ids the bundled
+ * plugins share, each with one typed call for the provider and one for the consumer, so that both sides mean the same.
+ *
+ * API */
+// ---
+/*   id                    provider (in activate)                     consumer
+ *   ICON                  did_provide_icons(api, find)               icon(context, name, kind)            Option<Icon>
+ *   DIAGNOSTICS           did_provide_diagnostics(api, count)        diagnostics(context, subject)        Option<Diagnostics>
+ *   VCS                   did_provide_vcs(api, describe)             vcs(context, subject)                Option<Vcs>
+ *   HUNKS                 did_provide_hunks(api, list)               hunks(context, buffer_id)            List<Hunk>
+ *   SNIPPET               did_provide_snippets(api, expand)          did_expand_snippet(context, body, from, stop)
+ *
+ * With no provider built in and on, a consumer gets None, an empty list or false, and does without.
+ * `of_buffer(id)` and `of_path(absolute)` say what a Subject is. */
+
+import encoding.json;
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_rpc;
+
+pub const str ICON = "icon";
+pub const str DIAGNOSTICS = "diagnostics.summary";
+pub const str VCS = "vcs.summary";
+pub const str HUNKS = "vcs.hunks";
+pub const str SNIPPET = "snippet.expand";
+
+/// What a summary is about: a buffer, or else a file or directory by its absolute path.
+pub type Subject {
+    pub int buffer_id = 0;
+    pub str path = "";
+}
+
+pub Subject of_buffer(int buffer_id) {
+    return Subject(buffer_id: buffer_id);
+}
+
+pub Subject of_path(str absolute) {
+    return Subject(path: absolute);
+}
+
+json.Value subject_value(Subject subject) {
+    return MED_rpc.object(["buffer", "path"], [MED_rpc.number(subject.buffer_id), MED_rpc.text(subject.path)]);
+}
+
+Subject subject_from(json.Value request) {
+    return Subject(buffer_id: number_in(request, "buffer"), path: MED_rpc.text_of(MED_rpc.member(request, "path")));
+}
+
+int number_in(json.Value value, str key) {
+    return MED_rpc.int_of(MED_rpc.member(value, key), 0);
+}
+
+str text_in(json.Value value, str key) {
+    return MED_rpc.text_of(MED_rpc.member(value, key));
+}
+
+// ------------------------------------------------------------------ icon
+
+/// `text` is one symbol of one or two cells; `scope` the theme scope it is drawn in.
+pub type Icon {
+    pub str text;
+    pub str scope = "";
+}
+
+/// The icon of `name` (a file or directory name, a path will do); `kind` is "file", "directory" or "open" (an open directory).
+pub interface IconFn {
+    Option<Icon> find(MED_ext.Ctx context, str name, str kind);
+}
+
+pub bool did_provide_icons(MED_ext.Registry api, IconFn run) {
+    return api.did_service(ICON, (MED_ext.Ctx context, json.Value request) => icon_answer(run, context, request));
+}
+
+Option<json.Value> icon_answer(IconFn run, MED_ext.Ctx context, json.Value request) {
+    match (run.find(context, text_in(request, "name"), text_in(request, "kind"))) {
+        case Some(Icon found): {
+            return Option<json.Value>.Some(MED_rpc.object(["text", "scope"], [MED_rpc.text(found.text), MED_rpc.text(found.scope)]));
+        }
+        case None: {
+            return Option<json.Value>.None;
+        }
+    }
+}
+
+/// None: draw no icon and leave no room for one. Ask when the rows are made, not when they are drawn.
+pub Option<Icon> icon(MED_ext.Ctx context, str name, str kind) {
+    match (context.service(ICON, MED_rpc.object(["name", "kind"], [MED_rpc.text(name), MED_rpc.text(kind)]))) {
+        case Some(json.Value answer): {
+            return Option<Icon>.Some(Icon(text_in(answer, "text"), scope: text_in(answer, "scope")));
+        }
+        case None: {
+            return Option<Icon>.None;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ diagnostics.summary
+
+/// How many there are of each severity, and what the provider is busy with ("LSP: indexing"; "" when it is not).
+pub type Diagnostics {
+    pub int errors = 0;
+    pub int warnings = 0;
+    pub int infos = 0;
+    pub int hints = 0;
+    pub str busy = "";
+}
+
+/// The diagnostics of a buffer or a file; of a directory, those of all files below it.
+pub interface DiagnosticsFn {
+    Option<Diagnostics> count(MED_ext.Ctx context, Subject subject);
+}
+
+pub bool did_provide_diagnostics(MED_ext.Registry api, DiagnosticsFn run) {
+    return api.did_service(DIAGNOSTICS, (MED_ext.Ctx context, json.Value request) => diagnostics_answer(run, context, request));
+}
+
+Option<json.Value> diagnostics_answer(DiagnosticsFn run, MED_ext.Ctx context, json.Value request) {
+    match (run.count(context, subject_from(request))) {
+        case Some(Diagnostics found): {
+            return Option<json.Value>.Some(MED_rpc.object(["errors", "warnings", "infos", "hints", "busy"], [MED_rpc.number(found.errors), MED_rpc.number(found.warnings), MED_rpc.number(found.infos), MED_rpc.number(found.hints), MED_rpc.text(found.busy)]));
+        }
+        case None: {
+            return Option<json.Value>.None;
+        }
+    }
+}
+
+/// None: nobody checks this file.
+pub Option<Diagnostics> diagnostics(MED_ext.Ctx context, Subject subject) {
+    match (context.service(DIAGNOSTICS, subject_value(subject))) {
+        case Some(json.Value answer): {
+            return Option<Diagnostics>.Some(Diagnostics(errors: number_in(answer, "errors"), warnings: number_in(answer, "warnings"), infos: number_in(answer, "infos"), hints: number_in(answer, "hints"), busy: text_in(answer, "busy")));
+        }
+        case None: {
+            return Option<Diagnostics>.None;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ vcs.summary, vcs.hunks
+
+/// What version control says of a buffer or a file.
+pub type Vcs {
+    /// "" outside a repository.
+    pub str branch = "";
+    /// The file is tracked and was compared, so the counts of changed places (hunks) mean something.
+    pub bool has_hunks = false;
+    pub int added = 0;
+    pub int changed = 0;
+    pub int removed = 0;
+    /// As `git status --short` has it: "M", "A", "D", "R", "U", "??", "!!"; " " unchanged; "" when the provider does not know.
+    pub str state = "";
+}
+
+pub interface VcsFn {
+    Option<Vcs> describe(MED_ext.Ctx context, Subject subject);
+}
+
+pub bool did_provide_vcs(MED_ext.Registry api, VcsFn run) {
+    return api.did_service(VCS, (MED_ext.Ctx context, json.Value request) => vcs_answer(run, context, request));
+}
+
+Option<json.Value> vcs_answer(VcsFn run, MED_ext.Ctx context, json.Value request) {
+    match (run.describe(context, subject_from(request))) {
+        case Some(Vcs found): {
+            return Option<json.Value>.Some(MED_rpc.object(["branch", "has_hunks", "added", "changed", "removed", "state"], [MED_rpc.text(found.branch), MED_rpc.flag(found.has_hunks), MED_rpc.number(found.added), MED_rpc.number(found.changed), MED_rpc.number(found.removed), MED_rpc.text(found.state)]));
+        }
+        case None: {
+            return Option<json.Value>.None;
+        }
+    }
+}
+
+/// None: no version control, or the provider knows nothing of the subject.
+pub Option<Vcs> vcs(MED_ext.Ctx context, Subject subject) {
+    match (context.service(VCS, subject_value(subject))) {
+        case Some(json.Value answer): {
+            return Option<Vcs>.Some(Vcs(branch: text_in(answer, "branch"), has_hunks: MED_rpc.is_true(MED_rpc.member(answer, "has_hunks")), added: number_in(answer, "added"), changed: number_in(answer, "changed"), removed: number_in(answer, "removed"), state: text_in(answer, "state")));
+        }
+        case None: {
+            return Option<Vcs>.None;
+        }
+    }
+}
+
+/// A changed place of a buffer: `count` rows from `row` (0-based); 0 rows where lines were only removed.
+pub type Hunk {
+    pub int row;
+    pub int count;
+}
+
+pub interface HunksFn {
+    List<Hunk> list(MED_ext.Ctx context, int buffer_id);
+}
+
+pub bool did_provide_hunks(MED_ext.Registry api, HunksFn run) {
+    return api.did_service(HUNKS, (MED_ext.Ctx context, json.Value request) => hunks_answer(run, context, request));
+}
+
+Option<json.Value> hunks_answer(HunksFn run, MED_ext.Ctx context, json.Value request) {
+    List<json.Value> rows = [];
+    for (Hunk one in run.list(context, number_in(request, "buffer"))) {
+        rows.push(MED_rpc.object(["row", "count"], [MED_rpc.number(one.row), MED_rpc.number(one.count)]));
+    }
+    return Option<json.Value>.Some(MED_rpc.array(rows));
+}
+
+/// The hunks of a buffer from top to bottom.
+pub List<Hunk> hunks(MED_ext.Ctx context, int buffer_id) {
+    List<Hunk> found = [];
+    json.Value answer = context.service(HUNKS, subject_value(of_buffer(buffer_id))).or(json.Value.Null);
+    for (json.Value one in MED_rpc.items_of(answer)) {
+        found.push(Hunk(number_in(one, "row"), number_in(one, "count")));
+    }
+    return found;
+}
+
+// ------------------------------------------------------------------ snippet.expand
+
+/** Puts the snippet `body` (the Language Server Protocol's syntax: `$1`, `${2:name}`, `$0`) in place of the text from `from` to `stop`
+ * of the context's buffer, and leaves the cursor in its first tabstop. True when it did. */
+pub interface SnippetFn {
+    bool did_expand(MED_ext.Ctx context, str body, MED_buffer.Pos from, MED_buffer.Pos stop);
+}
+
+pub bool did_provide_snippets(MED_ext.Registry api, SnippetFn run) {
+    return api.did_service(SNIPPET, (MED_ext.Ctx context, json.Value request) => snippet_answer(run, context, request));
+}
+
+Option<json.Value> snippet_answer(SnippetFn run, MED_ext.Ctx context, json.Value request) {
+    MED_buffer.Pos from = MED_buffer.Pos(number_in(request, "row"), number_in(request, "col"));
+    MED_buffer.Pos stop = MED_buffer.Pos(number_in(request, "stop_row"), number_in(request, "stop_col"));
+    return Option<json.Value>.Some(MED_rpc.flag(run.did_expand(context, text_in(request, "body"), from, stop)));
+}
+
+/** False: nothing was changed, and the caller puts plain text there. A client that offers snippets only when
+ * `context.has_service(MED_service.SNIPPET)` does not get bodies it cannot expand. */
+pub bool did_expand_snippet(MED_ext.Ctx context, str body, MED_buffer.Pos from, MED_buffer.Pos stop) {
+    json.Value request = MED_rpc.object(["body", "row", "col", "stop_row", "stop_col"], [MED_rpc.text(body), MED_rpc.number(from.row), MED_rpc.number(from.col), MED_rpc.number(stop.row), MED_rpc.number(stop.col)]);
+    return MED_rpc.is_true(context.service(SNIPPET, request).or(json.Value.Null));
+}

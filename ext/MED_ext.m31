@@ -36,6 +36,8 @@
  *   api.did_fold_provider(filetype, FoldFn)         the folds of `foldmethod=expr`
  *   api.did_indent_provider(filetype, IndentFn)     the indent `=` and a new line get
  *   api.did_completion_source(spec, CompletionFn)   rows of the completion popup
+ *   api.did_service(id, ServiceFn)                  answer other plugins under an id (ext/MED_service.m31)
+ *   api.did_buffer_source(scheme, BufferSource)     buffers that are not files: `:e SCHEME://NAME`
  * What a handler gets, a `Ctx` (the parameter is called `context`):
  *   read     context.line_count() line(row) text() cursor() mode() option(name) is_option_on(name)
  *            register(name) directory(), and the field context.file
@@ -48,7 +50,9 @@
  *   keys     context.did_type(keys) capture_keys(capture) release_keys() set_labels(labels) set_key_menu(title, items)
  *   show     context.say(text) pick(title, entries) set_segment(name, text)
  *   process  context.run(argv, timeout_ms) (blocks the editor: at most MAX_BLOCKING_MS) and
- *            context.background(job, argv) (does not block; the result goes to the did_job handler)
+ *            context.background(job, argv) (does not block; the result goes to the did_job handler) and
+ *            context.proc_spawn(spec, run) (a program to talk to while it runs, ext/MED_ext_proc.m31; ext/MED_rpc.m31 on top)
+ *   others   context.service(id, request) has_service(id)
  * `Ctx.editor` is deprecated: a plugin never reaches the editor's internals (`scripts/check_plugins.sh`
  * refuses it); it stays public for 0.2 so that the 0.1.0 sample keeps building and goes at 1.0.
  *
@@ -61,6 +65,7 @@
  * BufferOpen, BufClose -> BufferClose, BufWritePre/Post -> BufferWritePre/Post); `did_map` takes a MapSpec;
  * the version is 0.2.0 and a plugin built for 0.2.p runs on a host 0.2.q with p <= q. */
 
+import encoding.json;
 import engine.MED_buffer;
 import engine.MED_complete;
 import engine.MED_editor;
@@ -74,6 +79,7 @@ import engine.MED_shell;
 import engine.MED_text;
 import ext.MED_ext_buf;
 import ext.MED_ext_complete;
+import ext.MED_ext_proc;
 import ext.MED_ext_vt;
 import fs;
 import io;
@@ -90,18 +96,25 @@ import ui.MED_theme;
 /** The API version: major.minor.patch. While the major is 0 a plugin built for 0.M.p runs on a host 0.M.q with
  * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
 pub const int API_MAJOR = 0;
-pub const int API_MINOR = 13;
+pub const int API_MINOR = 14;
 pub const int API_PATCH = 0;
-pub const str API_VERSION = "0.13.0";
+pub const str API_VERSION = "0.14.0";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 pub const int MODE_INSERT = 1;
 /// The longest `context.run` may block the editor.
 pub const int MAX_BLOCKING_MS = 1000;
+/// What a BufferWritePre handler may take when its HookOpts do not say, and what they may say at most.
+pub const int WRITE_HOOK_MS = 500;
+pub const int MAX_WRITE_HOOK_MS = 5000;
+/// What one call of a buffer source may take.
+pub const int SOURCE_MS = 5000;
 /// Consecutive failures after which an extension is switched off.
 pub const int FAILURE_LIMIT = 3;
 /// How often (ms) `Event.Tick` handlers and background jobs are looked position.
 pub const int TICK_MS = 250;
+/// What the programs of `proc_spawn` get to end when the editor does.
+const int SHUTDOWN_MS = 300;
 /// Lines of output a job keeps.
 pub const int JOB_LINE_LIMIT = 20000;
 
@@ -160,6 +173,7 @@ pub enum Event {
 pub const int EVENT_COUNT = 12;
 /// Where a handler list begins for the events that matter to the hot paths.
 const int INDEX_BUFFER_OPEN = 2;
+const int INDEX_WRITE_PRE = 3;
 const int INDEX_TICK = 9;
 
 /// The position of `event` in the table of handlers.
@@ -298,6 +312,9 @@ pub interface Hook {
 pub type HookOpts {
     /// Run once, then remove the handler.
     pub bool is_once = false;
+    /** BufferWritePre (0.14.0): how long the handler may hold up the write. What waits in it (`run`, `run_in`, `proc_wait`, an awaited
+     * answer) is cut off then, the file is written and the message line names the plugin. At most MAX_WRITE_HOOK_MS. */
+    pub int timeout_ms = WRITE_HOOK_MS;
 }
 
 /// A highlighted stretch of a line: bytes `from` up to `stop` (exclusive) drawn in the theme scope `scope`.
@@ -689,6 +706,51 @@ pub interface JobFn {
     Result<bool, str> run(Ctx context, str job, List<str> lines);
 }
 
+/** What happens to a program started with `Ctx.proc_spawn` (0.14.0): called on a tick, for each event in its order. Text that changes
+ * what a float or a layer shows redraws as it does from any handler; a plugin's own drawing is redrawn with `Buf.repaint`. */
+pub interface ProcFn {
+    Result<bool, str> run(Ctx context, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event);
+}
+
+/// Answers other plugins (0.14.0, `Registry.did_service`). None: no answer to this request.
+pub interface ServiceFn {
+    Option<json.Value> run(Ctx context, json.Value request);
+}
+
+/** What a buffer source knows of one name. `stamp` changes when the text does (a time, a checksum): `:checktime` compares it. */
+pub type SourceStat {
+    pub str stamp;
+}
+
+/** Buffers that are not files (0.14.0): `name` is the whole `scheme://...`. The editor waits for each call, at most SOURCE_MS, and only
+ * where the user asked for it (`:e`, `:w`, `:checktime`). */
+pub interface BufferSource {
+    /// The text, lines ended by "\n". Err: the reason.
+    Result<str, str> read(Ctx context, str name);
+    /// Store the text. Err: the reason; the buffer stays modified.
+    Result<bool, str> write(Ctx context, str name, str text);
+    /// None: there is no such text yet, and `:e` makes a new buffer. Err: it cannot be reached.
+    Result<Option<SourceStat>, str> stat(Ctx context, str name);
+}
+
+type ServiceEntry {
+    int owner;
+    str id;
+    ServiceFn run;
+}
+
+type SchemeEntry {
+    int owner;
+    str scheme;
+    BufferSource run;
+}
+
+type ProcEntry {
+    int owner;
+    MED_ext_proc.Process process;
+    ProcFn run;
+}
+
 /// What `context.run` answers: `code` is -1 when the program could not start or timed out.
 pub type Ran {
     pub int code = -1;
@@ -1040,7 +1102,7 @@ pub type Spec {
     pub str name;
     pub str summary = "";
     pub int api_major = 0;
-    pub int api_minor = 13;
+    pub int api_minor = 14;
     pub int api_patch = 0;
     /// Not registered unless every one of these is built in and on.
     pub List<str> requires = [];
@@ -1179,6 +1241,7 @@ type HookEntry {
     Hook hook;
     int id;
     bool is_once;
+    int timeout_ms;
     bool is_live = true;
 }
 
@@ -1340,6 +1403,13 @@ pub type Registry {
     pub int completion_serial = 0;
     pub List<Answered> answers = [];
     pub List<MED_ext_complete.Item> updates = [];
+    /// The services, the schemes of buffers and the programs that run (0.14.0).
+    List<ServiceEntry> services = [];
+    List<SchemeEntry> schemes = [];
+    List<ProcEntry> procs = [];
+    int next_proc = 1;
+    /// Until when the handler that runs may wait (monotonic; 0: it is no write hook and no buffer source).
+    int deadline_ns = 0;
 }
 
 /// Whether the registry holds anything at all (the App skips every hook when not).
@@ -1795,6 +1865,7 @@ pub void Registry.set_off(int owner, bool is_off) {
         }
         git_summaries = {};
         drop_layers(owner);
+        drop_procs(owner);
         is_screen_dirty = true;
     }
     if (!is_off) {
@@ -1814,7 +1885,7 @@ pub Result<int, str> Registry.hook_with(Event event, Hook hook, HookOpts opts) {
     int index = event_index(event);
     int id = next_hook;
     next_hook = next_hook + 1;
-    hooks.push(HookEntry(current, index, hook, id, opts.is_once));
+    hooks.push(HookEntry(current, index, hook, id, opts.is_once, opts.timeout_ms));
     counts[index] = counts[index] + 1;
     return Result<int, str>.Ok(id);
 }
@@ -2426,7 +2497,7 @@ pub bool Registry.is_sign_column_wanted(int buffer_id) {
     }
 }
 
-/// What a plugin said about the repository of buffer `buffer_id` (empty when nothing, or its plugin is off).
+/// Deprecated since 0.14.0, gone in 1.0: `MED_service.vcs`.
 pub GitSummary Registry.git_summary_of(int buffer_id) {
     match (git_summaries.get(buffer_id.to_str())) {
         case Some(GitSummary known): {
@@ -2622,6 +2693,7 @@ bool Registry.did_finish(int owner, Result<bool, str> outcome) {
                 broken.is_off = true;
                 keys.set_owner(owner, false);
                 drop_layers(owner);
+                drop_procs(owner);
                 problem("ext " + broken.name + ": switched off after " + FAILURE_LIMIT.to_str() + " failures in a row");
             }
             return false;
@@ -2657,7 +2729,13 @@ pub int Registry.fire(Event event, Ctx context, Info info) {
             is_dirty = true;
         }
         context.owner = entry.owner;
-        bool is_stopped = did_finish(entry.owner, entry.hook.run(context, info));
+        Result<bool, str> outcome = Result<bool, str>.Ok(true);
+        if (index == INDEX_WRITE_PRE) {
+            outcome = write_hook(entry, context, info);
+        } else {
+            outcome = entry.hook.run(context, info);
+        }
+        bool is_stopped = did_finish(entry.owner, outcome);
         context.close_edits();
         if (is_stopped) {
             break;
@@ -2673,6 +2751,195 @@ pub int Registry.fire(Event event, Ctx context, Info info) {
         hooks = kept;
     }
     return ran;
+}
+
+// A write hook with its time limit. One that computes cannot be interrupted; it is reported all the same.
+Result<bool, str> Registry.write_hook(HookEntry entry, Ctx context, Info info) {
+    int limit = entry.timeout_ms;
+    if (limit < 1) {
+        limit = WRITE_HOOK_MS;
+    }
+    if (limit > MAX_WRITE_HOOK_MS) {
+        limit = MAX_WRITE_HOOK_MS;
+    }
+    int before = narrow_deadline(limit);
+    int stop = deadline_ns;
+    Result<bool, str> outcome = entry.hook.run(context, info);
+    if (timer.monotonic_ns() >= stop) {
+        problem("ext " + owner_name(entry.owner) + ": took longer than " + limit.to_str() + " ms before the write");
+    }
+    deadline_ns = before;
+    return outcome;
+}
+
+// Limit what waits from now on to `limit_ms`, within a limit there is already. The limit to put back.
+int Registry.narrow_deadline(int limit_ms) {
+    int before = deadline_ns;
+    int stop = timer.monotonic_ns() + limit_ms * 1000000;
+    if (before == 0 || stop < before) {
+        deadline_ns = stop;
+    }
+    return before;
+}
+
+// ------------------------------------------------------------------ services, buffer sources, programs (0.14.0)
+
+/** Answer requests under `id` (0.14.0): any plugin asks with `Ctx.service(id, request)` and need not know who answers. The ids the
+ * bundled plugins share, with typed calls, are in ext/MED_service.m31. An id has one provider: the second is refused, unless the
+ * first is switched off. */
+pub bool Registry.did_service(str id, ServiceFn run) {
+    if (current < 0) {
+        problem("api.did_service called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    for (ServiceEntry entry in services) {
+        if (entry.id == id && !extensions[entry.owner].is_off) {
+            problem(extensions[current].name + ": service " + id + " is already provided by " + owner_name(entry.owner));
+            return false;
+        }
+    }
+    services.push(ServiceEntry(current, id, run));
+    return true;
+}
+
+int Registry.service_index(str id) {
+    for (int position in 0 .. services.size()) {
+        if (services[position].id == id && !extensions[services[position].owner].is_off) {
+            return position;
+        }
+    }
+    return -1;
+}
+
+/// The buffers named `scheme://...` are read and written by `run` (0.14.0). A scheme has one source, as an id has one provider.
+pub bool Registry.did_buffer_source(str scheme, BufferSource run) {
+    if (current < 0) {
+        problem("api.did_buffer_source called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    if (scheme != scheme_of(scheme + "://")) {
+        problem(extensions[current].name + ": '" + scheme + "' is no scheme: lower case letters, digits, + and -, at least two");
+        return false;
+    }
+    for (SchemeEntry entry in schemes) {
+        if (entry.scheme == scheme && !extensions[entry.owner].is_off) {
+            problem(extensions[current].name + ": the scheme " + scheme + " is already read by " + owner_name(entry.owner));
+            return false;
+        }
+    }
+    schemes.push(SchemeEntry(current, scheme, run));
+    return true;
+}
+
+/// Whether a plugin reads and writes the buffer `name`.
+pub bool Registry.has_source(str name) {
+    return scheme_index(name) >= 0;
+}
+
+int Registry.scheme_index(str name) {
+    if (schemes.size() == 0) {
+        return -1;
+    }
+    str scheme = scheme_of(name);
+    for (int position in 0 .. schemes.size()) {
+        if (schemes[position].scheme == scheme && !extensions[schemes[position].owner].is_off) {
+            return position;
+        }
+    }
+    return -1;
+}
+
+/// `BufferSource.stat` of `name`, for the host: the stamp, "" when there is no such text.
+pub Result<str, str> Registry.source_stamp(Ctx context, str name) {
+    SchemeEntry entry = schemes[scheme_index(name)];
+    context.owner = entry.owner;
+    int before = narrow_deadline(SOURCE_MS);
+    Result<Option<SourceStat>, str> answer = entry.run.stat(context, name);
+    deadline_ns = before;
+    match (answer) {
+        case Ok(Option<SourceStat> found): {
+            match (found) {
+                case Some(SourceStat known): {
+                    // it exists, whatever the source says of it
+                    return Result<str, str>.Ok("=" + known.stamp);
+                }
+                case None: {
+                    return Result<str, str>.Ok("");
+                }
+            }
+        }
+        case Err(str reason): {
+            return Result<str, str>.Err(reason);
+        }
+    }
+}
+
+/// `BufferSource.read` of `name`, for the host.
+pub Result<str, str> Registry.source_read(Ctx context, str name) {
+    SchemeEntry entry = schemes[scheme_index(name)];
+    context.owner = entry.owner;
+    int before = narrow_deadline(SOURCE_MS);
+    Result<str, str> answer = entry.run.read(context, name);
+    deadline_ns = before;
+    return answer;
+}
+
+/// `BufferSource.write` of `name`, for the host.
+pub Result<bool, str> Registry.source_write(Ctx context, str name, str text) {
+    SchemeEntry entry = schemes[scheme_index(name)];
+    context.owner = entry.owner;
+    int before = narrow_deadline(SOURCE_MS);
+    Result<bool, str> answer = entry.run.write(context, name, text);
+    deadline_ns = before;
+    return answer;
+}
+
+/// Whether any program runs or has something to report (the host then ticks often enough).
+pub bool Registry.has_procs() {
+    return procs.size() > 0;
+}
+
+/// Read what the programs wrote and call their handlers. True when one ran.
+pub bool Registry.did_poll_procs(Ctx context) {
+    bool did_run = false;
+    // a handler may start another program: that one's turn is the next tick
+    List<ProcEntry> polled = procs.slice(0, procs.size());
+    for (ProcEntry entry in polled) {
+        if (extensions[entry.owner].is_off) {
+            continue;
+        }
+        entry.process.collect(0, abs_root);
+        for (MED_ext_proc.ProcEvent event in entry.process.take_events()) {
+            if (extensions[entry.owner].is_off) {
+                break;
+            }
+            did_run = true;
+            context.owner = entry.owner;
+            did_finish(entry.owner, entry.run.run(context, entry.process, event));
+            context.close_edits();
+        }
+    }
+    List<ProcEntry> still = [];
+    for (ProcEntry entry in procs) {
+        if (!entry.process.is_over()) {
+            still.push(entry);
+        }
+    }
+    procs = still;
+    return did_run;
+}
+
+// A plugin that is switched off keeps no program.
+void Registry.drop_procs(int owner) {
+    List<ProcEntry> still = [];
+    for (ProcEntry entry in procs) {
+        if (entry.owner == owner) {
+            entry.process.end_now();
+        } else {
+            still.push(entry);
+        }
+    }
+    procs = still;
 }
 
 /// Whether `:name` is an extension command.
@@ -2886,12 +3153,33 @@ pub bool Registry.did_poll_jobs(Ctx context) {
     return did_run;
 }
 
-/// Stop every running job (at shutdown).
+/// Stop every running job and program (at shutdown).
 pub void Registry.stop_jobs() {
     for (Running job in running) {
         job.stream.stop();
     }
     running = [];
+    // the programs get a moment to end by themselves after their input is closed
+    for (ProcEntry entry in procs) {
+        entry.process.stop(SHUTDOWN_MS);
+    }
+    int stop = timer.monotonic_ns() + SHUTDOWN_MS * 1000000;
+    bool is_waiting = procs.size() > 0;
+    while (is_waiting && timer.monotonic_ns() < stop) {
+        is_waiting = false;
+        for (ProcEntry entry in procs) {
+            entry.process.collect(0, abs_root);
+            entry.process.take_events();
+            is_waiting = is_waiting || entry.process.is_running();
+        }
+        if (is_waiting) {
+            timer.sleep_ms(5);
+        }
+    }
+    for (ProcEntry entry in procs) {
+        entry.process.end_now();
+    }
+    procs = [];
 }
 
 /// The problems not yet shown, oldest first, and forget them.
@@ -3182,6 +3470,9 @@ pub int Ctx.mode() {
 
 /// The directory of the file ("" for a buffer without one).
 pub str Ctx.directory() {
+    if (scheme_of(file).size() > 0) {
+        return "";
+    }
     int slash = -1;
     for (int index in 0 .. file.size()) {
         if (file.byte_at(index) == 47) {
@@ -3522,7 +3813,7 @@ pub str Ctx.project_root() {
 
 /// The absolute path of this context's file ("" for a buffer without one).
 pub str Ctx.absolute_path() {
-    if (file.size() == 0 || file.starts_with("/")) {
+    if (file.size() == 0 || file.starts_with("/") || scheme_of(file).size() > 0) {
         return file;
     }
     match (fs.realpath(file)) {
@@ -3677,12 +3968,79 @@ pub void Ctx.set_segment(str name, str text) {
     registry.put_segment(registry.owner_name(owner) + "." + name, text);
 }
 
-/// Run `argv` to its end and wait for it, at most `timeout_ms` (clamped to MAX_BLOCKING_MS). The editor is frozen meanwhile.
-pub Ran Ctx.run(List<str> argv, int timeout_ms) {
-    int limit = timeout_ms;
-    if (limit > MAX_BLOCKING_MS) {
-        limit = MAX_BLOCKING_MS;
+/** The part of `wanted_ms` a handler may wait now (0.14.0): what is left of the limit in a write hook or a buffer source (0 when it is
+ * used up), at most MAX_BLOCKING_MS elsewhere. */
+pub int Ctx.time_for(int wanted_ms) {
+    int limit = MAX_BLOCKING_MS;
+    if (registry.deadline_ns > 0) {
+        limit = (registry.deadline_ns - timer.monotonic_ns() + 999999) / 1000000;
     }
+    if (limit < 0 || wanted_ms < 0) {
+        return 0;
+    }
+    if (wanted_ms < limit) {
+        return wanted_ms;
+    }
+    return limit;
+}
+
+/** Start a program and talk to it while it runs (0.14.0, ext/MED_ext_proc.m31). `run` gets its events on the ticks that follow. It
+ * ends with the editor, with `:PluginDisable` and with `Process.stop`. */
+pub MED_ext_proc.Process Ctx.proc_spawn(MED_ext_proc.ProcSpec spec, ProcFn run) {
+    MED_ext_proc.Process process = MED_ext_proc.Process(spec);
+    proc_start(process, run);
+    return process;
+}
+
+/// Start `process`, a new one or one that ended (0.14.0). Nothing happens when it runs.
+pub void Ctx.proc_start(MED_ext_proc.Process process, ProcFn run) {
+    if (process.is_running()) {
+        return;
+    }
+    if (process.number == 0) {
+        process.number = registry.next_proc;
+        registry.next_proc = registry.next_proc + 1;
+    }
+    process.begin(registry.abs_root);
+    List<ProcEntry> others = [];
+    for (ProcEntry entry in registry.procs) {
+        if (entry.process.number != process.number) {
+            others.push(entry);
+        }
+    }
+    others.push(ProcEntry(owner, process, run));
+    registry.procs = others;
+}
+
+/** Wait for `process` to write something, at most `timeout_ms` (as `time_for` allows) (0.14.0): its events, which the handler of
+ * `proc_spawn` then does not get. For write hooks and buffer sources; the editor stands still meanwhile. */
+pub List<MED_ext_proc.ProcEvent> Ctx.proc_wait(MED_ext_proc.Process process, int timeout_ms) {
+    process.collect(time_for(timeout_ms), registry.abs_root);
+    return process.take_events();
+}
+
+/// Ask the plugin that provides `id` (0.14.0). None when there is none, or when it has no answer.
+pub Option<json.Value> Ctx.service(str id, json.Value request) {
+    int position = registry.service_index(id);
+    if (position < 0) {
+        return Option<json.Value>.None;
+    }
+    int asking = owner;
+    owner = registry.services[position].owner;
+    Option<json.Value> answer = registry.services[position].run.run(this, request);
+    owner = asking;
+    return answer;
+}
+
+/// Whether a plugin that is on provides `id` (0.14.0).
+pub bool Ctx.has_service(str id) {
+    return registry.service_index(id) >= 0;
+}
+
+/** Run `argv` to its end and wait for it, at most `timeout_ms` (clamped to MAX_BLOCKING_MS, or to what is left in a write hook:
+ * `time_for`). The editor is frozen meanwhile. */
+pub Ran Ctx.run(List<str> argv, int timeout_ms) {
+    int limit = time_for(timeout_ms);
     if (limit < 1) {
         limit = 1;
     }
@@ -3709,7 +4067,7 @@ pub bool Ctx.has_signs() {
     return registry.is_sign_column_wanted(buffer_id);
 }
 
-/// Tell the status line about the repository of this buffer (0.5.0; `Ctx.status` answers with it).
+/// Deprecated since 0.14.0, gone in 1.0: `MED_service.did_provide_vcs`.
 pub void Ctx.set_git_summary(GitSummary summary) {
     if (buffer_id <= 0) {
         return;
@@ -3722,7 +4080,7 @@ pub void Ctx.set_git_summary(GitSummary summary) {
     registry.is_screen_dirty = true;
 }
 
-/// Give the `ih` / `ah` text objects the hunks of this buffer (0.5.0): pairs of first row and row count.
+/// Deprecated since 0.14.0, gone in 1.0: `Registry.did_text_object` for `ih` and `ah`, `MED_service.did_provide_hunks` for others.
 pub void Ctx.set_hunk_spans(List<int> spans) {
     editor.hunk_spans = spans;
 }
@@ -4082,10 +4440,7 @@ pub int Ctx.change_count() {
 /** Run `argv` in directory `cwd` with `input` on standard input and wait for it, at most `timeout_ms` (clamped to
  * MAX_BLOCKING_MS) (0.5.0). The editor is frozen meanwhile. */
 pub Ran Ctx.run_in(List<str> argv, str cwd, str input, int timeout_ms) {
-    int limit = timeout_ms;
-    if (limit > MAX_BLOCKING_MS) {
-        limit = MAX_BLOCKING_MS;
-    }
+    int limit = time_for(timeout_ms);
     if (limit < 1) {
         limit = 1;
     }
@@ -4106,6 +4461,23 @@ pub void Ctx.background(str job, List<str> argv) {
  * it could not start. */
 pub int Ctx.job_exit_code() {
     return job_code;
+}
+
+/// The scheme of a name like `ssh://host/file` (0.14.0); "" for a path.
+pub str scheme_of(str name) {
+    int end = name.index_of("://").or(-1);
+    if (end < 2) {
+        return "";
+    }
+    for (int index in 0 .. end) {
+        int byte = name.byte_at(index);
+        bool is_letter = byte >= 97 && byte <= 122;
+        bool is_other = (byte >= 48 && byte <= 57) || byte == 43 || byte == 45;
+        if (!is_letter && (index == 0 || !is_other)) {
+            return "";
+        }
+    }
+    return name.substr(0, end);
 }
 
 /// A new context for `editor` and `file`.
