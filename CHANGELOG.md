@@ -8,6 +8,11 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Extension API 0.12.0** (docs/EXTENSIONS.md section 0.10); plugins built for 0.11 must be rebuilt. Operators with a count, `.`, one undo step and
+  input keys of their own (`did_operator`), text objects (`did_text_object`), hooks on the keys typed in Insert mode (`did_insert_hook`), and key
+  capture with labels over the text and a key menu. The fixture plugin `opfixture` proves it. Nothing changes for a user of the bundled plugins.
+- Fixed: a command with a digit in its name (`:command Do2 ...`, and the hidden commands behind a plugin's function mappings) was "not an editor
+  command".
 - **Extension API 0.11.0** (docs/EXTENSIONS.md section 0.9); plugins built for 0.10 must be rebuilt. A handle on any buffer (`Ctx.buffer`, `buffers`,
   `buffer_of`), the changed rows in `TextChanged`, transactions (one undo step, or none at all for a remote peer's edit, which `u` then leaves alone),
   options a plugin declares itself, ranges and Tab for plugin commands, and the exit code of a job. The fixture plugin `mock_collab` proves it: two

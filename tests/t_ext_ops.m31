@@ -1,0 +1,179 @@
+/* Operators, text objects, Insert-mode hooks and key capture of plugins (docs/EXTENSIONS.md 0.10), in the App with the
+ * fixture plugin tests/fixtures/plugins/opfixture. */
+
+import engine.MED_key;
+import ext.MED_ext;
+import term;
+import tests.MED_check;
+import tests.fixtures.plugins.opfixture.MEDX_opfixture;
+import ui.MED_app;
+
+MED_check.Check check = MED_check.Check();
+
+void type_keys(MED_app.App app, str keys) {
+    for (int code in MED_key.parse(keys)) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else if (code == 127) {
+            app.handle(term.Event.Key(term.Key(term.Code.Backspace, 0)));
+        } else if (code < 32) {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code + 96), term.CTRL)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+/// `text` in a new buffer, the cursor at the start, then `keys`: the text ("|" between lines).
+str run(MED_app.App app, str text, str keys) {
+    type_keys(app, "<Esc><Esc>:enew!<CR>");
+    app.handle(term.Event.Key(term.Key(term.Code.Char(105), 0)));
+    app.handle(term.Event.Paste(text));
+    type_keys(app, "<Esc>gg0");
+    type_keys(app, keys);
+    return app.editor.buffer.lines.join("|");
+}
+
+/// One case.
+void same(MED_check.Check check, MED_app.App app, str text, str keys, str want) {
+    check.eq_str(keys + " on " + text, run(app, text, keys), want);
+}
+
+Option<List<int>> up_a_line(MED_ext.Ctx context) {
+    if (!context.did_type("ddk$".chars())) {
+        return Option<List<int>>.None;
+    }
+    return Option<List<int>>.Some(MED_key.parse("<C-g>U<Right>"));
+}
+
+str place(MED_app.App app) {
+    return app.editor.row.to_str() + "," + app.editor.col.to_str();
+}
+
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        MEDX_opfixture.register(app.ext);
+        // a hook that edits with Normal mode commands and then types a key
+        app.ext.did_declare("Hash", "x", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+        app.ext.did_insert_hook("#", (MED_ext.Ctx context, int key) => up_a_line(context));
+        app.ext_install();
+        app.ext_started();
+        check.eq_str("nothing was refused", app.ext.problems.join("; "), "");
+        app.editor.view_height = 20;
+        // the core's own pairs, until they are a plugin
+        type_keys(app, ":set noautopairs<CR>");
+
+        // an operator with an input stage: motions, objects, counts, the line, a selection
+        same(check, app, "one two three four", "gziw(", "(one) two three four");
+        same(check, app, "one two three four", "wgz2w[", "one [two three ]four");
+        same(check, app, "one two three four", "2gzw[", "[one two ]three four");
+        same(check, app, "  one two", "gzz\"", "  \"one two\"");
+        same(check, app, "one two", "wgziwtem<CR>", "one <em>two</em>");
+        same(check, app, "one two", "viwZ)", "(one) two");
+        same(check, app, "abc|abc".split("|").join("\n"), "l<C-v>jZ(", "a(b)c|a(b)c");
+        same(check, app, "one\ntwo\nthree", "Vj2Z*", "*one|two*|three");
+        same(check, app, "a (b) c", "fbdz(", "a b c");
+        same(check, app, "((b))", "fb2dz(", "b");
+        check.eq_str("its two commands did not reach the unnamed register", run(app, "zz (b)", "yiwfbdz(") + app.editor.regs.get("\"").is_some().to_str(), "zz btrue");
+
+        // one undo step, dot with its input, another count, a macro
+        same(check, app, "one two", "gziw(u", "one two");
+        same(check, app, "one two", "gziw(u<C-r>", "(one) two");
+        same(check, app, "one two", "gziw(www.", "(one) (two)");
+        same(check, app, "one two", "gziw(www.u", "(one) two");
+        same(check, app, "one two\none two", "gziwtb<CR>j0.", "<b>one</b> two|<b>one</b> two");
+        same(check, app, "one two\none two", "gzz(jw.", "(one two)|one (two)");
+        same(check, app, "one two\none two", "viwZ(j0.", "(one) two|(one) two");
+        same(check, app, "a b c\na b c", "gzw(j02.", "(a )b c|(a b )c");
+        same(check, app, "one\ntwo\nthree", "qqgziw(jq@@0", "(one)|two|three");
+        same(check, app, "one\ntwo\nthree", "qqgziw(j0q2@q", "(one)|(two)|(three)");
+        same(check, app, "one\ntwo", ":%normal gziw(<CR>", "(one)|(two)");
+        same(check, app, "one\ntwo", ":%normal gziw(<CR>u", "one|two");
+
+        // text changed between two input keys is part of the same undo step, also when the command is given up after it
+        same(check, app, "a (b) c", "fbcz([", "a [b] c");
+        same(check, app, "a (b) c", "fbcz([u", "a (b) c");
+        same(check, app, "a (b) c\na (b) c", "fbcz([jfb.", "a [b] c|a [b] c");
+        same(check, app, "a (b) c", "fbcz(<Esc>", "a b c");
+        same(check, app, "a (b) c", "fbcz(<Esc>u", "a (b) c");
+        same(check, app, "a b c", "fbcz([", "a b c");
+
+        // given up: nothing changes, `.` is what it was, the next key is a command
+        same(check, app, "one two", "gziw<Esc>x", "ne two");
+        same(check, app, "one two", "gziwtab<Esc>x", "ne two");
+        same(check, app, "one two three", "xgziw<Esc>w.", "ne wo three");
+        same(check, app, "one two three", "xgzfqw.", "ne wo three");
+        same(check, app, "one", ":normal gziw<CR>x", "ne");
+        same(check, app, "one", "gziw ", " one ");
+        check.ok("nothing waits", !app.editor.op_wait.is_active && !app.editor.is_block_open && app.editor.block_hold == 0);
+
+        // the text object: operators, the editor's own and the fixture's, and Visual mode
+        same(check, app, "key = some value", "div", "key = ");
+        same(check, app, "key = some value", "dav", "key ");
+        same(check, app, "key = some value", "civnew<Esc>", "key = new");
+        same(check, app, "a = b\nc = dd", "civnew<Esc>j.", "a = new|c = new");
+        same(check, app, "key = some value", "gziv(", "key = (some value)");
+        same(check, app, "key = some value", "vivd", "key = ");
+        same(check, app, "key = some value", "vivU", "key = SOME VALUE");
+        same(check, app, "no value", "divx", "o value");
+        same(check, app, "no value", "vivx", "o value");
+
+        // the hooks: the pair, stepping over, <BS>, <CR>; one undo step, dot, macro, paste, Replace mode
+        same(check, app, "", "if(x)y<Esc>", "f(x)y");
+        same(check, app, "", "if(<BS><Esc>", "f");
+        same(check, app, "", "if(<CR>x<Esc>", "f(|x|)");
+        same(check, app, "", "if(x)y<Esc>u", "");
+        same(check, app, "a\nb", "Af(x)<Esc>j.", "af(x)|bf(x)");
+        same(check, app, "a\nb", "Af(x<Esc>u", "a|b");
+        same(check, app, "a\nb", "qqA(x)<Esc>jq@q", "a(x)|b(x)");
+        same(check, app, "ab", "R(<Esc>", "(b");
+        same(check, app, "(", "", "(");
+
+        same(check, app, "one\ntwo\nthree", "jix#y<Esc>", "oney|three");
+        same(check, app, "one\ntwo\nthree", "jix#y<Esc>u", "one|two|three");
+        same(check, app, "one\ntwo", ":set sw=3 et<CR>x", "ne|two");
+
+        // switched off, nothing of it is left
+        type_keys(app, ":PluginDisable opfixture<CR>");
+        same(check, app, "one two", "i(<Esc>", "(one two");
+        same(check, app, "a = b", "divx", " = b");
+        same(check, app, "one two", "wgziw<Esc>", "one wtwo");
+        type_keys(app, "<Esc>:PluginEnable opfixture<CR>");
+        same(check, app, "one two", "gziw(", "(one) two");
+
+        // key capture: every key goes to the plugin until it is done
+        run(app, "one two\nthree four\ntwo", "gl");
+        check.ok("the keys are captured", app.ext.is_capturing());
+        type_keys(app, "t");
+        check.eq_int("labels", app.ext.labels.size(), 3);
+        check.eq_int("menu", app.ext.menu_items.size(), 3);
+        type_keys(app, "d");
+        check.eq_str("the third label", place(app), "2,0");
+        check.ok("released", !app.ext.is_capturing() && app.ext.labels.size() == 0 && app.ext.menu_items.size() == 0);
+        type_keys(app, "<C-o>");
+        check.eq_str("a jump", place(app), "0,0");
+        type_keys(app, "glt<Esc>");
+        check.ok("Esc ends it", !app.ext.is_capturing() && app.ext.labels.size() == 0);
+        type_keys(app, "glq");
+        check.eq_str("the plugin ends it and says so", app.notice, "no q on the screen");
+        check.eq_str("the text is as it was", app.editor.buffer.lines.join("|"), "one two|three four|two");
+        check.eq_str("no plugin failed", app.ext.problems.join("; "), "");
+    }
+    case Err(str message): {
+        check.ok("open: " + message, false);
+    }
+}
+
+// registration
+MED_ext.Registry registry = MED_ext.Registry();
+registry.did_declare("One", "x", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+MED_ext.OperatorFn nothing = (MED_ext.Ctx context, MED_ext.Operation operation) => Result<bool, str>.Ok(true);
+check.ok("an operator", registry.did_operator(MED_ext.OperatorSpec("gz"), nothing));
+check.ok("the same keys in Visual mode", registry.did_operator(MED_ext.OperatorSpec("gz", mode: MED_ext.MapMode.Visual), nothing));
+check.ok("the same keys again", !registry.did_operator(MED_ext.OperatorSpec("gz"), nothing));
+check.ok("no keys", !registry.did_operator(MED_ext.OperatorSpec(""), nothing));
+check.ok("a count", !registry.did_operator(MED_ext.OperatorSpec("2z"), nothing));
+check.ok("Insert mode", !registry.did_operator(MED_ext.OperatorSpec("gy", mode: MED_ext.MapMode.Insert), nothing));
+check.finish("t_ext_ops");

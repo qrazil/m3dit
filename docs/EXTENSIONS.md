@@ -1,6 +1,6 @@
 # Extending m3
 
-Status: API 0.11.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.11.0 added is sections 0.1 to 0.9; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
+Status: API 0.12.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.12.0 added is sections 0.1 to 0.10; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
 
@@ -325,6 +325,68 @@ writes the page with other plugins too (it reads the calls in the source, so wri
 A plugin's name may also hold `_` (`mock_collab`). Limits: a change that a `TextChanged` handler makes itself is not reported
 to the other plugins; a remote edit moves the buffer's own cursor, not that of a second window on the same buffer.
 
+### 0.10 API 0.12.0 (m3 0.34.0): operators, text objects, Insert-mode hooks, key capture
+
+Additive; `0.11` plugins are refused until rebuilt (`Spec` defaults to `0.12`). The proof is the fixture plugin `opfixture`
+(`tests/fixtures/plugins/opfixture/`: surround, pairs and a label jump in small), with `tests/t_ext_ops.m31` and
+`python3 tests/plugins_pty.py --only opfixture`. The consumers named below are the bundled plugins that move out of the core
+in C8 and later.
+
+These registrations work from `activate` on, so a plugin that makes them has no `triggers`. A registration goes before the
+editor's own command with the same keys; keys another plugin has are refused, with a problem. `:PluginDisable` takes all of them out.
+Positions are rows from 0 and columns in bytes, `stop` is exclusive. Keys are key codes: `MED_key.parse("<Esc>")`, `"dd".chars()`.
+
+**Operators.** `api.did_operator(OperatorSpec(...), run)`; `run` is `(Ctx, Operation) => Result<bool, str>`.
+
+| addition | what it is | used by |
+|---|---|---|
+| `OperatorSpec(keys, mode, has_motion, line_keys, input, desc)` | Normal mode: `keys`, then a motion, a text object or a key of `line_keys` (the current line; default the last key of `keys`). `has_motion: false`: runs at once, at the cursor. `mode: MapMode.Visual`: takes the selection. `desc` is the row in `:Keys` and which-key | surround (`ys`, `yS`; `ds`, `cs`, `cS`; Visual `S`, `gS`) |
+| `Operation.area`, `Operation.parts` | the text as `Area(from, stop, is_linewise)`; `parts` is the same in pieces, one for each line of a block selection | surround |
+| `Operation.is_block`, `is_visual`, `is_doubled`, `count`, `register` | how it was typed. A motion has used the count already | surround |
+| `OperatorSpec.input`, an `InputFn` | the extra input stages: `next(context, operation)` is asked when the range is known and after each key, all of them in `Operation.input`. It answers a `Want`: `Ready`, `Key` (one more; <Esc> gives up), `Text` (one more, <Esc> and CTRL-C come too and must end it) or `Cancel` | surround (the character, the tag) |
+| `Operation.repeat` | what `.` types in place of the operator and its motion | surround (`yss` repeats as `ysg_`) |
+
+Rules. `.` types the operator, its motion and its input again, with a new count when one is given; commands the operator runs do not
+become what `.` repeats. Everything `next` and `run` change is one undo step, also when the command is given up half way.
+Ok(false) and Err are a failed command: it ends a macro. The operator is given its text and **does not read the cursor**: with
+several selections (API 0.15) it is run once for each, with the input typed once. While it waits, no key is mapped and none is a leader.
+
+**Text objects.** `api.did_text_object(TextObjectSpec(key, desc_inner, desc_around), find)` adds `i{key}` and `a{key}` for every
+operator and for Visual mode. `find` is `(Ctx, ObjectQuery) => Option<Area>`: `ObjectQuery.position`, `is_around`, `count`, and in Visual mode
+(`is_visual`) the selection so far as `selected`, to grow it. None, or an area outside the text, is a failed command. An empty area is
+good for `c`; there is nothing of it to select. Used by treesitter (`af`, `ic`).
+
+**Insert-mode hooks.** `api.did_insert_hook(keys, run)`: `keys` in Vim notation (`"()<BS><CR><Space>"`; "" for every printable
+character, Vim's InsertCharPre), `run` is `(Ctx, key) => Option<List<int>>`. None: the key is typed as usual. Some(keys): those are
+typed instead, and no hook sees them; they may leave Insert mode (`<CR><Esc>O`); to move the cursor inside the same insert type `<C-g>U<Left>`.
+The hook is asked before the key acts and may edit the buffer itself. All of it is part of the insert: one undo step, repeated by `.`. The
+first hook that answers has the key. Hooks run in a macro (it holds what the user typed) and not in a paste, in Replace mode or
+while `.` repeats. A key nobody asked for costs one list look-up. Used by autopairs.
+
+**Key capture.**
+
+| addition | what it is | used by |
+|---|---|---|
+| `Ctx.capture_keys(capture)`, `Ctx.release_keys()` | a `KeyCapture` gets every key: `did_key(context, key)`, true to go on. <Esc>, CTRL-C and a mouse event end it | jump |
+| `Ctx.set_labels(labels)` | `Label(row, col, text, scope)`: text drawn over the active window's text, until it is replaced or the capture ends | jump |
+| `Ctx.set_key_menu(title, items)` | the which-key box with rows of the plugin's (`MenuItem(key, label)`); it only shows | jump, whichkey |
+| `Ctx.shown_rows()` | the first and last row the active window shows | jump, autopairs |
+
+**For all of them.**
+
+| addition | what it is | used by |
+|---|---|---|
+| `Ctx.did_type(keys)` | Normal mode commands, as `:normal!`: no mapping, no hook, not recorded. In an Insert-mode hook the insert goes on after them | surround, autopairs |
+| `Ctx.register_shape(name)`, `Ctx.did_set_register_as(name, text, shape)` | getregtype() and setreg(): "char", "line" or "block" | surround |
+| `Ctx.mark(name)` | where a mark is | surround |
+| `Ctx.option(name)` | now also gives the options the editor keeps by themselves (`shiftwidth`, `expandtab`, `tabstop` ...) | surround |
+
+The host's side, not for plugins: `Registry.operator_wants`, `did_run_operator`, `text_object`, `typed_for`, `is_capturing`, `feed_capture`,
+`end_capture`, and `Edits.is_busy`. The engine looks the keys up in `engine/MED_plugkeys.m31` and calls the plugin through
+`MED_editor.KeyHost`, which `ui/MED_host.m31` implements.
+
+Limits: a count before an insert (`3i(`) repeats the characters a hook typed, not its `<C-g>U<Left>` moves.
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),
@@ -584,13 +646,13 @@ so the API grows until it carries all of them. The rules for these slices: each 
 is refused until rebuilt, as before, but no call is removed until 1.0.0-rc1); each lands right before the moves that need
 it, in its own commits; each addition names the plugin that uses it, here and in the slice's own section when it ships; and
 one mock big plugin in `tests/fixtures/plugins/` proves each slice on the day it lands. The milestone ids are those of the
-plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.9
+plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.10
 above are the record.
 
 | slice | release | what it adds | used by | proven by |
 |---|---|---|---|---|
 | 0.11.0 (C5, shipped: section 0.9) | 0.34.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `editorconfig`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
-| 0.12.0 (C7) | 0.34.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste and a macro); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | fixture plugins in `tests/t_ext.m31`, the oracle corpora 88 to 92 |
+| 0.12.0 (C7, shipped: section 0.10) | 0.34.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | `opfixture` (`tests/t_ext_ops.m31`), the oracle corpora 88 to 92 |
 | 0.13.0 (C10) | 0.35.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
 | 0.14.0 (C14) | 0.36.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
 | 0.15.0 (C23) | 0.39.0 | read-only selections (`Win.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |

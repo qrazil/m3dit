@@ -1,0 +1,2 @@
+name: opfixture
+summary: fixture: an operator, a text object, insert hooks and a label jump

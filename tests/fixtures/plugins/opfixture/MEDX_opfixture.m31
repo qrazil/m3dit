@@ -1,0 +1,267 @@
+/* Fixture plugin: surround, auto pairs and label jump in small, the proof that API 0.12 carries them (docs/EXTENSIONS.md
+ * 0.10). It is built only with `--plugin-dir tests/fixtures/plugins`; tests/t_ext_ops.m31 and
+ * `tests/plugins_pty.py --only opfixture` use it.
+ *
+ *   gz{motion}{char}   put {char} around the text (a bracket: the pair; `t` asks for a tag name up to <CR>); gzz the line's
+ *                      text, Z{char} the selection
+ *   dz{char}           take the nearest {char} on both sides of the cursor away, [count] times
+ *   cz{char}{char}     change the nearest {char}s; the old ones go before the new one is typed, as in surround's `cs`
+ *   iv av              the value after `=` on the line, av with the `=`
+ *   ( ) <BS> <CR>      in Insert mode: pairs
+ *   gl{char}{label}    jump to a character on the screen */
+
+import engine.MED_buffer;
+import engine.MED_key;
+import ext.MED_ext;
+
+type Fixture {
+}
+
+// ------------------------------------------------------------------ gz, Z
+
+/// One key: the character; after `t` a tag name, ended by <CR>.
+type WrapInput {
+}
+
+MED_ext.Want WrapInput.next(MED_ext.Ctx context, MED_ext.Operation operation) {
+    int size = operation.input.size();
+    if (size == 0) {
+        return MED_ext.Want.Key;
+    }
+    int last = operation.input[size - 1];
+    if (operation.input[0] != 116 || last == MED_key.CARRIAGE_RETURN) {
+        return MED_ext.Want.Ready;
+    }
+    if (last == MED_key.ESC || last == 3) {
+        return MED_ext.Want.Cancel;
+    }
+    return MED_ext.Want.Text;
+}
+
+/// What goes before and after the text for the keys typed.
+List<str> pair_of(List<int> input) {
+    if (input[0] == 116) {
+        str name = str.from_chars(input.slice(1, input.size() - 1));
+        return ["<" + name + ">", "</" + name + ">"];
+    }
+    str mark = str.from_chars([input[0]]);
+    str both = "()[]{}";
+    int place = both.index_of(mark).or(-1);
+    if (place >= 0) {
+        int open = place / 2 * 2;
+        return [both.substr(open, open + 1), both.substr(open + 1, open + 2)];
+    }
+    return [mark, mark];
+}
+
+int first_nonblank(str line) {
+    int index = 0;
+    while (index < line.size() && line.byte_at(index) <= 32) {
+        index = index + 1;
+    }
+    return index;
+}
+
+Result<bool, str> wrap(MED_ext.Ctx context, MED_ext.Operation operation) {
+    List<str> marks = pair_of(operation.input);
+    List<MED_ext.Area> parts = operation.parts;
+    if (operation.is_doubled) {
+        // the line without its indent, and `.` goes to the end of the line from where the cursor is
+        int row = operation.area.from.row;
+        parts = [MED_ext.Area(MED_buffer.Pos(row, first_nonblank(context.line(row))), operation.area.stop)];
+        operation.repeat = "gzg_".chars();
+    }
+    // from the last piece to the first, so that the positions stay good
+    int index = parts.size();
+    while (index > 0) {
+        index = index - 1;
+        if (!context.did_replace(parts[index].stop, parts[index].stop, marks[1]) || !context.did_replace(parts[index].from, parts[index].from, marks[0])) {
+            return Result<bool, str>.Err("gz: the text cannot be changed now");
+        }
+    }
+    context.set_cursor(parts[0].from);
+    return Result<bool, str>.Ok(true);
+}
+
+// ------------------------------------------------------------------ dz
+
+type OneKey {
+}
+
+MED_ext.Want OneKey.next(MED_ext.Ctx context, MED_ext.Operation operation) {
+    if (operation.input.size() == 0) {
+        return MED_ext.Want.Key;
+    }
+    return MED_ext.Want.Ready;
+}
+
+/// Take the pair of `input` nearest to the range away, [count] times; Ok(false) when there is none.
+Result<bool, str> unwrap(MED_ext.Ctx context, MED_ext.Operation operation) {
+    List<str> marks = pair_of(operation.input);
+    int row = operation.area.from.row;
+    int turns = operation.count;
+    if (turns < 1) {
+        turns = 1;
+    }
+    for (int turn in 0 .. turns) {
+        str line = context.line(row);
+        int left = operation.area.from.col - turn;
+        while (left >= 0 && !line.substr(left, line.size()).starts_with(marks[0])) {
+            left = left - 1;
+        }
+        int right = line.substr(left + 1, line.size()).index_of(marks[1]).or(-1);
+        if (left < 0 || right < 0) {
+            return Result<bool, str>.Ok(turn > 0);
+        }
+        // through Normal mode commands, as surround works
+        context.set_cursor(MED_buffer.Pos(row, left + 1 + right));
+        context.did_type("\"_x".chars());
+        context.set_cursor(MED_buffer.Pos(row, left));
+        context.did_type("\"_x".chars());
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+// ------------------------------------------------------------------ cz
+
+type ChangeInput {
+    int left = 0;
+    int right = 0;
+}
+
+MED_ext.Want ChangeInput.next(MED_ext.Ctx context, MED_ext.Operation operation) {
+    int size = operation.input.size();
+    if (size == 0) {
+        return MED_ext.Want.Key;
+    }
+    if (size == 1) {
+        List<str> marks = pair_of(operation.input);
+        MED_buffer.Pos place = operation.area.from;
+        str line = context.line(place.row);
+        left = place.col;
+        while (left >= 0 && !line.substr(left, line.size()).starts_with(marks[0])) {
+            left = left - 1;
+        }
+        int length = line.substr(left + 1, line.size()).index_of(marks[1]).or(-1);
+        if (left < 0 || length < 0) {
+            return MED_ext.Want.Cancel;
+        }
+        right = left + length;
+        context.did_replace(MED_buffer.Pos(place.row, right + 1), MED_buffer.Pos(place.row, right + 2), "");
+        context.did_replace(MED_buffer.Pos(place.row, left), MED_buffer.Pos(place.row, left + 1), "");
+        return MED_ext.Want.Key;
+    }
+    return MED_ext.Want.Ready;
+}
+
+Result<bool, str> change(MED_ext.Ctx context, MED_ext.Operation operation, ChangeInput input) {
+    List<str> marks = pair_of(operation.input.slice(1, 2));
+    int row = operation.area.from.row;
+    context.did_replace(MED_buffer.Pos(row, input.right), MED_buffer.Pos(row, input.right), marks[1]);
+    context.did_replace(MED_buffer.Pos(row, input.left), MED_buffer.Pos(row, input.left), marks[0]);
+    context.set_cursor(MED_buffer.Pos(row, input.left));
+    return Result<bool, str>.Ok(true);
+}
+
+// ------------------------------------------------------------------ iv, av
+
+Option<MED_ext.Area> value(MED_ext.Ctx context, MED_ext.ObjectQuery query) {
+    int row = query.position.row;
+    str line = context.line(row);
+    int equals = line.index_of("=").or(-1);
+    if (equals < 0) {
+        return Option<MED_ext.Area>.None;
+    }
+    int from = equals;
+    if (!query.is_around) {
+        from = equals + 1 + first_nonblank(line.substr(equals + 1, line.size()));
+    }
+    return Option<MED_ext.Area>.Some(MED_ext.Area(MED_buffer.Pos(row, from), MED_buffer.Pos(row, line.size())));
+}
+
+// ------------------------------------------------------------------ pairs in Insert mode
+
+Option<List<int>> pairs(MED_ext.Ctx context, int key) {
+    MED_buffer.Pos cursor = context.cursor();
+    str line = context.line(cursor.row);
+    str after = line.substr(cursor.col, line.size());
+    bool is_between = line.substr(0, cursor.col).ends_with("(") && after.starts_with(")");
+    str typed = "";
+    if (key == 40) {
+        typed = "()<C-g>U<Left>";
+    } else if (key == 41 && after.starts_with(")")) {
+        typed = "<C-g>U<Right>";
+    } else if (key == MED_key.BACKSPACE && is_between) {
+        typed = "<BS><Del>";
+    } else if (key == MED_key.CARRIAGE_RETURN && is_between) {
+        typed = "<CR><Esc>O";
+    } else {
+        return Option<List<int>>.None;
+    }
+    return Option<List<int>>.Some(MED_key.parse(typed));
+}
+
+// ------------------------------------------------------------------ the jump
+
+const str LABELS = "asdfghjkl";
+
+type Jump {
+    List<MED_buffer.Pos> places = [];
+}
+
+bool Jump.did_key(MED_ext.Ctx context, int key) {
+    if (places.size() > 0) {
+        int which = LABELS.index_of(str.from_chars([key])).or(-1);
+        if (which >= 0 && which < places.size()) {
+            context.set_jump_mark();
+            context.set_cursor(places[which]);
+        }
+        return false;
+    }
+    List<MED_ext.Label> labels = [];
+    List<MED_ext.MenuItem> items = [];
+    List<int> rows = context.shown_rows();
+    str wanted = str.from_chars([key]);
+    for (int row in rows[0] .. rows[1] + 1) {
+        str line = context.line(row);
+        for (int col in 0 .. line.size()) {
+            if (places.size() < LABELS.size() && line.substr(col, line.size()).starts_with(wanted)) {
+                str label = LABELS.substr(places.size(), places.size() + 1);
+                places.push(MED_buffer.Pos(row, col));
+                labels.push(MED_ext.Label(row, col, label));
+                items.push(MED_ext.MenuItem(label, (row + 1).to_str() + "  " + line));
+            }
+        }
+    }
+    if (places.size() == 0) {
+        context.say("no " + wanted + " on the screen");
+        return false;
+    }
+    context.set_labels(labels);
+    context.set_key_menu("jump", items);
+    return true;
+}
+
+Result<bool, str> start_jump(MED_ext.Ctx context) {
+    context.capture_keys(Jump());
+    return Result<bool, str>.Ok(true);
+}
+
+// ------------------------------------------------------------------ the plugin
+
+Result<bool, str> Fixture.activate(MED_ext.Registry api) {
+    api.did_operator(MED_ext.OperatorSpec("gz", input: WrapInput(), desc: "wrap (gz{motion}{char})"), (MED_ext.Ctx context, MED_ext.Operation operation) => wrap(context, operation));
+    api.did_operator(MED_ext.OperatorSpec("Z", mode: MED_ext.MapMode.Visual, input: WrapInput(), desc: "wrap the selection"), (MED_ext.Ctx context, MED_ext.Operation operation) => wrap(context, operation));
+    api.did_operator(MED_ext.OperatorSpec("dz", has_motion: false, input: OneKey(), desc: "unwrap (dz{char})"), (MED_ext.Ctx context, MED_ext.Operation operation) => unwrap(context, operation));
+    ChangeInput old = ChangeInput();
+    api.did_operator(MED_ext.OperatorSpec("cz", has_motion: false, input: old, desc: "change the wrapping (cz{old}{new})"), (MED_ext.Ctx context, MED_ext.Operation operation) => change(context, operation, old));
+    api.did_text_object(MED_ext.TextObjectSpec("v", desc_inner: "value after =", desc_around: "= and its value"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => value(context, query));
+    api.did_insert_hook("()<BS><CR>", (MED_ext.Ctx context, int key) => pairs(context, key));
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("opfixture", summary: "fixture: an operator, a text object, insert hooks and a label jump");
+    spec.maps.push(MED_ext.map_call(MED_ext.MapMode.Normal, "gl", (MED_ext.Ctx context) => start_jump(context), "label jump"));
+    api.did_plugin(spec, Fixture());
+}

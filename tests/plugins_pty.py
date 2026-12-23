@@ -7,12 +7,15 @@
   LAZY_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins hello`
   EAGER_BINARY    built with `--plugin-dir tests/fixtures/plugins --plugins greeter` (requires hello)
   DEFAULT_BINARY  the plain build, which must know nothing of either
-  MOCK_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins mock_collab` (the mock big plugins that prove
+  MOCK_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins mock_collab,opfixture` (the plugins that prove
                   the API); without --mocks it is tmp/m3-mocks, built with ./dev build when missing or older than the sources
 
 mock_collab: two editors on one file, joined by tests/fixtures/fake_relay.py. 50 random edits typed into both without
 waiting for each other end in byte-equal files; a remote edit leaves the cursor on its text; one `u` takes back the local
 edit and nothing of the peer's. M3_COLLAB_SEED=N tries other random edits and prints the text they end in.
+
+opfixture: API 0.12 as a user meets it: an operator that waits for its character (a space is not the leader then), `.`, `u`,
+a text object, pairs in Insert mode (and none in a paste), and a label jump with its labels and its menu.
 
 Checked: `:Plugins` lists the compiled plugins with their state (lazy, then active after the first `:Hello`); the
 lazy plugin's command, key and write hook work and wake it; `:PluginDisable` unmaps its key and silences the
@@ -100,7 +103,7 @@ def project(parent, name):
 
 
 REPO = os.path.dirname(HERE)
-MOCKS = ["mock_collab"]
+MOCKS = ["mock_collab", "opfixture"]
 
 
 def mock_binary():
@@ -211,6 +214,46 @@ def mock_collab(binary, parent):
             peer.close()
         relay.terminate()
         relay.wait()
+
+
+def opfixture(binary, parent):
+    root = project(parent, "ops")
+    path = os.path.join(root, "a.txt")
+    with open(path, "w") as handle:
+        handle.write("alpha beta\nname = value\ngamma\n")
+    term = Session(binary, root)
+
+    def saved():
+        term.type("\x1b:w\r")
+        with open(path) as handle:
+            return handle.read().split("\n")
+
+    try:
+        term.type(":set noautopairs\r")
+        term.type("gziw(")
+        term.type("fbgziw ")
+        check("ops: the operator took ( and a space", saved()[0] == "(alpha)  beta ", repr(saved()[0]))
+        term.type("u")
+        check("ops: u takes one back", saved()[0] == "(alpha) beta", repr(saved()[0]))
+        term.type(":2\rgziv[")
+        check("ops: the operator on the text object", saved()[1] == "name = [value]", repr(saved()[1]))
+        term.type(":3\r.")
+        check("ops: . fails where there is no object", saved()[2] == "gamma", repr(saved()[2]))
+        term.type(":3\rAf(x)\x1b")
+        term.type("o\x1b[200~g(\x1b[201~\x1b")
+        check("ops: pairs when typed, none in a paste", saved()[2:4] == ["gammaf(x)", "g("], repr(saved()))
+        term.type(":1\rgla")
+        rows = term.screen.display
+        check("ops: labels over the text", "(alphs) betd" in rows[0], rows[0])
+        check("ops: the menu", "jump" in term.text() and "2  name = [value]" in term.text(), term.text())
+        term.type("d")
+        check("ops: the label is gone and the cursor there", "(alpha) beta" in term.text() and "2  name = [value]" not in term.text(), term.text())
+        term.type("x")
+        check("ops: a key is a command again", saved()[0] == "(alpha) bet", repr(saved()[0]))
+        term.type(":Keys\rgz")
+        check("ops: :Keys has the operator", "wrap (gz{motion}{char})" in term.text(), term.text())
+    finally:
+        term.close()
 
 
 def main():
