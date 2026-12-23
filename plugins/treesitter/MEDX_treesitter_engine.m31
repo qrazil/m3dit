@@ -1,0 +1,789 @@
+/* The parsed buffers of the `treesitter` plugin: grove (github.com/qrazil/grove, the tree-sitter runtime in m31) and what the
+ * plugin asks of a tree. Nothing here knows the editor, and nothing here is quick by promise: the first parse of a file takes
+ * 15 ms for each 1,000 lines of C and a grammar 50 ms to load, so the plugin runs `load` and `did_parse` on another thread
+ * (MEDX_treesitter_work.m31). The questions (`highlights` of some rows, `objects`, `indent`) take a millisecond or two.
+ *
+ *   engine.did_load(name)                     the grammar, built in or installed (`directory`); False: `problem_of(name)`
+ *   engine.set_text(id, name, tick, text)     the buffer's text now; the old tree is moved over the difference
+ *   engine.did_parse(id, stop)                parse what `set_text` left to do; False: it was told to stop
+ *   engine.highlights(id, first, last)        [row, from, stop, class, ...]: each byte of the rows that is no blank, once
+ *   engine.folds(id)                          [first, last, ...] rows
+ *   engine.objects(id, kind, row, col)        the ranges of a capture of textobjects.scm around a place, the smallest first
+ *   engine.chain(id, from, stop)              the nodes around a stretch of text, the smallest first
+ *   engine.indents(id, first, last, width)    the columns indents.scm wants for each row; -1: no opinion
+ *
+ * Rows count from 0, columns are bytes, a range ends before its `stop`. */
+
+import grove.core.GRV_cache;
+import grove.core.GRV_edit;
+import grove.core.GRV_glr;
+import grove.core.GRV_grammar;
+import grove.core.GRV_lang;
+import grove.core.GRV_lexer;
+import grove.core.GRV_lr;
+import grove.core.GRV_query;
+import grove.core.GRV_tree;
+import fs;
+import io;
+import plugins.treesitter.MEDX_treesitter_data;
+import plugins.treesitter.MEDX_treesitter_pack;
+
+/// The query files the plugin uses, by the name before `.scm`.
+pub const List<str> QUERIES = ["highlights", "textobjects", "folds", "indents"];
+/// The file grove's tables of an installed grammar are in.
+pub const str TABLE_FILE = "table.txt";
+/// How long the parser runs before it looks whether it should stop.
+const int SLICE_NS = 5000000;
+/// A tree is copied without its dead nodes when it holds this many times those of its first parse, and FLOOR more.
+const int GROWTH = 4;
+const int FLOOR = 100000;
+
+pub type Range {
+    pub int row;
+    pub int col;
+    pub int stop_row;
+    pub int stop_col;
+}
+
+type Language {
+    GRV_lexer.Lexer lexer;
+    Map<str, GRV_query.Query> queries = {};
+}
+
+type Doc {
+    str language;
+    int tick = -1;
+    str text = "";
+    List<str> lines = [];
+    /// Where each line begins in `text`.
+    List<int> starts = [0];
+    Option<GRV_tree.Tree> tree = Option<GRV_tree.Tree>.None;
+    bool is_pending = false;
+    /// The nodes the tree had after its first parse.
+    int first_size = 0;
+}
+
+int Doc.offset(int row, int col) {
+    return smaller(start_of(starts, row, text.size()) + col, text.size());
+}
+
+int Doc.row_at(int position) {
+    int low = 0;
+    int high = starts.size() - 1;
+    while (low < high) {
+        int middle = (low + high + 1) / 2;
+        if (starts[middle] <= position) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    return low;
+}
+
+Range Doc.range(int from, int stop) {
+    int row = row_at(from);
+    int stop_row = row_at(stop);
+    return Range(row, from - starts[row], stop_row, stop - starts[stop_row]);
+}
+
+pub type Engine {
+    /// Where installed grammars are (NAME/grammar.json ...); "" for none.
+    pub str directory = "";
+    Map<str, Language> languages = {};
+    Map<str, str> problems = {};
+    Map<int, Doc> docs = {};
+}
+
+// A file of the language `name`: the installed one, else the built-in one.
+str Engine.source(str name, str kind, str file) {
+    if (directory != "" && fs.is_file(fs.join(fs.join(directory, name), "grammar.json"))) {
+        return read_or(fs.join(fs.join(directory, name), file));
+    }
+    return MEDX_treesitter_data.text_of(name, kind);
+}
+
+/// Why the language could not be loaded; "" when it was, or was not asked for.
+pub str Engine.problem_of(str name) {
+    return problems.get(name).or("");
+}
+
+/// Forget the language: its files changed. The buffers in it lose their trees.
+pub void Engine.unload(str name) {
+    languages.remove(name);
+    problems.remove(name);
+    for (int id in docs.keys()) {
+        match (docs.get(id)) {
+            case Some(Doc doc): {
+                if (doc.language == name) {
+                    docs.remove(id);
+                }
+            }
+            case None: {
+            }
+        }
+    }
+}
+
+/// Have the language ready. False when it cannot be used.
+pub bool Engine.did_load(str name) {
+    if (languages.contains(name)) {
+        return true;
+    }
+    if (problems.contains(name)) {
+        return false;
+    }
+    str grammar_text = source(name, "grammar", "grammar.json");
+    if (grammar_text == "") {
+        problems.set(name, "no grammar");
+        return false;
+    }
+    match (GRV_grammar.load(grammar_text)) {
+        case Err(str reason): {
+            problems.set(name, reason);
+            return false;
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            GRV_lang.Lang lang = GRV_lang.build(grammar);
+            Option<GRV_lr.Table> made = Option<GRV_lr.Table>.None;
+            str packed = "";
+            if (directory == "" || !fs.is_file(fs.join(fs.join(directory, name), "grammar.json"))) {
+                packed = MEDX_treesitter_data.text_of(name, "table");
+            }
+            if (packed != "") {
+                made = Option<GRV_lr.Table>.Some(MEDX_treesitter_pack.unpack(packed, lang));
+            } else {
+                made = GRV_cache.decode(source(name, "table", TABLE_FILE), lang, GRV_cache.grammar_hash(grammar_text));
+            }
+            match (made) {
+                case None: {
+                    problems.set(name, "its tables do not fit; install it again (:TSInstall " + name + ")");
+                    return false;
+                }
+                case Some(GRV_lr.Table table): {
+                    Language language = Language(GRV_lexer.make(table));
+                    for (str kind in QUERIES) {
+                        str text = source(name, kind, kind + ".scm");
+                        if (text == "") {
+                            continue;
+                        }
+                        GRV_query.Query query = GRV_query.parse(text);
+                        if (query.is_failed) {
+                            // the rest of the language works without it
+                            problems.set(name, kind + ".scm: " + query.error_text);
+                        } else {
+                            language.queries.set(kind, query);
+                        }
+                    }
+                    languages.set(name, language);
+                    return true;
+                }
+            }
+        }
+    }
+}
+
+/// The change counter `set_text` got last for the buffer; -1 when it is not known.
+pub int Engine.tick_of(int id) {
+    match (docs.get(id)) {
+        case Some(Doc doc): {
+            return doc.tick;
+        }
+        case None: {
+            return -1;
+        }
+    }
+}
+
+/// Whether the buffer has a tree of its text.
+pub bool Engine.is_parsed(int id) {
+    match (docs.get(id)) {
+        case Some(Doc doc): {
+            return !doc.is_pending && doc.tree.is_some();
+        }
+        case None: {
+            return false;
+        }
+    }
+}
+
+pub void Engine.forget(int id) {
+    docs.remove(id);
+}
+
+pub void Engine.set_text(int id, str language, int tick, str text) {
+    Doc doc = Doc(language);
+    match (docs.get(id)) {
+        case Some(Doc known): {
+            if (known.language == language) {
+                doc = known;
+            }
+        }
+        case None: {
+        }
+    }
+    docs.set(id, doc);
+    doc.tick = tick;
+    if (doc.tree.is_some() && doc.text == text) {
+        return;
+    }
+    List<str> lines = text.split("\n");
+    List<int> starts = starts_of(lines);
+    match (doc.tree) {
+        case Some(GRV_tree.Tree tree): {
+            // the change is what lies between the lines both texts begin with and those both end with
+            int old_count = doc.lines.size();
+            int new_count = lines.size();
+            int most = smaller(old_count, new_count);
+            int top = 0;
+            while (top < most && doc.lines[top] == lines[top]) {
+                top = top + 1;
+            }
+            int bottom = 0;
+            while (bottom < most - top && doc.lines[old_count - 1 - bottom] == lines[new_count - 1 - bottom]) {
+                bottom = bottom + 1;
+            }
+            int old_size = doc.text.size();
+            int start = smaller(start_of(doc.starts, top, old_size), start_of(starts, top, text.size()));
+            int kept = old_size - start_of(doc.starts, old_count - bottom, old_size);
+            GRV_edit.apply(tree, start, old_size - kept, text.size() - kept);
+        }
+        case None: {
+        }
+    }
+    doc.text = text;
+    doc.lines = lines;
+    doc.starts = starts;
+    doc.is_pending = true;
+}
+
+/** Parse the buffer's text, from the old tree when there is one. False when `stopper` ended it, or the language is not
+ * loaded: there is no tree of this text then. */
+pub bool Engine.did_parse(int id, Stopper stopper) {
+    match (docs.get(id)) {
+        case None: {
+            return false;
+        }
+        case Some(Doc doc): {
+            if (!doc.is_pending) {
+                return doc.tree.is_some();
+            }
+            match (languages.get(doc.language)) {
+                case None: {
+                    return false;
+                }
+                case Some(Language language): {
+                    GRV_glr.Parser parser = GRV_glr.begin(language.lexer, doc.text, doc.tree);
+                    while (!parser.has_finished_after(SLICE_NS)) {
+                        if (stopper.is_stopped()) {
+                            // the old tree was moved over the edit and is as good as before
+                            return false;
+                        }
+                    }
+                    GRV_tree.Tree tree = parser.tree;
+                    if (doc.first_size == 0) {
+                        doc.first_size = tree.arena_size();
+                    } else if (tree.arena_size() > doc.first_size * GROWTH + FLOOR) {
+                        tree = tree.compact();
+                        doc.first_size = tree.arena_size();
+                    }
+                    doc.tree = Option<GRV_tree.Tree>.Some(tree);
+                    doc.is_pending = false;
+                    return true;
+                }
+            }
+        }
+    }
+}
+
+Option<Asked> Engine.asked(int id, str kind) {
+    Option<Asked> none = Option<Asked>.None;
+    match (docs.get(id)) {
+        case None: {
+            return none;
+        }
+        case Some(Doc doc): {
+            match (doc.tree) {
+                case None: {
+                    return none;
+                }
+                case Some(GRV_tree.Tree tree): {
+                    match (languages.get(doc.language)) {
+                        case None: {
+                            return none;
+                        }
+                        case Some(Language language): {
+                            if (tree.root < 0 || doc.is_pending) {
+                                return none;
+                            }
+                            match (language.queries.get(kind)) {
+                                case None: {
+                                    return none;
+                                }
+                                case Some(GRV_query.Query query): {
+                                    return Option<Asked>.Some(Asked(doc, tree, query));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub List<int> Engine.highlights(int id, int first, int last) {
+    List<int> marks = [];
+    match (asked(id, "highlights")) {
+        case None: {
+        }
+        case Some(Asked subject): {
+            Doc doc = subject.doc;
+            int end = smaller(last + 1, doc.lines.size());
+            if (first < 0 || first >= end) {
+                return marks;
+            }
+            int from = doc.starts[first];
+            int stop = start_of(doc.starts, end, doc.text.size() + 1) - 1;
+            // the class of every byte of the rows
+            List<int> painted = [PLAIN; stop - from];
+            Map<str, int> known = {};
+            List<GRV_query.Found> found = GRV_query.run(subject.query, subject.tree, doc.text, from, stop);
+            // a later capture goes over an earlier one, and over both the one with the higher priority
+            List<int> levels = [];
+            List<int> levels_of = [];
+            for (GRV_query.Found one in found) {
+                int level = 100;
+                if (one.pattern < subject.query.properties.size()) {
+                    level = subject.query.properties[one.pattern].get("priority").or("100").parse_int().or(100);
+                }
+                levels_of.push(level);
+                int slot = 0;
+                while (slot < levels.size() && levels[slot] < level) {
+                    slot = slot + 1;
+                }
+                if (slot == levels.size() || levels[slot] != level) {
+                    levels.insert(slot, level);
+                }
+            }
+            for (int level in levels) {
+                for (int index in 0 .. found.size()) {
+                    if (levels_of[index] != level) {
+                        continue;
+                    }
+                    GRV_query.Found one = found[index];
+                    int class_value = known.get(one.name).or(-2);
+                    if (class_value == -2) {
+                        class_value = class_of(one.name);
+                        known.set(one.name, class_value);
+                    }
+                    if (class_value < 0) {
+                        continue;
+                    }
+                    int place = one.start;
+                    if (place < from) {
+                        place = from;
+                    }
+                    int until = smaller(one.stop, stop);
+                    while (place < until) {
+                        painted[place - from] = class_value;
+                        place = place + 1;
+                    }
+                }
+            }
+            for (int row in first .. end) {
+                str line = doc.lines[row];
+                int base = doc.starts[row] - from;
+                int run_from = -1;
+                int run_stop = 0;
+                int run_class = 0;
+                for (int col in 0 .. line.size()) {
+                    int byte = line.byte_at(col);
+                    if (byte == 32 || byte == 9) {
+                        continue;
+                    }
+                    int here = painted[base + col];
+                    if (run_from >= 0 && here == run_class) {
+                        run_stop = col + 1;
+                        continue;
+                    }
+                    if (run_from >= 0) {
+                        marks.push(row);
+                        marks.push(run_from);
+                        marks.push(run_stop);
+                        marks.push(run_class);
+                    }
+                    run_from = col;
+                    run_stop = col + 1;
+                    run_class = here;
+                }
+                if (run_from >= 0) {
+                    marks.push(row);
+                    marks.push(run_from);
+                    marks.push(run_stop);
+                    marks.push(run_class);
+                }
+            }
+        }
+    }
+    return marks;
+}
+
+pub List<int> Engine.folds(int id) {
+    List<int> rows = [];
+    match (asked(id, "folds")) {
+        case None: {
+        }
+        case Some(Asked subject): {
+            Map<int, bool> seen = {};
+            int size = subject.doc.text.size();
+            for (GRV_query.Found one in GRV_query.run(subject.query, subject.tree, subject.doc.text, 0, size)) {
+                if (one.name != "fold") {
+                    continue;
+                }
+                Range range = subject.doc.range(one.start, one.stop);
+                int last = range.stop_row;
+                if (range.stop_col == 0) {
+                    last = last - 1;
+                }
+                int key = range.row * 16777216 + last;
+                if (last > range.row && !seen.contains(key)) {
+                    seen.set(key, true);
+                    rows.push(range.row);
+                    rows.push(last);
+                }
+            }
+        }
+    }
+    return rows;
+}
+
+pub List<Range> Engine.objects(int id, str kind, int row, int col) {
+    List<Range> ranges = [];
+    match (asked(id, "textobjects")) {
+        case None: {
+        }
+        case Some(Asked subject): {
+            int position = subject.doc.offset(row, col);
+            List<GRV_query.Found> hits = [];
+            for (GRV_query.Found one in GRV_query.run(subject.query, subject.tree, subject.doc.text, position, position + 1)) {
+                if (one.name == kind && one.start <= position && position < one.stop) {
+                    int slot = hits.size();
+                    while (slot > 0 && hits[slot - 1].stop - hits[slot - 1].start > one.stop - one.start) {
+                        slot = slot - 1;
+                    }
+                    hits.insert(slot, one);
+                }
+            }
+            for (GRV_query.Found one in hits) {
+                ranges.push(subject.doc.range(one.start, one.stop));
+            }
+        }
+    }
+    return ranges;
+}
+
+/// The first range of the capture `kind` inside `area`, if there is one (the body of a function whose head the cursor is on).
+pub Option<Range> Engine.object_inside(int id, str kind, Range area) {
+    match (asked(id, "textobjects")) {
+        case None: {
+        }
+        case Some(Asked subject): {
+            int from = subject.doc.offset(area.row, area.col);
+            int stop = subject.doc.offset(area.stop_row, area.stop_col);
+            for (GRV_query.Found one in GRV_query.run(subject.query, subject.tree, subject.doc.text, from, stop)) {
+                if (one.name == kind && one.start >= from && one.stop <= stop) {
+                    return Option<Range>.Some(subject.doc.range(one.start, one.stop));
+                }
+            }
+        }
+    }
+    return Option<Range>.None;
+}
+
+pub List<Range> Engine.chain(int id, Range area) {
+    List<Range> ranges = [];
+    match (docs.get(id)) {
+        case None: {
+        }
+        case Some(Doc doc): {
+            match (doc.tree) {
+                case None: {
+                }
+                case Some(GRV_tree.Tree tree): {
+                    if (tree.root < 0 || doc.is_pending) {
+                        return ranges;
+                    }
+                    List<GRV_query.Link> links = GRV_query.links_at(tree, doc.offset(area.row, area.col), doc.offset(area.stop_row, area.stop_col));
+                    int index = links.size() - 1;
+                    while (index >= 0) {
+                        GRV_query.Link one = links[index];
+                        if (index == links.size() - 1 || one.start != links[index + 1].start || one.stop != links[index + 1].stop) {
+                            ranges.push(doc.range(one.start, one.stop));
+                        }
+                        index = index - 1;
+                    }
+                }
+            }
+        }
+    }
+    return ranges;
+}
+
+pub List<int> Engine.indents(int id, int first, int last, int width) {
+    List<int> columns = [];
+    match (asked(id, "indents")) {
+        case None: {
+        }
+        case Some(Asked subject): {
+            for (int row in first .. smaller(last + 1, subject.doc.lines.size())) {
+                columns.push(subject.indent(row, width));
+            }
+        }
+    }
+    return columns;
+}
+
+// ------------------------------------------------------------------ grammars
+
+str read_or(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(_): {
+            return "";
+        }
+    }
+}
+
+/** Build the tables of a downloaded grammar (seconds for a big one) and write them beside its grammar.json in `folder`.
+ * "" when all is well, else what is wrong. */
+pub str build_tables(str folder) {
+    str text = read_or(fs.join(folder, "grammar.json"));
+    match (GRV_grammar.load(text)) {
+        case Err(str reason): {
+            return "grammar.json: " + reason;
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            bool has_externals = grammar.externals.size() > 0;
+            GRV_lr.Table table = GRV_lr.build(GRV_lang.build(grammar));
+            if (table.is_failed) {
+                return table.error_text;
+            }
+            if (has_externals && GRV_lexer.make(table).scanner.is_none()) {
+                return "it needs an external scanner that grove does not have";
+            }
+            match (io.write(fs.join(folder, TABLE_FILE), GRV_cache.encode(table, GRV_cache.grammar_hash(text)))) {
+                case Ok: {
+                    return "";
+                }
+                case Err(io.Error problem): {
+                    return problem.to_str();
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ text and parse
+
+int smaller(int one, int other) {
+    if (one < other) {
+        return one;
+    }
+    return other;
+}
+
+List<int> starts_of(List<str> lines) {
+    List<int> starts = [];
+    int position = 0;
+    for (str line in lines) {
+        starts.push(position);
+        position = position + line.size() + 1;
+    }
+    return starts;
+}
+
+int start_of(List<int> starts, int row, int size) {
+    if (row < starts.size()) {
+        return starts[row];
+    }
+    return size;
+}
+
+/// Something that says when to stop: asked every few milliseconds.
+pub interface Stopper {
+    bool is_stopped();
+}
+
+// ------------------------------------------------------------------ questions
+
+// A buffer with its tree and one query of its language.
+type Asked {
+    Doc doc;
+    GRV_tree.Tree tree;
+    GRV_query.Query query;
+}
+
+// What indents.scm says of the nodes that touch the text `from` to `stop`: node -> a set of the bits above.
+Map<int, int> Asked.marks(int from, int stop) {
+    Map<int, int> found = {};
+    for (GRV_query.Found one in GRV_query.run(query, tree, doc.text, from, stop)) {
+        int bits = 0;
+        if (one.name == "indent.begin") {
+            bits = BEGIN;
+            if (query.properties[one.pattern].contains("indent.immediate")) {
+                bits = bits | IMMEDIATE;
+            }
+            if (query.properties[one.pattern].contains("indent.start_at_same_line")) {
+                bits = bits | SAME_LINE;
+            }
+        } else if (one.name == "indent.end") {
+            bits = END;
+        } else if (one.name == "indent.dedent") {
+            bits = DEDENT;
+        } else if (one.name == "indent.branch") {
+            bits = BRANCH;
+        } else if (one.name == "indent.ignore") {
+            bits = IGNORE;
+        } else if (one.name == "indent.zero") {
+            bits = ZERO;
+        } else if (one.name == "indent.auto") {
+            bits = AUTO;
+        }
+        if (bits != 0 && one.node >= 0) {
+            found.set(one.node, found.get(one.node).or(0) | bits);
+        }
+    }
+    return found;
+}
+
+// The smallest node with the byte `col` of line `row`.
+GRV_query.Link Asked.node_at(int row, int col) {
+    int from = doc.offset(row, col);
+    List<GRV_query.Link> links = GRV_query.links_at(tree, from, from + 1);
+    if (links.size() == 0) {
+        links = GRV_query.links_at(tree, 0, 0);
+        return links[0];
+    }
+    return links[links.size() - 1];
+}
+
+// nvim-treesitter's indent.lua, without `indent.align`.
+int Asked.indent(int row, int width) {
+    int previous = row;
+    bool is_blank = doc.lines[row].trim() == "";
+    if (is_blank) {
+        while (previous >= 0 && doc.lines[previous].trim() == "") {
+            previous = previous - 1;
+        }
+        if (previous < 0) {
+            return 0;
+        }
+    }
+    Map<int, int> known = marks(doc.starts[previous], doc.starts[row] + doc.lines[row].size() + 1);
+    GRV_query.Link node = node_at(row, blanks(doc.lines[row]));
+    if (is_blank) {
+        // an empty line goes by the last text above it
+        int lead = blanks(doc.lines[previous]);
+        node = node_at(previous, lead + doc.lines[previous].trim().size() - 1);
+        if (node.name.contains("comment")) {
+            GRV_query.Link head = node_at(previous, lead);
+            if (head.node != node.node) {
+                str before = doc.lines[previous].substr(0, node.start - doc.starts[previous]).trim();
+                node = node_at(previous, lead + before.size() - 1);
+            }
+        }
+        if ((known.get(node.node).or(0) & END) != 0) {
+            node = node_at(row, blanks(doc.lines[row]));
+        }
+    }
+    List<GRV_query.Link> links = GRV_query.links_at(tree, node.start, node.stop);
+    int level = links.size() - 1;
+    while (level >= 0 && links[level].node != node.node) {
+        level = level - 1;
+    }
+    if (level < 0 || (known.get(node.node).or(0) & ZERO) != 0) {
+        return 0;
+    }
+    int columns = 0;
+    // one step for all the nodes that begin on one row
+    Map<int, bool> done_rows = {};
+    while (level >= 0) {
+        GRV_query.Link current = links[level];
+        int bits = known.get(current.node).or(0);
+        int first = doc.row_at(current.start);
+        int last = doc.row_at(current.stop);
+        bool is_begin = (bits & BEGIN) != 0;
+        bool is_inside = first < row && row <= last;
+        if (!is_begin && is_inside && (bits & AUTO) != 0) {
+            return -1;
+        }
+        if (!is_begin && is_inside && (bits & IGNORE) != 0) {
+            return 0;
+        }
+        if (!done_rows.contains(first)) {
+            bool is_step = false;
+            if (((bits & BRANCH) != 0 && first == row) || ((bits & DEDENT) != 0 && first != row)) {
+                columns = columns - width;
+                is_step = true;
+            }
+            bool is_broken = level > 0 && links[level - 1].has_error;
+            if (is_begin && (first != last || is_broken || (bits & IMMEDIATE) != 0) && (first != row || (bits & SAME_LINE) != 0)) {
+                columns = columns + width;
+                is_step = true;
+            }
+            if (is_step) {
+                done_rows.set(first, true);
+            }
+        }
+        level = level - 1;
+    }
+    if (columns < 0) {
+        return 0;
+    }
+    return columns;
+}
+
+pub const int PLAIN = 0;
+/** The theme scope of each class. The names are those the built-in highlighter uses (ui/MED_theme.m31), so a word has the same
+ * colour before and after the parse. */
+pub const List<str> SCOPES = ["variable", "comment", "string", "constant.numeric", "keyword", "type", "function", "keyword.directive", "constant", "operator", "string.special", "variable.other.member", "function.call", "variable.builtin", "attribute", "tag", "markup.heading", "markup.link.url", "markup.raw"];
+/** The classes of the captures of nvim-treesitter's queries: "beginning=class", the first that fits. What fits nothing
+ * (`variable`, `punctuation`) is plain. */
+const List<str> CLASSES = ["string.escape=10", "string.special=10", "character.special=10", "keyword.directive=7", "keyword.import=7", "keyword=4", "function.call=12", "function.method=12", "function.macro=12", "function.builtin=12", "constructor=12", "function=6", "type=5", "string=2", "character=2", "comment=1", "number=3", "boolean=8", "constant=8", "variable.builtin=13", "variable.member=11", "property=11", "attribute=14", "tag.attribute=14", "tag=15", "operator=9", "markup.heading=16", "markup.link=17", "markup.raw=18", "markup.list=10", "markup.quote=1"];
+
+/// The class of the capture `name`; -1 for one that says nothing about colour.
+pub int class_of(str name) {
+    if (name.starts_with("_") || name.starts_with("spell") || name.starts_with("nospell") || name.starts_with("conceal")) {
+        return -1;
+    }
+    for (str rule in CLASSES) {
+        int place = rule.index_of("=").or(0);
+        if (name.starts_with(rule.substr(0, place))) {
+            return rule.substr(place + 1, rule.size()).parse_int().or(PLAIN);
+        }
+    }
+    return PLAIN;
+}
+
+// ------------------------------------------------------------------ indent
+
+const int BEGIN = 1;
+const int END = 2;
+const int DEDENT = 4;
+const int BRANCH = 8;
+const int IGNORE = 16;
+const int ZERO = 32;
+const int AUTO = 64;
+const int IMMEDIATE = 128;
+const int SAME_LINE = 256;
+
+int blanks(str line) {
+    int width = 0;
+    while (width < line.size() && (line.byte_at(width) == 32 || line.byte_at(width) == 9)) {
+        width = width + 1;
+    }
+    return width;
+}

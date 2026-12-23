@@ -1,0 +1,207 @@
+/* Parsing off the editor's thread. There is one engine (MEDX_treesitter_engine.m31) with all the trees. For a piece of work it is
+ * moved to a thread, which loads grammars, parses and collects what is to be shown, and moved back with the answers; while it is
+ * at home the editor may ask it directly. No thread waits for anything, so none holds up the end of the editor.
+ *
+ *   worker.queue.push(Order(...))     what is to be done next
+ *   worker.did_start()                send the engine off with it; False: it is away already, or there is nothing to do
+ *   worker.did_return()               is it back? Never waits. Then `worker.answers` holds one Answer for each Order
+ *   worker.engine()                   the engine, when it is at home
+ *   worker.stop()                     what is under way is given up soon: the editor ends */
+
+import plugins.treesitter.MEDX_treesitter_engine;
+
+/// Bring the tree of one buffer up to date and say what it shows.
+pub type Order {
+    pub int id;
+    pub str language;
+    /// The change counter of `text`; a text the engine has already is not sent again (`has_text`).
+    pub int tick;
+    pub bool has_text;
+    pub str text;
+    /// The rows to colour; none when `last` is before `first`.
+    pub int first;
+    pub int last;
+    pub bool needs_folds;
+    /// No line may be longer than this many bytes.
+    pub int max_line;
+}
+
+pub type Answer {
+    pub int id;
+    pub int tick;
+    /// Why there is no tree; "" when there is one.
+    pub str problem = "";
+    pub int first = 0;
+    pub int last = -1;
+    /// `Engine.highlights` of the rows.
+    pub List<int> marks = [];
+    pub bool has_folds = false;
+    pub List<int> folds = [];
+}
+
+type Parcel {
+    MEDX_treesitter_engine.Engine engine;
+    List<Order> orders = [];
+    List<Answer> answers = [];
+}
+
+/** A word from one thread to another that can be looked for without waiting, which `recv` cannot: put a 0 behind it and take the
+ * first. */
+type Bell {
+    Chan<int> line = Chan<int>(4);
+}
+
+void Bell.ring() {
+    send(line, 1);
+}
+
+bool Bell.is_rung() {
+    send(line, 0);
+    if (recv(line) == 1) {
+        recv(line);
+        return true;
+    }
+    return false;
+}
+
+type Halt {
+    Bell bell;
+    bool is_over = false;
+}
+
+bool Halt.is_stopped() {
+    if (!is_over && bell.is_rung()) {
+        is_over = true;
+    }
+    return is_over;
+}
+
+pub type Worker {
+    pub List<Order> queue = [];
+    pub List<Answer> answers = [];
+    /// The engine, when it is not away.
+    List<MEDX_treesitter_engine.Engine> home = [MEDX_treesitter_engine.Engine()];
+    Chan<Parcel> parcels = Chan<Parcel>(1);
+    Chan<Parcel> returns = Chan<Parcel>(1);
+    Bell done = Bell();
+    Bell halt = Bell();
+}
+
+pub bool Worker.is_home() {
+    return home.size() > 0;
+}
+
+/// Only while `is_home`, and not to be kept.
+pub MEDX_treesitter_engine.Engine Worker.engine() {
+    return home[0];
+}
+
+pub bool Worker.did_start() {
+    if (home.size() == 0 || queue.size() == 0) {
+        return false;
+    }
+    Parcel parcel = Parcel(home.pop());
+    parcel.orders = queue;
+    queue = [];
+    send(parcels, parcel);
+    spawn work(parcels, returns, done.line, halt.line);
+    return true;
+}
+
+pub bool Worker.did_return() {
+    if (home.size() > 0 || !done.is_rung()) {
+        return false;
+    }
+    Parcel parcel = recv(returns);
+    answers = parcel.answers;
+    home.push(parcel.engine);
+    return true;
+}
+
+pub void Worker.stop() {
+    halt.ring();
+}
+
+bool is_too_long(str text, int limit) {
+    int from = 0;
+    for (int index in 0 .. text.size()) {
+        if (text.byte_at(index) == 10) {
+            from = index + 1;
+        } else if (index - from >= limit) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Answer done_order(MEDX_treesitter_engine.Engine engine, Order order, Halt halt) {
+    Answer answer = Answer(order.id, order.tick);
+    if (order.has_text) {
+        if (is_too_long(order.text, order.max_line)) {
+            engine.forget(order.id);
+            answer.problem = "a line is longer than treesitter_maxline";
+            return answer;
+        }
+        if (!engine.did_load(order.language)) {
+            answer.problem = clone(engine.problem_of(order.language));
+            return answer;
+        }
+        engine.set_text(order.id, order.language, order.tick, order.text);
+    }
+    if (halt.is_stopped() || !engine.did_parse(order.id, halt)) {
+        answer.problem = "stopped";
+        return answer;
+    }
+    if (order.last >= order.first) {
+        answer.first = order.first;
+        answer.last = order.last;
+        answer.marks = engine.highlights(order.id, order.first, order.last);
+    }
+    if (order.needs_folds) {
+        answer.has_folds = true;
+        answer.folds = engine.folds(order.id);
+    }
+    return answer;
+}
+
+void serve(Parcel parcel, Halt halt) {
+    for (Order order in parcel.orders) {
+        parcel.answers.push(done_order(parcel.engine, order, halt));
+    }
+    parcel.orders = [];
+}
+
+// The thread: a parameter cannot be moved on, so the parcel comes through a channel as well.
+void work(Chan<Parcel> parcels, Chan<Parcel> returns, Chan<int> done, Chan<int> halt) {
+    Parcel parcel = recv(parcels);
+    serve(parcel, Halt(Bell(line: halt)));
+    send(returns, parcel);
+    send(done, 1);
+}
+
+// ------------------------------------------------------------------ building the tables of a grammar
+
+/// `MEDX_treesitter_engine.build_tables` on a thread.
+pub type Builder {
+    Bell done = Bell();
+    Chan<str> results = Chan<str>(1);
+}
+
+pub void Builder.start(str folder) {
+    str mine = clone(folder);
+    spawn build(mine, results, done.line);
+}
+
+/// What `build_tables` said; None while it is at it.
+pub Option<str> Builder.result() {
+    if (!done.is_rung()) {
+        return Option<str>.None;
+    }
+    return Option<str>.Some(recv(results));
+}
+
+void build(str folder, Chan<str> results, Chan<int> done) {
+    str problem = MEDX_treesitter_engine.build_tables(folder);
+    send(results, clone(problem));
+    send(done, 1);
+}

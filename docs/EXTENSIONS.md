@@ -568,9 +568,12 @@ or a text object of a plugin runs once at each cursor, so most plugins need noth
 |---|---|---|
 | `Buf.selections()` | `List<Selection>`: every cursor in the buffer, the primary first. `Selection(anchor, head, kind, is_primary)`: `head` is the cursor, `kind` a `SelectionKind` (`None`, `Char`, `Line`, `Block`); with `None` `anchor` is `head`. Both ends are included. A copy, taken when it is asked for; an empty list for a closed buffer | `mock_collab` |
 | `Layer.set_cursors(cursors)` | `List<Caret>`, `Caret(place, scope)`: show the character at `place`, or a blank cell at the end of the line, in a theme scope (`ui.cursor` by default). They replace the ones the layer had and leave its `set_texts` alone. They move with the text, and go with a deleted line, `Layer.clear` or `:PluginDisable` | `mock_collab` |
+| `Ctx.poll(run)` | `run` is a `PollFn`, `bool is_waiting(Ctx context)`: called about every 16 ms until it answers false. For a plugin that computes on a thread of its own (`spawn`) and fetches the result; it must not wait. One for each plugin: a call while it runs changes nothing. An idle editor has no poll, so end it when there is nothing to fetch | `treesitter` |
 
 What such a cursor has selected is a `Layer.set_highlights` with the scope `ui.selection`. There is no event for a cursor that moved: compare `selections()`
 on `Tick`, as `mock_collab` does.
+
+The host's side, not for plugins: `Registry.has_polls`.
 
 ## 1. What an extension is
 

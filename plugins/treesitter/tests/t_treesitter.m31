@@ -1,0 +1,152 @@
+/* The `treesitter` plugin: the packed tables against grove's own, the engine's answers, and through the App the text objects with
+ * counts and `.`, `=`, `o`, folds and growing selections. */
+
+import grove.core.GRV_cache;
+import grove.core.GRV_grammar;
+import grove.core.GRV_lang;
+import grove.core.GRV_lr;
+import plugins.treesitter.MEDX_treesitter_data;
+import plugins.treesitter.MEDX_treesitter_engine;
+import plugins.treesitter.MEDX_treesitter_pack;
+import plugins.treesitter.MEDX_treesitter_work;
+import tests.MED_check;
+import ui.MED_app;
+import term;
+import timer;
+
+type Never {
+}
+
+bool Never.is_stopped() {
+    return false;
+}
+
+void type_text(MED_app.App app, str text) {
+    for (int code in text.chars()) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+// The classes of one row, a letter for each byte: "." plain, then "a" for class 1 and so on; blanks stay.
+str classes(MEDX_treesitter_engine.Engine engine, int id, int row, str line) {
+    List<str> letters = [];
+    for (int index in 0 .. line.size()) {
+        letters.push(" ");
+    }
+    List<int> marks = engine.highlights(id, row, row);
+    for (int index in 0 .. marks.size() / 4) {
+        for (int col in marks[index * 4 + 1] .. marks[index * 4 + 2]) {
+            str letter = ".";
+            if (marks[index * 4 + 3] > 0) {
+                letter = str.from_chars([96 + marks[index * 4 + 3]]);
+            }
+            letters[col] = letter;
+        }
+    }
+    return letters.join("");
+}
+
+const str C_TEXT = "#include <stdio.h>\n\nstruct item {\n    int size;\n};\n\n/* add */\nint add(int a, int b) {\n    if (a > 1) {\n        return a + b;\n    }\n    return b;\n}\n";
+
+MED_check.Check check = MED_check.Check();
+// ---- the packed tables are grove's
+for (str name in MEDX_treesitter_data.NAMES.slice(1, 3)) {
+    str grammar_text = MEDX_treesitter_data.text_of(name, "grammar");
+    match (GRV_grammar.load(grammar_text)) {
+        case Err(str reason): {
+            check.ok(name + ": " + reason, false);
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            GRV_lang.Lang lang = GRV_lang.build(grammar);
+            str made = GRV_cache.encode(GRV_lr.build(lang), "x");
+            check.ok(name + ": the packed table is the built one", GRV_cache.encode(MEDX_treesitter_pack.unpack(MEDX_treesitter_data.text_of(name, "table"), lang), "x") == made);
+        }
+    }
+}
+// ---- the engine
+MEDX_treesitter_engine.Engine engine = MEDX_treesitter_engine.Engine();
+check.ok("c loads", engine.did_load("c"));
+check.eq_str("with all its queries", engine.problem_of("c"), "");
+check.ok("lua loads", engine.did_load("lua"));
+check.eq_str("lua too", engine.problem_of("lua"), "");
+check.ok("json loads", engine.did_load("json"));
+check.ok("no other language", !engine.did_load("cobol"));
+engine.set_text(1, "c", 1, C_TEXT);
+check.ok("not parsed yet", !engine.is_parsed(1));
+check.ok("parse", engine.did_parse(1, Never()));
+check.eq_str("colours of a function's head", classes(engine, 1, 7, "int add(int a, int b) {"), "eee fff.eee .. eee ....");
+check.eq_str("the comment", classes(engine, 1, 6, "/* add */"), "aaaaaaaaa");
+List<int> folds = engine.folds(1);
+check.eq_int("folds: struct, function, if", folds.size() / 2, 3);
+engine.set_text(1, "c", 2, C_TEXT.split("a + b").join("a + 17"));
+check.ok("parse again", engine.did_parse(1, Never()));
+MEDX_treesitter_engine.Engine fresh = MEDX_treesitter_engine.Engine();
+fresh.did_load("c");
+fresh.set_text(1, "c", 2, C_TEXT.split("a + b").join("a + 17"));
+fresh.did_parse(1, Never());
+for (int row in 0 .. 13) {
+    str line = C_TEXT.split("a + b").join("a + 17").split("\n")[row];
+    check.eq_str("an edited tree says what a fresh one says", classes(engine, 1, row, line), classes(fresh, 1, row, line));
+}
+check.eq_int("the indent inside the if", engine.indents(1, 9, 9, 4)[0], 8);
+check.eq_int("the closing brace", engine.indents(1, 10, 10, 4)[0], 4);
+engine.set_text(1, "c", 3, "int x;");
+check.ok("text taken away at the end", engine.did_parse(1, Never()));
+// ---- the thread
+MEDX_treesitter_work.Worker worker = MEDX_treesitter_work.Worker();
+worker.queue.push(MEDX_treesitter_work.Order(5, "json", 1, true, "{\"a\": [\n1, 2\n]}", 0, 2, true, 100));
+check.ok("the engine goes off", worker.did_start());
+check.ok("and is away", !worker.is_home());
+int until = timer.monotonic_ns() + 5000000000;
+while (!worker.did_return() && timer.monotonic_ns() < until) {
+    timer.sleep_ms(1);
+}
+check.eq_int("one answer", worker.answers.size(), 1);
+check.eq_str("no problem", worker.answers[0].problem, "");
+check.ok("with colours and folds", worker.answers[0].marks.size() > 0 && worker.answers[0].folds.size() > 0);
+worker.queue.push(MEDX_treesitter_work.Order(6, "json", 1, true, "[1, 2, 3, 4, 5, 6, 7]", 0, 2, true, 10));
+worker.did_start();
+while (!worker.did_return() && timer.monotonic_ns() < until) {
+    timer.sleep_ms(1);
+}
+check.eq_str("a long line", worker.answers[0].problem, "a line is longer than treesitter_maxline");
+// ---- the keys
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        app.ext_started();
+        type_text(app, ":file a.c\r:set shiftwidth=4 expandtab noautoindent noautopairs\r");
+        type_text(app, "i" + C_TEXT.split("\n").join("\r") + "\x1b");
+        type_text(app, ":%s/^ *//\rgg=G");
+        check.eq_str("gg=G", app.editor.buffer.dump(), C_TEXT + "\n");
+        type_text(app, ":10\rwdif");
+        check.eq_str("dif: the body, whole lines (:help d-special)", app.editor.buffer.line(7) + "|" + app.editor.buffer.line(8), "int add(int a, int b) {|}");
+        type_text(app, "u:10\rdaf");
+        check.eq_str("daf: the function", app.editor.buffer.line(6) + "|" + app.editor.buffer.line(7), "/* add */|");
+        type_text(app, "u:4\rdac");
+        check.eq_str("dac: the struct", app.editor.buffer.line(2), ";");
+        type_text(app, "u:8\rcifpass;\x1b");
+        check.eq_str("cif from the head of the function", app.editor.buffer.line(8), "    pass;");
+        type_text(app, "u:1\rdaf");
+        check.eq_str("daf outside of a function changes nothing", app.editor.buffer.line(0), "#include <stdio.h>");
+        type_text(app, ":10\r^wvanc17\x1b");
+        check.eq_str("van: the sum around the name", app.editor.buffer.line(9), "        return 17;");
+        type_text(app, "u:10\r^wvananinc17\x1b");
+        check.eq_str("in goes back", app.editor.buffer.line(9), "        return 17;");
+        type_text(app, "u:10\r^wv2anc17\x1b");
+        check.eq_str("a count", app.editor.buffer.line(9), "        17");
+        type_text(app, ":%d\r:file a.lua\rifunction one()\rreturn 1\rend\rfunction two()\rreturn 2\rend\x1b");
+        type_text(app, ":2\rdif:5\r.");
+        check.eq_str("dif is repeated by .", app.editor.buffer.line(4).trim(), "");
+    }
+    case Err(str message): {
+        check.ok("cannot open: " + message, false);
+    }
+}
+check.finish("t_treesitter");

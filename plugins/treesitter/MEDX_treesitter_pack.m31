@@ -1,0 +1,104 @@
+/* The LR tables of the built-in grammars, unpacked. grove's own table text of the C grammar is 4 MB; what
+ * scripts/gen_treesitter.py makes of it is a tenth, and is read several times faster. That script describes the format. */
+
+import grove.core.GRV_lang;
+import grove.core.GRV_lr;
+
+const int ACTION_SPAN = 16777216;
+
+type Reader {
+    str text;
+    int place = 0;
+}
+
+int Reader.number() {
+    int value = 0;
+    int shift = 0;
+    while (place < text.size()) {
+        int code = text.byte_at(place) - 35;
+        place = place + 1;
+        if (code > 57) {
+            // the backslash is not used
+            code = code - 1;
+        }
+        if (code < 32) {
+            return value + (code << shift);
+        }
+        value = value + ((code - 32) << shift);
+        shift = shift + 5;
+    }
+    return value;
+}
+
+List<int> Reader.numbers() {
+    int count = number();
+    List<int> found = [];
+    for (int index in 0 .. count) {
+        found.push(number());
+    }
+    return found;
+}
+
+/// The table that `text` holds for `lang`; it must have been made from the same grammar.
+pub GRV_lr.Table unpack(str text, GRV_lang.Lang lang) {
+    Reader reader = Reader(text);
+    GRV_lr.Table table = GRV_lr.Table(lang);
+    table.width = reader.number();
+    table.forks = reader.number();
+    table.repeat_ties = reader.number();
+    table.resolved = reader.number();
+    table.is_lalr = reader.number() == 1;
+    List<int> actions = reader.numbers();
+    // the symbol lists one after the other; list `n` is starts[n] up to starts[n + 1]
+    List<int> symbols = [];
+    List<int> starts = [0];
+    int list_count = reader.number();
+    for (int index in 0 .. list_count) {
+        int symbol = 0;
+        int size = reader.number();
+        for (int step in 0 .. size) {
+            symbol = symbol + reader.number();
+            symbols.push(symbol * ACTION_SPAN);
+        }
+        starts.push(symbols.size());
+    }
+    // where the entries of the last state with a list begin
+    List<int> last_at = [];
+    for (int index in 0 .. list_count) {
+        last_at.push(-1);
+    }
+    int state_count = reader.number();
+    List<int> entries = [];
+    List<int> offsets = [0];
+    for (int state in 0 .. state_count) {
+        int list_number = reader.number();
+        int first = starts[list_number];
+        int size = starts[list_number + 1] - first;
+        int base = entries.size();
+        int before = last_at[list_number];
+        int done = 0;
+        while (done < size) {
+            int token = reader.number();
+            if (token % 2 == 1) {
+                int stop = done + token / 2 + 1;
+                while (done < stop) {
+                    entries.push(entries[before + done]);
+                    done = done + 1;
+                }
+            } else {
+                entries.push(symbols[first + done] + actions[token / 2]);
+                done = done + 1;
+            }
+        }
+        last_at[list_number] = base;
+        offsets.push(entries.size());
+    }
+    table.state_off = offsets;
+    table.entries = entries;
+    table.valid_id = reader.numbers();
+    int set_count = reader.number();
+    for (int index in 0 .. set_count) {
+        table.valid_sets.push(reader.numbers());
+    }
+    return table;
+}

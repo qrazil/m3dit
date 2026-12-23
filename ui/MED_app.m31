@@ -3635,7 +3635,7 @@ List<MED_keymap.Binding> App.prefix_table(str typed) {
 /// The timer: animation frames, then the app's own work (`tick_work`).
 pub TUI_app.Action App.tick(int elapsed_ms) {
     stream_quiet_ms = stream_quiet_ms + elapsed_ms;
-    motion.is_streaming = ext.is_pane_busy && stream_quiet_ms < MED_glide.STREAM_KEEP_MS;
+    motion.is_streaming = (ext.is_pane_busy && stream_quiet_ms < MED_glide.STREAM_KEEP_MS) || ext.has_polls();
     motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || servers.size() > 0 || is_lsp_wanted() || panel_columns(screen_rect().width) > 0 || is_grep_due || !source.is_done || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
     bool is_frame_due = motion.did_tick(elapsed_ms);
     if (did_autoscroll(elapsed_ms)) {
@@ -9586,6 +9586,9 @@ pub void App.ext_stop() {
 void App.ext_watch() {
     for (MED_ext.Ctx context in buffers.watch(ext, current_id, editor, path)) {
         ext_finish(context);
+    }
+    if (ext.has_polls()) {
+        motion.stream_now();
     }
 }
 

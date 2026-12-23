@@ -8,6 +8,10 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Tree-sitter** (the default plugin `treesitter`, docs/TREE-SITTER.md section 9), on grove, compiled in. In c, lua and json files: colours, the text objects `af if ac ic`,
+  growing selections (`an`, `in` in Visual mode), folds with `foldmethod=expr` and indents for `=` and new lines, all from a parse that runs beside the editor.
+  `:TSInstall java groovy` adds these two, `--rollback` takes them back. Everything else keeps the built-in highlighter. python, javascript and typescript wait for grove.
+- Extension API 0.15.0 also has `Ctx.poll`, for plugins that compute on a thread of their own.
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
   every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen
