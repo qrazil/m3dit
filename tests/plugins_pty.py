@@ -53,10 +53,11 @@ def check(name, condition, detail=""):
 
 
 class Session:
-    def __init__(self, binary, root):
+    def __init__(self, binary, root, keymap="NONE", extra=None):
         env = {"PWD": root, "GIT_CEILING_DIRECTORIES": os.path.dirname(root), "M3_NO_ANIM": "1",
                "TUI_WIDTH_PROBE": "off"}
-        self.ed = uxperf.Editor(binary, root, ["a.txt"], ROWS, COLS, env=env)
+        env.update(extra or {})
+        self.ed = uxperf.Editor(binary, root, ["a.txt"], ROWS, COLS, env=env, keymap=keymap)
         self.screen = pyte.Screen(COLS, ROWS)
         self.stream = pyte.ByteStream(self.screen)
         self.fed = 0

@@ -1,0 +1,488 @@
+/* The plugin manager: `m3 --plugin-sync`, `m3 --plugin-rollback`, `:PluginSync`, `:PluginStatus`, `:PluginRollback`.
+ *
+ * m3 is one binary and loads nothing at run time, so installing a plugin means building m3 again with it. The user
+ * lists plugins in plugins.toml; a sync decides whether a build is needed at all (engine/MED_pkgcfg.m31), and if so
+ * clones m3 at this version's tag and lets scripts/plugin_sync.sh build, smoke-test and swap the binary. The editor
+ * runs the same command line as a background job, so nothing here is on the key path (docs/PLUGIN-MANAGER.md).
+ *
+ *   MED_pluginmgr.did_sync(version, compiled, out)   the whole of --plugin-sync; true when it worked
+ *   MED_pluginmgr.did_rollback(out)                  the whole of --plugin-rollback
+ *   MED_pluginmgr.read_config()                  plugins.toml (Ok of an empty Config when there is none)
+ *   Manager.start(verb) / Manager.did_finish(ms) the editor's background job
+ *   Manager.status(compiled)                     the lines of :PluginStatus */
+
+import fs;
+import io;
+import os;
+import engine.MED_pkgcfg;
+import engine.MED_shell;
+import ui.MED_plugin;
+
+const str DEFAULT_SOURCE = "https://github.com/qrazil/m3dit";
+/// How often (ms) the editor looks at a running sync.
+const int POLL_MS = 250;
+/// Lines of output kept for :PluginStatus.
+const int KEPT_LINES = 12;
+const str EXIT_MARK = "[m3-exit] ";
+
+/// Where a line of progress goes.
+pub interface Say {
+    void tell(str line);
+}
+
+str directory_from(str variable, str fallback) {
+    str base = os.env(variable).or("");
+    if (base.size() > 0) {
+        return base + "/m3";
+    }
+    str home = os.env("HOME").or("");
+    if (home.size() == 0) {
+        return "";
+    }
+    return home + "/" + fallback + "/m3";
+}
+
+/// The directory of plugins.toml and m3.lock.
+pub str config_directory() {
+    return directory_from("XDG_CONFIG_HOME", ".config");
+}
+
+str cache_directory() {
+    return directory_from("XDG_CACHE_HOME", ".cache");
+}
+
+/** The file this program was started from, symbolic links resolved: /proc/self/exe where there is one, else the
+ * program's own name (macOS, and an editor whose binary a sync has replaced). "" when it cannot be found. */
+str own_binary() {
+    match (fs.realpath("/proc/self/exe")) {
+        case Ok(str real): {
+            return real;
+        }
+        case Err(io.Error error): {
+        }
+    }
+    match (fs.realpath(MED_shell.which(os.arguments()[0]).or(""))) {
+        case Ok(str real): {
+            return real;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
+str read_text(str file) {
+    if (!fs.is_file(file)) {
+        return "";
+    }
+    match (io.read(file)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
+bool did_write(str file, str text) {
+    match (io.write(file, text)) {
+        case Ok(int count): {
+            return true;
+        }
+        case Err(io.Error error): {
+            return false;
+        }
+    }
+}
+
+/// plugins.toml as it is now; an empty Config when there is no file.
+pub Result<MED_pkgcfg.Config, str> read_config() {
+    return MED_pkgcfg.parse(read_text(config_directory() + "/plugins.toml"));
+}
+
+/// A lock or receipt file; an empty Lock when there is none or it cannot be read (then everything is built again).
+MED_pkgcfg.Lock read_lock(str file) {
+    match (MED_pkgcfg.parse_lock(read_text(file))) {
+        case Ok(MED_pkgcfg.Lock lock): {
+            return lock;
+        }
+        case Err(str message): {
+            return MED_pkgcfg.Lock();
+        }
+    }
+}
+
+/// `argv` with standard error joined to the output and its exit status as a last line; git never asks a question.
+List<str> reported(List<str> argv) {
+    List<str> out = ["sh", "-c", "export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=\"${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}\"; \"$@\" 2>&1; echo \"" + EXIT_MARK + "$?\"", "m3"];
+    for (str word in argv) {
+        out.push(word);
+    }
+    return out;
+}
+
+/// One run: what it said, and whether it worked.
+type Run {
+    Say out;
+    List<str> lines = [];
+}
+
+void Run.tell(str line) {
+    lines.push(line);
+    out.tell(line);
+}
+
+/// Run `argv` to its end, passing on each line as it comes. True when it exited 0.
+bool Run.did_run(List<str> argv, str cwd) {
+    MED_shell.Stream stream = MED_shell.start(reported(argv), cwd);
+    bool is_good = false;
+    while (!stream.is_done) {
+        for (str line in stream.poll(200)) {
+            if (line.starts_with(EXIT_MARK)) {
+                is_good = line == EXIT_MARK + "0";
+            } else {
+                tell(line);
+            }
+        }
+    }
+    return is_good;
+}
+
+/// Note how it ended, for :PluginStatus, and pass the verdict on.
+bool Run.did_end(bool is_good, str what) {
+    if (is_good) {
+        tell(what);
+    } else {
+        tell("plugin sync failed: " + what);
+    }
+    List<str> kept = [];
+    int start = 0;
+    if (!is_good && lines.size() > KEPT_LINES) {
+        start = lines.size() - KEPT_LINES;
+    }
+    if (is_good) {
+        start = lines.size() - 1;
+    }
+    for (int index in start .. lines.size()) {
+        kept.push(lines[index]);
+    }
+    did_write(cache_directory() + "/last-sync", kept.join("\n") + "\n");
+    return is_good;
+}
+
+/// The m3 sources at `tag`: a shallow clone in the cache, made once per version and address.
+const str CLONE = "set -e; url=$1 tag=$2 dir=$3\n[ -f \"$dir/scripts/plugin_sync.sh\" ] && [ \"$(git -C \"$dir\" config --get remote.origin.url)\" = \"$url\" ] && exit 0\necho \"m3 $tag: $url\"\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\nmkdir -p \"$(dirname \"$dir\")\"; part=$dir.part.$$; trap 'rm -rf \"$part\"' EXIT\ngit -c advice.detachedHead=false clone -q --depth 1 --branch \"$tag\" -- \"$url\" \"$part\"\n[ -f \"$part/scripts/plugin_sync.sh\" ] || { echo \"m3 $tag has no plugin manager\"; exit 1; }\nfor old in \"$(dirname \"$dir\")\"/*; do case \"$old\" in *.part.*) ;; *) rm -rf \"$old\" ;; esac; done\nmv \"$part\" \"$dir\"";
+/** Exchange the binary and its .prev, and their receipts: rolling back twice is where one started. The binary's name
+ * always has a file: the old one gets a second name first, then one rename() replaces it. */
+const str EXCHANGE = "set -e; at=$1\n[ -x \"$at.prev\" ] || { echo \"no previous binary ($at.prev)\"; exit 1; }\nrm -f \"$at.swap\" \"$at.swap.receipt\"\nln \"$at\" \"$at.swap\" 2>/dev/null || cp -p \"$at\" \"$at.swap\"\nmv -f \"$at.prev\" \"$at\"; mv -f \"$at.swap\" \"$at.prev\"\n[ ! -f \"$at.receipt\" ] || mv -f \"$at.receipt\" \"$at.swap.receipt\"\n[ ! -f \"$at.prev.receipt\" ] || mv -f \"$at.prev.receipt\" \"$at.receipt\"\n[ ! -f \"$at.swap.receipt\" ] || mv -f \"$at.swap.receipt\" \"$at.prev.receipt\"";
+
+/// The starters of the clone at `source`, by name.
+Map<str, str> read_profiles(str source) {
+    Map<str, str> out = {};
+    match (fs.listdir(source + "/plugins/profiles")) {
+        case Ok(List<str> files): {
+            for (str file in files) {
+                if (file.ends_with(".txt")) {
+                    out.set(file.substr(0, file.size() - 4), read_text(source + "/plugins/profiles/" + file));
+                }
+            }
+        }
+        case Err(io.Error error): {
+        }
+    }
+    return out;
+}
+
+/** Drop from `names` the switches that are core features (`:PluginDisable jump`), which no build contains; the text
+ * says what is wrong with an entry that is neither bundled nor has a source, or is both. */
+str check_origins(MED_pkgcfg.Config config, str source, List<str> names, List<str> out) {
+    List<str> core = [];
+    for (MED_pkgcfg.Entry entry in config.plugins) {
+        bool is_bundled = fs.is_file(source + "/plugins/" + entry.name + "/plugin.txt");
+        str where = "plugins.toml:" + entry.line.to_str() + ": plugin " + entry.name;
+        if (entry.source.size() > 0) {
+            if (is_bundled) {
+                return where + " comes with m3; leave its source out";
+            }
+        } else if (!is_bundled) {
+            if (!MED_plugin.is_known(entry.name)) {
+                return where + " does not come with m3; give it a source";
+            }
+            core.push(entry.name);
+        }
+    }
+    for (str name in names) {
+        if (!core.contains(name)) {
+            out.push(name);
+        }
+    }
+    return "";
+}
+
+/// The m31 release that the sources at `source` are built with (M31_REF, the CI pin).
+str m31_of(str source) {
+    for (str line in read_text(source + "/.github/workflows/test.yml").split("\n")) {
+        str word = line.trim();
+        if (word.starts_with("M31_REF:")) {
+            return word.substr(8, word.size()).trim();
+        }
+    }
+    return "";
+}
+
+str or_dash(str text) {
+    if (text.size() == 0) {
+        return "-";
+    }
+    return text;
+}
+
+/** The lock for `config`: `commits` where the build looked them up, else the pins of the old lock (a plugin that is
+ * switched off and not built keeps its pin). */
+MED_pkgcfg.Lock lock_for(MED_pkgcfg.Config config, str tag, str m31, Map<str, str> commits, MED_pkgcfg.Lock before) {
+    MED_pkgcfg.Lock lock = MED_pkgcfg.Lock();
+    lock.m3_tag = tag;
+    lock.m31_tag = m31;
+    for (MED_pkgcfg.Entry entry in config.plugins) {
+        str commit = commits.get(entry.name).or(MED_pkgcfg.pin_of(entry, before));
+        if (entry.source.size() > 0 && commit.size() == 40) {
+            lock.plugins.push(MED_pkgcfg.Entry(name: entry.name, source: entry.source, rev: commit, tag: entry.tag));
+        }
+    }
+    return lock;
+}
+
+/** Make the binary contain what plugins.toml asks for. `version` and `compiled` are the running program's. The old
+ * binary stays in place on every failure. */
+pub bool did_sync(str version, List<str> compiled, Say out) {
+    Run run = Run(out);
+    str config_home = config_directory();
+    str cache = cache_directory();
+    str binary = own_binary();
+    if (config_home.size() == 0 || cache.size() == 0 || binary.size() == 0) {
+        run.tell("plugin sync failed: HOME is not set, or this program's own file is not found");
+        return false;
+    }
+    match (fs.makedirs(cache)) {
+        case Ok(bool did_make): {
+        }
+        case Err(io.Error error): {
+            run.tell("plugin sync failed: cannot create " + cache);
+            return false;
+        }
+    }
+    MED_pkgcfg.Lock receipt = read_lock(binary + ".receipt");
+    if (!fs.is_file(config_home + "/plugins.toml") && receipt.m3_tag.size() == 0) {
+        return run.did_end(true, "nothing to do: no " + config_home + "/plugins.toml");
+    }
+    MED_pkgcfg.Config config = MED_pkgcfg.Config();
+    match (read_config()) {
+        case Ok(MED_pkgcfg.Config read): {
+            config = read;
+        }
+        case Err(str message): {
+            return run.did_end(false, message);
+        }
+    }
+    MED_pkgcfg.Lock lock = MED_pkgcfg.Lock();
+    match (MED_pkgcfg.parse_lock(read_text(config_home + "/m3.lock"))) {
+        case Ok(MED_pkgcfg.Lock read): {
+            lock = read;
+        }
+        case Err(str message): {
+            return run.did_end(false, message);
+        }
+    }
+    str tag = "v" + version;
+    str source = cache + "/src/" + tag;
+    str address = os.env("M3_SOURCE_URL").or("");
+    if (address.size() == 0) {
+        address = DEFAULT_SOURCE;
+    }
+    if (!run.did_run(["sh", "-c", CLONE, "m3", address, tag, source], cache)) {
+        return run.did_end(false, "no m3 sources at " + tag + " from " + address);
+    }
+    List<str> starters = [];
+    match (MED_pkgcfg.expand(config, read_profiles(source))) {
+        case Ok(List<str> names): {
+            starters = names;
+        }
+        case Err(str message): {
+            return run.did_end(false, message);
+        }
+    }
+    List<str> names = [];
+    str problem = check_origins(config, source, MED_pkgcfg.wanted(config, starters, compiled), names);
+    if (problem.size() > 0) {
+        return run.did_end(false, problem);
+    }
+    str m31 = m31_of(source);
+    Map<str, str> commits = {};
+    if (!MED_pkgcfg.is_build_needed(config, names, lock, receipt, compiled)) {
+        for (MED_pkgcfg.Entry built in receipt.plugins) {
+            commits.set(built.name, built.rev);
+        }
+        if (!did_write(config_home + "/m3.lock", MED_pkgcfg.lock_text(lock_for(config, tag, m31, commits, lock)))) {
+            return run.did_end(false, "cannot write " + config_home + "/m3.lock");
+        }
+        return run.did_end(true, "no rebuild needed: m3 already contains these plugins");
+    }
+    List<str> plan = ["want\t" + or_dash(names.join(","))];
+    for (MED_pkgcfg.Entry entry in config.plugins) {
+        if (entry.source.size() > 0 && names.contains(entry.name)) {
+            plan.push("plugin\t" + entry.name + "\t" + MED_pkgcfg.url_of(entry.source) + "\t" + or_dash(entry.tag) + "\t" + or_dash(MED_pkgcfg.pin_of(entry, lock)));
+        }
+    }
+    str result = cache + "/result";
+    if (!did_write(cache + "/plan", plan.join("\n") + "\n") || !did_write(result, "")) {
+        return run.did_end(false, "cannot write to " + cache);
+    }
+    if (!run.did_run(["bash", source + "/scripts/plugin_sync.sh", cache + "/plan", result, binary, cache], source)) {
+        return run.did_end(false, "m3 is unchanged");
+    }
+    List<str> built_names = [];
+    for (str line in read_text(result).split("\n")) {
+        List<str> fields = line.split("\t");
+        if (fields.size() == 3 && fields[0] == "plugin") {
+            commits.set(fields[1], fields[2]);
+        } else if (fields.size() == 2 && fields[0] == "compiled" && fields[1].size() > 0) {
+            built_names = fields[1].split(",");
+        }
+    }
+    MED_pkgcfg.Lock written = lock_for(config, tag, m31, commits, lock);
+    bool is_noted = did_write(config_home + "/m3.lock", MED_pkgcfg.lock_text(written));
+    // the receipt goes with the binary: a rollback brings back the one of the old binary
+    if (receipt.m3_tag.size() > 0) {
+        did_write(binary + ".prev.receipt", MED_pkgcfg.lock_text(receipt));
+    } else if (fs.is_file(binary + ".prev.receipt")) {
+        Result<bool, io.Error> removed = fs.remove(binary + ".prev.receipt");
+    }
+    written.requested = names;
+    written.compiled = built_names;
+    if (!did_write(binary + ".receipt", MED_pkgcfg.lock_text(written)) || !is_noted) {
+        return run.did_end(false, "m3 was rebuilt, but its lock could not be written to " + config_home);
+    }
+    return run.did_end(true, "plugins synced: restart m3 to use them");
+}
+
+/// Put the previous binary back (and the current one in its place, so that a second rollback undoes the first).
+pub bool did_rollback(Say out) {
+    Run run = Run(out);
+    str binary = own_binary();
+    if (binary.size() == 0) {
+        run.tell("plugin rollback failed: this program's own file is not found");
+        return false;
+    }
+    if (!run.did_run(["sh", "-c", EXCHANGE, "m3", binary], "/")) {
+        run.tell("plugin rollback failed: m3 is unchanged");
+        return false;
+    }
+    run.tell("rolled back to the previous m3: restart m3 to use it (plugins.toml is unchanged)");
+    return true;
+}
+
+// ---------------------------------------------------------------- in the editor
+
+pub type Manager {
+    MED_shell.Stream job = MED_shell.Stream();
+    bool is_running = false;
+    int waited_ms = 0;
+    /// The last line the job printed: its verdict.
+    pub str verdict = "";
+    pub bool is_good = false;
+}
+
+/// Start `verb` ("sync" or "rollback") as a background job; the text is for the message line.
+pub str Manager.start(str verb) {
+    if (is_running) {
+        return "A plugin sync is running (:PluginStatus)";
+    }
+    str binary = own_binary();
+    if (binary.size() == 0) {
+        return "This program's own file is not found";
+    }
+    job = MED_shell.start(reported([binary, "--plugin-" + verb]), "/");
+    is_running = true;
+    waited_ms = 0;
+    verdict = "";
+    is_good = false;
+    return "Plugin " + verb + " started (:PluginStatus)";
+}
+
+/// The editor's tick: collect the job's output now and then. True once, when it has ended.
+pub bool Manager.did_finish(int elapsed_ms) {
+    if (!is_running) {
+        return false;
+    }
+    waited_ms = waited_ms + elapsed_ms;
+    if (waited_ms < POLL_MS) {
+        return false;
+    }
+    waited_ms = 0;
+    for (str line in job.poll(2000)) {
+        if (line.starts_with(EXIT_MARK)) {
+            is_good = line == EXIT_MARK + "0";
+        } else {
+            verdict = line;
+        }
+    }
+    if (!job.is_done) {
+        return false;
+    }
+    is_running = false;
+    return true;
+}
+
+/// The lines of :PluginStatus; `compiled` is what the running editor contains.
+pub List<str> Manager.status(List<str> compiled) {
+    str binary = own_binary();
+    str config_home = config_directory();
+    List<str> out = ["Plugin manager (:PluginSync builds, :PluginRollback goes back; docs/PLUGIN-MANAGER.md)"];
+    if (is_running) {
+        out.push("  running  " + verdict);
+    }
+    str previous = "";
+    if (fs.is_file(binary + ".prev")) {
+        previous = "  (has a .prev to roll back to)";
+    }
+    out.push("  binary   " + binary + previous);
+    if (!fs.is_file(config_home + "/plugins.toml")) {
+        out.push("  config   none (" + config_home + "/plugins.toml)");
+    } else {
+        out.push("  config   " + config_home + "/plugins.toml");
+        match (read_config()) {
+            case Ok(MED_pkgcfg.Config config): {
+                MED_pkgcfg.Lock receipt = read_lock(binary + ".receipt");
+                for (MED_pkgcfg.Entry entry in config.plugins) {
+                    str state = "not built (:PluginSync)";
+                    if (compiled.contains(entry.name)) {
+                        state = "built";
+                    } else if (MED_plugin.is_known(entry.name) && entry.source.size() == 0) {
+                        state = "core";
+                    }
+                    if (!entry.is_enabled) {
+                        state = "off, " + state;
+                    }
+                    str commit = MED_pkgcfg.locked(receipt, entry.name).rev;
+                    if (commit.size() > 10) {
+                        commit = commit.substr(0, 10) + "  ";
+                    }
+                    out.push("    " + entry.name + "  " + state + "  " + commit + entry.source);
+                }
+            }
+            case Err(str message): {
+                out.push("  error    " + message);
+            }
+        }
+    }
+    out.push("  last sync:");
+    str last = read_text(cache_directory() + "/last-sync").trim();
+    if (last.size() == 0) {
+        last = "never";
+    }
+    for (str line in last.split("\n")) {
+        out.push("    " + line);
+    }
+    return out;
+}

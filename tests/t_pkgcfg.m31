@@ -1,0 +1,137 @@
+// Unit checks for MED_pkgcfg: plugins.toml, starters, the build decision, and m3.lock (byte for byte stable).
+
+import engine.MED_pkgcfg;
+import tests.MED_check;
+
+const str SHA_A = "0123456789abcdef0123456789abcdef01234567";
+const str SHA_B = "89abcdef0123456789abcdef0123456789abcdef";
+
+str error_of(str text) {
+    match (MED_pkgcfg.parse(text)) {
+        case Ok(MED_pkgcfg.Config config): {
+            return "parsed";
+        }
+        case Err(str message): {
+            return message;
+        }
+    }
+}
+
+MED_pkgcfg.Config config_of(MED_check.Check check, str text) {
+    match (MED_pkgcfg.parse(text)) {
+        case Ok(MED_pkgcfg.Config config): {
+            return config;
+        }
+        case Err(str message): {
+            check.eq_str("parses", message, "");
+            return MED_pkgcfg.Config();
+        }
+    }
+}
+
+str names_of(MED_pkgcfg.Config config, Map<str, str> profiles) {
+    match (MED_pkgcfg.expand(config, profiles)) {
+        case Ok(List<str> names): {
+            return names.join(" ");
+        }
+        case Err(str message): {
+            return message;
+        }
+    }
+}
+
+MED_check.Check check = MED_check.Check();
+// plugins.toml
+MED_pkgcfg.Config full = config_of(check, "# mine\nstarters = [\"default\", 'extra'] # two\n\n[[plugin]]\nname = \"greeter\"\nsource = \"file:///x/greeter\"\nrev = \"" + SHA_A + "\"\n[plugin.options]\ngreeting = \"say \\\"hi\\\" # not a comment\"\nwidth = 40\nloud = true # yes\n\n[[plugin]]\nname = 'move'\nenabled = false\n[[plugin]]\nname = \"tagged\"\nsource = \"me/tagged\"\ntag = \"v1.2.0\"\n");
+check.eq_str("starters", full.starters.join(" "), "default extra");
+check.eq_int("three plugins", full.plugins.size(), 3);
+check.eq_str("name", full.plugins[0].name, "greeter");
+check.eq_str("source", full.plugins[0].source, "file:///x/greeter");
+check.eq_str("rev", full.plugins[0].rev, SHA_A);
+check.ok("enabled by default", full.plugins[0].is_enabled);
+check.eq_str("option names", full.plugins[0].option_names.join(" "), "greeting width loud");
+check.eq_str("option values", full.plugins[0].option_values.join("|"), "say \"hi\" # not a comment|40|true");
+check.ok("enabled = false", !full.plugins[1].is_enabled);
+check.eq_str("tag", full.plugins[2].tag, "v1.2.0");
+check.eq_int("the line of a plugin", full.plugins[1].line, 13);
+check.eq_str("OWNER/REPO is on GitHub", MED_pkgcfg.url_of("me/tagged"), "https://github.com/me/tagged");
+check.eq_str("a path stays", MED_pkgcfg.url_of("/srv/x"), "/srv/x");
+MED_pkgcfg.Config empty = config_of(check, "");
+check.eq_str("an empty file is the default starter", empty.starters.join(" "), "default");
+// errors carry the line
+check.eq_str("unknown key", error_of("\n[[plugin]]\nname = \"a\"\ncolour = 1\n"), "plugins.toml:4: unknown key 'colour' (a plugin has name, source, rev, tag, enabled and [plugin.options])");
+check.eq_str("unknown top key", error_of("starter = 1"), "plugins.toml:1: unknown key 'starter' (starters, or a key of a [[plugin]])");
+check.eq_str("unknown table", error_of("\n\n[tools]"), "plugins.toml:3: unknown table [tools] (write [[plugin]] or [plugin.options])");
+check.eq_str("no name", error_of("[[plugin]]\nenabled = true\n"), "plugins.toml:1: a [[plugin]] needs a name");
+check.eq_str("twice", error_of("[[plugin]]\nname = \"a\"\n[[plugin]]\nname = \"a\"\n"), "plugins.toml:3: plugin a is listed twice (first on line 1)");
+check.eq_str("rev and tag", error_of("[[plugin]]\nname = \"a\"\nsource = \"x/a\"\nrev = \"0123456\"\ntag = \"v1\"\n"), "plugins.toml:1: plugin a has both rev and tag; keep one");
+check.eq_str("rev without a source", error_of("[[plugin]]\nname = \"a\"\nrev = \"0123456\"\n"), "plugins.toml:1: plugin a has a rev or tag but no source");
+check.eq_str("bad rev", error_of("[[plugin]]\nname = \"a\"\nrev = \"main\"\n"), "plugins.toml:3: rev is a commit: 7 to 40 hexadecimal digits");
+check.eq_str("bad name", error_of("[[plugin]]\nname = \"../a\"\n"), "plugins.toml:2: bad plugin name '../a' (lower-case letters, digits and _)");
+check.eq_str("a source is never a git option", error_of("[[plugin]]\nname = \"a\"\nsource = \"--upload-pack=x\"\n"), "plugins.toml:3: bad source '--upload-pack=x'");
+check.eq_str("open string", error_of("[[plugin]]\nname = \"a\n"), "plugins.toml:2: a string is not closed");
+check.eq_str("open array", error_of("starters = [\"a\",\n\"b\"]\n"), "plugins.toml:1: an array holds quoted strings and closes on the same line");
+check.eq_str("bare word", error_of("[[plugin]]\nname = a\n"), "plugins.toml:2: expected a quoted string, a number, true, false or an array, and got 'a'");
+check.eq_str("not a statement", error_of("hello"), "plugins.toml:1: expected 'key = value' or a [table]");
+check.eq_str("trailing text", error_of("[[plugin]]\nname = \"a\" b\n"), "plugins.toml:2: unexpected text after the value: b");
+// starters, through `include`
+Map<str, str> profiles = {};
+profiles.set("default", "# the default\nmove\ngit, todo\n");
+profiles.set("extra", "include default\nicons\n");
+profiles.set("loop", "include loop\n");
+check.eq_str("starters expand once each", names_of(full, profiles), "move git todo icons");
+check.eq_str("an unknown starter", names_of(config_of(check, "starters = [\"nope\"]"), profiles), "no such starter: nope (plugins/profiles/nope.txt)");
+check.eq_str("a cycle ends", names_of(config_of(check, "starters = [\"loop\"]"), profiles), "starter loop: includes are nested too deep");
+check.eq_str("no starter", names_of(config_of(check, "starters = []"), profiles), "");
+// what to build
+List<str> starters = ["move", "git"];
+check.eq_str("a disabled plugin that is compiled stays", MED_pkgcfg.wanted(full, starters, ["move", "git"]).join(" "), "move git greeter tagged");
+check.eq_str("one that is not compiled is left out", MED_pkgcfg.wanted(full, starters, ["git"]).join(" "), "git greeter tagged");
+MED_pkgcfg.Lock none = MED_pkgcfg.Lock();
+MED_pkgcfg.Config off = config_of(check, "[[plugin]]\nname = \"move\"\nenabled = false\n[plugin.options]\nx = 1\n");
+check.ok("a toggle needs no build", !MED_pkgcfg.is_build_needed(off, MED_pkgcfg.wanted(off, starters, ["git", "move"]), none, none, ["git", "move"]));
+MED_pkgcfg.Config one = config_of(check, "[[plugin]]\nname = \"greeter\"\nsource = \"s/greeter\"\nrev = \"" + SHA_A.substr(0, 10) + "\"\n");
+List<str> with_greeter = ["move", "git", "greeter"];
+check.ok("a new plugin needs a build", MED_pkgcfg.is_build_needed(one, with_greeter, none, none, ["move", "git"]));
+MED_pkgcfg.Lock receipt = MED_pkgcfg.Lock();
+receipt.m3_tag = "v1.0.0";
+receipt.m31_tag = "v0.15.0";
+receipt.requested = with_greeter;
+receipt.compiled = ["move", "git", "hello", "greeter"];
+receipt.plugins = [MED_pkgcfg.Entry(name: "greeter", source: "s/greeter", rev: SHA_A)];
+check.ok("built at the pinned commit: no build", !MED_pkgcfg.is_build_needed(one, with_greeter, receipt, receipt, receipt.compiled));
+check.ok("dropped from the config: a build", MED_pkgcfg.is_build_needed(empty, starters, receipt, receipt, receipt.compiled));
+one.plugins[0].rev = SHA_B;
+check.ok("another commit: a build", MED_pkgcfg.is_build_needed(one, with_greeter, receipt, receipt, receipt.compiled));
+one.plugins[0].rev = "";
+check.eq_str("without a rev the lock pins", MED_pkgcfg.pin_of(one.plugins[0], receipt), SHA_A);
+one.plugins[0].tag = "v2";
+check.eq_str("another tag is looked up", MED_pkgcfg.pin_of(one.plugins[0], receipt), "");
+// m3.lock
+MED_pkgcfg.Lock lock = MED_pkgcfg.Lock();
+lock.m3_tag = "v1.0.0";
+lock.m31_tag = "v0.15.0";
+lock.plugins = [MED_pkgcfg.Entry(name: "zed", source: "file:///z", rev: SHA_B, tag: "v2"), MED_pkgcfg.Entry(name: "ant", source: "a\"b", rev: SHA_A)];
+str written = MED_pkgcfg.lock_text(lock);
+check.eq_str("the lock", written, "# Written by m3 --plugin-sync; keep it beside plugins.toml, do not edit it.\nm3 = \"v1.0.0\"\nm31 = \"v0.15.0\"\n\n[[plugin]]\nname = \"ant\"\nsource = \"a\\\"b\"\nrev = \"" + SHA_A + "\"\n\n[[plugin]]\nname = \"zed\"\nsource = \"file:///z\"\ntag = \"v2\"\nrev = \"" + SHA_B + "\"\n");
+check.eq_str("written twice: the same bytes", MED_pkgcfg.lock_text(lock), written);
+List<str> texts = [written, MED_pkgcfg.lock_text(receipt)];
+for (str text in texts) {
+    match (MED_pkgcfg.parse_lock(text)) {
+        case Ok(MED_pkgcfg.Lock again): {
+            check.eq_str("read and written again: the same bytes", MED_pkgcfg.lock_text(again), text);
+        }
+        case Err(str message): {
+            check.eq_str("the lock parses", message, "");
+        }
+    }
+}
+match (MED_pkgcfg.parse_lock("m3 = \"v1\"\nnope = 1\n")) {
+    case Ok(MED_pkgcfg.Lock again): {
+        check.ok("an unknown lock key is refused", false);
+    }
+    case Err(str message): {
+        check.eq_str("a lock error names the line", message, "m3.lock:2: unknown key 'nope'");
+    }
+}
+check.finish("t_pkgcfg");

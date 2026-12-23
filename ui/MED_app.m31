@@ -28,6 +28,7 @@ import engine.MED_editor;
 import engine.MED_ex;
 import engine.MED_vim;
 import engine.MED_tags;
+import engine.MED_pkgcfg;
 import engine.MED_profile;
 import engine.MED_errfmt;
 import engine.MED_fold;
@@ -54,6 +55,7 @@ import ui.MED_pum;
 import ui.MED_glide;
 import ui.MED_picker;
 import ui.MED_plugin;
+import ui.MED_pluginmgr;
 import engine.MED_shell;
 import ui.MED_sources;
 import ui.MED_state;
@@ -172,6 +174,7 @@ pub type App {
     pub str leader_mode = "n";
     /// Built-in plugins switched off (`:PluginDisable`).
     pub List<str> disabled_plugins = [];
+    pub MED_pluginmgr.Manager manager = MED_pluginmgr.Manager();
     /** The key profile in force (`minimal`, `default`, `nvim`, `legacy`; docs/KEYMAP-REVIEW.md B1): it picks the leader tree
      * and which of the plugins' keys are mapped. A bare build (no plugin) starts in `minimal`. */
     pub str profile = "default";
@@ -1428,6 +1431,12 @@ void App.run_request(str request) {
         run_theme_command(arg.trim());
     } else if (name == "Plugins" || name == "PluginEnable" || name == "PluginDisable") {
         run_plugin_command(name, arg.trim());
+    } else if (name == "PluginSync") {
+        notice = manager.start("sync");
+    } else if (name == "PluginRollback") {
+        notice = manager.start("rollback");
+    } else if (name == "PluginStatus") {
+        overlay = manager.status(ext.plugin_names());
     } else if (name == "Explore") {
         open_listing(explore_directory(arg), current_file_name());
     } else if (name == "Sexplore" || name == "Vexplore") {
@@ -1644,6 +1653,49 @@ void App.run_plugin_command(str name, str arg) {
             editor.opts.set(option, "false");
         } else {
             editor.opts.set(option, "true");
+        }
+    }
+}
+
+/** What plugins.toml says that needs no build: the options of its plugins, and which of them are off. Called before the
+ * keymap file (which therefore wins) and after a `:PluginSync` that built nothing. */
+pub void App.load_plugin_config() {
+    match (MED_pluginmgr.read_config()) {
+        case Ok(MED_pkgcfg.Config config): {
+            for (MED_pkgcfg.Entry entry in config.plugins) {
+                for (int index in 0 .. entry.option_names.size()) {
+                    for (int position in 0 .. slots.size()) {
+                        Slot slot = slots[position];
+                        slot.editor.opts.set(entry.option_names[index], entry.option_values[index]);
+                    }
+                    editor.opts.set(entry.option_names[index], entry.option_values[index]);
+                }
+                int owner = ext.find_plugin(entry.name);
+                bool is_off = disabled_plugins.contains(entry.name) || owner >= 0 && ext.extensions[owner].is_off;
+                bool is_there = owner >= 0 || MED_plugin.is_known(entry.name) && !MED_plugin.find(entry.name).is_compiled_only;
+                if (is_there && !entry.is_enabled && !is_off) {
+                    run_plugin_command("PluginDisable", entry.name);
+                } else if (is_there && entry.is_enabled && is_off) {
+                    run_plugin_command("PluginEnable", entry.name);
+                }
+            }
+        }
+        case Err(str message): {
+            notice = message;
+        }
+    }
+}
+
+/// The background job of `:PluginSync` or `:PluginRollback` ended: say so, and apply a change that needed no build.
+void App.manager_finished() {
+    notice = "";
+    if (manager.is_good && manager.verdict.starts_with("no rebuild")) {
+        load_plugin_config();
+    }
+    if (notice.size() == 0) {
+        notice = manager.verdict;
+        if (!manager.is_good) {
+            notice = notice + " (:PluginStatus)";
         }
     }
 }
@@ -3650,6 +3702,10 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
     if (did_tick_pending(elapsed_ms)) {
         return TUI_app.Action.Redraw;
     }
+    if (manager.did_finish(elapsed_ms)) {
+        manager_finished();
+        return TUI_app.Action.Redraw;
+    }
     // a yank or delete reaches the system clipboard here, not in the key that made it (no process is started per keystroke)
     flush_clipboard(true);
     if ((servers.size() > 0 || is_lsp_wanted()) && did_tick_lsp(elapsed_ms)) {
@@ -4068,7 +4124,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         if (editor.mode == MED_editor.CMDLINE && (editor.cmdline.starts_with("theme ") || editor.cmdline.starts_with("colo"))) {
             editor.theme_names = MED_theme.available(theme_directory);
         }
-        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Branches", "Commits", "Changed", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
+        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Branches", "Commits", "Changed", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }

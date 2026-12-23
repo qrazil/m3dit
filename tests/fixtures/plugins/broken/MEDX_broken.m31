@@ -1,0 +1,17 @@
+/* Fixture plugin for tests/test_pluginmgr.sh: it compiles, but its Spec requires a plugin that its plugin.txt does not
+ * name, so m3 refuses it and the plugin manager's smoke test must keep the old binary. */
+
+import ext.MED_ext;
+
+type Broken {
+}
+
+Result<bool, str> Broken.activate(MED_ext.Registry api) {
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("broken", summary: "fixture: compiles, but m3 refuses it at run time");
+    spec.requires.push("nosuch");
+    api.did_plugin(spec, Broken());
+}
