@@ -53,6 +53,8 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>bb` | Normal | Alternate buffer | core | m3 |
 | `<Space>bd` | Normal | Delete buffer | core | m3 |
 | `<Space>br` | Normal | Reload every buffer from disk | core | m3 |
+| `<Space>p` | Normal | +plugins | core | m3 |
+| `<Space>ps` | Normal | Plugin manager: sync, update, roll back | core | m3 |
 | `<Space>w` | Normal | +windows | core | m3 |
 | `<Space>wd` | Normal | Close window | core | m3 |
 | `<Space>wo` | Normal | Only this window | core | m3 |
@@ -161,6 +163,8 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>ba` | Normal | Alternate buffer | core | m3 |
 | `<Space>bd` | Normal | Delete buffer | core | m3 |
 | `<Space>bl` | Normal | List buffers | core | m3 |
+| `<Space>p` | Normal | +plugins | core | config |
+| `<Space>ps` | Normal | Plugin manager: sync, update, roll back | core | config |
 | `<Space>e` | Normal | File tree | explorer | config |
 | `<Space>E` | Normal | Reveal file in the tree | explorer | m3 |
 | `<Space>f` | Normal | +find | finder | config |

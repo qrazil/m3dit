@@ -28,7 +28,7 @@ and since 0.22.0 the profile REPLACES the leader tree (it is the `legacy` tree p
 | `jk` insert: Esc | built in (`:set nojk_escape` turns it off) | done |
 | `<leader>ll`, `]]`, `[[` diagnostics float / next / prev | same keys | done |
 | `<leader>sv sh se sc` splits | same keys | done |
-| `<leader>ps` Lazy sync | no plugin manager | out |
+| `<leader>ps` Lazy sync | `:PluginSync`; `<Space>ps` opens the plugin manager | done |
 | `<leader>ms` Mason | servers are on PATH | out |
 | `<leader>cc`, `<leader>ca` CodeCompanion | AI chat | out |
 | `<leader>b` buffer manager | profile: `:Buffers` picker (m3's own `<Space>b` prefix is replaced) | partial |
@@ -87,7 +87,7 @@ and since 0.22.0 the profile REPLACES the leader tree (it is the `legacy` tree p
 | nvim-treesitter | highlight, indent | m3 has its own `syntax` library (no tree-sitter); indent is the core's | done |
 | trouble | `<leader>xx xX cs cl xL xQ` | same keys except `cl` (LSP panel) | partial |
 | which-key | `<leader>?` buffer-local maps | `whichkey` plugin and `<Space>?` (all maps) | partial |
-| lazy.nvim | plugin manager | | out |
+| lazy.nvim | plugin manager | docs/PLUGIN-MANAGER.md | done |
 | autocmds (`autocomds.lua`) | the file only holds commented code | | out |
 
 ## What this milestone built

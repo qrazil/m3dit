@@ -3,6 +3,7 @@
 
     python3 tests/plugins_pty.py LAZY_BINARY EAGER_BINARY DEFAULT_BINARY
     python3 tests/plugins_pty.py --only mock_collab[,...] [--mocks MOCK_BINARY]
+    python3 tests/plugins_pty.py --only oot_install [--m3 DEFAULT_BINARY]
 
   LAZY_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins hello`
   EAGER_BINARY    built with `--plugin-dir tests/fixtures/plugins --plugins greeter` (requires hello)
@@ -27,6 +28,10 @@ within the 8 ms of bench/budgets.toml (p99, judged at 5 times that, since other 
 
 mock_remote: `mock://host/a.txt` is read, written, read again in a second session with its undo history, and listed in the finder; a
 write hook that takes 2 s holds `:w` up for half a second and no longer.
+
+oot_install: a plugin from its own repository, as a user installs it: plugins.toml names the file:// repository of `hello`, `:PluginSync` builds
+m3 again in the background (about a minute, 2 GB: run it under heavy) and swaps the binary, the new m3 lists the plugin in `:Plugins`, and
+`:PluginDisable` / `:PluginEnable` switch it. It starts from a copy of --m3 (tmp/m3) under tmp/pm-oot and needs M31_ROOT and LANGC or ./dev env.
 
 Checked: `:Plugins` lists the compiled plugins with their state (lazy, then active after the first `:Hello`); the
 lazy plugin's command, key and write hook work and wake it; `:PluginDisable` unmaps its key and silences the
@@ -450,21 +455,83 @@ def mock_remote(binary, parent):
         term.close()
 
 
+def shell(script, env):
+    """The output of a bash script run in the repository."""
+    done = subprocess.run(["bash", "-euc", script], cwd=REPO, env=env, stdout=subprocess.PIPE, check=True)
+    return done.stdout.decode().strip()
+
+
+def oot_install(binary, parent):
+    home = os.path.join(REPO, "tmp", "pm-oot")
+    shutil.rmtree(home, ignore_errors=True)
+    env = dict(os.environ, GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_NOSYSTEM="1", MIRRORS=os.path.join(home, "mirrors"))
+    if not env.get("M31_ROOT") or not env.get("LANGC"):
+        for line in shell("./dev env", env).splitlines():
+            name, value = line.replace("export ", "", 1).split("=", 1)
+            env[name] = value
+    places = {name: os.path.join(home, folder) for name, folder in
+              (("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state"), ("TMPDIR", "tmp"))}
+    term = None
+    try:
+        for folder in list(places.values()) + [env["MIRRORS"], os.path.join(home, "bin"), os.path.join(home, "config", "m3")]:
+            os.makedirs(folder, exist_ok=True)
+        m3 = os.path.join(home, "bin", "m3")
+        shutil.copy2(binary, m3)
+        env.update(places)
+        with open(os.path.join(REPO, "deps")) as handle:
+            version = re.search(r"^version\s+(\S+)", handle.read(), re.M).group(1)
+        source, m3_source = shell('. tests/fixtures/mirrors.sh; mirror hello tests/fixtures/plugins/hello >&2; mirror_m3 "v%s" >&2; '
+                                  'mirror_url hello; mirror_url m3' % version, env).splitlines()
+        places.update(M31_ROOT=env["M31_ROOT"], LANGC=env["LANGC"], GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_NOSYSTEM="1", M3_SOURCE_URL=m3_source,
+                      M3_DEPS_DIR=os.environ.get("M3_DEPS_DIR", os.path.join(REPO, ".m31-deps")))
+        with open(os.path.join(home, "config", "m3", "plugins.toml"), "w") as handle:
+            handle.write('starters = ["default"]\n\n[[plugin]]\nname = "hello"\nsource = "%s"\n' % source)
+        keymap = os.path.join(parent, "keymap.vim")
+        open(keymap, "w").close()
+        root = project(parent, "oot")
+        term = Session(m3, root, keymap=keymap, extra=places)
+        term.type(":Hello world\r")
+        check("oot: not there before", "E492" in term.text(), term.text())
+        term.type(":PluginSync\r")
+        deadline = time.time() + 600
+        while time.time() < deadline and "plugins synced" not in term.text() and "failed" not in term.text():
+            time.sleep(0.5)
+            term.settle(0.1)
+        check("oot: :PluginSync built and swapped m3", "plugins synced: restart m3" in term.text(), term.text())
+        term.close()
+        term = Session(m3, root, keymap=keymap, extra=places)
+        term.type(":Plugins\r")
+        check("oot: :Plugins lists it", "lazy  hello  fixture" in term.text(), term.text())
+        term.type("\r:Hello world\r")
+        check("oot: its command runs", "hello world" in term.text(), term.text())
+        term.type(":PluginDisable hello\r:Hello again\r")
+        check("oot: :PluginDisable", "ext hello is switched off" in term.text(), term.text())
+        term.type(":PluginEnable hello\r:Hello back\r")
+        check("oot: :PluginEnable", "hello back" in term.text(), term.text())
+    finally:
+        if term is not None:
+            term.close()
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="plugins end to end in a pty")
     parser.add_argument("binaries", nargs="*", metavar="BINARY", help="LAZY EAGER DEFAULT")
-    parser.add_argument("--only", default="", help="mock scenarios, comma separated: " + ",".join(MOCKS))
+    parser.add_argument("--only", default="", help="scenarios, comma separated: " + ",".join(MOCKS + ["oot_install"]))
+    parser.add_argument("--m3", default=os.path.join(REPO, "tmp", "m3"), help="the default build oot_install starts from")
     parser.add_argument("--mocks", help="the binary with the mock plugins")
     args = parser.parse_args()
     wanted = [name for name in args.only.split(",") if name]
-    if [name for name in wanted if name not in MOCKS] or (not wanted and len(args.binaries) != 3):
-        parser.error("give three binaries, or --only with some of " + ",".join(MOCKS))
+    if [name for name in wanted if name not in MOCKS + ["oot_install"]] or (not wanted and len(args.binaries) != 3):
+        parser.error("give three binaries, or --only with some of " + ",".join(MOCKS + ["oot_install"]))
     if wanted:
-        binary = os.path.abspath(args.mocks) if args.mocks else mock_binary()
+        binary = ""
+        if [name for name in wanted if name in MOCKS]:
+            binary = os.path.abspath(args.mocks) if args.mocks else mock_binary()
         parent = os.path.realpath(tempfile.mkdtemp(prefix="m3mock"))
         try:
             for name in wanted:
-                globals()[name](binary, parent)
+                globals()[name](os.path.abspath(args.m3) if name == "oot_install" else binary, parent)
         finally:
             shutil.rmtree(parent, ignore_errors=True)
         print("plugins_pty: %d checks, %d failed" % (checks, len(failures)))

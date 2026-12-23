@@ -2,6 +2,7 @@
 #
 #   MIRRORS=DIR                     set by the test; the test removes it (its cleanup trap)
 #   mirror NAME DIR [TAG]           $MIRRORS/NAME.git holds the files of DIR in one commit (tagged TAG); prints the commit
+#   mirror_commit NAME FILE TEXT    one more commit on $MIRRORS/NAME.git that appends TEXT to FILE; prints it
 #   mirror_url NAME                 its file:// address
 #   mirror_m3 TAG                   $MIRRORS/m3.git: the parts of this work tree (as it is, committed or not) a build needs
 
@@ -18,6 +19,17 @@ mirror() {
     [ -z "$tag" ] || git -C "$work" tag "$tag"
     rm -rf "$MIRRORS/$name.git"
     git clone -q --bare "$work" "$MIRRORS/$name.git"
+    git -C "$work" rev-parse HEAD
+    rm -rf "$work"
+}
+
+mirror_commit() {
+    local name=$1 work=$MIRRORS/.work-$1
+    rm -rf "$work"
+    git clone -q "$MIRRORS/$name.git" "$work"
+    printf '%s\n' "$3" >> "$work/$2"
+    git -C "$work" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -a -m "$name: next"
+    git -C "$work" push -q origin HEAD
     git -C "$work" rev-parse HEAD
     rm -rf "$work"
 }

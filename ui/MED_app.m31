@@ -1481,6 +1481,8 @@ void App.run_request(str request) {
         run_plugin_command(name, arg.trim());
     } else if (name == "PluginSync") {
         notice = manager.start("sync");
+    } else if (name == "PluginUpdate") {
+        notice = manager.start("update");
     } else if (name == "PluginRollback") {
         notice = manager.start("rollback");
     } else if (name == "PluginStatus") {
@@ -1746,6 +1748,43 @@ void App.manager_finished() {
             notice = notice + " (:PluginStatus)";
         }
     }
+}
+
+/// The rows of the `<Space>ps` screen: what the plugin manager can do, then the plugins of plugins.toml with their state.
+List<MED_picker.Entry> App.manager_entries() {
+    str config_file = MED_pluginmgr.config_directory() + "/plugins.toml";
+    List<MED_picker.Entry> entries = [];
+    entries.push(MED_picker.Entry("Sync: build m3 with what plugins.toml asks for", action: "ex:PluginSync | PluginStatus"));
+    entries.push(MED_picker.Entry("Update: move the plugins to their newest commits, then sync", action: "ex:PluginUpdate | PluginStatus"));
+    entries.push(MED_picker.Entry("Roll back: the m3 from before the last sync", action: "ex:PluginRollback | PluginStatus"));
+    entries.push(MED_picker.Entry("Status: the plugins and how the last sync ended", action: "ex:PluginStatus"));
+    entries.push(MED_picker.Entry("Edit " + config_file, path: config_file));
+    List<str> compiled = ext.plugin_names();
+    match (MED_pluginmgr.read_config()) {
+        case Ok(MED_pkgcfg.Config config): {
+            List<str> states = MED_pluginmgr.states(config, compiled);
+            for (int index in 0 .. states.size()) {
+                str name = config.plugins[index].name;
+                // the switch as it is now, which a :PluginDisable may have changed since start-up
+                int owner = ext.find_plugin(name);
+                bool is_off = disabled_plugins.contains(name) || owner >= 0 && ext.extensions[owner].is_off;
+                str action = "ex:PluginDisable " + name;
+                str state = "on   ";
+                if (owner < 0 && !MED_plugin.is_known(name)) {
+                    action = "ex:PluginSync | PluginStatus";
+                    state = "-    ";
+                } else if (is_off) {
+                    action = "ex:PluginEnable " + name;
+                    state = "off  ";
+                }
+                entries.push(MED_picker.Entry(state + states[index], action: action));
+            }
+        }
+        case Err(str message): {
+            entries.push(MED_picker.Entry("Error: " + message, path: config_file));
+        }
+    }
+    return entries;
 }
 
 /** `:PluginDisable` / `:PluginEnable` of a compiled plugin: its hooks and commands go inactive, its keys are
@@ -3778,8 +3817,16 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
     if (did_tick_pending(elapsed_ms)) {
         return TUI_app.Action.Redraw;
     }
-    if (manager.did_finish(elapsed_ms)) {
+    str told = manager.verdict;
+    bool is_manager_done = manager.did_finish(elapsed_ms);
+    if (is_manager_done) {
         manager_finished();
+    }
+    if (is_manager_done || manager.verdict != told) {
+        // an open :PluginStatus follows the job
+        if (overlay.size() > 0 && overlay[0] == MED_pluginmgr.STATUS_TITLE) {
+            overlay = manager.status(ext.plugin_names());
+        }
         return TUI_app.Action.Redraw;
     }
     // a yank or delete reaches the system clipboard here, not in the key that made it (no process is started per keystroke)
@@ -4225,7 +4272,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         if (editor.mode == MED_editor.CMDLINE && (editor.cmdline.starts_with("theme ") || editor.cmdline.starts_with("colo"))) {
             editor.theme_names = MED_theme.available(theme_directory);
         }
-        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Branches", "Commits", "Changed", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
+        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Branches", "Commits", "Changed", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }
@@ -6155,6 +6202,9 @@ bool App.did_open_list_picker(str name, str arg) {
             }
             entries.push(MED_picker.Entry(state + "  " + one.name + "  " + one.summary, action: action));
         }
+    } else if (name == "manager") {
+        title = "Plugin manager (Enter runs a row, switches a plugin)";
+        entries = manager_entries();
     } else if (name == "branches" || name == "remotes") {
         title = "Branches";
         bool is_remote = name == "remotes";

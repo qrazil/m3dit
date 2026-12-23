@@ -8,6 +8,11 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
+  `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
+  every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen
+  (new group `<Space>p` in every leader tree). The starters `default`, `full`, `minimal`, `lsp`, `git` and `ui` are sets of the plugins that come with m3.
+  Switching a plugin or its options builds nothing, and neither does a file that asks for the default bundle.
 - **Several cursors** (`engine/MED_cursors.m31`, docs/CORE-AND-PLUGINS.md D1). `<C-Down>` and `<C-Up>` add one a line down or up, `<C-n>` selects the word and then
   adds its next match, `:Cursors all` takes every match, Visual `<A-s>` puts one on each selected line, and `<Esc>` in Normal mode or a mouse click leaves one. Every
   command, operator, text object, insert, `.`, `p` and macro runs at each cursor as if it were the only one, each with its own registers, and is one undo

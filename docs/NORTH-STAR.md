@@ -88,7 +88,7 @@ the reasons, is the section "What ships where" of docs/CORE-AND-PLUGINS.md.
 | Lexical syntax highlighting (the `syntax` library) | core | done | - |
 | CTRL-N/CTRL-P completion and the pum, the generic list with `:make`/`:grep`/`:vimgrep`, `gc`, digraphs, tags, undo files, clipboard, mouse, `.m3.toml`, minimal statusline and tab line, the theme engine with one theme, `:Session`, `:Keys`, `:Plugins`, the picker primitive | core (Q1 = A) | done | - |
 | Multi-cursor | core (D1) | done (`tests/t_multicursor.m31`) | 0.39.0 (C23) |
-| Plugin manager | core | experimental (C3, docs/PLUGIN-MANAGER.md) | 0.33.0 experimental (C3), complete in 0.39.0 (C24) |
+| Plugin manager | core | done (docs/PLUGIN-MANAGER.md, `tests/test_pluginmgr.sh`) | 0.33.0 experimental (C3), complete in 0.39.0 (C24) |
 | move, bracketed, harpoon, todo, notify, statusline, session, git, explorer, terminal | bundled plugins | done (`plugins/`) | - |
 | The 13 extra themes, smooth scrolling (glide, animation), the which-key popup, editorconfig, `:Explore` (into `explorer`) | bundled plugins `themes`, `smooth`, `whichkey`, `editorconfig`, `explorer` | done, code in `engine/` and `ui/` | 0.34.0 (C6) |
 | Label jump, autopairs, surround | bundled plugins `jump`, `autopairs`, `surround` (on the API 0.12 hooks) | done, code in `engine/` and `ui/` | 0.34.0 (C8) |

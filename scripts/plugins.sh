@@ -8,6 +8,9 @@
 #   bash scripts/plugins.sh check-files [SELECTION] the plugin.txt files of the selection are well formed
 #   bash scripts/plugins.sh table [SELECTION]       what `m3 --list-plugins` must print for that build (from plugin.txt)
 #
+# `gen` also writes `bundle()`, what the plugin manager must know of this repository without having it: the starters
+# (plugins/profiles/*.txt, resolved), the plugins that come with m3, and the pinned m31 release.
+#
 # SELECTION (each also has an environment variable; the flag wins):
 #   --profile NAME      plugins/profiles/NAME.txt (`include OTHER` lines allowed)   $M3_PROFILE   (default: default)
 #   --no-plugins        none: the core only                             $M3_NO_PLUGINS=1
@@ -188,6 +191,30 @@ resolve() {
 
 # ---------------------------------------------------------------- generator
 
+# the plugins of starter $1, comma separated, whatever the environment selects
+starter_list() (
+    profile="" no_plugins="" only="" without="" plugin_dir="" is_given_profile=""
+    resolve --profile "$1" 2>/dev/null | tr '\n' ',' | sed 's/,$//'
+)
+
+# the function bundle() of the generated module: `KEY NAMES` lines, read by MED_pkgcfg.bundle_of
+gen_bundle() {
+    local file name names="" m31=""
+    [ ! -f "$ROOT/.github/workflows/test.yml" ] ||
+        m31=$(sed -n 's/^ *M31_REF: *\(v[0-9.]*\) *$/\1/p' "$ROOT/.github/workflows/test.yml" | head -1)
+    for file in "$ROOT"/plugins/*/plugin.txt; do
+        [ -f "$file" ] || continue
+        names="$names,$(basename "$(dirname "$file")")"
+    done
+    printf '\n/// What this m3 was made from, for the plugin manager (MED_pkgcfg.bundle_of).\n'
+    printf 'pub List<str> bundle() {\n    return ["m31 %s", "plugins %s"' "$m31" "${names#,}"
+    for file in "$ROOT"/plugins/profiles/*.txt; do
+        name=$(basename "$file" .txt)
+        printf ', "starter:%s %s"' "$name" "$(starter_list "$name")"
+    done
+    printf '];\n}\n'
+}
+
 gen() {
     local ext_names="" name
     if [ "${1:-}" = "--ext" ]; then ext_names=$(split_list "${2:-}"); shift 2; fi
@@ -211,6 +238,7 @@ gen() {
         printf '    %s.register(api);\n' "$name"
     done
     printf '}\n'
+    gen_bundle
 }
 
 check_files() {

@@ -550,7 +550,7 @@ Active means not `enabled = false` in his spec.
 | `jk` (i) | Esc | built in | ok |
 | `<leader>ll` `]]` `[[` | diag float, next, prev | ok | ok |
 | `<leader>sv sh se sc` | splits | ok | ok (**collides with his own `sh` surround highlight**: gitsigns-style first loaded wins; m3 takes splits) |
-| `<leader>ps` `ms` | Lazy / Mason | not mapped | out (m3 has no plugin manager; the installer lands as `cm`) |
+| `<leader>ps` `ms` | Lazy / Mason | `<Space>ps` (the plugin manager) | `ps` done; the installer lands as `cm` |
 | `<leader>cc` `ca` | CodeCompanion | not mapped | out. **Collides with default `ca` code action**: in `nvim` profile `ca` is not code action; `gra` is |
 | `<leader>b` | buffer manager | `:Buffers` | partial (no in-place editing of the list) |
 | `<leader>gn` `gr` | new / rename branch | typed `:!git ...` | ok |

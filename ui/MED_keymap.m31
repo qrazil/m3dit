@@ -100,6 +100,9 @@ List<Binding> default_rows() {
     tree(rows, "core", "bb", "Alternate buffer", "ex:buffer #");
     tree(rows, "core", "bd", "Delete buffer", "ex:bdelete");
     tree(rows, "core", "br", "Reload every buffer from disk", "ex:checktime!");
+    // p: the plugin manager
+    tree(rows, "core", "p", "+plugins", "");
+    tree(rows, "core", "ps", "Plugin manager: sync, update, roll back", "picker:manager");
     // w: windows
     tree(rows, "core", "w", "+windows", "");
     tree(rows, "core", "wd", "Close window", "ex:close");
@@ -165,6 +168,9 @@ List<Binding> legacy_rows() {
     rows.push(leaf_row("m3", "core", "ba", "Alternate buffer", "ex:buffer #"));
     rows.push(leaf_row("m3", "core", "bd", "Delete buffer", "ex:bdelete"));
     rows.push(leaf_row("m3", "core", "bl", "List buffers", "ex:ls"));
+    // the plugin manager, where the config has lazy
+    rows.push(leaf_row("config", "core", "p", "+plugins", ""));
+    rows.push(leaf_row("config", "core", "ps", "Plugin manager: sync, update, roll back", "picker:manager"));
     // explorer
     rows.push(leaf_row("config", "explorer", "e", "File tree", "ex:Neotree toggle"));
     rows.push(leaf_row("m3", "explorer", "E", "Reveal file in the tree", "ex:Neotree reveal"));

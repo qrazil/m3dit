@@ -5,6 +5,8 @@
     python3 tests/pluginmgr_pty.py M3 --status NEEDLE     only: :PluginStatus shows NEEDLE
     python3 tests/pluginmgr_pty.py M3 --rollback          only: :PluginRollback twice in one session (the second time the
                                                           running program's file has already been replaced)
+    python3 tests/pluginmgr_pty.py M3 --screen            only: the <Space>ps screen lists the plugins, switches one, and its Update row
+                                                          runs :PluginUpdate with its progress shown (nothing to build)
 
 Checked: the disabled plugin's command is off at start-up and :Plugins says so; with `enabled = true` again,
 `:PluginSync` runs in the background, needs no build and switches it on in the running editor; the plugin's options
@@ -61,6 +63,22 @@ def main():
                 term.type(":PluginRollback\r", quiet=0.05)
                 check("%s :PluginRollback" % turn, wait_for(term, "rolled back to the previous m3"), term.text())
                 term.type(":echo 'clear'\r")
+            return
+        if sys.argv[2] == "--screen":
+            term.type(" ps")
+            text = term.text()
+            check("<Space>ps opens", "Plugin manager" in text and "Sync: build m3" in text and "on   hello  built" in text, text)
+            term.type("hello  built\r")
+            term.type(" ps")
+            check("Enter on a plugin switches it off", "off  hello  built" in term.text(), term.text())
+            term.type("hello  built\r")
+            term.type(" ps")
+            check("and on again", "on   hello  built" in term.text(), term.text())
+            term.type("Update: move\r")
+            check("Update shows its progress", "Plugin manager (:PluginSync builds" in term.text(), term.text())
+            check("and its verdict", wait_for(term, "no rebuild needed"), term.text())
+            term.type("\r:PluginUpdate\r", quiet=0.05)
+            check(":PluginUpdate", wait_for(term, "no rebuild needed"), term.text())
             return
         toml = sys.argv[2]
         term.type(":Hello world\r")

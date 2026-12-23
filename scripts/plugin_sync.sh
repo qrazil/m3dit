@@ -13,7 +13,7 @@
 # TARGET is there all the time) and one rename() puts the new one in place. A failure before that changes nothing.
 # CACHE/plugins/NAME are the checkouts, CACHE/sync.log the last build's output, CACHE/builds.log one line per build.
 #
-# M31_ROOT and LANGC choose a toolchain; without them scripts/fetch_sdk.sh fetches the pinned one. M3_DEPS_DIR
+# M31_ROOT and LANGC choose a toolchain; without them scripts/fetch_sdk.sh fetches the pinned one ($M31_SDK_URL: a mirror). M3_DEPS_DIR
 # names an existing `.m31-deps` to use instead of fetching the dependencies (offline builds). bash 3.2, BSD tools.
 set -euo pipefail
 [ $# -eq 4 ] || { echo "usage: plugin_sync.sh PLAN RESULT TARGET CACHE" >&2; exit 2; }

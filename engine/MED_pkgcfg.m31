@@ -7,6 +7,8 @@
  *   MED_pkgcfg.expand(config, profiles)   the plugin names the starters stand for (`include` followed)
  *   MED_pkgcfg.wanted(config, names, compiled)   the plugins to build: the starters' and the user's
  *   MED_pkgcfg.parse_lock(text) / lock_text(lock)   m3.lock, byte for byte the same for the same content
+ *   MED_pkgcfg.bundle_of(lines)           the starters and plugins that come with this m3 (ext/MED_ext_enabled.m31)
+ *   MED_pkgcfg.set_pin(lock, entry, commit)   move the pin of one plugin (:PluginUpdate)
  *   MED_pkgcfg.is_build_needed(...)       false when only `enabled` or `options` changed
  *
  * plugins.toml is a subset of TOML: `starters = ["default"]` at the top, then `[[plugin]]` tables with `name`,
@@ -40,6 +42,33 @@ pub type Lock {
     pub List<str> compiled = [];
     /// The plugins from outside the m3 repository; `rev` is the full commit.
     pub List<Entry> plugins = [];
+}
+
+/// What comes with this m3, compiled into it: a sync decides with it before it needs any sources.
+pub type Bundle {
+    /// The m31 release m3 is built with.
+    pub str m31_tag = "";
+    pub List<str> names = [];
+    /// A starter's name to its plugins, comma separated.
+    pub Map<str, str> starters = {};
+}
+
+/// Read the lines of `MED_ext_enabled.bundle()` (written by scripts/plugins.sh gen).
+pub Bundle bundle_of(List<str> lines) {
+    Bundle out = Bundle();
+    for (str line in lines) {
+        int space = line.index_of(" ").or(line.size());
+        str key = line.substr(0, space);
+        str rest = line.substr(space, line.size()).trim();
+        if (key == "m31") {
+            out.m31_tag = rest;
+        } else if (key == "plugins") {
+            out.names = rest.split(",");
+        } else if (key.starts_with("starter:")) {
+            out.starters.set(key.substr(8, key.size()), rest);
+        }
+    }
+    return out;
 }
 
 /// One TOML value: `kind` is "string", "int", "bool" or "list".
@@ -235,8 +264,8 @@ pub bool is_plugin_name(str name) {
     return is_word(name) && !name.contains("-") && name.to_lower() == name;
 }
 
-// 7 to 40 hexadecimal digits.
-bool is_commit(str rev) {
+/// 7 to 40 hexadecimal digits.
+pub bool is_commit(str rev) {
     if (rev.size() < 7 || rev.size() > 40) {
         return false;
     }
@@ -490,6 +519,18 @@ pub Entry locked(Lock lock, str name) {
         }
     }
     return Entry();
+}
+
+/// Pin `entry` to `commit` in `lock`, in place of what was locked for it.
+pub void set_pin(Lock lock, Entry entry, str commit) {
+    List<Entry> kept = [];
+    for (Entry one in lock.plugins) {
+        if (one.name != entry.name) {
+            kept.push(one);
+        }
+    }
+    kept.push(Entry(name: entry.name, source: entry.source, rev: commit, tag: entry.tag));
+    lock.plugins = kept;
 }
 
 /** The commit `entry` is pinned to: its `rev`, else the locked one while the source and the tag are the ones that

@@ -145,7 +145,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | `:Session` (layout), `:Keys`, `:Plugins`, key help (`<Space>?`) | CORE | done | - |
 | Picker primitive (`MED_picker`, `MED_picker_view`, `MED_fuzzy`) and its API (`Ctx.pick_files`, `pick_lines`, `pick_list`) | CORE (UI kit) | done | - |
 | Extension API | CORE | 0.15.0; 1.0.0 planned (docs/EXTENSIONS.md section 15) | - |
-| Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | experimental (docs/PLUGIN-MANAGER.md) | 0.33.0 MVP (C3), complete 0.39.0 (C24) |
+| Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | done (docs/PLUGIN-MANAGER.md) | 0.33.0 MVP (C3), complete 0.39.0 (C24) |
 | Multiple cursors | CORE (D1; plugins read selections in API 0.15) | done (`engine/MED_cursors.m31`) | 0.39.0 (C23) |
 | The 13 extra themes | BUNDLED PLUGIN `themes` | done, in `ui/MED_theme_data.m31` | 0.34.0 (C6) |
 | Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done, in `ui/MED_glide.m31`, `ui/MED_anim.m31` | 0.34.0 (C6) |
@@ -1121,6 +1121,7 @@ test (`t_plugins`) checks that it equals the m31 `Spec`, so the two cannot drift
 | `default` | every first-party plugin except the optional ones | releases (`install.sh`), what `bash scripts/build.sh` builds, CI default |
 | `full` | `default` plus `colors`, `icons`, `trouble`, `indentscope` | the owner's daily driver and the all-plugins CI leg |
 | `minimal` | empty | the core gate (same as `--no-plugins`) |
+| `lsp`, `git`, `ui` | small sets by subject | starters of the plugin manager (docs/PLUGIN-MANAGER.md) |
 
 ```
 bash scripts/build.sh                            # profile default, plus extras named in ext/enabled.txt

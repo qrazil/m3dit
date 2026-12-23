@@ -40,6 +40,12 @@ str names_of(MED_pkgcfg.Config config, Map<str, str> profiles) {
     }
 }
 
+MED_pkgcfg.Lock greeter_at(str commit) {
+    MED_pkgcfg.Lock lock = MED_pkgcfg.Lock();
+    lock.plugins = [MED_pkgcfg.Entry(name: "greeter", source: "s/greeter", rev: commit)];
+    return lock;
+}
+
 MED_check.Check check = MED_check.Check();
 // plugins.toml
 MED_pkgcfg.Config full = config_of(check, "# mine\nstarters = [\"default\", 'extra'] # two\n\n[[plugin]]\nname = \"greeter\"\nsource = \"file:///x/greeter\"\nrev = \"" + SHA_A + "\"\n[plugin.options]\ngreeting = \"say \\\"hi\\\" # not a comment\"\nwidth = 40\nloud = true # yes\n\n[[plugin]]\nname = 'move'\nenabled = false\n[[plugin]]\nname = \"tagged\"\nsource = \"me/tagged\"\ntag = \"v1.2.0\"\n");
@@ -107,6 +113,23 @@ one.plugins[0].rev = "";
 check.eq_str("without a rev the lock pins", MED_pkgcfg.pin_of(one.plugins[0], receipt), SHA_A);
 one.plugins[0].tag = "v2";
 check.eq_str("another tag is looked up", MED_pkgcfg.pin_of(one.plugins[0], receipt), "");
+// :PluginUpdate moves the pin of one plugin
+MED_pkgcfg.Lock moved = MED_pkgcfg.Lock();
+moved.plugins = [MED_pkgcfg.Entry(name: "greeter", source: "s/greeter", rev: SHA_A), MED_pkgcfg.Entry(name: "other", source: "s/other", rev: SHA_A)];
+MED_pkgcfg.set_pin(moved, one.plugins[0], SHA_B);
+check.eq_str("the pin moved", MED_pkgcfg.pin_of(one.plugins[0], moved), SHA_B);
+check.eq_str("the other pin stays", MED_pkgcfg.locked(moved, "other").rev, SHA_A);
+check.eq_int("no pin is doubled", moved.plugins.size(), 2);
+one.plugins[0].tag = "";
+check.ok("the locked pin needs none", !MED_pkgcfg.is_build_needed(one, with_greeter, receipt, receipt, receipt.compiled));
+check.ok("a moved pin needs a build", MED_pkgcfg.is_build_needed(one, with_greeter, greeter_at(SHA_B), receipt, receipt.compiled));
+// what comes with this m3: the default bundle needs no build and no sources
+MED_pkgcfg.Bundle bundle = MED_pkgcfg.bundle_of(["m31 v0.15.0", "plugins git,move,todo", "starter:default move,git", "starter:minimal ", "starter:git git"]);
+check.eq_str("the m31 release", bundle.m31_tag, "v0.15.0");
+check.eq_str("the plugins that come with m3", bundle.names.join(" "), "git move todo");
+check.eq_str("a starter of the bundle", names_of(config_of(check, "starters = [\"git\", \"default\"]"), bundle.starters), "git move");
+check.eq_str("the empty starter", names_of(config_of(check, "starters = [\"minimal\"]"), bundle.starters), "");
+check.ok("the default bundle needs no build", !MED_pkgcfg.is_build_needed(empty, ["move", "git"], none, none, ["git", "move"]));
 // m3.lock
 MED_pkgcfg.Lock lock = MED_pkgcfg.Lock();
 lock.m3_tag = "v1.0.0";

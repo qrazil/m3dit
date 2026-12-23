@@ -1,0 +1,6 @@
+# The starter `git`: version control in the editor. It adds to other starters (starters = ["default", "git"]) or stands
+# alone (starters = ["git"]): the signs, hunks and commands, the file tree with its git letters, the branch in the status
+# line. A plugin joins this list when its directory exists.
+git
+explorer
+statusline

@@ -3,6 +3,8 @@
 #
 #   bash scripts/fetch_sdk.sh [TAG]        TAG defaults to M31_REF in .github/workflows/test.yml (the CI pin)
 #
+# $M31_SDK_URL replaces https://github.com/qrazil/m31/releases/download (a mirror; file:// in the tests).
+#
 # Downloads https://github.com/qrazil/m31/releases/download/TAG/m31-<os>-<arch>.tar.gz (the same asset CI uses),
 # extracts it into a new empty directory and checks that `m31c --version` names TAG. An SDK already in place is
 # reused. Prints `export M31_ROOT=...` and `export LANGC=...` on standard output, so `eval "$(bash
@@ -30,7 +32,7 @@ if [ ! -x "$root/m31c" ]; then
     rm -rf "$stage"
     mkdir -p "$stage/x"
     trap 'rm -rf "$stage"' EXIT
-    url=https://github.com/qrazil/m31/releases/download/$tag/$asset
+    url=${M31_SDK_URL:-https://github.com/qrazil/m31/releases/download}/$tag/$asset
     echo "fetch_sdk: $url" >&2
     curl -fsSL --retry 3 -o "$stage/sdk.tar.gz" "$url"
     tar -C "$stage/x" -xzf "$stage/sdk.tar.gz"
