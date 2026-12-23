@@ -22,6 +22,8 @@ Checks:
             CHANGELOG section; the "at m3 X" of the header is the newest released CHANGELOG section.
   roadmap   docs/ROADMAP.md names NORTH-STAR.md as the plan of record in its first lines.
   api       the API version in the first lines of docs/EXTENSIONS.md is the one in ext/MED_ext.m31 (when both exist).
+  gap       docs/NVIM-GAP.md: every row with the verdict add-core says "done:" with an existing tests/ path, or "open (Cnn)" with the
+            milestone that builds it. Open rows are not findings; the last line of a passing run names them.
 
 --self-test: each tests/fixtures/check_docs/RULE.md holds lines that start with "bad: " (each must be reported as a stale
 claim of RULE) and lines that start with "ok: " (none may be reported); then the repository itself must have 0 findings.
@@ -212,12 +214,41 @@ def check_api(root, findings):
         findings.append(f"docs/EXTENSIONS.md: the status line says API {said.group(0)[4:] if said else '(none)'}, ext/MED_ext.m31 is {want}x")
 
 
+GAP_VERDICT = re.compile(r"\|\s*(add-core\b[^|]*)\|")
+GAP_OPEN = re.compile(r"add-core, open \(C\d+\)")
+
+
+def check_gap(root, findings):
+    """Every add-core row of docs/NVIM-GAP.md is done with a test, or open with a milestone. Returns the open rows."""
+    path = os.path.join(root, "docs", "NVIM-GAP.md")
+    waiting = []
+    if not os.path.isfile(path):
+        return waiting
+    for number, line in enumerate(read(path).splitlines(), 1):
+        verdict = GAP_VERDICT.search(line) if line.startswith("|") else None
+        if not verdict:
+            continue
+        text = verdict.group(1)
+        item = line.split("|")[1].strip()
+        if GAP_OPEN.match(text):
+            waiting.append(item)
+            continue
+        tests = re.findall(r"`(tests/[\w./-]+)`", text) if text.startswith("add-core, done:") else []
+        if not tests:
+            findings.append(f"docs/NVIM-GAP.md:{number}: the core row {item} is neither 'done: `tests/...`' nor 'open (Cnn)'")
+        for test in tests:
+            if not os.path.isfile(os.path.join(root, test)):
+                findings.append(f"docs/NVIM-GAP.md:{number}: {item} names {test}, which does not exist")
+    return waiting
+
+
 def all_findings(root):
     findings = []
     check_stale(root, findings)
     check_north(root, findings)
     check_roadmap(root, findings)
     check_api(root, findings)
+    check_gap(root, findings)
     return findings
 
 
@@ -320,7 +351,8 @@ def main(argv):
     if findings:
         print(f"check_docs: {len(findings)} finding(s)")
         return 1
-    print("check_docs: ok")
+    waiting = check_gap(root, [])
+    print("check_docs: ok" + (f" ({len(waiting)} core rows of docs/NVIM-GAP.md are still open: {', '.join(waiting)})" if waiting else ""))
     return 0
 
 
