@@ -1,0 +1,2 @@
+name: mock_ai
+summary: fixture: a streamed answer as a float and as ghost text

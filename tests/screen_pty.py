@@ -17,6 +17,11 @@ byte into the `pyte` emulator and compare, per scenario, the text of every row, 
 hash of the bytes themselves is compared too (the finder's streamed frames excepted; the animations are off, so the stream is deterministic on one
 machine; terminal width probing is off because the harness is no terminal that answers it).
 
+The scenarios of MOCK show what only a plugin can put on the screen (docs/EXTENSIONS.md 0.11). They need a binary with the
+fixture plugin mock_ai: `--mocks` says that BINARY is one, and then only they run; without it they are left out.
+
+    python3 tests/screen_pty.py tmp/m3-mocks --mocks
+
 Margins: pty writes never block (uxperf.Editor), a dead child is tolerated, every wait is "until quiet" with
 hundreds of milliseconds, the project directories are fixed-content and PWD and GIT_CEILING_DIRECTORIES are set,
 so no outer repository is found. Skips with a note when pyte is missing; git scenarios skip without git.
@@ -165,6 +170,11 @@ SCENARIOS = [
     ("indent_guides_on", ["indent.txt"], ROWS, COLS, False, [":set shiftwidth=4 indentguides\r", "3j"]),
     ("statusline_full", ["main.py"], ROWS, COLS, True, [LSP]),
     ("terminal_split", ["main.py"], ROWS, COLS, False, [":Term bottom echo golden_split\r"]),
+]
+MOCK = [
+    ("vtext_eol", ["main.py"], ROWS, COLS, False, [":AiShow eol\r"]),
+    ("vtext_lines", ["main.py"], ROWS, COLS, False, [":AiShow lines\r", "3j"]),
+    ("hl_namespace", ["main.py"], ROWS, COLS, False, [":AiShow highlights\r"]),
 ]
 
 # Files a scenario adds to the fixed project (before git, so a git scenario has them committed).
@@ -345,6 +355,7 @@ def main():
     raw = False
     only = None
     scratch = None
+    scenarios = SCENARIOS
     rest = argv[1:]
     while rest:
         flag = rest.pop(0)
@@ -356,6 +367,8 @@ def main():
             golden = os.path.abspath(rest.pop(0))
         elif flag == "--only":
             only = set(rest.pop(0).split(","))
+        elif flag == "--mocks":
+            scenarios = MOCK
         elif flag == "--raw":
             raw = True
         elif flag == "--scratch":
@@ -382,7 +395,7 @@ def main():
     failures = 0
     checked = 0
     try:
-        for spec in SCENARIOS:
+        for spec in scenarios:
             name = spec[0]
             if only is not None and name not in only:
                 continue
@@ -426,8 +439,8 @@ def main():
     if record:
         os.makedirs(os.path.dirname(golden), exist_ok=True)
         recorded_from = os.path.basename(binary)
-        if only is not None and os.path.exists(golden):
-            # --only --record updates those scenarios and keeps the rest of the file
+        if (only is not None or scenarios is MOCK) and os.path.exists(golden):
+            # --only --record (and --mocks --record) updates those scenarios and keeps the rest of the file
             with open(golden) as handle:
                 kept = json.load(handle)
             recorded_from = kept.get("recorded_from", recorded_from)

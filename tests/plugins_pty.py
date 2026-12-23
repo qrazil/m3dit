@@ -7,8 +7,8 @@
   LAZY_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins hello`
   EAGER_BINARY    built with `--plugin-dir tests/fixtures/plugins --plugins greeter` (requires hello)
   DEFAULT_BINARY  the plain build, which must know nothing of either
-  MOCK_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins mock_collab,opfixture` (the plugins that prove
-                  the API); without --mocks it is tmp/m3-mocks, built with ./dev build when missing or older than the sources
+  MOCK_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins mock_collab,opfixture,mock_ai` (the plugins
+                  that prove the API); without --mocks it is tmp/m3-mocks, built with ./dev build when missing or older than the sources
 
 mock_collab: two editors on one file, joined by tests/fixtures/fake_relay.py. 50 random edits typed into both without
 waiting for each other end in byte-equal files; a remote edit leaves the cursor on its text; one `u` takes back the local
@@ -16,6 +16,10 @@ edit and nothing of the peer's. M3_COLLAB_SEED=N tries other random edits and pr
 
 opfixture: API 0.12 as a user meets it: an operator that waits for its character (a space is not the leader then), `.`, `u`,
 a text object, pairs in Insert mode (and none in a paste), and a label jump with its labels and its menu.
+
+mock_ai: tests/fixtures/fake_stream.py prints 2,000 tokens at 50 a second into a float and into ghost text at the cursor while
+200 keys are typed: every key is there, every token arrived, <Tab> takes the ghost's line, and `@` opens the popup with the
+plugin's own rows. The time a key takes is printed, not judged (bench/uxperf.py --only stream measures it).
 
 Checked: `:Plugins` lists the compiled plugins with their state (lazy, then active after the first `:Hello`); the
 lazy plugin's command, key and write hook work and wake it; `:PluginDisable` unmaps its key and silences the
@@ -103,7 +107,7 @@ def project(parent, name):
 
 
 REPO = os.path.dirname(HERE)
-MOCKS = ["mock_collab", "opfixture"]
+MOCKS = ["mock_collab", "opfixture", "mock_ai"]
 
 
 def mock_binary():
@@ -252,6 +256,63 @@ def opfixture(binary, parent):
         check("ops: a key is a command again", saved()[0] == "(alpha) bet", repr(saved()[0]))
         term.type(":Keys\rgz")
         check("ops: :Keys has the operator", "wrap (gz{motion}{char})" in term.text(), term.text())
+    finally:
+        term.close()
+
+
+def mock_ai(binary, parent):
+    sys.path.insert(0, os.path.join(HERE, "fixtures"))
+    import fake_stream
+    answer = "".join(fake_stream.tokens(2000)).split("\n")
+    root = project(parent, "ai")
+    path = os.path.join(root, "a.txt")
+    term = Session(binary, root)
+
+    def look():
+        term.stream.feed(bytes(term.ed.raw[term.fed:]))
+        term.fed = len(term.ed.raw)
+        return term.text()
+
+    try:
+        command = "\\ ".join([sys.executable, os.path.join(HERE, "fixtures", "fake_stream.py")])
+        term.type(":set mock_ai_command=%s\r" % command)
+        began = time.monotonic()
+        term.ed.send(":Ai\r")
+        term.ed.settle(0.4, 1.0)
+        check("ai: the float", "answer" in look() and answer[0][:20] in look(), look())
+        term.ed.send("A ")
+        term.ed.settle(0.4, 1.0)
+        rows = look().split("\n")
+        check("ai: the ghost at the cursor", rows[0].rstrip().endswith("alpha " + answer[0].rstrip()) and rows[1].strip().endswith(answer[1][:8].strip()), rows[0] + "|" + rows[1])
+        typed = "".join("THE KEYS QX "[index % 12] for index in range(200))
+        samples = uxperf.type_through(term.ed, typed, 0.15)
+        first = [sample[0] for sample in samples if sample[0] is not None]
+        print("mock_ai: key to first byte p50 %.1f ms, p99 %.1f ms (%d of %d keys)" % (
+            uxperf.percentile(first, 0.5) * 1000, uxperf.percentile(first, 0.99) * 1000, len(first), len(typed)))
+        check("ai: the float follows while keys are typed", any(line[:20] in look() for line in answer[2:]), look())
+        while "answer complete" not in look() and time.monotonic() < began + 90:
+            term.ed.settle(0.4, 1.0)
+        took = time.monotonic() - began
+        check("ai: the answer ended at its own pace", 39 < took < 60, "%.1f s" % took)
+        ends = [line.rstrip() for line in answer if line.strip()][-3:]
+        check("ai: all of it arrived", all(line[:46] in look() for line in ends), look())
+        term.type("\t")
+        term.type("!\x1b:w\r")
+        with open(path) as handle:
+            saved = handle.read()
+        check("ai: the keys, then the ghost's line", saved == "alpha " + typed + answer[0] + "!\nbeta\n", repr(saved))
+        term.type("u:w\r")
+        with open(path) as handle:
+            saved = handle.read()
+        check("ai: one u takes the insert back", saved == "alpha\nbeta\n", repr(saved))
+        term.type("o@a")
+        check("ai: the source's rows in the popup", "ada" in term.text() and "alan" in term.text() and "grace" not in term.text(), term.text())
+        term.type("\x0e", quiet=0.5)
+        check("ai: the documentation of the row", "About" in term.text(), term.text())
+        term.type("\x19\x1b:w\r")
+        with open(path) as handle:
+            saved = handle.read()
+        check("ai: the row's text", saved == "alpha\n@ada@example\nbeta\n", repr(saved))
     finally:
         term.close()
 

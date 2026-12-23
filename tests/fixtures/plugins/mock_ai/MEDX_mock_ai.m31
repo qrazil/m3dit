@@ -1,0 +1,230 @@
+/* Fixture plugin: an assistant's answer as it streams in, the proof that API 0.13 carries it (docs/EXTENSIONS.md 0.11). It is
+ * built only with `--plugin-dir tests/fixtures/plugins --plugins mock_ai`.
+ *
+ *   :Ai          run the program `mock_ai_command` names (tests/fixtures/fake_stream.py): what it prints goes into a float
+ *                without focus and, as ghost text, to the cursor in Insert mode. `:Ai!` stops it.
+ *   <Tab>        in Insert mode with a ghost: take its first line (the next tokens make the next ghost)
+ *   :AiShow KIND the goldens: eol, lines, highlights or clear
+ *
+ * Also a completion source (trigger "@") and providers of folds and indents for Python.
+ *
+ * What it uses of the API: pty_open and pty_read_up_to in Float.did_tick (nothing waits), Ctx.layer with Place.Inline and lines
+ * below for the ghost, did_insert_hook for <Tab>, did_fold_provider, did_indent_provider, did_completion_source. */
+
+import engine.MED_buffer;
+import engine.MED_key;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+import ext.MED_ext_complete;
+import ext.MED_ext_vt;
+
+const str NAME = "mock_ai";
+const str FLOAT = "mock_ai.answer";
+/// A tick reads this many bytes at most.
+const int READ_LIMIT = 65536;
+/// Lines of ghost text shown, and lines of the answer kept.
+const int GHOST_LINES = 3;
+const int KEEP = 200;
+
+type Answer {
+    int pty = -1;
+    int count = 0;
+    bool is_done = false;
+    /// The last lines of the whole answer, and what the user has not taken of it.
+    List<str> lines = [""];
+    List<str> ghost = [""];
+    bool is_shown = false;
+}
+
+void Answer.draw(MED_ext.Canvas canvas, bool is_focused) {
+    int first = lines.size() - canvas.height;
+    if (first < 0) {
+        first = 0;
+    }
+    for (int row in 0 .. canvas.height) {
+        canvas.fill(0, row, canvas.width, "ui.popup", false);
+        if (first + row < lines.size()) {
+            canvas.text(0, row, lines[first + row], "ui.popup", false, canvas.width);
+        }
+    }
+}
+
+bool Answer.did_key(MED_ext.Ctx context, int key) {
+    return false;
+}
+
+bool Answer.did_tick(MED_ext.Ctx context, int elapsed_ms) {
+    if (pty < 0 || is_done) {
+        return false;
+    }
+    str text = context.pty_read_up_to(pty, READ_LIMIT).utf8().or("").split("\r").join("");
+    if (text.size() == 0) {
+        return false;
+    }
+    if (text.contains("\u{4}")) {
+        text = text.substr(0, text.index_of("\u{4}").or(0));
+        is_done = true;
+        context.say("answer complete");
+    }
+    add(lines, text);
+    add(ghost, text);
+    if (lines.size() > KEEP) {
+        lines = lines.slice(lines.size() - KEEP, lines.size());
+    }
+    show_ghost(context);
+    return true;
+}
+
+void Answer.did_close(MED_ext.Ctx context) {
+    if (pty >= 0) {
+        // CTRL-C
+        context.pty_write(pty, [3]);
+        pty = -1;
+    }
+}
+
+// The ghost at the cursor: its first line in the text, the next ones below.
+void Answer.show_ghost(MED_ext.Ctx context) {
+    MED_ext_vt.Layer layer = context.layer(context.buffer(), "ghost");
+    if (context.mode() != MED_ext.MODE_INSERT || (ghost.size() == 1 && ghost[0].size() == 0)) {
+        if (is_shown) {
+            layer.clear();
+            is_shown = false;
+        }
+        return;
+    }
+    is_shown = true;
+    MED_buffer.Pos cursor = context.cursor();
+    layer.set_texts([MED_ext_vt.VirtualText(cursor.row, cursor.col, [MED_ext_vt.Chunk(ghost[0])], place: MED_ext_vt.Place.Inline)]);
+    List<MED_ext_vt.VirtualLine> below = [];
+    for (int index in 1 .. ghost.size()) {
+        if (index < GHOST_LINES) {
+            below.push(MED_ext_vt.VirtualLine(cursor.row, [MED_ext_vt.Chunk(ghost[index])]));
+        }
+    }
+    layer.set_lines(below);
+}
+
+Result<bool, str> Answer.start(MED_ext.Ctx context, bool is_bang) {
+    context.float_close(FLOAT);
+    if (is_bang) {
+        ghost = [""];
+        show_ghost(context);
+        return Result<bool, str>.Ok(true);
+    }
+    List<str> argv = [];
+    for (str word in context.option("mock_ai_command").split(" ")) {
+        if (word.size() > 0) {
+            argv.push(word);
+        }
+    }
+    if (argv.size() == 0) {
+        return Result<bool, str>.Err("set mock_ai_command first");
+    }
+    lines = [""];
+    ghost = [""];
+    is_done = false;
+    context.float_open(MED_ext.FloatSpec(FLOAT, title: "answer", anchor: "bottom-right", width: 50, height: 10, has_focus: false), this);
+    pty = context.pty_open(argv, 24, 80);
+    return Result<bool, str>.Ok(true);
+}
+
+Option<List<int>> Answer.take(MED_ext.Ctx context) {
+    if (!is_shown || ghost[0].size() == 0) {
+        return Option<List<int>>.None;
+    }
+    List<int> typed = ghost[0].chars();
+    if (ghost.size() > 1) {
+        ghost.remove_at(0);
+    } else {
+        ghost[0] = "";
+    }
+    return Option<List<int>>.Some(typed);
+}
+
+Result<bool, str> Answer.moved(MED_ext.Ctx context) {
+    if (pty >= 0 || is_shown) {
+        show_ghost(context);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+// What was typed so far, in one string of one line for each "\n".
+void add(List<str> lines, str text) {
+    List<str> parts = text.split("\n");
+    lines[lines.size() - 1] = lines[lines.size() - 1] + parts[0];
+    for (int index in 1 .. parts.size()) {
+        lines.push(parts[index]);
+    }
+}
+
+// ------------------------------------------------------------------ the goldens
+
+Result<bool, str> show(MED_ext.Ctx context, str kind) {
+    MED_ext_vt.Layer layer = context.layer(context.buffer(), "show");
+    if (kind == "eol") {
+        layer.set_texts([MED_ext_vt.VirtualText(0, 0, [MED_ext_vt.Chunk("after the first line")]), MED_ext_vt.VirtualText(0, 0, [MED_ext_vt.Chunk("and an ", scope: "warning"), MED_ext_vt.Chunk("error", scope: "error")]), MED_ext_vt.VirtualText(3, 8, [MED_ext_vt.Chunk("<inline>", scope: "hint")], place: MED_ext_vt.Place.Inline), MED_ext_vt.VirtualText(4, 0, [MED_ext_vt.Chunk("|over", scope: "hint")], place: MED_ext_vt.Place.Over), MED_ext_vt.VirtualText(5, 0, [MED_ext_vt.Chunk("cut at the edge ".repeat(8))])]);
+    } else if (kind == "lines") {
+        layer.set_lines([MED_ext_vt.VirtualLine(0, [MED_ext_vt.Chunk("above the first")], is_above: true), MED_ext_vt.VirtualLine(2, [MED_ext_vt.Chunk("below ", scope: "hint"), MED_ext_vt.Chunk("the third", scope: "warning")]), MED_ext_vt.VirtualLine(2, [MED_ext_vt.Chunk("filler ")], fill: "-"), MED_ext_vt.VirtualLine(5, [], fill: "/")]);
+    } else if (kind == "highlights") {
+        layer.set_highlights([MED_ext_vt.Highlight(MED_buffer.Pos(0, 2), MED_buffer.Pos(1, 4), "diff.plus"), MED_ext_vt.Highlight(MED_buffer.Pos(3, 0), MED_buffer.Pos(3, 0), "ui.selection", is_line: true), MED_ext_vt.Highlight(MED_buffer.Pos(4, 4), MED_buffer.Pos(4, 12), "error"), MED_ext_vt.Highlight(MED_buffer.Pos(4, 8), MED_buffer.Pos(4, 16), "warning", priority: 200)]);
+    } else {
+        layer.clear();
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+// ------------------------------------------------------------------ providers
+
+// A fold for each paragraph of more than one line.
+Option<List<MED_ext.FoldRange>> paragraphs(MED_ext.Ctx context) {
+    List<MED_ext.FoldRange> folds = [];
+    int start = 0;
+    for (int row in 0 .. context.line_count() + 1) {
+        if (row == context.line_count() || context.line(row).size() == 0) {
+            if (row - start > 1) {
+                folds.push(MED_ext.FoldRange(start, row - 1));
+            }
+            start = row + 1;
+        }
+    }
+    return Option<List<MED_ext.FoldRange>>.Some(folds);
+}
+
+// Two columns after a line that ends with ":".
+Option<int> after_colon(MED_ext.Ctx context, int row) {
+    if (row > 0 && context.line(row - 1).ends_with(":")) {
+        return Option<int>.Some(2);
+    }
+    return Option<int>.None;
+}
+
+MED_ext_complete.Answer people(MED_ext_complete.Query query) {
+    MED_ext_complete.Answer answer = MED_ext_complete.Answer();
+    for (str name in "ada alan grace".split(" ")) {
+        answer.items.push(MED_ext_complete.Item(name, text: name + "@example", detail: "person", doc: "About **" + name + "**"));
+    }
+    return answer;
+}
+
+type Ai {
+}
+
+Result<bool, str> Ai.activate(MED_ext.Registry api) {
+    Answer answer = Answer();
+    api.did_command("Ai", "stream an answer", (MED_ext.Ctx context, str arguments, bool is_bang) => answer.start(context, is_bang));
+    api.did_command("AiShow", "show marks", (MED_ext.Ctx context, str arguments, bool is_bang) => show(context, arguments));
+    api.did_insert_hook("<Tab>", (MED_ext.Ctx context, int key) => answer.take(context));
+    api.did_hook(MED_ext.Event.CursorMoved, (MED_ext.Ctx context, MED_ext.Info info) => answer.moved(context));
+    api.did_hook(MED_ext.Event.ModeChanged, (MED_ext.Ctx context, MED_ext.Info info) => answer.moved(context));
+    api.did_fold_provider("python", (MED_ext.Ctx context) => paragraphs(context));
+    api.did_indent_provider("python", (MED_ext.Ctx context, int row) => after_colon(context, row));
+    api.did_completion_source(MED_ext.SourceSpec("people", triggers: "@"), (MED_ext.Ctx context, MED_ext_complete.Query query) => people(query));
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec(NAME, summary: "fixture: a streamed answer as a float and as ghost text");
+    spec.options.push(MED_ext.new_option("mock_ai_command", "str", "", "the program that prints the answer, with its arguments"));
+    api.did_plugin(spec, Ai());
+}

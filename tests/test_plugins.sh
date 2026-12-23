@@ -8,7 +8,7 @@
 #   check_plugins.sh            the import and access rules (R2, R3) for plugins/ and the fixtures
 #   selection                   --without refuses a plugin another one requires; --plugins adds requires
 #   fixtures                    builds with the fixture plugins (tests/fixtures/plugins) and plugins_pty.py
-#   mock plugins                a build with the mock big plugins and `plugins_pty.py --only mock_collab,opfixture`
+#   mock plugins                a build with the mock big plugins and `plugins_pty.py --only mock_collab,opfixture,mock_ai`
 #   core_only.sh                the --no-plugins build passes the core gate (with scripts/check_moved.sh --all)
 #   t_check_moved.sh            check_moved.sh fails a wrong probe, a present removed path, a leak and a bad table
 if [ ! -x "$WORK/m3" ]; then
@@ -123,12 +123,17 @@ else
 fi
 
 # the mock big plugins that prove the API (docs/EXTENSIONS.md 15)
-mocks=mock_collab,opfixture
+mocks=mock_collab,opfixture,mock_ai
 if LANGC="$LANGC" bash scripts/build.sh --plugin-dir "$fixtures" --plugins "$mocks" -o "$WORK/m3_mocks" >"$WORK/m3_mocks.log" 2>&1; then
     if out=$(python3 tests/plugins_pty.py --only "$mocks" --mocks "$WORK/m3_mocks" 2>&1); then
         note "mock plugins ($mocks): $(printf '%s\n' "$out" | tail -1)"
     else
         bad "mock plugins ($mocks)" "$(printf '%s\n' "$out" | tail -25)"
+    fi
+    if out=$(python3 tests/screen_pty.py "$WORK/m3_mocks" --mocks --raw --scratch "$WORK/mock-screens" 2>&1); then
+        note "marks of plugins: $(printf '%s\n' "$out" | tail -1)"
+    else
+        bad "marks of plugins (screen_pty --mocks)" "$(printf '%s\n' "$out" | tail -25)"
     fi
 else
     bad "build with the mock plugins" "$(grep -v '^warning' "$WORK/m3_mocks.log" | tail -8)"

@@ -2,7 +2,7 @@
 """Latency and frame-quality harness for m3 (docs/UX-PERF.md).
 
     python3 bench/uxperf.py --m3d ./m3 [--rows 60 --cols 200] [--runs 30]
-                            [--only key,hold,resize,storm,idle,wrap,pum] [--json OUT]
+                            [--only key,hold,resize,storm,idle,wrap,pum,stream] [--json OUT]
                             [--env M3_NO_ANIM=1] [--check] [--no-sync-reply]
     python3 bench/uxperf.py --m3d ./m3 --check-budgets [--core ./m3-core] [--set ID=MAX] [--json OUT]
     python3 bench/uxperf.py --check-budgets --summary bench/baseline/0.32.1.json
@@ -26,6 +26,10 @@ and, for a held key (auto-repeat simulated at REPEAT_HZ), frames per second,
 bytes per frame and the key-to-frame latency distribution.
 
 Everything is printed as a markdown table; --json writes the raw numbers.
+The `stream` scenario (off by default) needs a binary with the mock_ai fixture plugin (docs/EXTENSIONS.md 0.11): 200 keys
+typed while 50 tokens a second go into a float and into ghost text at the cursor. `echo` is key written -> the read that
+holds the typed character, which a frame of the stream cannot fake.
+
 --check fails (exit 1) only on gross regressions (the budgets at the top of
 this file are generous soft limits, see docs/UX-PERF.md for the real ones).
 
@@ -451,6 +455,56 @@ def run_pum(binary, args, root):
     return results
 
 
+def type_through(ed, keys, gap):
+    """Type `keys` one each `gap` seconds into an editor that is never quiet. Per key, in seconds: (first byte, echo), the echo
+    being the read that has the key's own character, None when it did not come before the next key."""
+    samples = []
+    due = time.perf_counter()
+    for key in keys:
+        # what was drawn before the key is not its answer
+        while select.select([ed.master], [], [], 0)[0]:
+            ed.raw += os.read(ed.master, 1 << 20)
+        began = time.perf_counter()
+        ed.send(key)
+        first = echo = None
+        due = max(due + gap, began)
+        while True:
+            left = due - time.perf_counter()
+            if left <= 0:
+                break
+            if not select.select([ed.master], [], [], left)[0]:
+                break
+            data = os.read(ed.master, 1 << 20)
+            now = time.perf_counter()
+            ed.raw += data
+            if first is None:
+                first = now - began
+            if echo is None and key.encode() in data:
+                echo = now - began
+        samples.append((first, echo))
+    return samples
+
+
+def run_stream(binary, args, root):
+    """Typing while the mock_ai plugin streams 2,000 tokens at 50 a second."""
+    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "fake_stream.py")
+    path = os.path.join(root, "stream.txt")
+    with open(path, "w") as f:
+        f.write("".join("line %d of the text\n" % i for i in range(200)))
+    env = dict(args.env or {}, PWD=root, GIT_CEILING_DIRECTORIES=os.path.dirname(root))
+    ed = Editor(binary, root, [os.path.basename(path)], args.rows, args.cols, env=env, sync_reply=args.sync_reply)
+    try:
+        ed.settle(0.4, 10)
+        ed.key(":set mock_ai_command=%s\\ %s\r" % (sys.executable, os.path.abspath(fake)), quiet=0.2)
+        ed.send(":Ai\r")
+        ed.settle(0.4, 1.0)
+        ed.send("o")
+        ed.settle(0.4, 0.5)
+        return type_through(ed, "Z" * 200, 0.15)
+    finally:
+        ed.close()
+
+
 def run_hold(binary, args, root):
     """Hold a key with auto-repeat: frames/s, bytes/frame, key->frame latency."""
     out = {}
@@ -748,6 +802,18 @@ def main():
                 p = percentile([s["first_frame"] for s in samples if s["first_frame"] is not None], 0.99)
                 if p == p and p > GROSS["key_first_frame_p99"]:
                     failures.append("%s: key->frame p99 %.0f ms" % (name, p * 1000))
+        if "stream" in only:
+            samples = run_stream(binary, args, root)
+            report["stream"] = samples
+            print("### Typing through a stream of 50 tokens/s (%dx%d, %d keys)\n" % (args.cols, args.rows, len(samples)))
+            print("| | p50 (ms) | p99 (ms) | max (ms) | missing |\n|---|---|---|---|---|")
+            for name, which in (("first byte", 0), ("echo", 1)):
+                known = [sample[which] for sample in samples if sample[which] is not None]
+                print("| %s | %s | %s | %s | %d |" % (name, ms(percentile(known, 0.5)), ms(percentile(known, 0.99)),
+                                                      ms(max(known, default=float("nan"))), len(samples) - len(known)))
+                if not known or percentile(known, 0.99) > GROSS["key_first_frame_p99"]:
+                    failures.append("stream: %s p99 is over the gross limit" % name)
+            print()
         if "hold" in only:
             res = run_hold(binary, args, root)
             report["hold"] = res
