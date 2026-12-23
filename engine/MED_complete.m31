@@ -3,11 +3,13 @@
  *
  * API */
 // ---
-/*   MED_complete.complete(line, position, buffers, extra, themes, options)  -> Result
+/*   MED_complete.complete(line, position, buffers, extra, themes, options, wanted)  -> Result
+ *   MED_complete.argument_of(line, position)  the command whose argument is being typed, and that argument
  *
  * `line` is the whole command line, `position` the cursor byte offset,
  * `buffers` the buffer names `:b` completes, `extra` more command names (the
- * front end's own), `themes` the names `:theme` completes and `options` those plugins declared. `Result.start` is where the word being completed
+ * front end's own), `themes` the names `:theme` completes `options` those plugins declared and `wanted` what a
+ * plugin's command takes. `Result.start` is where the word being completed
  * begins in `line`; `Result.items` replace `line[start:position]`. */
 
 import fs;
@@ -360,8 +362,22 @@ List<str> buffer_matches(str word, List<str> buffers) {
     return found;
 }
 
-pub Completion complete(str line, int position, List<str> buffers, List<str> extra, List<str> themes = [], List<MED_option.Spec> options = []) {
-    Completion result = Completion();
+/** What the argument of a plugin's command completes to: `kind` is "file", "dir", "buffer" or "option"; for anything else
+ * the `words` that begin with what was typed. */
+pub type Wanted {
+    pub str kind = "";
+    pub List<str> words = [];
+}
+
+/// The command line up to the cursor: the command word, and where the argument being typed begins (-1: it is not there yet).
+pub type Typed {
+    pub str command = "";
+    pub str argument = "";
+    pub int start = -1;
+}
+
+pub Typed argument_of(str line, int position) {
+    Typed typed = Typed();
     int limit = position;
     if (limit > line.size()) {
         limit = line.size();
@@ -371,25 +387,15 @@ pub Completion complete(str line, int position, List<str> buffers, List<str> ext
     while (index < limit && is_letter(line.byte_at(index))) {
         index = index + 1;
     }
-    if (index >= limit) {
-        // still typing the command name
-        str prefix = line.substr(start, limit);
-        if (prefix.size() == 0 && start > 0 && line.byte_at(start - 1) != 58 && line.byte_at(start - 1) != 32) {
-            // a range with no command yet
-        }
-        result.start = start;
-        result.items = command_matches(prefix, extra);
-        return result;
-    }
-    str word = line.substr(start, index);
+    typed.command = line.substr(start, index);
     int after = index;
     if (after < limit && line.byte_at(after) == 33) {
         after = after + 1;
     }
     if (after >= limit || (line.byte_at(after) != 32 && line.byte_at(after) != 9)) {
-        return result;
+        return typed;
     }
-    // the argument being typed: from the last unescaped blank
+    // from the last unescaped blank
     int arg_start = limit;
     while (arg_start > after) {
         int code = line.byte_at(arg_start - 1);
@@ -398,9 +404,46 @@ pub Completion complete(str line, int position, List<str> buffers, List<str> ext
         }
         arg_start = arg_start - 1;
     }
-    str argument = line.substr(arg_start, limit);
-    result.start = arg_start;
-    if (is_set_command(word)) {
+    typed.start = arg_start;
+    typed.argument = line.substr(arg_start, limit);
+    return typed;
+}
+
+pub Completion complete(str line, int position, List<str> buffers, List<str> extra, List<str> themes = [], List<MED_option.Spec> options = [], Wanted wanted = Wanted()) {
+    Completion result = Completion();
+    int limit = position;
+    if (limit > line.size()) {
+        limit = line.size();
+    }
+    int start = command_start(line, limit);
+    Typed typed = argument_of(line, limit);
+    str word = typed.command;
+    if (start + word.size() >= limit) {
+        // still typing the command name
+        result.start = start;
+        result.items = command_matches(line.substr(start, limit), extra);
+        return result;
+    }
+    if (typed.start < 0) {
+        return result;
+    }
+    str argument = typed.argument;
+    result.start = typed.start;
+    if (wanted.kind.size() > 0) {
+        if (wanted.kind == "file" || wanted.kind == "dir") {
+            result.items = path_matches(argument, wanted.kind == "dir");
+        } else if (wanted.kind == "buffer") {
+            result.items = buffer_matches(argument, buffers);
+        } else if (wanted.kind == "option") {
+            result.items = option_matches(argument, options);
+        } else {
+            for (str name in wanted.words) {
+                if (name.starts_with(argument)) {
+                    result.items.push(name);
+                }
+            }
+        }
+    } else if (is_set_command(word)) {
         if (argument.contains("=") || argument.contains(":")) {
             return result;
         }

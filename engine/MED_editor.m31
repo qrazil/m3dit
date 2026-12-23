@@ -22,6 +22,7 @@ import engine.MED_snippet;
 import engine.MED_num;
 import engine.MED_motion;
 import engine.MED_cmdtab;
+import engine.MED_complete;
 import engine.MED_option;
 import engine.MED_map;
 import engine.MED_regex;
@@ -320,6 +321,8 @@ pub type Editor {
     pub List<str> user_commands = [];
     /// The options plugins declared (`Spec.options`); their values are in `opts` like the others.
     pub List<MED_option.Spec> plugin_options = [];
+    /// What Tab completes in the argument of the plugin command being typed (the front end asks the plugin).
+    pub MED_complete.Wanted wanted = MED_complete.Wanted();
     /// `:autocmd` records (MED_autocmd) and the group a `:augroup` block is in ("" outside one).
     pub List<str> autocmds = [];
     pub str autocmd_group = "";

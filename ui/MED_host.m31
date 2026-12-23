@@ -6,13 +6,16 @@
 // ---
 /*   MED_host.Slot                    one buffer of the session: its editor, file and saved state
  *   MED_host.share_state(from, into) what the engine keeps across buffers (registers, search, options)
+ *   MED_host.ranged(request)         a request of the engine without the range in front of it, and that range
  *   MED_host.Buffers                 the slots as plugins see them
  *                                    (it implements ext/MED_ext_buf.m31's Host: what a buffer handle reaches)
  *     buffers.saved_after(id, node)  the saved undo node of the active buffer after handlers ran
+ *     buffers.wanted(ext, ...)       what Tab completes after the plugin command being typed
  *     buffers.look(id, editor)       this is the active buffer's state: not a change to report
  *     buffers.watch(ext, ...)        fire ModeChanged, TextChanged and CursorMoved for what happened since */
 
 import engine.MED_buffer;
+import engine.MED_complete;
 import engine.MED_editor;
 import engine.MED_text;
 import ext.MED_ext;
@@ -264,8 +267,54 @@ void Buffers.report_changes(MED_ext.Registry ext, List<MED_ext.Ctx> ran) {
     }
 }
 
+/// What the argument of the plugin command on the command line completes to; asked of the plugin when `keys` is <Tab>.
+pub MED_complete.Wanted Buffers.wanted(MED_ext.Registry ext, MED_editor.Editor editor, str path, List<int> keys, int id) {
+    if (editor.mode != MED_editor.CMDLINE || editor.cmd_type != 58 || keys.size() != 1 || (keys[0] & 255) != 9) {
+        return MED_complete.Wanted();
+    }
+    MED_complete.Typed typed = MED_complete.argument_of(editor.cmdline, editor.cmd_position);
+    if (typed.start < 0) {
+        return MED_complete.Wanted();
+    }
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    context.buffer_id = id;
+    return ext.complete(typed.command, context, typed.argument);
+}
+
 /// The rows of one buffer that changed, taken out of it to be reported.
 type Report {
     Slot slot;
     List<MED_buffer.Change> changes;
+}
+
+/// A request of the engine: the line, and the rows (first and last, 0-based) of the range given with it ([]: none).
+pub type Ranged {
+    pub str line;
+    pub List<int> rows = [];
+}
+
+/// "3,5:Name args" (MED_ex, a plugin's command with a range) as "Name args" and [2, 4]; any other request as it is.
+pub Ranged ranged(str request) {
+    if (request.size() == 0 || request.byte_at(0) < 48 || request.byte_at(0) > 57) {
+        return Ranged(request);
+    }
+    int colon = request.index_of(":").or(-1);
+    if (colon < 0) {
+        return Ranged(request);
+    }
+    List<int> rows = [];
+    for (str number in request.substr(0, colon).split(",")) {
+        match (number.parse_int()) {
+            case Some(int line): {
+                rows.push(line - 1);
+            }
+            case None: {
+                return Ranged(request);
+            }
+        }
+    }
+    if (rows.size() != 2) {
+        return Ranged(request);
+    }
+    return Ranged(request.substr(colon + 1, request.size()), rows: rows);
 }

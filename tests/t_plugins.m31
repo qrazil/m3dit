@@ -43,6 +43,25 @@ Result<bool, str> Fake.activate(MED_ext.Registry api) {
     return Result<bool, str>.Ok(true);
 }
 
+/// A plugin whose commands note the rows they were given.
+type Rows {
+    pub str last = "";
+}
+
+Result<bool, str> Rows.activate(MED_ext.Registry api) {
+    Rows shared = this;
+    api.did_command("Rows", "", (MED_ext.Ctx context, str arguments, bool is_bang) => note_rows(shared, context, arguments));
+    api.did_command("Norows", "", (MED_ext.Ctx context, str arguments, bool is_bang) => note_rows(shared, context, arguments));
+    api.did_complete("Rows", (MED_ext.Ctx context, str argument) => ["red", "green"]);
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> note_rows(Rows rows, MED_ext.Ctx context, str arguments) {
+    List<int> given = context.command_rows();
+    rows.last = given[0].to_str() + " " + given[1].to_str() + " " + context.has_command_range().to_str() + " " + arguments;
+    return Result<bool, str>.Ok(true);
+}
+
 Result<bool, str> seen(Log log, MED_ext.Info info) {
     log.runs = log.runs + 1;
     log.last = info.file;
@@ -388,6 +407,40 @@ match (MED_app.open("")) {
         check.eq_str("another buffer has it too", app.editor.message, "  peer_name=you");
         type_text(app, ":set peer_other=1\r");
         check.ok("one that is not declared is unknown", app.editor.message.starts_with("E518"));
+    }
+    case Err(str message): {
+        print("cannot open: " + message);
+    }
+}
+// commands with a range, and what Tab completes in their argument
+MED_ext.Spec bad_complete = spec("badtab");
+bad_complete.commands.push(MED_ext.CommandSpec("Badtab", complete: "colours"));
+check.ok("an unknown completion kind is refused", !asked.did_plugin(bad_complete, fake(log, "badtab")));
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        Rows rows = Rows();
+        MED_ext.Spec row_spec = spec("rows");
+        row_spec.triggers.push(MED_ext.on_command("Rows"));
+        row_spec.commands.push(MED_ext.CommandSpec("Rows", is_bang: true, is_range: true, complete: "words"));
+        row_spec.commands.push(MED_ext.CommandSpec("Norows", complete: "option"));
+        app.ext.did_plugin(row_spec, rows);
+        app.ext_install();
+        type_text(app, "ione\rtwo\rthree\rfour");
+        app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        type_text(app, ":2,3Rows x\r");
+        check.eq_str("a range", rows.last, "1 2 true x");
+        type_text(app, ":%Rows! a b\r");
+        check.eq_str("the whole file, a bang and words", rows.last, "0 3 true a b");
+        type_text(app, ":2\r:Rows\r");
+        check.eq_str("none: the cursor row", rows.last, "1 1 false ");
+        type_text(app, ":1,2Norows\r");
+        check.eq_str("a command that takes no range", rows.last, "1 1 false ");
+        type_text(app, ":1,9Rows\r");
+        check.eq_str("a range outside the text", app.editor.message, "E16: Invalid range");
+        type_text(app, ":Rows gr\t\r");
+        check.eq_str("Tab asks the plugin", rows.last, "1 1 false green");
+        type_text(app, ":Norows sidescrollo\t\r");
+        check.eq_str("Tab on an option name", rows.last, "1 1 false sidescrolloff");
     }
     case Err(str message): {
         print("cannot open: " + message);

@@ -118,6 +118,8 @@ pub type Stream {
     List<proc.Proc> children = [];
     bytes partial = [];
     pub bool is_done = true;
+    /// How the child ended: its exit code, 128 and the signal when one ended it, -1 when it never started or still runs.
+    pub int exit_code = -1;
     /// Lines handed out so far.
     pub int total = 0;
 }
@@ -158,7 +160,7 @@ pub List<str> Stream.poll(int max_lines) {
         partial = [];
     }
     if (is_done) {
-        Result<os.ExitStatus, proc.Error> waited = children[0].wait();
+        exit_code = code_of(children[0].wait());
         children = [];
     }
     total = total + out.size();
@@ -193,11 +195,29 @@ void Stream.take_lines(List<str> out) {
 pub void Stream.stop() {
     if (children.size() > 0) {
         Result<bool, proc.Error> killed = children[0].kill(proc.SIGKILL);
-        Result<os.ExitStatus, proc.Error> waited = children[0].wait();
+        exit_code = code_of(children[0].wait());
         children = [];
     }
     is_done = true;
     partial = [];
+}
+
+int code_of(Result<os.ExitStatus, proc.Error> waited) {
+    match (waited) {
+        case Ok(os.ExitStatus status): {
+            match (status) {
+                case Exited(int code): {
+                    return code;
+                }
+                case Signaled(int signal): {
+                    return 128 + signal;
+                }
+            }
+        }
+        case Err(proc.Error error): {
+            return -1;
+        }
+    }
 }
 
 /// Start `argv` in `cwd`; a Stream that is done at once when it cannot start.

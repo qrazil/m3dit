@@ -1251,7 +1251,8 @@ List<str> App.buffer_list() {
 
 /// Carry out what the engine asked of the UI layer.
 void App.run_request(str request) {
-    List<str> parts = split_request(request);
+    MED_host.Ranged ranged = MED_host.ranged(request);
+    List<str> parts = split_request(ranged.line);
     str name = parts[0];
     str arg = parts[1];
     bool is_forced = name.ends_with("!");
@@ -1265,6 +1266,7 @@ void App.run_request(str request) {
     if (!ext.is_empty() && ext.has_command(name)) {
         MED_ext.Ctx context = MED_ext.context(ext, editor, path);
         context.buffer_id = current_id;
+        context.range_rows = ranged.rows;
         ext.pane_rows = current_text_rows();
         ext.pane_columns = MED_num.larger(screen_rect().width, 20);
         ext.did_run_command(name, context, arg.trim(), is_forced);
@@ -4045,6 +4047,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }
+        editor.wanted = buffers.wanted(ext, editor, path, keys, current_id);
     }
     if (is_paste_in_insert(event)) {
         // typed literally: no autoindent, auto-pairs, mappings or jk, and one undo step

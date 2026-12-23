@@ -21,6 +21,16 @@ type Probe {
     pub str last_file = "";
 }
 
+/// The exit codes of the jobs that ended.
+type Codes {
+    pub List<str> seen = [];
+}
+
+Result<bool, str> note_code(Codes codes, MED_ext.Ctx context) {
+    codes.seen.push(context.job_exit_code().to_str());
+    return Result<bool, str>.Ok(true);
+}
+
 term.Event press(int code_point) {
     return term.Event.Key(term.Key(term.Code.Char(code_point), 0));
 }
@@ -160,6 +170,22 @@ while (waited < 100 && jobs.is_tick_wanted()) {
 }
 check.eq_int("job handler ran once", job_probe.runs, 1);
 check.eq_str("job handler saw the output", job_probe.last_file, "hi");
+// how a job ended
+Codes codes = Codes();
+jobs.did_job("code", (MED_ext.Ctx context, str job, List<str> lines) => note_code(codes, context));
+List<str> scripts = ["exit 0", "exit 3", "kill -9 $$"];
+for (str script in scripts) {
+    job_context.background("code", ["sh", "-c", script]);
+    for (int turn in 0 .. 100) {
+        if (jobs.is_tick_wanted()) {
+            jobs.did_poll_jobs(job_context);
+            timer.sleep_ms(10);
+        }
+    }
+}
+job_context.background("code", ["/no/such/program"]);
+jobs.did_poll_jobs(job_context);
+check.eq_str("exit codes", codes.seen.join(" "), "0 3 137 -1");
 MED_ext.Ran ran = job_context.run(["echo", "blocking"], 500);
 check.ok("run answers", ran.code == 0 && ran.text == "blocking\n");
 // the App: write events, :Name, segment, no effect without extensions

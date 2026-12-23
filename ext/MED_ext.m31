@@ -50,6 +50,7 @@
  * the version is 0.2.0 and a plugin built for 0.2.p runs on a host 0.2.q with p <= q. */
 
 import engine.MED_buffer;
+import engine.MED_complete;
 import engine.MED_editor;
 import engine.MED_ex;
 import engine.MED_option;
@@ -369,6 +370,22 @@ BarFn no_bar() {
 /// An ex command: `arguments` is the text after the name, `is_bang` whether `!` followed it.
 pub interface CommandFn {
     Result<bool, str> run(Ctx context, str arguments, bool is_bang);
+}
+
+/// What Tab offers for the argument of a command (0.11.0): the words for `argument`, what is typed of it so far.
+pub interface CompleteFn {
+    List<str> words(Ctx context, str argument);
+}
+
+type NoWords {
+}
+
+List<str> NoWords.words(Ctx context, str argument) {
+    return [];
+}
+
+CompleteFn no_words() {
+    return NoWords();
 }
 
 /// A key function: what a mapping runs when it is not an ex command.
@@ -711,6 +728,11 @@ pub type CommandSpec {
     pub int arguments_min = 0;
     /// -1: any number of arguments (words).
     pub int arguments_max = -1;
+    /// `:3,5Name` and `:'<,'>Name` are for it (0.11.0): `Ctx.command_rows`. A range given to another command is ignored.
+    pub bool is_range = false;
+    /** What Tab completes after the name (0.11.0): "file", "dir", "buffer", "option", or "words" for what the plugin's
+     * `did_complete` function says (the plugin wakes for it). */
+    pub str complete = "";
 }
 
 /** A first-party plugin's description: plain data, built by a function (m31 has no mutable module state and a
@@ -871,6 +893,9 @@ type CommandEntry {
     bool is_bang = true;
     int arguments_min = 0;
     int arguments_max = -1;
+    bool is_range = false;
+    str complete = "";
+    CompleteFn words = no_words();
 }
 
 pub type MapEntry {
@@ -921,6 +946,8 @@ Result<bool, str> KeyCommand.run(Ctx context, str arguments, bool is_bang) {
     return run.run(context);
 }
 
+/// What `CommandSpec.complete` may say.
+const List<str> COMPLETE_KINDS = ["file", "dir", "buffer", "option", "words"];
 /// Hidden commands of function mappings start with this; they are not listed or completed.
 const str HIDDEN_PREFIX = "Xkey";
 
@@ -1282,7 +1309,7 @@ void Registry.add_stub(int owner, CommandSpec one) {
             return;
         }
     }
-    commands.push(CommandEntry(owner, one.name, one.summary, NoCommand(), is_stub: true, is_bang: one.is_bang, arguments_min: one.arguments_min, arguments_max: one.arguments_max));
+    commands.push(CommandEntry(owner, one.name, one.summary, NoCommand(), is_stub: true, is_bang: one.is_bang, arguments_min: one.arguments_min, arguments_max: one.arguments_max, is_range: one.is_range, complete: one.complete));
 }
 
 // A mapping of plugin `owner`: validated at registration, kept for `map_lines`.
@@ -1525,6 +1552,37 @@ pub bool Registry.did_command(str name, str summary, CommandFn run) {
     }
     commands.push(CommandEntry(current, name, summary, run));
     return true;
+}
+
+/// Give Tab the words for the argument of this plugin's command `name` (0.11.0); its CommandSpec says `complete: "words"`.
+pub bool Registry.did_complete(str name, CompleteFn run) {
+    for (int position in 0 .. commands.size()) {
+        if (commands[position].name == name && commands[position].owner == current) {
+            commands[position].words = run;
+            commands[position].complete = "words";
+            return true;
+        }
+    }
+    problem("api.did_complete: :" + name + " is not a command of the plugin that is registering");
+    return false;
+}
+
+/// What Tab completes in the argument of `:name`, of which `argument` is typed.
+pub MED_complete.Wanted Registry.complete(str name, Ctx context, str argument) {
+    for (CommandEntry entry in commands) {
+        if (entry.name != name || extensions[entry.owner].is_off) {
+            continue;
+        }
+        if (entry.complete != "words") {
+            return MED_complete.Wanted(kind: entry.complete);
+        }
+        did_activate(entry.owner);
+        context.owner = entry.owner;
+        List<str> found = entry.words.words(context, argument);
+        context.close_edits();
+        return MED_complete.Wanted(kind: "words", words: found);
+    }
+    return MED_complete.Wanted();
 }
 
 /** Bind a key in any mode (the mapping runs its command with `<Cmd>`: the mode is not left, a Visual selection
@@ -2038,6 +2096,9 @@ pub bool Registry.did_run_command(str name, Ctx context, str arguments, bool is_
             return true;
         }
         context.owner = entry.owner;
+        if (!entry.is_range) {
+            context.range_rows = [];
+        }
         did_finish(entry.owner, entry.run.run(context, arguments, is_bang));
         context.close_edits();
         return true;
@@ -2166,6 +2227,7 @@ pub bool Registry.did_poll_jobs(Ctx context) {
             if (entry.job == job.job && entry.owner == job.owner && !extensions[entry.owner].is_off) {
                 did_run = true;
                 context.owner = entry.owner;
+                context.job_code = job.stream.exit_code;
                 bool is_stopped = did_finish(entry.owner, entry.run.run(context, job.job, job.lines));
                 context.close_edits();
                 if (is_stopped) {
@@ -2237,6 +2299,9 @@ str spec_problem(Spec spec) {
         }
         if (one.arguments_max >= 0 && one.arguments_max < one.arguments_min || one.arguments_min < 0) {
             return "command " + one.name + ": the argument counts are wrong";
+        }
+        if (one.complete.size() > 0 && !COMPLETE_KINDS.contains(one.complete)) {
+            return "command " + one.name + ": complete is one of " + COMPLETE_KINDS.join(", ");
         }
     }
     for (MapSpec one in spec.maps) {
@@ -2415,6 +2480,10 @@ pub type Ctx {
     pub int owner = 0;
     /// The buffer number (`:ls`) the handler runs for; 0 when there is none.
     pub int buffer_id = 0;
+    /// How the job ended whose handler runs (`job_exit_code`).
+    pub int job_code = -1;
+    /// The first and last row of the range given with the command (`command_rows`); empty when none was.
+    pub List<int> range_rows = [];
     /// `show_text` was called (0.5.0): the App shows the lines over the windows until a key is typed.
     pub bool has_overlay = false;
     pub List<str> overlay_lines = [];
@@ -3182,6 +3251,19 @@ pub List<int> Ctx.selection_rows() {
     return [editor.row, editor.row];
 }
 
+/// Whether a range was given with the command that runs (0.11.0; its CommandSpec has `is_range`).
+pub bool Ctx.has_command_range() {
+    return range_rows.size() == 2;
+}
+
+/// The first and last row (0-based) of the range given with the command that runs, else the cursor row twice (0.11.0).
+pub List<int> Ctx.command_rows() {
+    if (range_rows.size() == 2) {
+        return range_rows;
+    }
+    return [editor.row, editor.row];
+}
+
 /// The editor's working directory (0.6.0).
 pub str Ctx.working_directory() {
     return os.env("PWD").or(".");
@@ -3253,6 +3335,12 @@ pub void Ctx.background(str job, List<str> argv) {
         where = ".";
     }
     registry.start_job(owner, job, argv, where);
+}
+
+/** How the job ended whose `JobFn` is running (0.11.0): the program's exit code, 128 and the signal when one ended it, -1 when
+ * it could not start. */
+pub int Ctx.job_exit_code() {
+    return job_code;
 }
 
 /// A new context for `editor` and `file`.
