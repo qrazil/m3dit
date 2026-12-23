@@ -1,0 +1,162 @@
+/* MED_undorebase: changes from outside in a buffer with an undo tree. The user types capitals, the outside digits, the
+ * file has small letters, so whose text is left after an undo can be read off the buffer. */
+
+import tests.MED_check;
+import engine.MED_buffer;
+import engine.MED_editor;
+import engine.MED_undorebase;
+
+/// A small repeatable random source.
+type Dice {
+    int state;
+}
+
+int Dice.roll(int sides) {
+    state = (state * 1103515245 + 12345) & 2147483647;
+    return (state / 65536) % sides;
+}
+
+str text_of(MED_editor.Editor editor) {
+    return editor.buffer.lines.join("\n");
+}
+
+MED_buffer.Pos place(MED_editor.Editor editor, Dice dice) {
+    int row = dice.roll(editor.buffer.line_count());
+    return MED_buffer.Pos(row, dice.roll(editor.buffer.line_size(row) + 1));
+}
+
+// The characters of `text` between the bytes `low` and `high`.
+str only(str text, int low, int high) {
+    List<str> kept = [];
+    for (int index in 0 .. text.size()) {
+        int code = text.byte_at(index);
+        if (code >= low && code <= high) {
+            kept.push(text.substr(index, index + 1));
+        }
+    }
+    return kept.join("");
+}
+
+str word(Dice dice, List<str> pieces) {
+    return pieces[dice.roll(pieces.size())];
+}
+
+/// One random change: an insertion, a deletion or both, over at most two rows.
+type Change {
+    MED_buffer.Pos from;
+    MED_buffer.Pos stop;
+    str text;
+}
+
+Change random_change(MED_editor.Editor editor, Dice dice, List<str> pieces) {
+    MED_buffer.Pos from = place(editor, dice);
+    MED_buffer.Pos stop = from;
+    str text = word(dice, pieces);
+    if (dice.roll(3) == 0) {
+        stop = place(editor, dice);
+        if (stop.cmp(from) < 0) {
+            MED_buffer.Pos swap = from;
+            from = stop;
+            stop = swap;
+        }
+        if (dice.roll(2) == 0) {
+            text = "";
+        }
+    }
+    return Change(from, stop, text);
+}
+
+MED_check.Check check = MED_check.Check();
+// an undo removes what was typed and leaves the line that came from outside above it
+MED_editor.Editor editor = MED_editor.new("one\ntwo\nthree\n");
+editor.row = 1;
+editor.change(MED_buffer.Pos(1, 3), MED_buffer.Pos(1, 3), "XY");
+editor.end_block();
+MED_undorebase.apply(editor, MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "0\n");
+check.eq_str("applied", text_of(editor), "0\none\ntwoXY\nthree");
+check.eq_int("the cursor goes down with its line", editor.row, 2);
+check.eq_int("no undo step was added", editor.nodes.size(), 2);
+check.ok("undo", editor.did_undo());
+check.eq_str("only the typed text went", text_of(editor), "0\none\ntwo\nthree");
+check.ok("nothing older to undo", !editor.did_undo());
+check.ok("redo", editor.did_redo());
+check.eq_str("it is back in its line", text_of(editor), "0\none\ntwoXY\nthree");
+// outside text inside typed text: the undo splits around it
+editor = MED_editor.new("ab\n");
+editor.change(MED_buffer.Pos(0, 1), MED_buffer.Pos(0, 1), "WXYZ");
+editor.end_block();
+MED_undorebase.apply(editor, MED_buffer.Pos(0, 3), MED_buffer.Pos(0, 3), "1\n2");
+check.eq_str("inside the typed text", text_of(editor), "aWX1\n2YZb");
+editor.did_undo();
+check.eq_str("the outside text stays", text_of(editor), "a1\n2b");
+editor.did_redo();
+check.eq_str("and the typed text returns around it", text_of(editor), "aWX1\n2YZb");
+// text deleted from outside is not deleted twice
+MED_undorebase.apply(editor, MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 2), "");
+check.eq_str("deleted from outside", text_of(editor), "X1\n2YZb");
+editor.did_undo();
+check.eq_str("the rest of the typed text went", text_of(editor), "1\n2b");
+// while an insert is open: its block follows, and is still one step
+editor = MED_editor.new("one\ntwo\n");
+editor.mode = MED_editor.INSERT;
+editor.row = 1;
+editor.col = 1;
+editor.change(MED_buffer.Pos(1, 1), MED_buffer.Pos(1, 1), "A");
+editor.col = 2;
+MED_undorebase.apply(editor, MED_buffer.Pos(0, 3), MED_buffer.Pos(0, 3), "\n0");
+check.eq_int("the insert goes on in its row", editor.row, 2);
+check.eq_int("and column", editor.col, 2);
+editor.change(MED_buffer.Pos(2, 2), MED_buffer.Pos(2, 2), "B");
+editor.mode = MED_editor.NORMAL;
+editor.end_block();
+check.eq_str("typed on both sides of the change", text_of(editor), "one\n0\ntABwo");
+editor.did_undo();
+check.eq_str("one undo", text_of(editor), "one\n0\ntwo");
+// random sessions: steps of the user, undo and redo, and changes from outside in every state
+int broken = 0;
+for (int seed in 1 .. 400) {
+    Dice dice = Dice(seed * 7919);
+    MED_editor.Editor one = MED_editor.new("abc\ndef\n\nghijk\nlm\n");
+    for (int round in 0 .. 24) {
+        int kind = dice.roll(6);
+        if (kind < 2) {
+            for (int edit in 0 .. 1 + dice.roll(3)) {
+                Change typed = random_change(one, dice, ["A", "BC", "\n", "D\nE", "F\n"]);
+                one.change(typed.from, typed.stop, typed.text);
+            }
+            one.end_block();
+        } else if (kind == 2) {
+            one.did_undo();
+        } else if (kind == 3) {
+            one.did_redo();
+        } else {
+            Change outside = random_change(one, dice, ["1", "23", "\n", "4\n5", "6\n"]);
+            MED_undorebase.apply(one, outside.from, outside.stop, outside.text);
+        }
+    }
+    int node = one.current;
+    str now = text_of(one);
+    // through every state of the tree and back: the same text
+    bool is_same = true;
+    for (int target in 0 .. one.nodes.size()) {
+        if (!one.did_undo_to(target)) {
+            is_same = false;
+        }
+    }
+    if (!one.did_undo_to(0)) {
+        is_same = false;
+    }
+    if (only(text_of(one), 65, 90) != "") {
+        // the first state has nothing the user typed
+        is_same = false;
+    }
+    one.did_undo_to(node);
+    if (!is_same || text_of(one) != now) {
+        broken = broken + 1;
+        if (broken < 4) {
+            print("seed " + seed.to_str() + ": [" + now + "] became [" + text_of(one) + "]");
+        }
+    }
+}
+check.eq_int("random sessions that lost text", broken, 0);
+check.finish("t_undorebase");

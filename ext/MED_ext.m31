@@ -54,6 +54,7 @@ import engine.MED_editor;
 import engine.MED_ex;
 import engine.MED_register;
 import engine.MED_shell;
+import ext.MED_ext_buf;
 import fs;
 import io;
 import os;
@@ -915,6 +916,8 @@ pub type Registry {
     List<JobEntry> job_handlers = [];
     List<DecorEntry> decorators = [];
     pub StatusFeed feed = no_feed();
+    /// The buffers of the session and the edits handlers have under way (0.11.0).
+    pub MED_ext_buf.Edits edits = MED_ext_buf.Edits();
     /// The buffer line a plugin gave (`did_bar`): shown with `bar_min` listed buffers or more.
     pub BarFn bar = no_bar();
     pub bool has_bar = false;
@@ -2479,13 +2482,13 @@ pub str Ctx.register(str name) {
 /** Whether the buffer may be changed now: not while a command or an insert session is open, because its
  * undo block is not ours to close. */
 pub bool Ctx.can_edit() {
-    return !editor.is_block_open;
+    return editor.is_plugin_block || !editor.is_block_open;
 }
 
 /** Replace the text from `from` to `stop` (the end is not included) with `text`, through `editor.change`.
  * False (and nothing done) when the buffer may not be changed now or the range is outside the buffer. */
 pub bool Ctx.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
-    if (!can_edit() && edits == 0) {
+    if (!can_edit()) {
         return false;
     }
     int last = editor.buffer.line_count() - 1;
@@ -2495,6 +2498,7 @@ pub bool Ctx.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
     if (from.col > editor.buffer.line_size(from.row) || stop.col > editor.buffer.line_size(stop.row)) {
         return false;
     }
+    registry.edits.did_open(editor);
     editor.change(from, stop, text);
     edits = edits + 1;
     return true;
@@ -2530,7 +2534,7 @@ pub bool Ctx.did_set_register(str name, str text) {
 
 /// Run an ex line (`set tabstop=2`, `normal! gg`) as if typed. Same rule as `replace` about open undo blocks.
 pub bool Ctx.did_run_ex(str line) {
-    if (!can_edit() && edits == 0) {
+    if (!registry.edits.did_open(editor)) {
         return false;
     }
     bool did_run = MED_ex.did_run_line(editor, line);
@@ -2538,13 +2542,44 @@ pub bool Ctx.did_run_ex(str line) {
     return did_run;
 }
 
-/// Close the undo block the handler's edits made (one step for everything one handler did) and keep the cursor valid.
+/// Close the undo blocks the handler's edits opened (one step per buffer for everything one handler did) and keep the cursors valid.
 pub void Ctx.close_edits() {
-    if (edits > 0) {
-        editor.end_block();
-        editor.clamp();
-        edits = 0;
+    edits = 0;
+    if (registry.edits.did_close()) {
+        registry.is_screen_dirty = true;
     }
+}
+
+/// The buffer this handler runs for (0.11.0), as a handle that may be kept.
+pub MED_ext_buf.Buf Ctx.buffer() {
+    return MED_ext_buf.handle_on(registry.edits, buffer_id, editor, registry.owner_name(owner));
+}
+
+/// Every buffer of the session, in the order of `:ls` (0.11.0).
+pub List<MED_ext_buf.Buf> Ctx.buffers() {
+    List<MED_ext_buf.Buf> all = [];
+    for (int id in registry.edits.host.ids()) {
+        all.push(MED_ext_buf.handle(registry.edits, id, registry.owner_name(owner)));
+    }
+    return all;
+}
+
+/// Buffer number `id` (0.11.0); None when there is no such buffer.
+pub Option<MED_ext_buf.Buf> Ctx.buffer_of(int id) {
+    MED_ext_buf.Buf found = MED_ext_buf.handle(registry.edits, id, registry.owner_name(owner));
+    if (found.is_open()) {
+        return Option<MED_ext_buf.Buf>.Some(found);
+    }
+    return Option<MED_ext_buf.Buf>.None;
+}
+
+/** Apply `changes` to `buffer` in order, each in the coordinates the ones before it left: all of them or, when one is out of
+ * range, none (0.11.0). The cursor, the selection and the marks stay on the text they were on. One undo step of its own
+ * (a part of the handler's step when it has already edited the buffer); with `is_remote` no undo step at all: the change is
+ * somebody else's, `u` keeps undoing what the user did, around it, and TextChanged names the plugin in `Info.origin`.
+ * A local transaction is refused while the user is typing in the buffer; a remote one is not. */
+pub Result<int, str> Ctx.transaction(MED_ext_buf.Buf buffer, List<MED_ext_buf.TextEdit> changes, MED_ext_buf.TransactionOpts opts) {
+    return MED_ext_buf.transact(buffer, changes, opts);
 }
 
 /** Map a key from a handler: `spec.buffer` 0 maps globally, the number of the buffer the handler runs for maps

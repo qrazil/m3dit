@@ -131,6 +131,8 @@ pub type Editor {
     pub int current = 0;
     pub List<MED_buffer.Edit> block = [];
     pub bool is_block_open = false;
+    /// The open block belongs to a plugin's handler (ext/MED_ext_buf.m31 closes it when the handler returns).
+    pub bool is_plugin_block = false;
     pub MED_buffer.Pos block_before = MED_buffer.Pos(0, 0);
     pub Map<str, MED_buffer.Pos> block_namedm = {};
     pub int tab = 8;
@@ -818,7 +820,7 @@ pub void Editor.mark_adjust(int left, int new_delete, int new_insert) {
 
 /* Work out which whole lines a character edit deleted or inserted the way Vim's
  * line operations would have, and adjust the marks for it. */
-void Editor.adjust_lines(MED_buffer.Pos from, MED_buffer.Pos position, str replacement) {
+pub void Editor.adjust_lines(MED_buffer.Pos from, MED_buffer.Pos position, str replacement) {
     int removed = position.row - from.row;
     int added = 0;
     for (int i in 0 .. replacement.size()) {
@@ -920,6 +922,20 @@ pub void Editor.end_block() {
     nodes[current].redo_child = seq;
     current = seq;
     block = [];
+}
+
+/// Take the last `count` edits of the open block back out of the text and forget them.
+pub void Editor.take_back(int count) {
+    for (int turn in 0 .. count) {
+        MED_buffer.Edit edit = block[block.size() - 1];
+        block.pop();
+        MED_buffer.Pos end = MED_buffer.advance(edit.from, edit.inserted);
+        buffer.splice(edit.from, end, edit.removed);
+        adjust_lines(edit.from, end, edit.removed);
+    }
+    if (block.size() == 0) {
+        is_block_open = false;
+    }
 }
 
 Landing Editor.apply_edit(MED_buffer.Edit edit, bool is_forward) {

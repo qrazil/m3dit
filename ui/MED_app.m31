@@ -8641,6 +8641,8 @@ str App.ext_problem_text() {
 
 /// What handlers that just ran asked for: a message, the finder, their problems.
 void App.ext_finish(MED_ext.Ctx context) {
+    context.close_edits();
+    saved_current = buffers.saved_after(current_id, saved_current);
     List<str> known = ext.command_names();
     if (known.size() != ext_commands.size()) {
         // a handler added a command (the hidden one of a function mapping): the ex parser must know it
@@ -8818,6 +8820,7 @@ str App.write_hooked_inner(MED_host.Slot slot, str target) {
 pub void App.ext_install() {
     ext.feed = StatusReader(this);
     buffers.slots = slots;
+    ext.edits.host = buffers;
     ext.root = root;
     ext.abs_root = absolute_root();
     MED_ext_enabled.install(ext);

@@ -1,0 +1,439 @@
+/* Buffers for plugins (extension API 0.11.0, docs/EXTENSIONS.md 0.9): a handle on any buffer of the session, and changes
+ * applied as one transaction.
+ *
+ * API */
+// ---
+/*   context.buffer()  context.buffers()  context.buffer_of(id)     where a handle comes from
+ *   MED_ext_buf.Buf                       a handle: it stays good between handlers, until the buffer is closed
+ *     read     buf.buffer_id() is_open() name() filetype() line_count() line(row) lines(first, stop) text() cursor()
+ *              change_count()
+ *     edit     buf.can_edit() did_set_lines(first, stop, lines) did_replace(from, stop, text)
+ *              (all edits of one handler are one undo step of that buffer)
+ *     keep     buf.data(key) set_data(key, value)      a plugin's own notes, gone with the buffer
+ *   MED_ext_buf.TextEdit                  one replacement, for context.transaction(buf, edits, options)
+ *   MED_ext_buf.TransactionOpts           `is_remote`: the change is not the user's, `u` never undoes it
+ *
+ * `Host` and `Edits` are the editor's side (ui/MED_host.m31 implements `Host`). */
+
+import engine.MED_buffer;
+import engine.MED_editor;
+import engine.MED_undorebase;
+
+/// Replace the text from `from` to `stop` (the end is not included) with `text`.
+pub type TextEdit {
+    pub MED_buffer.Pos from;
+    pub MED_buffer.Pos stop;
+    pub str text;
+}
+
+/// How `Ctx.transaction` applies its edits.
+pub type TransactionOpts {
+    /** The change comes from outside (another editor of the same text): it is no undo step, `u` and CTRL-R go on with the
+     * user's own changes, and it is allowed while the user is typing. */
+    pub bool is_remote = false;
+}
+
+/// The buffers of the session, as the front end keeps them.
+pub interface Host {
+    /// The buffer numbers, in the order of `:ls`.
+    List<int> ids();
+    Option<MED_editor.Editor> editor_of(int id);
+    str name_of(int id);
+    str filetype_of(int id);
+    /// Whether the buffer holds text of the user's (not a directory listing or a pane).
+    bool is_text(int id);
+    /// The notes of buffer `id`.
+    Map<str, str> data_of(int id);
+    /// The text of `id` changed and no undo step says so: it differs from the file from now on.
+    void note_remote(int id);
+}
+
+type NoHost {
+}
+
+List<int> NoHost.ids() {
+    return [];
+}
+
+Option<MED_editor.Editor> NoHost.editor_of(int id) {
+    return Option<MED_editor.Editor>.None;
+}
+
+str NoHost.name_of(int id) {
+    return "";
+}
+
+str NoHost.filetype_of(int id) {
+    return "";
+}
+
+bool NoHost.is_text(int id) {
+    return false;
+}
+
+Map<str, str> NoHost.data_of(int id) {
+    return {};
+}
+
+void NoHost.note_remote(int id) {
+}
+
+Host no_host() {
+    return NoHost();
+}
+
+/// The edits plugins have under way: which buffers have an undo block that a handler opened.
+pub type Edits {
+    pub Host host = no_host();
+    List<MED_editor.Editor> open = [];
+    /// A handler changed text since `did_close` last ran.
+    bool is_changed = false;
+}
+
+/** Whether a handler may change `editor` now: its undo block is closed (it is then the handler's until `did_close`), or a
+ * handler opened it. */
+pub bool Edits.did_open(MED_editor.Editor editor) {
+    if (editor.is_plugin_block) {
+        return true;
+    }
+    if (editor.is_block_open) {
+        return false;
+    }
+    editor.is_plugin_block = true;
+    open.push(editor);
+    return true;
+}
+
+/// Close what the handler that just ran changed, as one undo step for each buffer. True when any text changed.
+pub bool Edits.did_close() {
+    bool did_change = is_changed || open.size() > 0;
+    for (int index in 0 .. open.size()) {
+        MED_editor.Editor editor = open[index];
+        editor.is_plugin_block = false;
+        editor.end_block();
+        editor.clamp();
+    }
+    if (did_change) {
+        open = [];
+        is_changed = false;
+    }
+    return did_change;
+}
+
+/// A handle on one buffer.
+pub type Buf {
+    int number;
+    /// The handler's own editor, for a registry without a front end (a unit test).
+    List<MED_editor.Editor> own;
+    Edits edits;
+    /// The plugin the handle was given to.
+    str owner;
+}
+
+Option<MED_editor.Editor> Buf.editor() {
+    match (edits.host.editor_of(number)) {
+        case Some(MED_editor.Editor found): {
+            return Option<MED_editor.Editor>.Some(found);
+        }
+        case None: {
+        }
+    }
+    if (own.size() > 0 && edits.host.ids().size() == 0) {
+        return Option<MED_editor.Editor>.Some(own[0]);
+    }
+    return Option<MED_editor.Editor>.None;
+}
+
+/// The buffer number (`:ls`, `Info.buffer_id`).
+pub int Buf.buffer_id() {
+    return number;
+}
+
+/// Whether the buffer still exists. A closed one reads as empty and refuses edits.
+pub bool Buf.is_open() {
+    return editor().is_some();
+}
+
+/// The file as the editor spells it ("" for a buffer without one).
+pub str Buf.name() {
+    return edits.host.name_of(number);
+}
+
+/// The language ("python"; "" when unknown).
+pub str Buf.filetype() {
+    return edits.host.filetype_of(number);
+}
+
+pub int Buf.line_count() {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            return found.buffer.line_count();
+        }
+        case None: {
+            return 0;
+        }
+    }
+}
+
+/// Line `row` (0-based) without its newline; "" outside the buffer.
+pub str Buf.line(int row) {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            if (row < 0 || row >= found.buffer.line_count()) {
+                return "";
+            }
+            return found.buffer.line(row);
+        }
+        case None: {
+            return "";
+        }
+    }
+}
+
+/// Lines `first` up to `stop` (not included; -1: to the end), as far as they exist.
+pub List<str> Buf.lines(int first, int stop) {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            int end = stop;
+            if (end < 0 || end > found.buffer.line_count()) {
+                end = found.buffer.line_count();
+            }
+            if (first < 0 || first >= end) {
+                return [];
+            }
+            return found.buffer.lines.slice(first, end);
+        }
+        case None: {
+            return [];
+        }
+    }
+}
+
+/// The whole text, lines joined with "\n" (no final newline).
+pub str Buf.text() {
+    return lines(0, -1).join("\n");
+}
+
+/// The cursor of the buffer (where it was left, for one that is not shown).
+pub MED_buffer.Pos Buf.cursor() {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            return found.cursor();
+        }
+        case None: {
+            return MED_buffer.Pos(0, 0);
+        }
+    }
+}
+
+/// How many times the text changed: equal numbers mean equal text.
+pub int Buf.change_count() {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            return found.buffer.tick;
+        }
+        case None: {
+            return 0;
+        }
+    }
+}
+
+// Whether the text is the user's (a listing and a pane are not to be edited).
+bool Buf.is_writable() {
+    return edits.host.is_text(number) || (own.size() > 0 && edits.host.ids().size() == 0);
+}
+
+/// Whether the buffer may be edited now: not while the user is in the middle of a change in it (Insert mode).
+pub bool Buf.can_edit() {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            return is_writable() && (found.is_plugin_block || !found.is_block_open);
+        }
+        case None: {
+            return false;
+        }
+    }
+}
+
+/** Replace the text from `from` to `stop` (the end is not included) with `text`. False (and nothing done) when the buffer
+ * may not be edited now or the range is not in it. */
+pub bool Buf.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            if (!is_writable() || range_problem(found, from, stop).size() > 0 || !edits.did_open(found)) {
+                return false;
+            }
+            MED_buffer.Edit done = found.change(from, stop, text);
+            MED_undorebase.follow(found, from, done.removed, text);
+            return true;
+        }
+        case None: {
+            return false;
+        }
+    }
+}
+
+/** Replace lines `first` up to `stop` (not included; -1: to the end) with `fresh`: `did_set_lines(3, 3, rows)` inserts,
+ * `did_set_lines(3, 5, [])` deletes. Lines that stay as they are are not touched. False as for `did_replace`. */
+pub bool Buf.did_set_lines(int first, int stop, List<str> fresh) {
+    int count = line_count();
+    int end = stop;
+    if (end < 0) {
+        end = count;
+    }
+    if (first < 0 || end > count || first > end || !can_edit()) {
+        return false;
+    }
+    int start = first;
+    int low = 0;
+    int high = fresh.size();
+    while (start < end && low < high && line(start) == fresh[low]) {
+        start = start + 1;
+        low = low + 1;
+    }
+    while (start < end && low < high && line(end - 1) == fresh[high - 1]) {
+        end = end - 1;
+        high = high - 1;
+    }
+    if (start == end && low == high) {
+        return true;
+    }
+    str text = fresh.slice(low, high).join("\n");
+    if (end < count) {
+        if (low < high) {
+            text = text + "\n";
+        }
+        return did_replace(MED_buffer.Pos(start, 0), MED_buffer.Pos(end, 0), text);
+    }
+    MED_buffer.Pos last = MED_buffer.Pos(count - 1, line(count - 1).size());
+    if (start == 0 || (low < high && start < end)) {
+        return did_replace(MED_buffer.Pos(start, 0), last, text);
+    }
+    // the last lines go, or lines come after the last
+    MED_buffer.Pos before = MED_buffer.Pos(start - 1, line(start - 1).size());
+    if (low < high) {
+        text = "\n" + text;
+    }
+    return did_replace(before, last, text);
+}
+
+/// What this plugin noted for this buffer under `key` ("" when nothing).
+pub str Buf.data(str key) {
+    return edits.host.data_of(number).get(owner + ":" + key).or("");
+}
+
+/// Note `value` for this buffer under `key`, until the buffer is closed. Every plugin has its own keys.
+pub void Buf.set_data(str key, str value) {
+    edits.host.data_of(number).set(owner + ":" + key, value);
+}
+
+/// The handle of buffer `number` for the plugin `owner` (the context makes it).
+pub Buf handle(Edits edits, int number, str owner) {
+    return Buf(number, [], edits, owner);
+}
+
+/// The handle of the buffer a handler runs for.
+pub Buf handle_on(Edits edits, int number, MED_editor.Editor editor, str owner) {
+    return Buf(number, [editor], edits, owner);
+}
+
+// Whether `spot` is inside the text and not inside a character.
+bool is_place(MED_editor.Editor editor, MED_buffer.Pos spot) {
+    if (spot.row < 0 || spot.row >= editor.buffer.line_count() || spot.col < 0) {
+        return false;
+    }
+    str line = editor.buffer.line(spot.row);
+    if (spot.col >= line.size()) {
+        return spot.col == line.size();
+    }
+    return (line.byte_at(spot.col) & 192) != 128;
+}
+
+// What is wrong with the range `from` .. `stop` ("" when nothing).
+str range_problem(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop) {
+    if (!is_place(editor, from) || !is_place(editor, stop) || from.cmp(stop) > 0) {
+        return "no such range: " + from.to_str() + " to " + stop.to_str();
+    }
+    return "";
+}
+
+/** `Ctx.transaction`: apply `changes` in order, each in the coordinates the ones before it left, all of them or none. Gives
+ * how many there were. */
+pub Result<int, str> transact(Buf buffer, List<TextEdit> changes, TransactionOpts opts) {
+    match (buffer.editor()) {
+        case Some(MED_editor.Editor editor): {
+            if (!buffer.is_writable()) {
+                return Result<int, str>.Err("the buffer is not text to edit");
+            }
+            if (opts.is_remote) {
+                return apply_remote(buffer, editor, changes);
+            }
+            return apply_local(buffer, editor, changes);
+        }
+        case None: {
+            return Result<int, str>.Err("the buffer is closed");
+        }
+    }
+}
+
+// The user's kind of change: one undo step, or a part of the one the handler has open.
+Result<int, str> apply_local(Buf buffer, MED_editor.Editor editor, List<TextEdit> changes) {
+    if (editor.is_block_open && !editor.is_plugin_block) {
+        return Result<int, str>.Err("the buffer is being edited");
+    }
+    bool is_joined = editor.is_plugin_block;
+    MED_buffer.Pos cursor = editor.cursor();
+    int done = 0;
+    for (TextEdit one in changes) {
+        str why = range_problem(editor, one.from, one.stop);
+        if (why.size() > 0) {
+            editor.take_back(done);
+            editor.set_cursor(cursor);
+            return Result<int, str>.Err(why);
+        }
+        MED_buffer.Edit edit = editor.change(one.from, one.stop, one.text);
+        MED_undorebase.follow(editor, one.from, edit.removed, one.text);
+        done = done + 1;
+    }
+    if (!is_joined) {
+        editor.end_block();
+    }
+    editor.clamp();
+    editor.want_from_cursor();
+    buffer.edits.is_changed = true;
+    return Result<int, str>.Ok(done);
+}
+
+Result<int, str> apply_remote(Buf buffer, MED_editor.Editor editor, List<TextEdit> changes) {
+    if (MED_undorebase.is_busy(editor)) {
+        return Result<int, str>.Err("the buffer is busy with a command: try again");
+    }
+    str origin = editor.buffer.origin;
+    editor.buffer.origin = buffer.owner;
+    str why = "";
+    List<TextEdit> back = [];
+    for (TextEdit one in changes) {
+        why = range_problem(editor, one.from, one.stop);
+        if (why.size() > 0) {
+            break;
+        }
+        back.push(TextEdit(one.from, MED_buffer.advance(one.from, one.text), editor.buffer.text(one.from, one.stop)));
+        MED_undorebase.apply(editor, one.from, one.stop, one.text);
+    }
+    if (why.size() > 0) {
+        int index = back.size() - 1;
+        while (index >= 0) {
+            MED_undorebase.apply(editor, back[index].from, back[index].stop, back[index].text);
+            index = index - 1;
+        }
+        editor.buffer.origin = origin;
+        return Result<int, str>.Err(why);
+    }
+    editor.buffer.origin = origin;
+    editor.want_from_cursor();
+    if (changes.size() > 0) {
+        buffer.edits.is_changed = true;
+        buffer.edits.host.note_remote(buffer.number);
+    }
+    return Result<int, str>.Ok(changes.size());
+}

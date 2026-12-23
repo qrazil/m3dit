@@ -7,12 +7,16 @@
 /*   MED_host.Slot                    one buffer of the session: its editor, file and saved state
  *   MED_host.share_state(from, into) what the engine keeps across buffers (registers, search, options)
  *   MED_host.Buffers                 the slots as plugins see them
+ *                                    (it implements ext/MED_ext_buf.m31's Host: what a buffer handle reaches)
+ *     buffers.saved_after(id, node)  the saved undo node of the active buffer after handlers ran
  *     buffers.look(id, editor)       this is the active buffer's state: not a change to report
  *     buffers.watch(ext, ...)        fire ModeChanged, TextChanged and CursorMoved for what happened since */
 
 import engine.MED_buffer;
 import engine.MED_editor;
+import engine.MED_text;
 import ext.MED_ext;
+import syntax.core.SYN_detect;
 
 /** One buffer of the session: its engine state (a reference, so the active
  * buffer's editor is the very object the App drives) and its file. */
@@ -35,6 +39,8 @@ pub type Slot {
     pub List<str> local_lines = [];
     /// The file on disk as last read or written (MED_persist.disk_stamp), to notice an outside change.
     pub str stamp = "";
+    /// What plugins noted for this buffer (`Buf.set_data`), "PLUGIN:KEY" to the value.
+    pub Map<str, str> data = {};
     /// `editor.buffer.tick` when the recovery file was last written (-1: never).
     pub int recover_tick = -1;
 }
@@ -109,6 +115,85 @@ pub type Buffers {
     int seen_mode = 0;
     int seen_row = 0;
     int seen_col = 0;
+    /// Buffers a remote transaction changed since `saved_after` was asked.
+    List<int> remote_ids = [];
+}
+
+int Buffers.index_of(int id) {
+    for (int position in 0 .. slots.size()) {
+        if (slots[position].id == id) {
+            return position;
+        }
+    }
+    return -1;
+}
+
+pub List<int> Buffers.ids() {
+    List<int> found = [];
+    for (Slot slot in slots) {
+        found.push(slot.id);
+    }
+    return found;
+}
+
+pub Option<MED_editor.Editor> Buffers.editor_of(int id) {
+    int position = index_of(id);
+    if (position < 0) {
+        return Option<MED_editor.Editor>.None;
+    }
+    return Option<MED_editor.Editor>.Some(slots[position].editor);
+}
+
+pub str Buffers.name_of(int id) {
+    int position = index_of(id);
+    if (position < 0) {
+        return "";
+    }
+    return slots[position].path;
+}
+
+pub str Buffers.filetype_of(int id) {
+    int position = index_of(id);
+    if (position < 0) {
+        return "";
+    }
+    Slot slot = slots[position];
+    return SYN_detect.language_of(slot.path, MED_text.head(slot.editor.buffer.line(0)));
+}
+
+pub bool Buffers.is_text(int id) {
+    int position = index_of(id);
+    return position >= 0 && !slots[position].is_listing && slots[position].pane.size() == 0;
+}
+
+pub Map<str, str> Buffers.data_of(int id) {
+    int position = index_of(id);
+    if (position < 0) {
+        return {};
+    }
+    return slots[position].data;
+}
+
+/// No node of the undo tree is the file's text any more, so none counts as saved.
+pub void Buffers.note_remote(int id) {
+    int position = index_of(id);
+    if (position >= 0) {
+        slots[position].saved_current = -1;
+        remote_ids.push(id);
+    }
+}
+
+/// The saved undo node of buffer `id`, which the App knows as `node`: -1 when a remote transaction changed it.
+pub int Buffers.saved_after(int id, int node) {
+    if (remote_ids.size() == 0) {
+        return node;
+    }
+    bool is_changed = remote_ids.contains(id);
+    remote_ids = [];
+    if (is_changed) {
+        return -1;
+    }
+    return node;
 }
 
 pub void Buffers.look(int id, MED_editor.Editor editor) {
@@ -123,6 +208,11 @@ pub void Buffers.look(int id, MED_editor.Editor editor) {
  * contexts of the handlers that ran: the App carries out what they asked for. */
 pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, int id, MED_editor.Editor editor, str path) {
     List<MED_ext.Ctx> ran = [];
+    int position = index_of(id);
+    if (position >= 0) {
+        // the App keeps the active buffer's file name itself (`:file NAME`)
+        slots[position].path = path;
+    }
     // another buffer: its state is the new baseline, not a change
     bool is_same = id == seen_id;
     bool is_mode = is_same && editor.mode != seen_mode && ext.has_handler(MED_ext.Event.ModeChanged);

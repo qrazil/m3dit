@@ -1,0 +1,403 @@
+/* A change somebody else made (another editor of the same file), applied to a buffer without becoming a step of its undo
+ * tree: `u` keeps undoing what the user did, and never what came from outside.
+ *
+ * API */
+// ---
+/*   MED_undorebase.is_busy(editor)                  a command is suspended half way: no outside change now
+ *   MED_undorebase.apply(editor, from, stop, text)  replace the range; the undo tree, the open undo block, the marks,
+ *                                                   the selection and the cursor follow the text they were on
+ *
+ * Every node of the tree holds edits in the coordinates of the text just before or after it, so the outside change is
+ * carried from the present state to every other state of the tree and each edit it passes is moved over it. That is the
+ * usual transformation of concurrent text operations: moving `mine` over `theirs` and `theirs` over `mine` gives two
+ * operations that lead to the same text whichever came first. An undo of typed text that an outside insertion landed in
+ * splits in two, so the outside text stays; text that was deleted from outside is not deleted (or brought back) twice.
+ *
+ * The cost is one pass over the tree for each outside change. */
+
+import engine.MED_buffer;
+import engine.MED_editor;
+
+/// One insertion of `text` at `position`, or the deletion of `text` which starts at `position`.
+type Step {
+    bool is_insert;
+    MED_buffer.Pos position;
+    str text;
+}
+
+MED_buffer.Pos Step.end() {
+    return MED_buffer.advance(position, text);
+}
+
+/// `mine` moved over `theirs`, and `theirs` moved over `mine`.
+type Moved {
+    List<Step> mine;
+    List<Step> theirs;
+}
+
+/// Where `spot` is after text was inserted from `from` to `end` (a spot at `from` stays before it).
+MED_buffer.Pos after_insert(MED_buffer.Pos spot, MED_buffer.Pos from, MED_buffer.Pos end) {
+    if (spot.cmp(from) <= 0) {
+        return spot;
+    }
+    return pushed(spot, from, end);
+}
+
+// `spot`, at or after `from`, once the text from `from` to `end` is before it.
+MED_buffer.Pos pushed(MED_buffer.Pos spot, MED_buffer.Pos from, MED_buffer.Pos end) {
+    if (spot.row == from.row) {
+        return MED_buffer.Pos(end.row, end.col + spot.col - from.col);
+    }
+    return MED_buffer.Pos(spot.row + end.row - from.row, spot.col);
+}
+
+/// Where `spot` is after the text from `from` to `end` was deleted.
+MED_buffer.Pos after_delete(MED_buffer.Pos spot, MED_buffer.Pos from, MED_buffer.Pos end) {
+    if (spot.cmp(from) <= 0) {
+        return spot;
+    }
+    if (spot.cmp(end) <= 0) {
+        return from;
+    }
+    if (spot.row == end.row) {
+        return MED_buffer.Pos(from.row, from.col + spot.col - end.col);
+    }
+    return MED_buffer.Pos(spot.row - end.row + from.row, spot.col);
+}
+
+MED_buffer.Pos shifted(MED_buffer.Pos spot, List<Step> steps) {
+    MED_buffer.Pos place = spot;
+    for (Step step in steps) {
+        if (step.is_insert) {
+            place = after_insert(place, step.position, step.end());
+        } else {
+            place = after_delete(place, step.position, step.end());
+        }
+    }
+    return place;
+}
+
+// The byte offset in `text`, which starts at `from`, of position `spot`.
+int offset_in(str text, MED_buffer.Pos from, MED_buffer.Pos spot) {
+    if (spot.row == from.row) {
+        return spot.col - from.col;
+    }
+    int breaks = spot.row - from.row;
+    for (int index in 0 .. text.size()) {
+        if (text.byte_at(index) == 10) {
+            breaks = breaks - 1;
+            if (breaks == 0) {
+                return index + 1 + spot.col;
+            }
+        }
+    }
+    return text.size();
+}
+
+// A deletion once `insert` landed in the same text: moved, or in two parts around the inserted text.
+List<Step> delete_over_insert(Step gone, Step insert) {
+    MED_buffer.Pos end = gone.end();
+    if (insert.position.cmp(end) >= 0) {
+        return [gone];
+    }
+    if (insert.position.cmp(gone.position) <= 0) {
+        return [Step(false, pushed(gone.position, insert.position, insert.end()), gone.text)];
+    }
+    int cut = offset_in(gone.text, gone.position, insert.position);
+    // the second part is deleted when the first is gone already: it follows the inserted text
+    Step first = Step(false, gone.position, gone.text.substr(0, cut));
+    Step second = Step(false, MED_buffer.advance(gone.position, insert.text), gone.text.substr(cut, gone.text.size()));
+    return [first, second];
+}
+
+// What is left of the deletion `gone` once `other` was deleted.
+List<Step> delete_over_delete(Step gone, Step other) {
+    MED_buffer.Pos end = gone.end();
+    MED_buffer.Pos other_end = other.end();
+    str left = "";
+    if (gone.position.cmp(other.position) < 0) {
+        int stop = gone.text.size();
+        if (other.position.cmp(end) < 0) {
+            stop = offset_in(gone.text, gone.position, other.position);
+        }
+        left = gone.text.substr(0, stop);
+    }
+    if (end.cmp(other_end) > 0) {
+        int start = 0;
+        if (other_end.cmp(gone.position) > 0) {
+            start = offset_in(gone.text, gone.position, other_end);
+        }
+        left = left + gone.text.substr(start, gone.text.size());
+    }
+    if (left.size() == 0) {
+        return [];
+    }
+    return [Step(false, after_delete(gone.position, other.position, other_end), left)];
+}
+
+Moved move_one(Step mine, Step theirs) {
+    if (mine.is_insert && theirs.is_insert) {
+        // at one place: mine comes first
+        if (mine.position.cmp(theirs.position) <= 0) {
+            return Moved([mine], [Step(true, pushed(theirs.position, mine.position, mine.end()), theirs.text)]);
+        }
+        return Moved([Step(true, after_insert(mine.position, theirs.position, theirs.end()), mine.text)], [theirs]);
+    }
+    if (mine.is_insert) {
+        return Moved([Step(true, after_delete(mine.position, theirs.position, theirs.end()), mine.text)], delete_over_insert(theirs, mine));
+    }
+    if (theirs.is_insert) {
+        return Moved(delete_over_insert(mine, theirs), [Step(true, after_delete(theirs.position, mine.position, mine.end()), theirs.text)]);
+    }
+    return Moved(delete_over_delete(mine, theirs), delete_over_delete(theirs, mine));
+}
+
+// Both lists run one after the other from the same text.
+Moved move_all(List<Step> mine, List<Step> theirs) {
+    List<Step> moved = [];
+    List<Step> others = theirs;
+    for (Step one in mine) {
+        List<Step> parts = [one];
+        List<Step> passed = [];
+        for (Step other in others) {
+            Moved pair = Moved([], [other]);
+            if (parts.size() == 1) {
+                pair = move_one(parts[0], other);
+            } else if (parts.size() > 1) {
+                pair = move_all(parts, [other]);
+            }
+            parts = pair.mine;
+            for (Step step in pair.theirs) {
+                passed.push(step);
+            }
+        }
+        for (Step step in parts) {
+            moved.push(step);
+        }
+        others = passed;
+    }
+    return Moved(moved, others);
+}
+
+/// Edits of the undo tree moved over an outside change, and that change in the text on their other side.
+type Rebased {
+    List<MED_buffer.Edit> edits;
+    List<Step> outside;
+}
+
+// `steps` (deletions and insertions) as edits; a deletion with the insertion that follows it at one place is one edit.
+void push_edits(List<MED_buffer.Edit> edits, List<Step> steps) {
+    int index = 0;
+    while (index < steps.size()) {
+        Step step = steps[index];
+        if (step.is_insert) {
+            edits.push(MED_buffer.Edit(step.position, "", step.text));
+        } else if (index + 1 < steps.size() && steps[index + 1].is_insert && steps[index + 1].position.eq(step.position)) {
+            edits.push(MED_buffer.Edit(step.position, step.text, steps[index + 1].text));
+            index = index + 1;
+        } else {
+            edits.push(MED_buffer.Edit(step.position, step.text, ""));
+        }
+        index = index + 1;
+    }
+}
+
+// One edit as steps from the text before it.
+List<Step> steps_of(MED_buffer.Edit edit) {
+    List<Step> steps = [];
+    if (edit.removed.size() > 0) {
+        steps.push(Step(false, edit.from, edit.removed));
+    }
+    if (edit.inserted.size() > 0) {
+        steps.push(Step(true, edit.from, edit.inserted));
+    }
+    return steps;
+}
+
+// The steps that undo `steps`, last first.
+List<Step> inverse(List<Step> steps) {
+    List<Step> back = [];
+    int index = steps.size() - 1;
+    while (index >= 0) {
+        back.push(Step(!steps[index].is_insert, steps[index].position, steps[index].text));
+        index = index - 1;
+    }
+    return back;
+}
+
+/// `edits` when `outside` happened in the text before them.
+Rebased rebase_forward(List<MED_buffer.Edit> edits, List<Step> outside) {
+    List<MED_buffer.Edit> kept = [];
+    List<Step> others = outside;
+    for (MED_buffer.Edit edit in edits) {
+        List<Step> steps = steps_of(edit);
+        if (steps.size() == 0) {
+            kept.push(MED_buffer.Edit(shifted(edit.from, others), "", ""));
+            continue;
+        }
+        Moved pair = move_all(steps, others);
+        push_edits(kept, pair.mine);
+        others = pair.theirs;
+    }
+    return Rebased(kept, others);
+}
+
+/// `edits` when `outside` happened in the text after them.
+Rebased rebase_back(List<MED_buffer.Edit> edits, List<Step> outside) {
+    List<List<MED_buffer.Edit>> groups = [];
+    List<Step> others = outside;
+    int index = edits.size() - 1;
+    while (index >= 0) {
+        MED_buffer.Edit edit = edits[index];
+        index = index - 1;
+        List<Step> steps = steps_of(edit);
+        if (steps.size() == 0) {
+            groups.push([MED_buffer.Edit(shifted(edit.from, others), "", "")]);
+            continue;
+        }
+        Moved pair = move_all(inverse(steps), others);
+        List<MED_buffer.Edit> group = [];
+        push_edits(group, inverse(pair.mine));
+        groups.push(group);
+        others = pair.theirs;
+    }
+    List<MED_buffer.Edit> kept = [];
+    int position = groups.size() - 1;
+    while (position >= 0) {
+        for (MED_buffer.Edit edit in groups[position]) {
+            kept.push(edit);
+        }
+        position = position - 1;
+    }
+    return Rebased(kept, others);
+}
+
+Map<str, MED_buffer.Pos> shifted_marks(Map<str, MED_buffer.Pos> marks, List<Step> outside) {
+    Map<str, MED_buffer.Pos> moved = {};
+    for (str name in marks.keys()) {
+        MED_buffer.Pos spot = marks.get(name).or(MED_buffer.Pos(-1, 0));
+        if (spot.row >= 0) {
+            spot = shifted(spot, outside);
+        }
+        moved.set(name, spot);
+    }
+    return moved;
+}
+
+/// A state of the tree still to visit: the text after node `seq`, and the outside change in it.
+type Visit {
+    int seq;
+    int came_from;
+    List<Step> outside;
+}
+
+// Carry `outside`, made in the present text, through the open undo block and to every state of the tree.
+void rebase_tree(MED_editor.Editor editor, List<Step> outside) {
+    List<Step> here = outside;
+    if (editor.is_block_open) {
+        Rebased open = rebase_back(editor.block, here);
+        editor.block = open.edits;
+        here = open.outside;
+        editor.block_before = shifted(editor.block_before, here);
+        editor.block_namedm = shifted_marks(editor.block_namedm, here);
+    }
+    List<List<int>> children = [];
+    for (MED_editor.Node node in editor.nodes) {
+        children.push([]);
+    }
+    for (MED_editor.Node node in editor.nodes) {
+        if (node.parent >= 0) {
+            children[node.parent].push(node.seq);
+        }
+    }
+    List<Visit> visits = [Visit(editor.current, -1, here)];
+    while (visits.size() > 0) {
+        Visit visit = visits[visits.size() - 1];
+        visits.pop();
+        MED_editor.Node node = editor.nodes[visit.seq];
+        if (node.parent >= 0 && node.parent != visit.came_from) {
+            Rebased back = rebase_back(node.edits, visit.outside);
+            node.edits = back.edits;
+            node.before = shifted(node.before, back.outside);
+            node.namedm = shifted_marks(node.namedm, back.outside);
+            visits.push(Visit(node.parent, visit.seq, back.outside));
+        }
+        for (int child in children[visit.seq]) {
+            if (child == visit.came_from) {
+                continue;
+            }
+            MED_editor.Node next = editor.nodes[child];
+            next.before = shifted(next.before, visit.outside);
+            next.namedm = shifted_marks(next.namedm, visit.outside);
+            Rebased forward = rebase_forward(next.edits, visit.outside);
+            next.edits = forward.edits;
+            visits.push(Visit(child, visit.seq, forward.outside));
+        }
+    }
+}
+
+/** Keep the cursor, the selection and the places an insert remembers on the text they were on, after `removed` at `from`
+ * was replaced by `text`. */
+pub void follow(MED_editor.Editor editor, MED_buffer.Pos from, str removed, str text) {
+    List<Step> steps = steps_of(MED_buffer.Edit(from, removed, text));
+    // whole lines put above a line: a cursor at the start of that line goes down with it
+    bool is_lines = removed.size() == 0 && from.col == 0 && text.ends_with("\n");
+    MED_buffer.Pos old = editor.cursor();
+    MED_buffer.Pos cursor = carried(old, steps, is_lines);
+    editor.row = cursor.row;
+    editor.col = cursor.col;
+    MED_buffer.Pos anchor = carried(MED_buffer.Pos(editor.vrow, editor.vcol), steps, is_lines);
+    editor.vrow = anchor.row;
+    editor.vcol = anchor.col;
+    editor.last_vstart = carried(editor.last_vstart, steps, is_lines);
+    editor.last_vend = carried(editor.last_vend, steps, is_lines);
+    editor.ins_start = carried(editor.ins_start, steps, is_lines);
+    editor.ins_mark = carried(editor.ins_mark, steps, is_lines);
+    editor.ins_next = carried(editor.ins_next, steps, is_lines);
+    if (editor.is_completing) {
+        editor.completion_col = carried(MED_buffer.Pos(old.row, editor.completion_col), steps, is_lines).col;
+    }
+    editor.view_top = shifted(MED_buffer.Pos(editor.view_top, 0), steps).row;
+    editor.view_valid_row = -1;
+    if (editor.uline_row >= 0) {
+        MED_buffer.Pos stop = MED_buffer.advance(from, removed);
+        if (editor.uline_row >= from.row && editor.uline_row <= stop.row && !is_lines) {
+            // the line `U` would bring back is not the user's alone any more
+            editor.uline_row = -1;
+        } else {
+            editor.uline_row = carried(MED_buffer.Pos(editor.uline_row, 0), steps, is_lines).row;
+        }
+    }
+}
+
+MED_buffer.Pos carried(MED_buffer.Pos spot, List<Step> steps, bool is_lines) {
+    if (is_lines && spot.eq(steps[0].position)) {
+        return steps[0].end();
+    }
+    return shifted(spot, steps);
+}
+
+/** Whether a command is suspended half way with rows of its own in hand (a `:s///c` prompt, a blockwise insert, a typed
+ * operator): an outside change has to wait for it. */
+pub bool is_busy(MED_editor.Editor editor) {
+    return editor.sub_run.is_active || editor.is_global_waiting || editor.is_global_busy || editor.blk_op != 0;
+}
+
+/// Replace the text from `from` to `stop` with `text`, as a change that is not the user's.
+pub void apply(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    str removed = editor.buffer.text(from, stop);
+    if (removed == text) {
+        return;
+    }
+    List<Step> outside = steps_of(MED_buffer.Edit(from, removed, text));
+    editor.buffer.splice(from, stop, text);
+    editor.adjust_lines(from, stop, text);
+    if (editor.snip.is_active) {
+        editor.snip.adjust(from.row, from.col, stop.row, stop.col, text);
+    }
+    if (editor.nodes.size() > 1 || editor.is_block_open) {
+        rebase_tree(editor, outside);
+    }
+    follow(editor, from, removed, text);
+    editor.clamp();
+}
