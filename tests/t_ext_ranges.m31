@@ -1,4 +1,4 @@
-/* Event.TextChanged with its rows (docs/EXTENSIONS.md 0.11): what `start_row`, `old_end` and `new_end` say about each edit
+/* Event.TextChanged with its rows (docs/EXTENSIONS.md 0.9): what `start_row`, `old_end` and `new_end` say about each edit
  * the editor makes. The strongest check keeps a copy of the text and brings it up to date from the events alone. */
 
 import term;

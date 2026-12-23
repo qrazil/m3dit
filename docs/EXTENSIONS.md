@@ -1,6 +1,6 @@
 # Extending m3
 
-Status: API 0.10.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.10.0 added is sections 0.1 to 0.8; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
+Status: API 0.11.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.11.0 added is sections 0.1 to 0.9; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
 
@@ -265,6 +265,66 @@ Additive; `0.9` plugins are refused until rebuilt (`Spec` defaults to `0.10`). F
 | `Ctx.pane_open_in(pane, title, how)` | `pane_open` in a new window: `how` 1 a split below, 2 a split beside (0 the current window) | terminal |
 | `Ctx.selection_rows()` | the first and last row of the Visual selection (a `<Cmd>` mapping keeps Visual mode), else the cursor row twice; 0-based | terminal (`:TermSend`) |
 
+### 0.9 API 0.11.0 (m3 0.34.0): any buffer, exact ranges, remote edits, a plugin's own options
+
+Additive; `0.10` plugins are refused until rebuilt (`Spec` defaults to `0.11`). `Ctx.editor` stays, still deprecated: a
+`Buf` does what it was used for on buffers. The proof is the fixture plugin `mock_collab`
+(`tests/fixtures/plugins/mock_collab/`): two editors on one text through `tests/fixtures/fake_relay.py`,
+`python3 tests/plugins_pty.py --only mock_collab`. In "used by", `mock_collab` uses the call today; a bundled plugin is
+the planned consumer (it moves out of the core in C6 to C9).
+
+**A handle on any buffer** (`ext/MED_ext_buf.m31`). Rows are 0-based, columns are bytes, `stop` is exclusive. A handle may be
+kept between handlers; when its buffer closes, `is_open` is false, reads give nothing and edits are refused.
+
+| addition | what it is | used by |
+|---|---|---|
+| `Ctx.buffer()` | the active buffer as a `Buf` | mock_collab, editorconfig |
+| `Ctx.buffers()`, `Ctx.buffer_of(id)` | all of them; the one with an id (`Info.buffer_id`), None when it is closed | editorconfig, themes |
+| `Buf.buffer_id()`, `Buf.is_open()`, `Buf.name()`, `Buf.filetype()` | which buffer it is | mock_collab, editorconfig |
+| `Buf.line_count()`, `Buf.line(row)`, `Buf.lines(first, stop)`, `Buf.text()` | reading; `text()` has no line end after the last line | mock_collab, editorconfig |
+| `Buf.cursor()`, `Buf.change_count()` | the buffer's cursor; a number that differs after every change | smooth |
+| `Buf.can_edit()`, `Buf.did_replace(from, stop, text)`, `Buf.did_set_lines(first, stop, lines)` | editing: all that one handler does to a buffer is one undo step there | editorconfig (final newline, trailing blanks) |
+| `Buf.data(key)`, `Buf.set_data(key, value)` | the plugin's own notes on a buffer, gone with it | editorconfig |
+
+`Ctx` hands the handles out; `MED_ext_buf.handle`, `handle_on`, `transact`, `Edits.did_open` and `Edits.did_close` are the
+host's side of it (`ui/MED_host.m31`, the registry), public only because m31 modules have no other way to share.
+
+**Changed rows.** `Event.TextChanged` fires for any buffer, shown or not, and `Info` says what changed: rows
+`start_row` up to `old_end` became rows `start_row` up to `new_end` (all changes since the last event, as one range), and
+`origin` is the plugin whose remote transaction it was ("" for the user and for ordinary edits). Used by mock_collab; later
+`search` and `lsp`.
+
+**Transactions.** `Ctx.transaction(buffer, edits, opts)` applies a list of `MED_ext_buf.TextEdit(from, stop, text)`, each one
+in the text the ones before it left, all or none, as one undo step; the cursor, the selection and the marks stay on their
+text. It gives the number of edits, or an Err that says why not (then nothing changed: try again on a later tick). With
+`TransactionOpts(is_remote: true)` the change is somebody else's: it is no undo step, `u` and `CTRL-R` go on with the user's own
+changes around it, and it is allowed while the user is typing. Used by mock_collab; without `is_remote` by editorconfig.
+
+**Options.** `Spec.options` is a list of `MED_ext.new_option(name, kind, default, summary)`; `kind` is "bool", "num" or "str". The
+name is flat and begins with the plugin's name and `_` (`collab_port`), which registration checks. `:set`, `:let &`,
+`exists("&name")`, Tab and the options picker know it as soon as the plugin is built in, before it activates and before the
+keymap file is read. `docs/OPTIONS.md` lists the bundled plugins' options; `scripts/options_doc.py --plugin-dir DIR --out FILE`
+writes the page with other plugins too (it reads the calls in the source, so write the four values as string literals).
+
+| addition | what it is | used by |
+|---|---|---|
+| `MED_ext.new_option(...)`, `Spec.options` | declare an option | mock_collab, smooth, whichkey, themes |
+| `Ctx.option(name)`, `Ctx.is_option_on(name)` | now give the declared default when the option is unset | smooth, whichkey |
+| `Ctx.option_number(name)` | a num as an int | mock_collab, smooth |
+
+**Commands and jobs.**
+
+| addition | what it is | used by |
+|---|---|---|
+| `CommandSpec.is_range`, `Ctx.command_rows()`, `Ctx.has_command_range()` | `:3,5Name`, `:%Name`, `:'<,'>Name`: the first and last row, the cursor row twice without a range. The editor refuses a range outside the text; one given to a command without `is_range` is ignored | editorconfig |
+| `CommandSpec.complete` | what Tab offers after the name: "file", "dir", "buffer", "option", or "words" | themes |
+| `Registry.did_complete(name, function)` | the function for "words": gets what is typed of the argument, gives the words; Tab wakes a lazy plugin | themes (`:Theme`) |
+| `Registry.complete(name, context, argument)` | the host's side of it | the host |
+| `Ctx.job_exit_code()` | in a `JobFn`: the program's exit code, 128 and the signal when one ended it, -1 when it could not start | themes |
+
+A plugin's name may also hold `_` (`mock_collab`). Limits: a change that a `TextChanged` handler makes itself is not reported
+to the other plugins; a remote edit moves the buffer's own cursor, not that of a second window on the same buffer.
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),
@@ -524,12 +584,12 @@ so the API grows until it carries all of them. The rules for these slices: each 
 is refused until rebuilt, as before, but no call is removed until 1.0.0-rc1); each lands right before the moves that need
 it, in its own commits; each addition names the plugin that uses it, here and in the slice's own section when it ships; and
 one mock big plugin in `tests/fixtures/plugins/` proves each slice on the day it lands. The milestone ids are those of the
-plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.8
+plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.9
 above are the record.
 
 | slice | release | what it adds | used by | proven by |
 |---|---|---|---|---|
-| 0.11.0 (C5) | 0.34.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows and columns of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `editorconfig`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
+| 0.11.0 (C5, shipped: section 0.9) | 0.34.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `editorconfig`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
 | 0.12.0 (C7) | 0.34.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste and a macro); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | fixture plugins in `tests/t_ext.m31`, the oracle corpora 88 to 92 |
 | 0.13.0 (C10) | 0.35.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
 | 0.14.0 (C14) | 0.36.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
@@ -537,7 +597,7 @@ above are the record.
 | 1.0.0 (C27) | 1.0.0-rc1, 1.0.0 | the freeze: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0), and section 3's 1.x rule applies; `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
 
 **The inventory.** `python3 scripts/check_docs.py --api` lists every `pub` function and method of `ext/MED_ext.m31`,
-`ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
+`ext/MED_ext_buf.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
 (it exits 0 whatever the count); from 1.0.0-rc1 it is a gate (1.0 bar row 8). A function counts as named when its name
 appears as a whole word inside a code span of this file (`Ctx.name(...)`, `api.name`, `name`).
 

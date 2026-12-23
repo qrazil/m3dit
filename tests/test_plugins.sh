@@ -8,6 +8,7 @@
 #   check_plugins.sh            the import and access rules (R2, R3) for plugins/ and the fixtures
 #   selection                   --without refuses a plugin another one requires; --plugins adds requires
 #   fixtures                    builds with the fixture plugins (tests/fixtures/plugins) and plugins_pty.py
+#   mock plugins                a build with the mock big plugins and `plugins_pty.py --only mock_collab`
 #   core_only.sh                the --no-plugins build passes the core gate (with scripts/check_moved.sh --all)
 #   t_check_moved.sh            check_moved.sh fails a wrong probe, a present removed path, a leak and a bad table
 if [ ! -x "$WORK/m3" ]; then
@@ -112,4 +113,23 @@ if LANGC="$LANGC" bash scripts/build.sh --plugin-dir "$fixtures" --plugins hello
     fi
 else
     bad "build with the fixture plugins" "$(grep -v '^warning' "$WORK/m3_hello.log" "$WORK/m3_greeter.log" 2>/dev/null | tail -8)"
+fi
+
+# the options a plugin declares are in the generated page (docs/EXTENSIONS.md 0.9)
+if out=$(python3 scripts/options_doc.py --plugin-dir "$fixtures" --out "$WORK/OPTIONS.md" 2>&1) && grep -q '^| `mock_collab_site` | num | `1` | ' "$WORK/OPTIONS.md"; then
+    note "options_doc.py lists a fixture plugin's options"
+else
+    bad "options_doc.py --plugin-dir" "$out"
+fi
+
+# the mock big plugins that prove the API (docs/EXTENSIONS.md 15)
+mocks=mock_collab
+if LANGC="$LANGC" bash scripts/build.sh --plugin-dir "$fixtures" --plugins "$mocks" -o "$WORK/m3_mocks" >"$WORK/m3_mocks.log" 2>&1; then
+    if out=$(python3 tests/plugins_pty.py --only "$mocks" --mocks "$WORK/m3_mocks" 2>&1); then
+        note "mock plugins ($mocks): $(printf '%s\n' "$out" | tail -1)"
+    else
+        bad "mock plugins ($mocks)" "$(printf '%s\n' "$out" | tail -25)"
+    fi
+else
+    bad "build with the mock plugins" "$(grep -v '^warning' "$WORK/m3_mocks.log" | tail -8)"
 fi

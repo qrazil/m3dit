@@ -1,0 +1,332 @@
+/* Fixture plugin: collaborative editing in small, the proof that API 0.11 carries it (docs/EXTENSIONS.md 0.9). It is
+ * built only with `--plugin-dir tests/fixtures/plugins --plugins mock_collab`.
+ *
+ * `:Collab` shares the buffer it is typed in through the program `mock_collab_command` names (tests/fixtures/fake_relay.py
+ * as a client): one line in, one line out for each operation.
+ *
+ *   i SITE COUNT PARENT_SITE PARENT_COUNT CODE    a character after the one named PARENT (0 0: at the start)
+ *   d SITE COUNT                                  that character is deleted
+ *
+ * The text is a replicated list of characters (RGA): each has a name nobody else gives, a deleted one stays as a grave, and
+ * two insertions after one character are ordered by their names. Operations therefore commute, and two editors that have
+ * seen the same ones have the same text.
+ *
+ * What it uses of the API: Event.TextChanged with its rows and origin (what the user typed), Ctx.transaction with is_remote
+ * (what the peer typed), Ctx.buffer and Buf (the shared buffer need not be the shown one), Spec.options, and a program on a
+ * pty for the network. Every character of the shared text ends up in memory for good: a mock, not a product. */
+
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+
+const str NAME = "mock_collab";
+/// A tick reads what the relay sent, this many bytes at most.
+const int READ_LIMIT = 65536;
+
+/// One character, its name, and whether it was deleted.
+type Mark {
+    int site;
+    int count;
+    str text;
+    bool is_dead = false;
+}
+
+/// The shared text and the connection.
+type Share {
+    int site = 1;
+    /// The highest count seen: the next character typed here gets one more.
+    int clock = 0;
+    List<Mark> marks = [];
+    int pty = -1;
+    bool is_ready = false;
+    str partial = "";
+    /// What the peers sent and the buffer has not got yet.
+    List<str> inbox = [];
+    List<MED_ext_buf.Buf> shared = [];
+}
+
+// The text of the live characters. Every line ends with "\n", the last one too unless two peers deleted that end.
+str Share.text() {
+    List<str> parts = [];
+    for (Mark mark in marks) {
+        if (!mark.is_dead) {
+            parts.push(mark.text);
+        }
+    }
+    return parts.join("");
+}
+
+// Where in `marks` the live character at byte `offset` of the text is; past the last one: the end of the list.
+int Share.index_at(int offset) {
+    int passed = 0;
+    for (int index in 0 .. marks.size()) {
+        if (marks[index].is_dead) {
+            continue;
+        }
+        if (passed >= offset) {
+            return index;
+        }
+        passed = passed + marks[index].text.size();
+    }
+    return marks.size();
+}
+
+int Share.index_of(int from_site, int count) {
+    for (int index in 0 .. marks.size()) {
+        if (marks[index].site == from_site && marks[index].count == count) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+int Share.offset_of(int stop) {
+    int passed = 0;
+    for (int index in 0 .. stop) {
+        if (!marks[index].is_dead) {
+            passed = passed + marks[index].text.size();
+        }
+    }
+    return passed;
+}
+
+/// Put the character `fresh` after the one at `parent` (-1: at the start). Gives its index.
+int Share.insert(int parent, Mark fresh) {
+    int index = parent + 1;
+    while (index < marks.size() && (marks[index].count > fresh.count || (marks[index].count == fresh.count && marks[index].site > fresh.site))) {
+        index = index + 1;
+    }
+    marks.insert(index, fresh);
+    if (fresh.count > clock) {
+        clock = fresh.count;
+    }
+    return index;
+}
+
+/// Share the text of `buffer` as it is now: the peers start from the same file.
+void Share.begin(MED_ext_buf.Buf buffer) {
+    marks = [];
+    inbox = [];
+    partial = "";
+    is_ready = false;
+    shared = [buffer];
+    for (int code in (buffer.text() + "\n").chars()) {
+        marks.push(Mark(0, marks.size() + 1, str.from_chars([code])));
+    }
+    clock = marks.size();
+}
+
+/// The user changed rows of the shared buffer: bring the characters up to date and tell the peers.
+Result<bool, str> Share.changed(MED_ext.Ctx context, MED_ext.Info info) {
+    if (shared.size() == 0 || info.buffer_id != shared[0].buffer_id() || info.origin == NAME) {
+        return Result<bool, str>.Ok(true);
+    }
+    str before = text();
+    int from = line_start(before, info.start_row);
+    int stop = line_start(before, info.old_end);
+    str fresh = "";
+    for (str line in shared[0].lines(info.start_row, info.new_end)) {
+        fresh = fresh + line + "\n";
+    }
+    if (from == before.size() && from > 0 && !before.ends_with("\n") && fresh.size() > 0) {
+        // lines after a last line whose end is gone
+        fresh = "\n" + fresh;
+    }
+    str old = before.substr(from, stop);
+    List<int> had = old.chars();
+    List<int> has = fresh.chars();
+    int head = 0;
+    while (head < had.size() && head < has.size() && had[head] == has[head]) {
+        from = from + str.from_chars([had[head]]).size();
+        head = head + 1;
+    }
+    int tail = 0;
+    while (tail < had.size() - head && tail < has.size() - head && had[had.size() - 1 - tail] == has[has.size() - 1 - tail]) {
+        tail = tail + 1;
+    }
+    str message = "";
+    int index = index_at(from);
+    // the character the new ones follow: the live one before them
+    int parent = index - 1;
+    while (parent >= 0 && marks[parent].is_dead) {
+        parent = parent - 1;
+    }
+    for (int turn in 0 .. had.size() - head - tail) {
+        while (marks[index].is_dead) {
+            index = index + 1;
+        }
+        marks[index].is_dead = true;
+        message = message + "d " + marks[index].site.to_str() + " " + marks[index].count.to_str() + "\n";
+    }
+    for (int turn in head .. has.size() - tail) {
+        Mark fresh_mark = Mark(site, clock + 1, str.from_chars([has[turn]]));
+        str name = "0 0";
+        if (parent >= 0) {
+            name = marks[parent].site.to_str() + " " + marks[parent].count.to_str();
+        }
+        message = message + "i " + site.to_str() + " " + fresh_mark.count.to_str() + " " + name + " " + has[turn].to_str() + "\n";
+        parent = insert(parent, fresh_mark);
+    }
+    context.pty_write(pty, message.to_bytes());
+    if (shown(text()) != shared[0].text()) {
+        return Result<bool, str>.Err("the shared text and the buffer differ");
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// Take one operation of a peer; gives the edit it makes in the buffer (none for one that shows nothing).
+List<MED_ext_buf.TextEdit> Share.receive(str line) {
+    List<int> numbers = [];
+    for (str word in line.substr(1, line.size()).trim().split(" ")) {
+        numbers.push(word.parse_int().or(0));
+    }
+    str before = text();
+    str screen = shown(before);
+    int offset = 0;
+    str put = "";
+    int stop = 0;
+    if (line.starts_with("i ") && numbers.size() == 5) {
+        int index = insert(index_of(numbers[2], numbers[3]), Mark(numbers[0], numbers[1], str.from_chars([numbers[4]])));
+        offset = offset_of(index);
+        put = marks[index].text;
+        stop = offset;
+    } else if (line.starts_with("d ") && numbers.size() == 2) {
+        int index = index_of(numbers[0], numbers[1]);
+        if (index < 0 || marks[index].is_dead) {
+            return [];
+        }
+        offset = offset_of(index);
+        stop = offset + marks[index].text.size();
+        marks[index].is_dead = true;
+    } else {
+        return [];
+    }
+    if (before.ends_with("\n") && stop <= screen.size()) {
+        return [MED_ext_buf.TextEdit(place(screen, offset), place(screen, stop), put)];
+    }
+    // at the end of the last line, which the buffer does not show: what changed on the screen is at its end
+    str after = shown(text());
+    if (after.starts_with(screen)) {
+        if (after.size() == screen.size()) {
+            return [];
+        }
+        MED_buffer.Pos end = place(screen, screen.size());
+        return [MED_ext_buf.TextEdit(end, end, after.substr(screen.size(), after.size()))];
+    }
+    if (screen.starts_with(after)) {
+        return [MED_ext_buf.TextEdit(place(screen, after.size()), place(screen, screen.size()), "")];
+    }
+    return [MED_ext_buf.TextEdit(MED_buffer.Pos(0, 0), place(screen, screen.size()), after)];
+}
+
+/// Read the relay and apply what the peers did, as one transaction that is not the user's.
+Result<bool, str> Share.tick(MED_ext.Ctx context) {
+    if (pty < 0 || shared.size() == 0) {
+        return Result<bool, str>.Ok(true);
+    }
+    str got = partial + context.pty_read_up_to(pty, READ_LIMIT).utf8().or("");
+    List<str> lines = got.split("\n");
+    partial = lines[lines.size() - 1];
+    lines.pop();
+    for (str line in lines) {
+        if (line == "READY") {
+            is_ready = true;
+            context.set_segment("state", "shared");
+        } else if (line.size() > 0) {
+            inbox.push(line);
+        }
+    }
+    if (!context.is_pty_open(pty)) {
+        pty = -1;
+        context.set_segment("state", "");
+        return Result<bool, str>.Err("the relay is gone");
+    }
+    if (inbox.size() == 0) {
+        return Result<bool, str>.Ok(true);
+    }
+    // an empty transaction asks whether the buffer takes changes now (a `:s///c` prompt does not)
+    MED_ext_buf.TransactionOpts opts = MED_ext_buf.TransactionOpts(is_remote: true);
+    match (context.transaction(shared[0], [], opts)) {
+        case Ok(int none): {
+        }
+        case Err(str why): {
+            return Result<bool, str>.Ok(true);
+        }
+    }
+    List<MED_ext_buf.TextEdit> edits = [];
+    for (str line in inbox) {
+        for (MED_ext_buf.TextEdit edit in receive(line)) {
+            edits.push(edit);
+        }
+    }
+    inbox = [];
+    int count = context.transaction(shared[0], edits, opts)?;
+    if (shown(text()) != shared[0].text()) {
+        return Result<bool, str>.Err("the shared text and the buffer differ after " + count.to_str() + " edits");
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// `:Collab`: connect and share this buffer.
+Result<bool, str> Share.start(MED_ext.Ctx context) {
+    List<str> argv = [];
+    for (str word in context.option("mock_collab_command").split(" ")) {
+        if (word.size() > 0) {
+            argv.push(word);
+        }
+    }
+    if (argv.size() == 0) {
+        return Result<bool, str>.Err("set mock_collab_command first");
+    }
+    site = context.option_number("mock_collab_site");
+    begin(context.buffer());
+    pty = context.pty_open(argv, 24, 80);
+    context.set_segment("state", "connecting");
+    return Result<bool, str>.Ok(true);
+}
+
+// The lines a buffer shows for `text`, joined: without the end of the last line.
+str shown(str text) {
+    if (text.ends_with("\n")) {
+        return text.substr(0, text.size() - 1);
+    }
+    return text;
+}
+
+MED_buffer.Pos place(str text, int offset) {
+    return MED_buffer.advance(MED_buffer.Pos(0, 0), text.substr(0, offset));
+}
+
+// The byte offset in `text` where line `row` begins.
+int line_start(str text, int row) {
+    int left = row;
+    for (int index in 0 .. text.size()) {
+        if (left == 0) {
+            return index;
+        }
+        if (text.byte_at(index) == 10) {
+            left = left - 1;
+        }
+    }
+    return text.size();
+}
+
+type Collab {
+}
+
+Result<bool, str> Collab.activate(MED_ext.Registry api) {
+    Share share = Share();
+    api.did_command("Collab", "share this buffer", (MED_ext.Ctx context, str arguments, bool is_bang) => share.start(context));
+    api.did_hook(MED_ext.Event.TextChanged, (MED_ext.Ctx context, MED_ext.Info info) => share.changed(context, info));
+    api.did_hook(MED_ext.Event.Tick, (MED_ext.Ctx context, MED_ext.Info info) => share.tick(context));
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec(NAME, summary: "fixture: two editors on one text, through a relay");
+    spec.triggers.push(MED_ext.on_command("Collab"));
+    spec.commands.push(MED_ext.command("Collab", "share this buffer"));
+    spec.options.push(MED_ext.new_option("mock_collab_command", "str", "", "the program that carries the operations, with its arguments"));
+    spec.options.push(MED_ext.new_option("mock_collab_site", "num", "1", "this editor's number, another one for each peer"));
+    api.did_plugin(spec, Collab());
+}

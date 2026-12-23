@@ -1,4 +1,4 @@
-/* The host side of the extension API that needs the App's buffers (docs/EXTENSIONS.md 0.11): the buffer table and what
+/* The host side of the extension API that needs the App's buffers (docs/EXTENSIONS.md 0.9): the buffer table and what
  * plugins reach through it. ext/ never imports this module (it knows only the `MED_ext_buf.Host` interface); MED_app
  * owns the lists and hands them over.
  *

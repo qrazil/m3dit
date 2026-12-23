@@ -2,10 +2,17 @@
 """Plugins end to end: builds that contain the fixture plugins (tests/fixtures/plugins), in a pty.
 
     python3 tests/plugins_pty.py LAZY_BINARY EAGER_BINARY DEFAULT_BINARY
+    python3 tests/plugins_pty.py --only mock_collab[,...] [--mocks MOCK_BINARY]
 
   LAZY_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins hello`
   EAGER_BINARY    built with `--plugin-dir tests/fixtures/plugins --plugins greeter` (requires hello)
   DEFAULT_BINARY  the plain build, which must know nothing of either
+  MOCK_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins mock_collab` (the mock big plugins that prove
+                  the API); without --mocks it is tmp/m3-mocks, built with ./dev build when missing or older than the sources
+
+mock_collab: two editors on one file, joined by tests/fixtures/fake_relay.py. 50 random edits typed into both without
+waiting for each other end in byte-equal files; a remote edit leaves the cursor on its text; one `u` takes back the local
+edit and nothing of the peer's. M3_COLLAB_SEED=N tries other random edits and prints the text they end in.
 
 Checked: `:Plugins` lists the compiled plugins with their state (lazy, then active after the first `:Hello`); the
 lazy plugin's command, key and write hook work and wake it; `:PluginDisable` unmaps its key and silences the
@@ -15,10 +22,16 @@ Skips with a note when pyte is missing. macOS-safe: non-blocking pty writes (uxp
 "until quiet" with hundreds of milliseconds, the project directory is resolved with realpath and handed over as
 cwd and PWD, git is fenced off with GIT_CEILING_DIRECTORIES.
 """
+import argparse
+import glob
 import os
+import random
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 
 try:
     import pyte
@@ -86,8 +99,140 @@ def project(parent, name):
     return root
 
 
+REPO = os.path.dirname(HERE)
+MOCKS = ["mock_collab"]
+
+
+def mock_binary():
+    """tmp/m3-mocks, built when it is missing or older than any source."""
+    binary = os.path.join(REPO, "tmp", "m3-mocks")
+    sources = [path for folder in ("engine", "ui", "ext", "tests/fixtures/plugins/*")
+               for path in glob.glob(os.path.join(REPO, folder, "*.m31"))]
+    if not os.path.exists(binary) or os.path.getmtime(binary) < max(os.path.getmtime(path) for path in sources):
+        subprocess.run([os.path.join(REPO, "dev"), "build", "--plugin-dir", "tests/fixtures/plugins", "--plugins",
+                        ",".join(MOCKS), "-o", binary], check=True, cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return binary
+
+
+class Peer(Session):
+    """One editor of the shared file."""
+
+    def __init__(self, binary, root, socket, site):
+        super().__init__(binary, root)
+        self.path = os.path.join(root, "a.txt")
+        relay = os.path.join(HERE, "fixtures", "fake_relay.py")
+        command = "\\ ".join([sys.executable, relay, "client", socket])
+        self.type(":set mock_collab_command=%s mock_collab_site=%d\r" % (command, site))
+        self.type(":Collab\r", quiet=0.6)
+
+    def saved(self):
+        self.type("\x1b:w\r")
+        with open(self.path, "rb") as handle:
+            return handle.read()
+
+    def cursor(self):
+        """The position segment of the status line."""
+        found = re.findall(r"(\d+):(\d+)\s", self.screen.display[ROWS - 2] + " ")
+        return tuple(int(part) for part in found[-1]) if found else None
+
+
+def in_step(peers, tries=20):
+    """Wait until both files are the same: the texts, or None."""
+    for _ in range(tries):
+        texts = [peer.saved() for peer in peers]
+        if texts[0] == texts[1]:
+            return texts[0]
+        time.sleep(0.3)
+    print("peers differ:\n%r\n%r" % tuple(texts))
+    return None
+
+
+def mock_collab(binary, parent):
+    socket = os.path.join(parent, "relay.sock")
+    relay = subprocess.Popen([sys.executable, os.path.join(HERE, "fixtures", "fake_relay.py"), "serve", socket])
+    peers = []
+    try:
+        while not os.path.exists(socket):
+            time.sleep(0.05)
+        text = "one alpha\ntwo beta\nthree gamma\nfour delta\nfive epsilon\n"
+        for site in (1, 2):
+            root = project(parent, "peer%d" % site)
+            with open(os.path.join(root, "a.txt"), "w") as handle:
+                handle.write(text)
+            peers.append(Peer(binary, root, socket, site))
+        left, right = peers
+        check("collab: both are connected", all("shared" in peer.text() for peer in peers), left.text())
+
+        # the cursor stays on its text
+        left.type(":3\r0w")
+        check("collab: the cursor is where the test put it", left.cursor() == (3, 7), str(left.cursor()))
+        right.type("Goafter\x1b:4\rAmore\x1b")
+        time.sleep(0.6)
+        left.settle()
+        check("collab: the peer's text arrived", "after" in left.text() and "four deltamore" in left.text(), left.text())
+        check("collab: edits below leave the cursor alone", left.cursor() == (3, 7), str(left.cursor()))
+        right.type(":1\rOabove\x1b:4\r0iX\x1b")
+        time.sleep(0.6)
+        left.settle()
+        check("collab: edits before it keep it on its word", left.cursor() == (4, 8), str(left.cursor()))
+        check("collab: in step", in_step(peers) is not None)
+
+        # one u is the local edit, whatever came from the peer since
+        left.type(":2\rAlocal\x1b")
+        right.type(":2\rIpeer \x1b:5\rApeer\x1b", quiet=0.6)
+        time.sleep(0.6)
+        both = in_step(peers)
+        check("collab: both edits are there", both is not None and b"peer one alphalocal\n" in both and b"four deltamorepeer\n" in both, repr(both))
+        left.type("u")
+        undone = in_step(peers)
+        check("collab: u undid the local edit only", both is not None and undone == both.replace(b"local", b""), repr(undone))
+        left.type("\x12")
+        check("collab: CTRL-R brings it back", in_step(peers) == both)
+
+        # 50 random edits on both sides at once
+        dice = random.Random(int(os.environ.get("M3_COLLAB_SEED", "20261223")))
+        kinds = ["x", "dd", "yyp", "J", "Aend\x1b", "Inew \x1b", "ofresh line\x1b", "Oover\x1b", "ciwword\x1b", "D", "2dd", "i\r\x1b", "u",
+                 ":s/e/E/g\r", ">>", "P"]
+        for turn in range(50):
+            peer = dice.choice(peers)
+            peer.ed.send(":%d\r%d|%s" % (dice.randint(1, 6), dice.randint(1, 12), dice.choice(kinds)))
+            if turn % 5 == 4:
+                peer.settle(0.02)
+        for peer in peers:
+            peer.settle(0.6)
+        final = in_step(peers)
+        if os.environ.get("M3_COLLAB_SEED"):
+            print(repr(final))
+        check("collab: 50 random edits converge", final is not None and final != both)
+        for peer in peers:
+            check("collab: no plugin error", "differ" not in peer.text() and "switched off" not in peer.text(), peer.text())
+    finally:
+        for peer in peers:
+            peer.close()
+        relay.terminate()
+        relay.wait()
+
+
 def main():
-    lazy_bin, eager_bin, default_bin = [os.path.abspath(a) for a in sys.argv[1:4]]
+    parser = argparse.ArgumentParser(description="plugins end to end in a pty")
+    parser.add_argument("binaries", nargs="*", metavar="BINARY", help="LAZY EAGER DEFAULT")
+    parser.add_argument("--only", default="", help="mock scenarios, comma separated: " + ",".join(MOCKS))
+    parser.add_argument("--mocks", help="the binary with the mock plugins")
+    args = parser.parse_args()
+    wanted = [name for name in args.only.split(",") if name]
+    if [name for name in wanted if name not in MOCKS] or (not wanted and len(args.binaries) != 3):
+        parser.error("give three binaries, or --only with some of " + ",".join(MOCKS))
+    if wanted:
+        binary = os.path.abspath(args.mocks) if args.mocks else mock_binary()
+        parent = os.path.realpath(tempfile.mkdtemp(prefix="m3mock"))
+        try:
+            for name in wanted:
+                globals()[name](binary, parent)
+        finally:
+            shutil.rmtree(parent, ignore_errors=True)
+        print("plugins_pty: %d checks, %d failed" % (checks, len(failures)))
+        return 1 if failures else 0
+    lazy_bin, eager_bin, default_bin = [os.path.abspath(path) for path in args.binaries]
     parent = os.path.realpath(tempfile.mkdtemp(prefix="m3plugins"))
     try:
         # the lazy plugin

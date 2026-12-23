@@ -6,7 +6,7 @@
  * `register` once at start-up, in dependency order. With nothing selected `register` is never called, nothing
  * here runs and the editor behaves exactly as it did before this module existed.
  *
- * API (version 0.5.0, see `version()`, `is_compatible_with()`). Method names follow the m31 naming lint: a
+ * API (see `version()`, `is_compatible_with()`). Method names follow the m31 naming lint: a
  * function that answers yes or no starts with is_, has_, can_ or did_, so registration calls return bool.
  *
  * A first-party plugin registers one `Spec` (plain data: name, summary, API version, `requires`, `wants`,
@@ -28,12 +28,15 @@
  *   api.did_map(MapSpec)                            a key mapping, any mode, running a command or a function
  *   api.did_group(prefix, label)                    a label for a key prefix (`<Space>g` = "git")
  *   api.did_job(job, JobFn)                         the handler of a background job's result
+ *   api.did_complete(name, CompleteFn)              what Tab offers after a command of the plugin
  * What a handler gets, a `Ctx` (the parameter is called `context`):
  *   read     context.line_count() line(row) text() cursor() mode() option(name) is_option_on(name)
  *            register(name) directory(), and the field context.file
  *   modify   context.did_replace(from, stop, text) did_set_line(row, text) set_cursor(pos)
  *            did_set_register(name, text) did_run_ex(line); these use the same `editor.change` the editor's own
  *            commands use, and everything one handler changed is one undo step
+ *   buffers  context.buffer() buffers() buffer_of(id) (ext/MED_ext_buf.m31: a handle on any buffer) and
+ *            context.transaction(buffer, edits, options)
  *   show     context.say(text) pick(title, entries) set_segment(name, text)
  *   process  context.run(argv, timeout_ms) (blocks the editor: at most MAX_BLOCKING_MS) and
  *            context.background(job, argv) (does not block; the result goes to the did_job handler)
@@ -72,9 +75,9 @@ import ui.MED_theme;
 /** The API version: major.minor.patch. While the major is 0 a plugin built for 0.M.p runs on a host 0.M.q with
  * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
 pub const int API_MAJOR = 0;
-pub const int API_MINOR = 10;
+pub const int API_MINOR = 11;
 pub const int API_PATCH = 0;
-pub const str API_VERSION = "0.10.0";
+pub const str API_VERSION = "0.11.0";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 /// The longest `context.run` may block the editor.
@@ -741,7 +744,7 @@ pub type Spec {
     pub str name;
     pub str summary = "";
     pub int api_major = 0;
-    pub int api_minor = 10;
+    pub int api_minor = 11;
     pub int api_patch = 0;
     /// Not registered unless every one of these is built in and on.
     pub List<str> requires = [];
@@ -1076,7 +1079,7 @@ pub bool Registry.did_plugin(Spec spec, Plugin plugin) {
         return false;
     }
     if (!is_valid_plugin_name(name)) {
-        problem("plugin '" + name + "': the name must be lower case letters and digits, starting with a letter");
+        problem("plugin '" + name + "': the name must be lower case letters, digits and _, starting with a letter");
         return false;
     }
     for (Extension known in extensions) {
@@ -2429,7 +2432,7 @@ pub bool is_valid_name(str name) {
     return true;
 }
 
-/// Whether `name` can name a plugin: a lower case ASCII letter first, then lower case letters and digits.
+/// Whether `name` can name a plugin: a lower case ASCII letter first, then lower case letters, digits and `_` (0.11.0).
 pub bool is_valid_plugin_name(str name) {
     if (name.size() == 0 || name.size() > 40) {
         return false;
@@ -2442,7 +2445,7 @@ pub bool is_valid_plugin_name(str name) {
         int code = name.byte_at(index);
         bool is_letter = code >= 97 && code <= 122;
         bool is_digit = code >= 48 && code <= 57;
-        if (!is_letter && !is_digit) {
+        if (!is_letter && !is_digit && code != 95) {
             return false;
         }
     }

@@ -6,6 +6,13 @@ in the next tag after it. These tags have no section: v0.0.1 to v0.0.3 and v0.1.
 `args` grammar, built against m31 v0.6.0). From 0.32.2 on, every section is tagged only once its
 CI is green, and a version whose CI is red is not tagged: the fix ships as the next patch version.
 
+## Unreleased
+
+- **Extension API 0.11.0** (docs/EXTENSIONS.md section 0.9); plugins built for 0.10 must be rebuilt. A handle on any buffer (`Ctx.buffer`, `buffers`,
+  `buffer_of`), the changed rows in `TextChanged`, transactions (one undo step, or none at all for a remote peer's edit, which `u` then leaves alone),
+  options a plugin declares itself, ranges and Tab for plugin commands, and the exit code of a job. The fixture plugin `mock_collab` proves it: two
+  editors on one text. Nothing changes for a user of the bundled plugins except the API number in `:Plugins` and `--version`.
+
 ## 0.32.3
 
 The terminal that 0.32 promised and did not ship: a floating terminal that hides without ending the shell, terminals in splits, one floating shell per

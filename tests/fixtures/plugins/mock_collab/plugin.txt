@@ -1,0 +1,2 @@
+name: mock_collab
+summary: fixture: two editors on one text, through a relay
