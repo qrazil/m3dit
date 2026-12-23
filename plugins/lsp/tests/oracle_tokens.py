@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """What nvim's own LSP client makes of a server's semantic tokens at some positions.
 
-    python3 tests/oracle_tokens.py LANG FILETYPE POINTS_JSON SOURCE CMD...
+    python3 plugins/lsp/tests/oracle_tokens.py LANG FILETYPE POINTS_JSON SOURCE CMD...
 
 nvim (headless, `-u NONE`) starts the server on SOURCE (file name `a.LANG`), waits for semantic tokens and prints
 `tokens: {"row,col": ["type", "modifier", ...]}` (rows and columns 0-based, bytes) from `vim.inspect_pos`. The pty
-scenario `real_clangd_tokens` of tests/lsp_pty.py compares the type of the token and whether it is a declaration
+scenario `real_clangd_tokens` of plugins/lsp/tests/lsp_pty.py compares the type of the token and whether it is a declaration
 with what m3's `:Lsp tokens` says. Exit 2 when nvim cannot get tokens.
 """
 import json

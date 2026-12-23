@@ -1,0 +1,2 @@
+name: lsp
+summary: language servers: diagnostics, K gd grr grn gra, completion, :Lsp, :LspInstall, :Formatter, :Symbols

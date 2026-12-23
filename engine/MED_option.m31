@@ -84,9 +84,6 @@ const List<str> SPECS = [
     "commentstring:cms:str:",
     "surround::bool:true",
     "jk_escape::bool:true",
-    "lsp::bool:true",
-    "lspcomplete::str:manual",
-    "lspformat::bool:false",
     "semantictokens::bool:true",
     "indentguides::bool:true",
     "todohl::bool:true",
@@ -228,11 +225,11 @@ pub List<str> names_with(List<Spec> extra) {
     return out;
 }
 
-/** What is wrong with the option `spec` of the plugin `owner`. The names are flat and carry the plugin's name
+/** What is wrong with the option `spec` of the plugin `owner`. The names are flat and begin with the plugin's name
  * (`collab_port`), so two plugins never share one and `:set` needs no new syntax. */
 pub str problem(str owner, Spec spec) {
     str name = spec.name;
-    if (!name.starts_with(owner + "_") || name.size() <= owner.size() + 1) {
+    if (!name.starts_with(owner) || name == owner + "_") {
         return "option '" + name + "' must be named " + owner + "_something";
     }
     for (int index in 0 .. name.size()) {

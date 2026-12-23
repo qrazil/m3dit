@@ -44,7 +44,7 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>sw` | Normal | Grep the word under the cursor | finder | m3 |
 | `<Space>so` | Normal | Options | finder | m3 |
 | `<Space>sm` | Normal | Marks | finder | m3 |
-| `<Space>ss` | Normal | Symbols in this file | finder | m3 |
+| `<Space>ss` | Normal | Symbols in this file | lsp | m3 |
 | `<Space>sq` | Normal | Generic list | finder | m3 |
 | `<Space>sC` | Normal | Commands | finder | m3 |
 | `<Space>sp` | Normal | Plugins | finder | m3 |
@@ -98,6 +98,7 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>8` | Normal | Harpoon: file 8 | harpoon | m3 |
 | `<Space>9` | Normal | Harpoon: file 9 | harpoon | m3 |
 | `<Space>st` | Normal | TODO comments | todo | m3 |
+| `<Space>cm` | Normal | Install a language server | lsp | m3 |
 | `<Space>gL` | Normal | Log of this file | git | m3 |
 | `<Space>gd` | Normal | Diff, working tree | git | m3 |
 | `<Space>uG` | Normal | Toggle git signs | git | m3 |
@@ -180,8 +181,8 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>fc` | Normal | Commands | finder | m3 |
 | `<Space>fo` | Normal | Options | finder | m3 |
 | `<Space>fm` | Normal | Marks | finder | m3 |
-| `<Space>fx` | Normal | Diagnostics | finder | m3 |
-| `<Space>fs` | Normal | Symbols in this file | finder | m3 |
+| `<Space>fx` | Normal | Diagnostics | lsp | m3 |
+| `<Space>fs` | Normal | Symbols in this file | lsp | m3 |
 | `<Space>fl` | Normal | Plugins | finder | m3 |
 | `<Space>fC` | Normal | Colour schemes (themes) | finder | m3 |
 | `<Space><Space>` | Normal | Find files | finder | m3 |
@@ -205,7 +206,7 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>xX` | Normal | Diagnostics of this buffer | lsp | config |
 | `<Space>xQ` | Normal | Generic list | finder | config |
 | `<Space>xL` | Normal | Generic list | finder | config |
-| `<Space>cs` | Normal | Symbols | finder | config |
+| `<Space>cs` | Normal | Symbols | lsp | config |
 | `<Space>c` | Normal | +code | lsp | m3 |
 | `<Space>cr` | Normal | Rename symbol | lsp | m3 |
 | `<Space>ca` | Normal | Code action | lsp | m3 |

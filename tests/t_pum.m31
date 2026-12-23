@@ -1,24 +1,29 @@
-// Unit checks for MED_pum: item parsing, matching and ranking, the selection, placement and drawing.
+// Unit checks for MED_pum: matching and ranking, the selection, placement and drawing.
 
-import encoding.json;
+import ext.MED_ext_complete;
 import tests.MED_check;
 import tui.core.TUI_buffer;
 import tui.core.TUI_geometry;
 import tui.core.TUI_style;
-import ui.MED_lsp;
 import ui.MED_pum;
 
 MED_check.Check check = MED_check.Check();
 
-json.Value parsed(str text) {
-    match (json.parse(text)) {
-        case Ok(json.Value value): {
-            return value;
-        }
-        case Err(json.Error error): {
-            return json.Value.Null;
-        }
+// what a source gives, as the popup keeps it
+List<MED_pum.Item> taken(List<MED_ext_complete.Item> given) {
+    List<MED_pum.Item> out = [];
+    for (int index in 0 .. given.size()) {
+        out.push(MED_pum.item_from(given[index], 0, index));
     }
+    return out;
+}
+
+List<MED_ext_complete.Item> named(List<str> names) {
+    List<MED_ext_complete.Item> out = [];
+    for (str name in names) {
+        out.push(MED_ext_complete.Item(name));
+    }
+    return out;
 }
 
 List<str> labels(MED_pum.Pum pum) {
@@ -30,15 +35,13 @@ List<str> labels(MED_pum.Pum pum) {
 }
 
 // parsing
-List<MED_pum.Item> items = MED_pum.parse(MED_lsp.items_of(parsed("[{\"label\":\"hello_world\",\"kind\":3,\"detail\":\"fn()\",\"sortText\":\"b\"},{\"label\":\"help\",\"sortText\":\"a\",\"documentation\":{\"kind\":\"markdown\",\"value\":\"Show help\"}},{\"label\":\"\"},{\"label\":\"snip\",\"insertTextFormat\":2,\"filterText\":\"sn\"},{\"label\":\"pre\",\"preselect\":true}]")));
-check.eq_int("empty labels are dropped", items.size(), 4);
+List<MED_pum.Item> items = taken([MED_ext_complete.Item("hello_world", kind: 3, detail: "fn()", sort: "b"), MED_ext_complete.Item("help", sort: "a", doc: "Show help"), MED_ext_complete.Item("snip", filter: "sn"), MED_ext_complete.Item("pre", is_preselect: true)]);
 check.eq_int("kind", items[0].kind, 3);
 check.eq_str("detail", items[0].detail, "fn()");
-check.eq_str("documentation text of markup", items[1].doc, "Show help");
+check.eq_str("documentation", items[1].doc, "Show help");
 check.eq_str("filter text", items[2].filter, "sn");
-check.ok("snippet format", items[2].is_snippet);
 check.ok("preselect", items[3].is_preselect);
-check.eq_int("index is the server's position", items[3].index, 4);
+check.eq_int("index is the source's position", items[3].index, 3);
 check.eq_str("a control character in a label is a space", MED_pum.clean("a\u{1b}[31mb\nc\u{85}d\u{7f}"), "a [31mb c d ");
 check.eq_str("clean leaves text alone", MED_pum.clean("h\u{e9}llo \u{4e2d}\u{6587}"), "h\u{e9}llo \u{4e2d}\u{6587}");
 check.eq_str("kind glyph", MED_pum.kind_glyph(3), "f");
@@ -61,7 +64,7 @@ check.eq_int("marks count", marked.marks.size(), 2);
 check.eq_int("first mark", marked.marks[0], 0);
 check.eq_int("second mark is the word start", marked.marks[1], 6);
 // ranking and narrowing
-MED_pum.Pum pum = MED_pum.open(items, 0, 0, "", false);
+MED_pum.Pum pum = MED_pum.open(items, 0, 0, "");
 check.ok("open with items", pum.is_open);
 check.eq_str("empty prefix: server sort order", labels(pum).join(","), "help,hello_world,pre,snip");
 check.eq_int("preselect starts selected", pum.selected, 2);
@@ -76,10 +79,10 @@ pum.refilter("sn");
 check.eq_str("filter text is what is matched", labels(pum).join(","), "snip");
 pum.refilter("qq");
 check.eq_int("nothing matches", pum.shown.size(), 0);
-MED_pum.Pum none = MED_pum.open(items, 0, 0, "qq", false);
+MED_pum.Pum none = MED_pum.open(items, 0, 0, "qq");
 check.ok("no match: not open", !none.is_open);
 // selection
-MED_pum.Pum many = MED_pum.open(MED_pum.parse(MED_lsp.items_of(parsed("[{\"label\":\"a1\"},{\"label\":\"a2\"},{\"label\":\"a3\"},{\"label\":\"a4\"},{\"label\":\"a5\"},{\"label\":\"a6\"},{\"label\":\"a7\"},{\"label\":\"a8\"},{\"label\":\"a9\"},{\"label\":\"aa\"},{\"label\":\"ab\"},{\"label\":\"ac\"}]"))), 0, 0, "a", false);
+MED_pum.Pum many = MED_pum.open(taken(named(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "aa", "ab", "ac"])), 0, 0, "a");
 check.eq_int("none selected at first", many.selected, -1);
 many.move(1);
 check.eq_int("next selects the first", many.selected, 0);
@@ -142,7 +145,7 @@ check.eq_str("nothing right of the list", buffer.row_text(6).substr(10 + below.w
 check.eq_str("nothing on the cursor row", buffer.row_text(5).trim(), "");
 check.eq_str("nothing below the list", buffer.row_text(16).trim(), "");
 // a hostile label: wide characters, a control character, a very long one, an ESC sequence
-MED_pum.Pum hostile = MED_pum.open(MED_pum.parse(MED_lsp.items_of(parsed("[{\"label\":\"\u{4e2d}\u{6587}\u{4e2d}\u{6587}\u{4e2d}\u{6587}\"},{\"label\":\"a\\u001b[2Jb\",\"detail\":\"x\\ny\"},{\"label\":\"" + "w".repeat(200) + "\"}]"))), 0, 0, "", false);
+MED_pum.Pum hostile = MED_pum.open(taken([MED_ext_complete.Item("\u{4e2d}\u{6587}\u{4e2d}\u{6587}\u{4e2d}\u{6587}"), MED_ext_complete.Item("a\u{1b}[2Jb", detail: "x\ny"), MED_ext_complete.Item("w".repeat(200))]), 0, 0, "");
 TUI_buffer.Buffer second = TUI_buffer.Buffer.sized(40, 12);
 MED_pum.Layout spot = MED_pum.place(hostile, 30, 2, TUI_geometry.Rect(0, 0, 40, 12), []);
 MED_pum.draw(second, hostile, spot, [], styles);

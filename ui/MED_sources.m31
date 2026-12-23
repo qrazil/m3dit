@@ -209,47 +209,6 @@ pub List<MED_picker.Entry> todo_entries(List<str> lines, str path) {
     return out;
 }
 
-/** Declarations of a file by simple line patterns (no parser): functions,
- * types, classes, headings. `lang` is the syntax name ("" when unknown). */
-pub List<MED_picker.Entry> symbol_entries(List<str> lines, str path, str lang) {
-    List<MED_picker.Entry> out = [];
-    for (int row in 0 .. lines.size()) {
-        str line = lines[row];
-        str trimmed = line.trim();
-        if (trimmed.size() == 0) {
-            continue;
-        }
-        str kind = symbol_kind(line, trimmed, lang);
-        if (kind.size() > 0) {
-            out.push(MED_picker.Entry((row + 1).to_str() + "  " + kind + "  " + trimmed.split("\t").join(" "), path: path, line: row, column: indent_of(line)));
-        }
-    }
-    return out;
-}
-
-str symbol_kind(str line, str trimmed, str lang) {
-    if (lang == "markdown") {
-        if (trimmed.starts_with("#")) {
-            return "heading";
-        }
-        return "";
-    }
-    List<str> prefixes = ["fn ", "pub fn ", "def ", "class ", "func ", "function ", "export function ", "export default function ", "struct ", "enum ", "trait ", "impl ", "interface ", "type ", "pub type ", "pub enum ", "pub struct ", "async def ", "async function ", "const fn ", "pub const fn ", "pub async fn ", "async fn ", "mod ", "pub mod ", "package "];
-    for (str prefix in prefixes) {
-        if (trimmed.starts_with(prefix)) {
-            return "decl";
-        }
-    }
-    if (lang == "m31" || lang == "c" || lang == "cpp" || lang == "go" || lang == "java") {
-        // `Type name(args) {` at the start of a line
-        bool is_unindented = line.size() > 0 && line.byte_at(0) != 32 && line.byte_at(0) != 9;
-        if (is_unindented && trimmed.contains("(") && trimmed.ends_with("{") && !trimmed.starts_with("if") && !trimmed.starts_with("for") && !trimmed.starts_with("while") && !trimmed.starts_with("switch") && !trimmed.starts_with("//") && !trimmed.starts_with("}")) {
-            return "decl";
-        }
-    }
-    return "";
-}
-
 int indent_of(str line) {
     int position = 0;
     while (position < line.size() && (line.byte_at(position) == 32 || line.byte_at(position) == 9)) {

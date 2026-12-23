@@ -34,16 +34,11 @@ check.eq_int("three changed", changed.size(), 3);
 check.eq_str("changed text", changed[0].text, " M a.txt");
 check.eq_str("changed path", changed[1].path, "/repo/b.txt");
 check.eq_str("rename takes the new name", changed[2].path, "/repo/new.txt");
-// todos and symbols
+// todos and lines
 List<MED_picker.Entry> todos = MED_sources.todo_entries(["a", "x = 1  # TODO: later", "NOTETAKER", "// FIXME(x) no"], "f.py");
 check.eq_int("two todos", todos.size(), 2);
 check.eq_int("todo line", todos[0].line, 1);
 check.eq_int("todo column", todos[0].column, 9);
-List<MED_picker.Entry> symbols = MED_sources.symbol_entries(["import os", "def main():", "    return 1", "class A:", "    def m(self):"], "f.py", "python");
-check.eq_int("three symbols", symbols.size(), 3);
-check.eq_int("symbol row", symbols[1].line, 3);
-List<MED_picker.Entry> headings = MED_sources.symbol_entries(["# Title", "text", "## Sub"], "r.md", "markdown");
-check.eq_int("headings", headings.size(), 2);
 List<MED_picker.Entry> rows = MED_sources.line_entries(["a", "", "b"], "f");
 check.eq_int("blank lines skipped", rows.size(), 2);
 check.eq_str("line text", rows[1].text, "3  b");

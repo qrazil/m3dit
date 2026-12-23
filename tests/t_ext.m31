@@ -53,7 +53,7 @@ check.ok("same version is compatible", MED_ext.is_compatible(0, MED_ext.API_MINO
 check.ok("0.x: another minor is not", !MED_ext.is_compatible(0, 1) && !MED_ext.is_compatible(0, MED_ext.API_MINOR - 1) && !MED_ext.is_compatible(0, MED_ext.API_MINOR + 1));
 check.ok("another major is not", !MED_ext.is_compatible(1, 0));
 check.ok("0.x: an older patch runs", MED_ext.is_compatible_with(0, MED_ext.API_MINOR, 0));
-check.ok("0.x: a newer patch than the host does not", !MED_ext.is_compatible_with(0, MED_ext.API_MINOR, 1));
+check.ok("0.x: a newer patch than the host does not", !MED_ext.is_compatible_with(0, MED_ext.API_MINOR, MED_ext.API_PATCH + 1));
 check.ok("0.x: a negative patch does not", !MED_ext.is_compatible_with(0, MED_ext.API_MINOR, -1));
 // the default build has no extension
 MED_ext.Registry none = MED_ext.Registry();

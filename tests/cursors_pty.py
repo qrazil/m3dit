@@ -5,7 +5,7 @@
 
 cursors: <C-Down> makes cursors that show, typing goes in at each, one u takes it back, <C-n> selects the next match,
 <Esc> leaves one cursor. reload: `:checktime!` reads every unmodified buffer again. documentation: with `pumkeys=blink`
-CTRL-D hides and shows the panel beside the completion popup and J scrolls it (the server is tests/fake_lsp_complete.py).
+CTRL-D hides and shows the panel beside the completion popup and J scrolls it (the server is plugins/lsp/tests/fake_lsp_complete.py).
 """
 import os
 import shutil
@@ -87,7 +87,7 @@ def reload(binary, parent):
 def documentation(binary, parent):
     root = project(parent, "docs", {"a.py": "\n"})
     term = Session(binary, root, files=("a.py",))
-    term.type(":Lsp server python python3 %s\r" % os.path.join(HERE, "fake_lsp_complete.py"))
+    term.type(":Lsp server python python3 %s\r" % os.path.join(HERE, "..", "plugins", "lsp", "tests", "fake_lsp_complete.py"))
     term.type(":set lspcomplete=auto pumkeys=blink\r:Lsp start\r", quiet=0.8)
     term.type("ihel", quiet=0.8)
     term.type("\n", quiet=0.8)

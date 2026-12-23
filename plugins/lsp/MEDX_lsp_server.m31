@@ -1,0 +1,455 @@
+/* One running language server: the conversation (ext/MED_rpc.m31), what the server said it can do, also later
+ * (`client/registerCapability`), the documents it has open with the text it knows, and what it is busy with. */
+
+import encoding.json;
+import ext.MED_ext;
+import ext.MED_rpc;
+import plugins.lsp.MEDX_lsp_proto;
+
+/// What a server gets to end by itself.
+const int GRACE_MS = 300;
+
+pub type Server {
+    /// The program, and the language it was started for.
+    pub str name;
+    pub str language;
+    pub str root;
+    // empty until it was started
+    List<MED_rpc.Client> clients = [];
+    pub bool is_dead = false;
+    /// The `initialize` answer arrived.
+    pub bool is_ready = false;
+    /// Documents opened (path -> version).
+    pub Map<str, int> versions = {};
+    /// The `capabilities` of the initialize answer (Null until it arrives).
+    pub json.Value capabilities = json.Value.Null;
+    /// What the server says it is busy with ($/progress), "" when idle.
+    pub str progress = "";
+    // progress tokens in flight: the title of each, and what it says now
+    Map<str, str> titles = {};
+    Map<str, str> tokens = {};
+    // the text the server has of each open document (path -> lines), the base of the next incremental change
+    Map<str, List<str>> snapshots = {};
+    // `client/registerCapability` ids -> the capability key they set (and what it was before)
+    Map<str, str> registered = {};
+    Map<str, json.Value> replaced = {};
+    // a dynamically registered `textDocument/didChange` sync kind (-1: none registered)
+    int synced = -1;
+    // ids of `workspace/didChangeWatchedFiles` registrations
+    pub List<str> watchers = [];
+    // purpose -> the request under way for it
+    Map<str, int> flights = {};
+}
+
+/// The server runs with `client` from now on.
+pub void Server.attach(MED_rpc.Client client) {
+    clients = [client];
+}
+
+pub bool Server.is_live() {
+    return !is_dead && clients.size() > 0;
+}
+
+/// The last lines the server wrote to standard error.
+pub List<str> Server.last_words(int count) {
+    if (clients.size() == 0 || clients[0].process.log().trim().size() == 0) {
+        return [];
+    }
+    List<str> lines = clients[0].process.log().trim().split("\n");
+    int first = lines.size() - count;
+    if (first < 0) {
+        first = 0;
+    }
+    return lines.slice(first, lines.size());
+}
+
+pub void Server.notify(str method, json.Value parameters) {
+    if (is_live()) {
+        clients[0].notify(method, parameters);
+    }
+}
+
+pub void Server.respond(MED_rpc.Message asked, json.Value result) {
+    if (is_live()) {
+        clients[0].respond(asked, result);
+    }
+}
+
+/** Ask for `purpose` ("hover"): a request under way for the same is overtaken, and the server told (`$/cancelRequest`). `reply` gets the
+ * answer unless it is overtaken itself. */
+pub void Server.ask(str purpose, str method, json.Value parameters, MED_rpc.ReplyFn reply) {
+    if (!is_live()) {
+        return;
+    }
+    cancel(purpose);
+    int id = clients[0].request(method, parameters, (MED_ext.Ctx context, MED_rpc.Message message) => answered(purpose, reply, context, message));
+    if (id > 0) {
+        flights.set(purpose, id);
+    }
+}
+
+Result<bool, str> Server.answered(str purpose, MED_rpc.ReplyFn reply, MED_ext.Ctx context, MED_rpc.Message message) {
+    flights.remove(purpose);
+    return reply.run(context, message);
+}
+
+pub bool Server.is_asked(str purpose) {
+    return flights.contains(purpose);
+}
+
+/// Nobody waits for the answer for `purpose` any more.
+pub void Server.cancel(str purpose) {
+    match (flights.get(purpose)) {
+        case Some(int id): {
+            flights.remove(purpose);
+            if (is_live()) {
+                clients[0].cancel(id);
+                notify("$/cancelRequest", MED_rpc.object(["id"], [MED_rpc.number(id)]));
+            }
+        }
+        case None: {
+        }
+    }
+}
+
+/// Ask and wait; None when no good answer came in `timeout_ms`.
+pub Option<json.Value> Server.await(MED_ext.Ctx context, str method, json.Value parameters, int timeout_ms) {
+    if (!is_live()) {
+        return Option<json.Value>.None;
+    }
+    match (clients[0].await(context, method, parameters, timeout_ms)) {
+        case Some(MED_rpc.Message reply): {
+            if (!reply.is_error) {
+                return Option<json.Value>.Some(reply.body);
+            }
+        }
+        case None: {
+        }
+    }
+    return Option<json.Value>.None;
+}
+
+/// Say goodbye and end the program.
+pub void Server.stop() {
+    if (is_live()) {
+        clients[0].request("shutdown", json.Value.Null, (MED_ext.Ctx context, MED_rpc.Message message) => Result<bool, str>.Ok(true));
+        notify("exit", json.Value.Null);
+        clients[0].stop(GRACE_MS);
+    }
+    is_dead = true;
+    is_ready = false;
+}
+
+/// `textDocument/didClose`.
+pub void Server.did_close(str key) {
+    if (versions.contains(key)) {
+        notify("textDocument/didClose", document_of(key));
+        versions.remove(key);
+        snapshots.remove(key);
+    }
+}
+
+/// `textDocument/didSave`, and the change on disk for a server that watches files.
+pub void Server.did_save(str key) {
+    if (versions.contains(key)) {
+        notify("textDocument/didSave", document_of(key));
+        report_files([key], [2]);
+    }
+}
+
+/// `window/workDoneProgress/create`.
+pub void Server.expect_progress(json.Value body) {
+    tokens.set(token_of(body), "");
+}
+
+/// `$/progress`: keep what the server is busy with.
+pub void Server.note_progress(json.Value body) {
+    str token = token_of(body);
+    json.Value value = MED_rpc.member(body, "value");
+    str kind = MED_rpc.text_of(MED_rpc.member(value, "kind"));
+    if (kind == "end") {
+        tokens.remove(token);
+        titles.remove(token);
+        progress = "";
+        for (str other in tokens.keys()) {
+            if (tokens.get(other).or("").size() > 0) {
+                progress = tokens.get(other).or("");
+            }
+        }
+        return;
+    }
+    if (kind != "begin" && kind != "report") {
+        return;
+    }
+    str words = MED_rpc.text_of(MED_rpc.member(value, "title"));
+    if (words.size() == 0) {
+        words = titles.get(token).or("");
+    }
+    titles.set(token, words);
+    str detail = MED_rpc.text_of(MED_rpc.member(value, "message"));
+    if (detail.size() > 0) {
+        words = words + " " + detail;
+    }
+    int percentage = MED_rpc.int_of(MED_rpc.member(value, "percentage"), -1);
+    if (percentage >= 0) {
+        words = words + " " + percentage.to_str() + "%";
+    }
+    tokens.set(token, words);
+    progress = words;
+}
+
+/** Whether the server announced support for `feature` (a capability key such
+ * as "renameProvider"); true when the capabilities are not known yet. */
+pub bool Server.can_do(str feature) {
+    if (MED_rpc.is_null(capabilities)) {
+        return true;
+    }
+    json.Value value = MED_rpc.member(capabilities, feature);
+    match (value) {
+        case Null: {
+            return false;
+        }
+        case Bool(bool flag): {
+            return flag;
+        }
+        case Int(int whole): {
+            return true;
+        }
+        case Float(float real): {
+            return true;
+        }
+        case Str(str words): {
+            return true;
+        }
+        case Array(List<json.Value> items): {
+            return true;
+        }
+        case Object(Map<str, json.Value> members): {
+            return true;
+        }
+    }
+}
+
+/** How the server wants document changes: 2 incremental, 1 the whole text (also when it says nothing, as
+ * before), after `textDocumentSync` or a dynamic registration. */
+pub int Server.sync_kind() {
+    if (synced >= 0) {
+        return synced;
+    }
+    json.Value sync = MED_rpc.member(capabilities, "textDocumentSync");
+    int kind = MED_rpc.int_of(sync, -1);
+    if (kind < 0) {
+        kind = MED_rpc.int_of(MED_rpc.member(sync, "change"), 1);
+    }
+    if (kind == 2) {
+        return 2;
+    }
+    return 1;
+}
+
+/// `textDocument/didOpen` for `key` (a path) with the buffer `lines`; the text becomes the base of later changes.
+pub void Server.did_open(str key, str language, List<str> lines) {
+    versions.set(key, 1);
+    snapshots.set(key, lines.slice(0, lines.size()));
+    notify("textDocument/didOpen", MED_rpc.object(["textDocument"], [MED_rpc.object(["uri", "languageId", "version", "text"], [MED_rpc.text(MEDX_lsp_proto.uri_of(key)), MED_rpc.text(language), MED_rpc.number(1), MED_rpc.text(lines.join("\n") + "\n")])]));
+}
+
+/** `textDocument/didChange` for `key` after its buffer became `lines`: one ranged change when the server
+ * announced incremental sync and the previous text is known, else the whole text. Nothing is sent (and the
+ * version stays) when the text is the same as the server's. */
+pub void Server.did_change(str key, List<str> lines) {
+    json.Value event = json.Value.Null;
+    bool is_incremental = sync_kind() == 2 && snapshots.contains(key);
+    if (is_incremental) {
+        event = MEDX_lsp_proto.change_of(snapshots.get(key).or([]), lines);
+        if (MED_rpc.is_null(event)) {
+            return;
+        }
+    } else {
+        event = MED_rpc.object(["text"], [MED_rpc.text(lines.join("\n") + "\n")]);
+    }
+    int version = versions.get(key).or(1) + 1;
+    versions.set(key, version);
+    snapshots.set(key, lines.slice(0, lines.size()));
+    notify("textDocument/didChange", MED_rpc.object(["textDocument", "contentChanges"], [MED_rpc.object(["uri", "version"], [MED_rpc.text(MEDX_lsp_proto.uri_of(key)), MED_rpc.number(version)]), json.Value.Array([event])]));
+}
+
+// `capabilities` with `key` set to `value` (or removed when `value` is None-like: the Null value).
+void Server.set_capability(str key, json.Value value) {
+    Map<str, json.Value> copy = {};
+    match (capabilities) {
+        case Object(Map<str, json.Value> members): {
+            for (str member_name in members.keys()) {
+                copy.set(member_name, members.get(member_name).or(json.Value.Null));
+            }
+        }
+        case Null: {
+        }
+        case Bool(bool flag): {
+        }
+        case Int(int whole): {
+        }
+        case Float(float real): {
+        }
+        case Str(str words): {
+        }
+        case Array(List<json.Value> items): {
+        }
+    }
+    if (MED_rpc.is_null(value)) {
+        copy.remove(key);
+    } else {
+        copy.set(key, value);
+    }
+    capabilities = json.Value.Object(copy);
+}
+
+/** `client/registerCapability`: every registration of a method that is a capability sets it (so `can_do` and the
+ * trigger characters see it); `textDocument/didChange` sets the sync kind; `workspace/didChangeWatchedFiles` is
+ * remembered (the client then reports saved, created and deleted files). */
+pub void Server.register(json.Value parameters) {
+    for (json.Value one in MED_rpc.items_of(MED_rpc.member(parameters, "registrations"))) {
+        str id = MED_rpc.text_of(MED_rpc.member(one, "id"));
+        str method = MED_rpc.text_of(MED_rpc.member(one, "method"));
+        json.Value options = MED_rpc.member(one, "registerOptions");
+        if (method == "textDocument/didChange") {
+            synced = MED_rpc.int_of(MED_rpc.member(options, "syncKind"), 1);
+            registered.set(id, "!sync");
+            continue;
+        }
+        if (method == "workspace/didChangeWatchedFiles") {
+            watchers.push(id);
+            registered.set(id, "!watch");
+            continue;
+        }
+        str key = capability_key(method);
+        if (key.size() == 0) {
+            continue;
+        }
+        if (MED_rpc.is_null(options)) {
+            options = json.Value.Bool(true);
+        }
+        replaced.set(id, MED_rpc.member(capabilities, key));
+        registered.set(id, key);
+        set_capability(key, options);
+    }
+}
+
+/// `client/unregisterCapability`: undo what the registration set (the static value comes back).
+pub void Server.unregister(json.Value parameters) {
+    for (json.Value one in MED_rpc.items_of(MED_rpc.member(parameters, "unregisterations"))) {
+        str id = MED_rpc.text_of(MED_rpc.member(one, "id"));
+        str key = registered.get(id).or("");
+        if (key.size() == 0) {
+            continue;
+        }
+        registered.remove(id);
+        if (key == "!sync") {
+            synced = -1;
+        } else if (key == "!watch") {
+            List<str> kept = [];
+            for (str other in watchers) {
+                if (other != id) {
+                    kept.push(other);
+                }
+            }
+            watchers = kept;
+        } else {
+            set_capability(key, replaced.get(id).or(json.Value.Null));
+            replaced.remove(id);
+        }
+    }
+}
+
+/** `workspace/didChangeWatchedFiles` for the files in `paths` (change type 1 created, 2 changed, 3 deleted),
+ * when the server registered for it. */
+pub void Server.report_files(List<str> paths, List<int> kinds) {
+    if (watchers.size() == 0 || !is_live()) {
+        return;
+    }
+    List<json.Value> changes = [];
+    for (int index in 0 .. paths.size()) {
+        changes.push(MED_rpc.object(["uri", "type"], [MED_rpc.text(MEDX_lsp_proto.uri_of(paths[index])), MED_rpc.number(kinds[index])]));
+    }
+    notify("workspace/didChangeWatchedFiles", MED_rpc.object(["changes"], [json.Value.Array(changes)]));
+}
+
+/// The characters after which the server wants completion requested (its `completionProvider`).
+pub List<str> Server.trigger_characters() {
+    List<str> out = [];
+    for (json.Value one in MED_rpc.items_of(MED_rpc.member(MED_rpc.member(capabilities, "completionProvider"), "triggerCharacters"))) {
+        out.push(MED_rpc.text_of(one));
+    }
+    return out;
+}
+
+/// The characters that take completion item `item` and are then typed (its own `commitCharacters`, else the server's).
+pub str Server.commit_characters(json.Value item) {
+    List<json.Value> own = MED_rpc.items_of(MED_rpc.member(item, "commitCharacters"));
+    if (own.size() == 0) {
+        own = MED_rpc.items_of(MED_rpc.member(MED_rpc.member(capabilities, "completionProvider"), "allCommitCharacters"));
+    }
+    List<str> out = [];
+    for (json.Value one in own) {
+        out.push(MED_rpc.text_of(one));
+    }
+    return out.join("");
+}
+
+/// Whether the server completes an item further (`completionItem/resolve`).
+pub bool Server.can_resolve() {
+    return MED_rpc.is_true(MED_rpc.member(MED_rpc.member(capabilities, "completionProvider"), "resolveProvider"));
+}
+
+/// `{textDocument: {uri}}` for the file `key`.
+pub json.Value document_of(str key) {
+    return MED_rpc.object(["textDocument"], [identifier_of(key)]);
+}
+
+pub json.Value identifier_of(str key) {
+    return MED_rpc.object(["uri"], [MED_rpc.text(MEDX_lsp_proto.uri_of(key))]);
+}
+
+// The text of a progress token, which may be a number.
+str token_of(json.Value body) {
+    str token = MED_rpc.text_of(MED_rpc.member(body, "token"));
+    if (token.size() == 0) {
+        return MED_rpc.int_of(MED_rpc.member(body, "token"), 0).to_str();
+    }
+    return token;
+}
+
+/// The capability key a dynamically registered method sets ("" for one that is not a capability).
+pub str capability_key(str method) {
+    if (method == "textDocument/completion") {
+        return "completionProvider";
+    }
+    if (method == "textDocument/hover") {
+        return "hoverProvider";
+    }
+    if (method == "textDocument/signatureHelp") {
+        return "signatureHelpProvider";
+    }
+    if (method == "textDocument/definition") {
+        return "definitionProvider";
+    }
+    if (method == "textDocument/references") {
+        return "referencesProvider";
+    }
+    if (method == "textDocument/rename") {
+        return "renameProvider";
+    }
+    if (method == "textDocument/formatting") {
+        return "documentFormattingProvider";
+    }
+    if (method == "textDocument/codeAction") {
+        return "codeActionProvider";
+    }
+    if (method == "textDocument/inlayHint") {
+        return "inlayHintProvider";
+    }
+    if (method == "textDocument/semanticTokens") {
+        return "semanticTokensProvider";
+    }
+    return "";
+}

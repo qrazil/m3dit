@@ -197,6 +197,18 @@ pub void Layer.set_lines(List<VirtualLine> lines) {
     }
 }
 
+/// Take the highlights of the rows `first` up to `stop` (not included) away (0.15.1): those of a changed line say nothing about it any more.
+pub void Layer.clear_highlights(int first, int stop) {
+    match (buffer.decor()) {
+        case Some(MED_decor.Decor decor): {
+            decor.drop_spans(decor.layer(buffer.owner_name(), name), first, stop);
+            buffer.repaint();
+        }
+        case None: {
+        }
+    }
+}
+
 /// Take everything of this layer away.
 pub void Layer.clear() {
     match (buffer.decor()) {

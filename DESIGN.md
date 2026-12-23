@@ -641,9 +641,9 @@ for splits (`sv sh se sc`) and for mini.surround (`sa sd sf sF sh sr`), where
 
 ## 13. Language server client
 
-`ui/MED_lsp.m31` is the protocol (framing, JSON-RPC over the child's pipes with `encoding.json`, URIs, UTF-16
-columns, text edits, a `Server` that is polled); `ui/MED_app.m31` holds the editor side. No threads: the tick reads
-whatever a server wrote (a read with a deadline that has already passed fails at once when the pipe is empty).
+The client is the bundled plugin `lsp` (`plugins/lsp`, since 0.36.0; before, `ui/MED_lsp.m31` and `ui/MED_app.m31`). The conversation (framing, JSON-RPC,
+requests, polling on the tick) is `ext/MED_rpc.m31`; the plugin's modules are listed in `MEDX_lsp.m31`. The core has the completion popup, the picker, the
+signs and the layers it draws in, and knows no server.
 
 * Servers by language, first one on `$PATH` wins: rust-analyzer; gopls; pyright-langserver --stdio, pylsp,
   jedi-language-server; clangd; typescript-language-server --stdio; lua-language-server; marksman server;
@@ -652,7 +652,7 @@ whatever a server wrote (a read with a deadline that has already passed fails at
 * Sync: `didOpen` when the server is ready, `didChange` on the next tick after a change while the buffer is not in
   Insert mode (so diagnostics refresh when Insert mode ends), `didSave` on `:w`. Full text by default; incremental
   only when the server announced change kind 2 (or registered it dynamically): `Server.did_change` compares the text
-  it sent last (a copy of the lines, kept per document) with the buffer and sends one ranged change, `MED_lsp.change_of`.
+  it sent last (a copy of the lines, kept per document) with the buffer and sends one ranged change, `MEDX_lsp_proto.change_of`.
   Positions are converted between UTF-16 columns and bytes with the buffer text.
 * Features: `publishDiagnostics` (signs `E W I`, `E:n W:n` in the statusline, `]d [d`, `<Space>ll`, `<Space>]]`
   `<Space>[[`, the diagnostics picker `<Space>xx fx`), `K` hover, `gd` definition, `grr` references (picker),
@@ -675,7 +675,7 @@ whatever a server wrote (a read with a deadline that has already passed fails at
 * Completion: CTRL-Space in Insert mode (or `:Lsp complete`) syncs the buffer, sends `textDocument/completion` and
   lists the items in the picker, ordered by `sortText`, pre-filtered by the typed word; Enter accepts (its
   `textEdit` or `insertText`, snippets through the snippet engine, `additionalTextEdits` such as clangd's
-  includes), the cursor lands after the text (past edits made above it: `MED_lsp.map_point`).
+  includes), the cursor lands after the text (past edits made above it: `MEDX_lsp_proto.map_point`).
 * The completion popup (`ui/MED_pum.m31`, `:set lspcomplete=auto`; `manual` is the default until it has soaked):
   `Pum` holds the items of one answer, the typed text after the anchor (the start of the word, or of the first item's
   own edit range), the ranked rows and the selection (-1 none). A request is sent 25 ms after the last typed
@@ -689,8 +689,9 @@ whatever a server wrote (a read with a deadline that has already passed fails at
   the documentation panel on the right of the list when 24 cells fit, else on the left. Cells only get text through
   `MED_pum.clean`. `Server.cancel` sends `$/cancelRequest` for a request that was overtaken. Divergences from nvim:
   nvim inserts the selected text live and `<C-e>` restores it; here nothing is inserted until accept.
-* Tests: `tests/t_pum.m31`, `tests/t_semtok.m31` and `tests/lsp_pty.py` (popup, sync, registration, tokens), `tests/t_lsp.m31` (framing, decoding, URIs, columns, edits, ids, a round trip with a scripted server);
-  the `lsp_client` pty scenario of `tests/e2e.py` against `tests/fake_lsp.py` (server requests with string ids,
+* Tests: `tests/t_pum.m31` (the popup), `tests/t_ext_rpc.m31` (the conversation), `plugins/lsp/tests/`: `t_lsp.m31`, `t_semtok.m31`, `t_formatter.m31`,
+  `lsp_pty.py` (popup, sync, registration, tokens), `lspinstall_pty.py`;
+  the `lsp_client` pty scenario of `tests/e2e.py` against `plugins/lsp/tests/fake_lsp.py` (server requests with string ids,
   an stderr flood, lazy and command code actions); and `lsp_real_*` pty scenarios against real servers (skipped
   when a binary is missing). Each of the latter waits for diagnostics, then hover, definition, references and
   rename, and requires that no process of the server survives the quit.

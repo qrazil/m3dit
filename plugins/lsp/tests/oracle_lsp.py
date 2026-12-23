@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Cross-check of the completion request/response shape against nvim's built-in LSP client.
 
-    python3 tests/oracle_lsp.py CMD...      e.g. pyright-langserver --stdio
+    python3 plugins/lsp/tests/oracle_lsp.py CMD...      e.g. pyright-langserver --stdio
 
 nvim (headless, `-u NONE`) starts the same server on the second line of a small file (ORACLE_LANG=python: `os.pa`, c: `prin`), asks `textDocument/completion` at the end of
 line 2 and prints the labels. This is a check of the request/response shape, not of rendering: it prints
-`labels: ["a","b"]` (JSON) and `isIncomplete: true|false`, and the pty scenario `real_pyright` of tests/lsp_pty.py requires every
+`labels: ["a","b"]` (JSON) and `isIncomplete: true|false`, and the pty scenario `real_pyright` of plugins/lsp/tests/lsp_pty.py requires every
 label m3's popup shows to be in nvim's list. Exit 2 when nvim or the server is missing.
 """
 import os

@@ -90,7 +90,7 @@ List<Binding> default_rows() {
     tree(rows, "finder", "sw", "Grep the word under the cursor", "picker:word");
     tree(rows, "finder", "so", "Options", "picker:options");
     tree(rows, "finder", "sm", "Marks", "picker:marks");
-    tree(rows, "finder", "ss", "Symbols in this file", "picker:symbols");
+    tree(rows, "lsp", "ss", "Symbols in this file", "ex:Symbols");
     tree(rows, "finder", "sq", "Generic list", "picker:list");
     tree(rows, "finder", "sC", "Commands", "picker:commands");
     tree(rows, "finder", "sp", "Plugins", "picker:plugins");
@@ -117,20 +117,20 @@ List<Binding> default_rows() {
     tree(rows, "finder", "gR", "Rename the branch (type the name)", "keys::!git branch -m ");
     // c: code
     tree(rows, "lsp", "c", "+code", "");
-    tree(rows, "lsp", "cr", "Rename symbol", "app:lsp_rename");
-    tree(rows, "lsp", "ca", "Code action", "app:lsp_action");
-    tree(rows, "lsp", "cf", "Format buffer", "app:lsp_format");
-    tree(rows, "lsp", "cd", "Show diagnostics at the cursor", "app:diag_float");
+    tree(rows, "lsp", "cr", "Rename symbol", "ex:Lsp rename");
+    tree(rows, "lsp", "ca", "Code action", "ex:Lsp action");
+    tree(rows, "lsp", "cf", "Format buffer", "ex:Lsp format");
+    tree(rows, "lsp", "cd", "Show diagnostics at the cursor", "ex:Lsp line");
     // D: diagnostics (d is reserved for debug)
     tree(rows, "lsp", "D", "+diagnostics", "");
-    tree(rows, "lsp", "Dd", "Diagnostics (workspace)", "picker:diagnostics");
-    tree(rows, "lsp", "Db", "Diagnostics of this buffer", "picker:buffer_diagnostics");
+    tree(rows, "lsp", "Dd", "Diagnostics (workspace)", "ex:Lsp diagnostics");
+    tree(rows, "lsp", "Db", "Diagnostics of this buffer", "ex:Lsp buffer_diagnostics");
     // t: terminal (one key opens it), u: ui toggles, q: quit
     tree(rows, "terminal", "t", "Terminal (toggle the floating terminal)", "ex:Term");
     rows.push(visual_row("m3", "terminal", "t", "Send the selected lines to the terminal", "ex:TermSend"));
     tree(rows, "terminal", "T", "Send this line to the terminal", "ex:TermSend");
     tree(rows, "core", "u", "+ui toggles", "");
-    tree(rows, "lsp", "uh", "Toggle inlay hints", "app:lsp_hints");
+    tree(rows, "lsp", "uh", "Toggle inlay hints", "ex:Lsp hints");
     tree(rows, "finder", "uC", "Colour schemes (themes)", "picker:themes");
     tree(rows, "core", "q", "+quit", "");
     tree(rows, "core", "qq", "Quit", "ex:quit");
@@ -188,8 +188,8 @@ List<Binding> legacy_rows() {
     rows.push(leaf_row("m3", "finder", "fc", "Commands", "picker:commands"));
     rows.push(leaf_row("m3", "finder", "fo", "Options", "picker:options"));
     rows.push(leaf_row("m3", "finder", "fm", "Marks", "picker:marks"));
-    rows.push(leaf_row("m3", "finder", "fx", "Diagnostics", "picker:diagnostics"));
-    rows.push(leaf_row("m3", "finder", "fs", "Symbols in this file", "picker:symbols"));
+    rows.push(leaf_row("m3", "lsp", "fx", "Diagnostics", "ex:Lsp diagnostics"));
+    rows.push(leaf_row("m3", "lsp", "fs", "Symbols in this file", "ex:Symbols"));
     rows.push(leaf_row("m3", "finder", "fl", "Plugins", "picker:plugins"));
     rows.push(leaf_row("m3", "finder", "fC", "Colour schemes (themes)", "picker:themes"));
     rows.push(leaf_row("m3", "finder", " ", "Find files", "picker:files"));
@@ -207,21 +207,21 @@ List<Binding> legacy_rows() {
     rows.push(leaf_row("config", "finder", "gC", "Commit history", "picker:commits"));
     // diagnostics (the owner's ll ]] [[ and trouble)
     rows.push(leaf_row("config", "lsp", "l", "+diagnostics", ""));
-    rows.push(leaf_row("config", "lsp", "ll", "Show diagnostics at the cursor", "app:diag_float"));
-    rows.push(leaf_row("config", "lsp", "]]", "Next diagnostic", "app:diag_next"));
-    rows.push(leaf_row("config", "lsp", "[[", "Previous diagnostic", "app:diag_prev"));
+    rows.push(leaf_row("config", "lsp", "ll", "Show diagnostics at the cursor", "ex:Lsp line"));
+    rows.push(leaf_row("config", "lsp", "]]", "Next diagnostic", "ex:Lsp next_diag"));
+    rows.push(leaf_row("config", "lsp", "[[", "Previous diagnostic", "ex:Lsp prev_diag"));
     rows.push(leaf_row("config", "lsp", "x", "+trouble", ""));
-    rows.push(leaf_row("config", "lsp", "xx", "Diagnostics", "picker:diagnostics"));
-    rows.push(leaf_row("config", "lsp", "xX", "Diagnostics of this buffer", "picker:buffer_diagnostics"));
+    rows.push(leaf_row("config", "lsp", "xx", "Diagnostics", "ex:Lsp diagnostics"));
+    rows.push(leaf_row("config", "lsp", "xX", "Diagnostics of this buffer", "ex:Lsp buffer_diagnostics"));
     rows.push(leaf_row("config", "finder", "xQ", "Generic list", "picker:list"));
     rows.push(leaf_row("config", "finder", "xL", "Generic list", "picker:list"));
-    rows.push(leaf_row("config", "finder", "cs", "Symbols", "picker:symbols"));
+    rows.push(leaf_row("config", "lsp", "cs", "Symbols", "ex:Symbols"));
     rows.push(leaf_row("m3", "lsp", "c", "+code", ""));
-    rows.push(leaf_row("m3", "lsp", "cr", "Rename symbol", "app:lsp_rename"));
-    rows.push(leaf_row("m3", "lsp", "ca", "Code action", "app:lsp_action"));
-    rows.push(leaf_row("m3", "lsp", "cf", "Format buffer", "app:lsp_format"));
-    rows.push(leaf_row("m3", "lsp", "ck", "Signature help", "app:lsp_signature"));
-    rows.push(leaf_row("m3", "lsp", "ch", "Toggle inlay hints", "app:lsp_hints"));
+    rows.push(leaf_row("m3", "lsp", "cr", "Rename symbol", "ex:Lsp rename"));
+    rows.push(leaf_row("m3", "lsp", "ca", "Code action", "ex:Lsp action"));
+    rows.push(leaf_row("m3", "lsp", "cf", "Format buffer", "ex:Lsp format"));
+    rows.push(leaf_row("m3", "lsp", "ck", "Signature help", "ex:Lsp signature"));
+    rows.push(leaf_row("m3", "lsp", "ch", "Toggle inlay hints", "ex:Lsp hints"));
     // terminal
     rows.push(leaf_row("config", "terminal", "t", "Terminal", "ex:terminal"));
     return rows;

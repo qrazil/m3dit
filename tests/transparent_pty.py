@@ -48,7 +48,7 @@ import uxperf  # noqa: E402
 
 ROWS, COLS = 30, 100
 SYNC_END = b"\x1b[?2026l"
-FAKE = os.path.join(HERE, "fake_lsp_complete.py")
+FAKE = os.path.join(HERE, "..", "plugins", "lsp", "tests", "fake_lsp_complete.py")
 
 RUST = """// TODO: tidy up
 use std::collections::HashMap;

@@ -1,0 +1,60 @@
+/* `:Symbols`: the declarations of the file in the finder, found by simple line patterns. It needs no server and no parser. */
+
+import ext.MED_ext;
+import plugins.lsp.MEDX_lsp_client;
+
+const List<str> PREFIXES = ["fn ", "pub fn ", "def ", "class ", "func ", "function ", "export function ", "export default function ", "struct ", "enum ", "trait ", "impl ", "interface ", "type ", "pub type ", "pub enum ", "pub struct ", "async def ", "async function ", "const fn ", "pub const fn ", "pub async fn ", "async fn ", "mod ", "pub mod ", "package "];
+const List<str> BRACE_LANGUAGES = ["m31", "c", "cpp", "go", "java"];
+const List<str> CONTROL = ["if", "for", "while", "switch", "//", "}"];
+
+pub Result<bool, str> run(MED_ext.Ctx context) {
+    List<MED_ext.PickEntry> entries = entries_of(context.buffer().lines(0, -1), context.file, context.buffer().filetype());
+    if (entries.size() == 0) {
+        context.say("No symbols found");
+    } else {
+        context.pick_list("Symbols", entries, -1);
+    }
+    return MEDX_lsp_client.done();
+}
+
+/// Functions, types, classes and headings. `language` is "" when unknown.
+pub List<MED_ext.PickEntry> entries_of(List<str> lines, str path, str language) {
+    List<MED_ext.PickEntry> out = [];
+    for (int row in 0 .. lines.size()) {
+        str trimmed = lines[row].trim();
+        str kind = kind_of(lines[row], trimmed, language);
+        if (kind.size() > 0) {
+            int indent = lines[row].index_of(trimmed).or(0);
+            out.push(MED_ext.PickEntry((row + 1).to_str() + "  " + kind + "  " + trimmed.split("\t").join(" "), path: path, line: row, column: indent));
+        }
+    }
+    return out;
+}
+
+str kind_of(str line, str trimmed, str language) {
+    if (language == "markdown") {
+        if (trimmed.starts_with("#")) {
+            return "heading";
+        }
+        return "";
+    }
+    for (str prefix in PREFIXES) {
+        if (trimmed.starts_with(prefix)) {
+            return "decl";
+        }
+    }
+    if (BRACE_LANGUAGES.contains(language)) {
+        // `Type name(args) {` at the start of a line
+        bool is_unindented = line.size() > 0 && line.byte_at(0) != 32 && line.byte_at(0) != 9;
+        if (!is_unindented || !trimmed.contains("(") || !trimmed.ends_with("{")) {
+            return "";
+        }
+        for (str word in CONTROL) {
+            if (trimmed.starts_with(word)) {
+                return "";
+            }
+        }
+        return "decl";
+    }
+    return "";
+}

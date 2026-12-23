@@ -1,6 +1,6 @@
 # Extending m3
 
-Status: API 0.15.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.15.0 added is sections 0.1 to 0.13; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
+Status: API 0.15.1, experimental (the plugin layer is section 0, what 0.3.0 to 0.15.1 added is sections 0.1 to 0.14; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
 
@@ -79,7 +79,7 @@ changes: `Spec` defaults to `0.3`).
 | `Ctx.set_jump_mark()` | the position `<C-o>` returns to | todo |
 | `Ctx.is_flag_on(name, default)` | a boolean option with the default the core uses | whichkey |
 | `Event.PendingKeys` (`Info.keys`, `is_leader`, `is_help_shown`, `elapsed_ms`), `Ctx.show_key_help()` | the host reports pending keys on every tick and once more when they end; the plugin decides when the popup shows | whichkey |
-| `Event.Message` (`Info.text`, `Info.level`), `Ctx.notify(level, text)` | a notification: to the plugins that take `Message`, else the message line; the core sends language server `window/showMessage` | notify |
+| `Event.Message` (`Info.text`, `Info.level`), `Ctx.notify(level, text)` | a notification: to the plugins that take `Message`, else the message line; `lsp` sends language server `window/showMessage` | notify |
 | `Toast`, `Ctx.set_toasts(list)` | boxes drawn in the top right corner in the popup style with `info` / `warning` / `error` accents | notify |
 | `Status`, `Ctx.status()` | branch, hunk counts, diagnostic counts and server activity of the active buffer | statusline |
 | `BufferInfo`, `BarCell`, `BarFn`, `Registry.did_bar(min, option, BarFn)` | the labels of the buffer line, drawn by the host; absent without a plugin that gives it | statusline |
@@ -455,7 +455,7 @@ The host's side, not for plugins: `Registry.has_renderers`, `paint`, `has_folds_
 `Buffer.splice`), are measured by `engine/MED_view.m31` and drawn by `ui/MED_render.m31`.
 
 Limits: a virtual line is one screen row and does not wrap; the wrap marks of `'showbreak'` count as text columns, so inline text is placed after them; with a
-language server and `lspcomplete` not `auto`, CTRL-Space asks the server only.
+language server and `lspcomplete` not `auto`, CTRL-Space opens the server's completions in the finder (plugin `lsp`).
 
 ### 0.12 API 0.14.0 (m3 0.36.0): programs, services, buffers that are not files
 
@@ -571,6 +571,26 @@ or a text object of a plugin runs once at each cursor, so most plugins need noth
 
 What such a cursor has selected is a `Layer.set_highlights` with the scope `ui.selection`. There is no event for a cursor that moved: compare `selections()`
 on `Tick`, as `mock_collab` does.
+
+### 0.14 API 0.15.1 (m3 0.36.0): what the language server client needs
+
+Additive; plugins for `0.15` build and load unchanged (`Spec.api_patch: 1` asks for it). The first user is the plugin `lsp`.
+
+| addition | what it is | used by |
+|---|---|---|
+| `SourceSpec.debounce_ms` | ask the completion source only when the typing has rested this long; CTRL-Space does not wait | lsp |
+| `SourceSpec.is_on` | the plugin sets it false while the source has nothing to offer in the active buffer: the keys are then the editor's | lsp |
+| `Item.is_preselect` | selected from the start while nothing is typed | lsp |
+| `Sign.priority`, `Sign.is_bold` | several plugins may give one buffer signs; of those of a row the highest is drawn | lsp (diagnostics over git's) |
+| `Ctx.set_buffer_signs(buffer, signs, is_reserved)` | `set_signs` for a buffer that is not the active one | lsp |
+| `Layer.clear_highlights(first, stop)` | the highlights of the rows `first` up to `stop` (not included) go; those of a changed line are outdated | lsp (semantic tokens) |
+| `Ctx.load_buffer(absolute)` | the `Buf` of a file, read into a buffer no window shows when there is none: to edit a file the user has not opened | lsp (rename over files) |
+| `Ctx.jump_to(absolute, position)` | go to a position in a file, with a jump mark | lsp (definition) |
+| `Ctx.pick_list_for(title, entries, query)` | `pick_list` with a query typed already | lsp (completions in the finder) |
+| `Spec.lines` with `ProfileLine(profiles, line)` | ex lines that run when a keymap profile comes into force, after the maps: options and the plugin's own commands | lsp (the formatters of `nvim`) |
+
+`Ctx.rename_buffer` works for several buffers in one handler and for hidden ones. An option a plugin declares may be named like the plugin (`lsp`) or begin
+with its name (`lspcomplete`, `lsp_registry`). The host's side: `Registry.sign_at`, `source_wait`, `profile_lines`, `StatusFeed.load_buffer`, `rename_buffer`.
 
 ## 1. What an extension is
 

@@ -1,0 +1,414 @@
+/* `:LspInstall NAME`: fetch a language server into `$XDG_DATA_HOME/m3/lsp/NAME`. What can be had is in servers.toml; every download has
+ * its SHA-256 there. All of it runs beside the editor: the download, the sum and the unpacking are programs of their own, and the
+ * directory gets its name only when the server is complete, so a failure or a crash leaves nothing that looks installed. */
+
+import ext.MED_ext;
+import ext.MED_ext_proc;
+import ext.MED_util;
+import fs;
+import io;
+import plugins.lsp.MEDX_lsp_proto;
+import plugins.lsp.MEDX_lsp_registry;
+
+const int DOWNLOAD_S = 600;
+/// The file in an installed server that says which version it is.
+const str VERSION_FILE = "m3-version";
+
+/// A server of servers.toml.
+pub type Entry {
+    pub str name;
+    pub Map<str, str> texts = {};
+    pub Map<str, List<str>> lists = {};
+    /// "SYSTEM.url" and "SYSTEM.sha256"
+    pub Map<str, str> downloads = {};
+}
+
+pub str Entry.text(str key) {
+    return texts.get(key).or("");
+}
+
+/// Takes the outcome of a program: its exit code and the last lines it wrote.
+interface StepFn {
+    void run(MED_ext.Ctx context, int code, str output);
+}
+
+/// Told when servers came or went.
+pub interface ChangeFn {
+    void run(MED_ext.Ctx context, str directory);
+}
+
+type Nobody {
+}
+
+void Nobody.run(MED_ext.Ctx context, str directory) {
+}
+
+ChangeFn nobody() {
+    return Nobody();
+}
+
+pub type Installer {
+    /// The server being installed ("" for none).
+    pub str busy = "";
+    pub ChangeFn changed = nobody();
+    // the registry read last, and what `lsp_registry` was then
+    List<Entry> entries = [];
+    str read_from = "?";
+}
+
+pub List<Entry> Installer.registry(MED_ext.Ctx context) {
+    str file = context.option("lsp_registry");
+    if (file != read_from) {
+        read_from = file;
+        if (file.size() > 0) {
+            entries = parse(MEDX_lsp_proto.text_in(file).split("\n"));
+        } else {
+            entries = parse(MEDX_lsp_registry.LINES);
+        }
+    }
+    return entries;
+}
+
+Option<Entry> Installer.find(MED_ext.Ctx context, str name) {
+    for (Entry one in registry(context)) {
+        if (one.name == name) {
+            return Option<Entry>.Some(one);
+        }
+    }
+    return Option<Entry>.None;
+}
+
+pub List<str> Installer.names(MED_ext.Ctx context) {
+    List<str> names = [];
+    for (Entry one in registry(context)) {
+        names.push(one.name);
+    }
+    return names;
+}
+
+/// The command of an installed server for `language`; [] when there is none.
+pub List<str> Installer.command_of(MED_ext.Ctx context, str language) {
+    str base = data_directory(context);
+    for (Entry one in registry(context)) {
+        if (one.lists.get("languages").or([]).contains(language) && is_installed(base, one)) {
+            List<str> argv = [base + "/" + one.name + "/" + one.text("bin")];
+            for (str word in one.lists.get("args").or([])) {
+                argv.push(word);
+            }
+            return argv;
+        }
+    }
+    return [];
+}
+
+/// A line for every server there is: its version, its languages, whether it is installed.
+pub List<str> Installer.info_lines(MED_ext.Ctx context) {
+    str base = data_directory(context);
+    List<str> lines = [];
+    for (Entry one in registry(context)) {
+        str condition = "";
+        if (one.name == busy) {
+            condition = "  installing";
+        } else if (is_installed(base, one)) {
+            str version = MEDX_lsp_proto.text_in(base + "/" + one.name + "/" + VERSION_FILE).trim();
+            condition = "  installed";
+            if (version != one.text("version")) {
+                condition = "  installed, version " + version;
+            }
+        }
+        lines.push(one.name + " " + one.text("version") + "  " + one.text("summary") + condition);
+    }
+    return lines;
+}
+
+/// `:LspInstall NAME`. "" or why it cannot begin.
+pub str Installer.install(MED_ext.Ctx context, str name) {
+    if (busy.size() > 0) {
+        return "already installing " + busy;
+    }
+    str base = data_directory(context);
+    if (base.size() == 0) {
+        return "no home directory";
+    }
+    match (find(context, name)) {
+        case Some(Entry entry): {
+            str work = base + "/.tmp-" + name;
+            remove(work, base);
+            if (fs.makedirs(work + "/root").is_err()) {
+                return "could not make " + work;
+            }
+            busy = name;
+            Job job = Job(this, entry, base, work);
+            context.say("LspInstall: " + name + " ...");
+            str kind = entry.text("kind");
+            if (kind == "npm") {
+                List<str> argv = ["npm", "install", "--prefix", work + "/root", "--no-audit", "--no-fund", "--ignore-scripts"];
+                for (str word in entry.lists.get("packages").or([])) {
+                    argv.push(word);
+                }
+                step(context, "npm", argv, [], (MED_ext.Ctx later, int code, str output) => job.unpacked(later, code, output));
+            } else if (kind == "go") {
+                List<str> argv = ["go", "install"];
+                for (str word in entry.lists.get("packages").or([])) {
+                    argv.push(word);
+                }
+                step(context, "go", argv, ["GOBIN=" + work + "/root/bin"], (MED_ext.Ctx later, int code, str output) => job.unpacked(later, code, output));
+            } else {
+                step(context, "uname", ["uname", "-sm"], [], (MED_ext.Ctx later, int code, str output) => job.fetch(later, output));
+            }
+            return "";
+        }
+        case None: {
+            return "no server '" + name + "' (:LspInstallInfo lists them)";
+        }
+    }
+}
+
+/// `:LspUninstall NAME`. "" or why not.
+pub str Installer.uninstall(MED_ext.Ctx context, str name) {
+    str base = data_directory(context);
+    // the name becomes a path: only one that is in the registry
+    if (find(context, name).is_none() || !fs.is_directory(base + "/" + name)) {
+        return "'" + name + "' is not installed";
+    }
+    changed.run(context, base + "/" + name);
+    if (fs.rmtree(base + "/" + name, base).is_err()) {
+        return "could not remove " + base + "/" + name;
+    }
+    return "";
+}
+
+// ------------------------------------------------------------------ the registry
+
+/// The value of a TOML string, or the text as it is.
+str unquoted(str text) {
+    str value = text.trim();
+    if (value.size() >= 2 && value.starts_with("\"") && value.ends_with("\"")) {
+        return value.substr(1, value.size() - 1);
+    }
+    return value;
+}
+
+/** The servers in the lines of a servers.toml: tables, strings, numbers and lists of strings on one line, which is the part of TOML the
+ * file uses. */
+pub List<Entry> parse(List<str> lines) {
+    List<Entry> found = [];
+    str system = "";
+    for (str raw in lines) {
+        str line = raw.trim();
+        if (line.size() == 0 || line.starts_with("#")) {
+            continue;
+        }
+        if (line.starts_with("[") && line.ends_with("]")) {
+            List<str> parts = line.substr(1, line.size() - 1).split(".");
+            system = "";
+            if (parts.size() > 1) {
+                system = parts[1];
+            }
+            if (found.size() == 0 || found[found.size() - 1].name != parts[0]) {
+                found.push(Entry(parts[0]));
+            }
+            continue;
+        }
+        int equals = line.index_of("=").or(-1);
+        if (equals < 1 || found.size() == 0) {
+            continue;
+        }
+        Entry entry = found[found.size() - 1];
+        str key = line.substr(0, equals).trim();
+        str value = line.substr(equals + 1, line.size()).trim();
+        if (system.size() > 0) {
+            entry.downloads.set(system + "." + key, unquoted(value));
+        } else if (value.starts_with("[") && value.ends_with("]")) {
+            List<str> items = [];
+            for (str item in value.substr(1, value.size() - 1).split(",")) {
+                if (item.trim().size() > 0) {
+                    items.push(unquoted(item));
+                }
+            }
+            entry.lists.set(key, items);
+        } else {
+            entry.texts.set(key, unquoted(value));
+        }
+    }
+    return found;
+}
+
+// ------------------------------------------------------------------ what is installed
+
+/// Where the servers are ("" when there is no home directory).
+pub str data_directory(MED_ext.Ctx context) {
+    str base = context.environment("XDG_DATA_HOME");
+    if (base.size() == 0) {
+        str home = context.environment("HOME");
+        if (home.size() == 0) {
+            return "";
+        }
+        base = home + "/.local/share";
+    }
+    return absolute(base) + "/m3/lsp";
+}
+
+// A relative data directory is below where the editor runs; the servers run elsewhere.
+str absolute(str path) {
+    if (path.starts_with("/")) {
+        return path;
+    }
+    return MEDX_lsp_proto.real_path(".") + "/" + path;
+}
+
+bool is_installed(str base, Entry entry) {
+    return base.size() > 0 && fs.is_file(base + "/" + entry.name + "/" + entry.text("bin"));
+}
+
+// ------------------------------------------------------------------ installing
+
+// Run a program and hand its outcome to `then`.
+void step(MED_ext.Ctx context, str name, List<str> argv, List<str> environment, StepFn then) {
+    List<str> output = [];
+    context.proc_spawn(MED_ext_proc.ProcSpec(name, argv, environment: environment), (MED_ext.Ctx later, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event) => step_event(later, output, then, event));
+}
+
+Result<bool, str> step_event(MED_ext.Ctx context, List<str> output, StepFn then, MED_ext_proc.ProcEvent event) {
+    match (event) {
+        case Started: {
+        }
+        case Output(bytes data): {
+            output.push(data.utf8().or(""));
+        }
+        case Errors(str text): {
+            output.push(text);
+        }
+        case Exited(int code): {
+            then.run(context, code, output.join("").trim());
+        }
+        case Failed(str reason): {
+            then.run(context, -1, reason);
+        }
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// The last line of what a program said, for the message line.
+str last_line(str output) {
+    List<str> lines = output.split("\n");
+    return lines[lines.size() - 1];
+}
+
+/// One installation under way.
+type Job {
+    Installer installer;
+    Entry entry;
+    str base;
+    /// Where the server is put together, on the file system it ends up on.
+    str work;
+}
+
+void Job.give_up(MED_ext.Ctx context, str reason) {
+    remove(work, base);
+    installer.busy = "";
+    context.notify(2, "LspInstall " + entry.name + ": " + reason);
+}
+
+void Job.fetch(MED_ext.Ctx context, str uname) {
+    str system = system_of(uname);
+    str url = entry.downloads.get(system + ".url").or("");
+    if (url.size() == 0) {
+        give_up(context, "there is no download for " + system);
+        return;
+    }
+    str wanted = entry.downloads.get(system + ".sha256").or("");
+    if (wanted.size() != 64) {
+        give_up(context, "servers.toml has no sha256 for " + system);
+        return;
+    }
+    int limit = entry.text("timeout").parse_int().or(DOWNLOAD_S);
+    MED_util.fetch(context, MED_util.HttpRequest(url, output: work + "/download", timeout_s: limit), (MED_ext.Ctx later, MED_util.HttpAnswer answer) => fetched(later, wanted, answer));
+}
+
+Result<bool, str> Job.fetched(MED_ext.Ctx context, str wanted, MED_util.HttpAnswer answer) {
+    if (!answer.is_ok()) {
+        str why = answer.problem;
+        if (why.size() == 0) {
+            why = "the server answered " + answer.status.to_str();
+        }
+        give_up(context, why);
+        return Result<bool, str>.Ok(true);
+    }
+    step(context, "sha256", ["sh", "-c", "sha256sum \"$1\" 2>/dev/null || shasum -a 256 \"$1\"", "sh", work + "/download"], [], (MED_ext.Ctx later, int code, str output) => summed(later, wanted, output));
+    return Result<bool, str>.Ok(true);
+}
+
+void Job.summed(MED_ext.Ctx context, str wanted, str output) {
+    if (output.split(" ")[0] != wanted) {
+        give_up(context, "the download has another checksum than servers.toml says");
+        return;
+    }
+    str download = work + "/download";
+    str root = work + "/root";
+    str kind = entry.text("kind");
+    List<str> argv = [];
+    if (kind == "tar.gz") {
+        argv = ["tar", "-xzf", download, "-C", root];
+    } else if (kind == "zip") {
+        argv = ["unzip", "-q", download, "-d", root];
+    } else if (kind == "gz") {
+        argv = ["sh", "-c", "gzip -dc \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh", download, root + "/" + entry.text("bin")];
+    } else if (kind == "file") {
+        argv = ["sh", "-c", "mv \"$1\" \"$2\" && chmod 755 \"$2\"", "sh", download, root + "/" + entry.text("bin")];
+    } else {
+        give_up(context, "servers.toml: unknown kind '" + kind + "'");
+        return;
+    }
+    step(context, argv[0], argv, [], (MED_ext.Ctx later, int code, str said) => unpacked(later, code, said));
+}
+
+void Job.unpacked(MED_ext.Ctx context, int code, str output) {
+    str root = work + "/root";
+    if (code != 0) {
+        give_up(context, last_line(output));
+        return;
+    }
+    if (!fs.is_file(root + "/" + entry.text("bin"))) {
+        give_up(context, "the package has no " + entry.text("bin"));
+        return;
+    }
+    str target = base + "/" + entry.name;
+    if (io.write(root + "/" + VERSION_FILE, entry.text("version") + "\n").is_err()) {
+        give_up(context, "could not write to " + root);
+        return;
+    }
+    // an older one steps aside, and comes back when the new one cannot take its place
+    str old = work + "/old";
+    bool has_old = fs.is_present(target) && fs.rename(target, old).is_ok();
+    if (fs.rename(root, target).is_err()) {
+        if (has_old) {
+            Result<bool, io.Error> back = fs.rename(old, target);
+        }
+        give_up(context, "could not move it to " + target);
+        return;
+    }
+    remove(work, base);
+    installer.busy = "";
+    installer.changed.run(context, target);
+    context.notify(0, "LspInstall: " + entry.name + " " + entry.text("version") + " is installed");
+}
+
+void remove(str path, str base) {
+    if (fs.is_present(path)) {
+        Result<bool, io.Error> gone = fs.rmtree(path, base);
+    }
+}
+
+/// `uname -sm` as servers.toml names the systems.
+pub str system_of(str uname) {
+    List<str> words = uname.trim().split(" ");
+    str machine = words[words.size() - 1];
+    if (words[0] == "Darwin") {
+        return "macos-" + machine;
+    }
+    if (machine == "arm64") {
+        machine = "aarch64";
+    }
+    return words[0].to_lower() + "-" + machine;
+}

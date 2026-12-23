@@ -1,0 +1,422 @@
+/* Completion from the language server: the source of the editor's popup (`:set lspcomplete=auto`), and with the default `manual` the
+ * finder that CTRL-Space opens. Also signature help after the characters the server names. */
+
+import encoding.json;
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+import ext.MED_ext_complete;
+import ext.MED_rpc;
+import ext.MED_service;
+import plugins.lsp.MEDX_lsp_actions;
+import plugins.lsp.MEDX_lsp_client;
+import plugins.lsp.MEDX_lsp_proto;
+import plugins.lsp.MEDX_lsp_server;
+
+/// How long the typing rests before the server is asked.
+const int DEBOUNCE_MS = 25;
+/// The wait for the rest of an item (an import it needs) when it is taken.
+const int RESOLVE_MS = 300;
+/// Rows the finder shows at most.
+const int FINDER_LIMIT = 5000;
+/// Everything a server may name; which characters it does is asked when one is typed.
+const str PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
+
+/// The answer in the popup: `Item.data` is the position in it.
+type Offer {
+    List<json.Value> raw = [];
+    List<bool> resolved = [];
+    bool is_incomplete = false;
+}
+
+pub void register(MED_ext.Registry api, MEDX_lsp_client.State state) {
+    Offer offer = Offer();
+    MED_ext.SourceSpec spec = state.source;
+    spec.triggers = PUNCTUATION;
+    spec.is_auto = true;
+    spec.is_on = false;
+    spec.debounce_ms = DEBOUNCE_MS;
+    spec.accept = (MED_ext.Ctx context, MED_ext_complete.Item item, int start) => did_take(state, offer, context, item, start);
+    spec.selected = (MED_ext.Ctx context, MED_ext_complete.Item item) => resolve(state, offer, context, item);
+    api.did_completion_source(spec, (MED_ext.Ctx context, MED_ext_complete.Query query) => ask(state, offer, context, query));
+    api.did_hook(MED_ext.Event.ModeChanged, (MED_ext.Ctx context, MED_ext.Info info) => mode_changed(state, context, info));
+}
+
+// The server in front when it is ready to complete.
+Option<MEDX_lsp_server.Server> completer(MEDX_lsp_client.State state, MED_ext.Ctx context) {
+    match (state.server_here(context)) {
+        case Some(MEDX_lsp_server.Server server): {
+            if (server.is_ready && server.can_do("completionProvider")) {
+                return Option<MEDX_lsp_server.Server>.Some(server);
+            }
+        }
+        case None: {
+        }
+    }
+    return Option<MEDX_lsp_server.Server>.None;
+}
+
+MED_ext_complete.Answer ask(MEDX_lsp_client.State state, Offer offer, MED_ext.Ctx context, MED_ext_complete.Query query) {
+    MED_ext_complete.Answer nothing = MED_ext_complete.Answer();
+    if (query.trigger == "(" || query.trigger == ",") {
+        MEDX_lsp_actions.signature_after(state, context, query.trigger);
+    }
+    bool is_auto = context.option("lspcomplete") == "auto";
+    match (completer(state, context)) {
+        case Some(MEDX_lsp_server.Server server): {
+            if (is_auto && (query.trigger.size() == 0 || server.trigger_characters().contains(query.trigger))) {
+                request(state, offer, context, server, query);
+                return nothing;
+            }
+        }
+        case None: {
+        }
+    }
+    if (query.is_manual && !is_auto) {
+        command(state, context, "");
+    }
+    return nothing;
+}
+
+/// The parameters of `textDocument/completion` at the cursor (`kind` 1 invoked, 2 trigger character, 3 the rest of a list).
+json.Value parameters_of(MEDX_lsp_client.State state, MED_ext.Ctx context, int kind, str trigger) {
+    json.Value how = MED_rpc.object(["triggerKind"], [MED_rpc.number(kind)]);
+    if (kind == 2) {
+        how = MED_rpc.object(["triggerKind", "triggerCharacter"], [MED_rpc.number(2), MED_rpc.text(trigger)]);
+    }
+    json.Value spot = MEDX_lsp_actions.position_parameters(state, context);
+    return MED_rpc.object(["textDocument", "position", "context"], [MED_rpc.member(spot, "textDocument"), MED_rpc.member(spot, "position"), how]);
+}
+
+void request(MEDX_lsp_client.State state, Offer offer, MED_ext.Ctx context, MEDX_lsp_server.Server server, MED_ext_complete.Query query) {
+    int kind = 1;
+    if (query.trigger.size() > 0) {
+        kind = 2;
+    } else if (offer.is_incomplete && !query.is_manual) {
+        kind = 3;
+    }
+    offer.is_incomplete = false;
+    state.sync(context, true);
+    server.ask("popup", "textDocument/completion", parameters_of(state, context, kind, query.trigger), (MED_ext.Ctx later, MED_rpc.Message message) => answered(offer, server, later, query, message));
+}
+
+Result<bool, str> answered(Offer offer, MEDX_lsp_server.Server server, MED_ext.Ctx context, MED_ext_complete.Query query, MED_rpc.Message message) {
+    if (message.is_error || query.row >= context.line_count()) {
+        // a cancelled or outdated request is no news
+        return MEDX_lsp_client.done();
+    }
+    MED_ext_complete.Answer answer = MED_ext_complete.Answer(is_incomplete: MED_rpc.is_true(MED_rpc.member(message.body, "isIncomplete")));
+    offer.raw = rows_of(message.body);
+    offer.resolved = [];
+    offer.is_incomplete = answer.is_incomplete;
+    str line = context.line(query.row);
+    for (int index in 0 .. offer.raw.size()) {
+        offer.resolved.push(false);
+        answer.items.push(item_of(offer.raw[index], server.commit_characters(offer.raw[index]), index));
+    }
+    // an item's own edit range says where the text it filters on begins
+    for (int index in 0 .. offer.raw.size()) {
+        json.Value start = MED_rpc.member(edit_range(offer.raw[index], true), "start");
+        if (MED_rpc.int_of(MED_rpc.member(start, "line"), -1) == query.row) {
+            int from = MEDX_lsp_proto.byte_of(line, MED_rpc.int_of(MED_rpc.member(start, "character"), 0));
+            if (from <= query.col) {
+                answer.start = from;
+            }
+            break;
+        }
+        if (index >= 20) {
+            break;
+        }
+    }
+    context.complete(query, answer);
+    return MEDX_lsp_client.done();
+}
+
+/// The items of a completion result, which is a list or an object with one.
+List<json.Value> rows_of(json.Value result) {
+    json.Value list = MED_rpc.member(result, "items");
+    if (MED_rpc.is_null(list)) {
+        list = result;
+    }
+    return MED_rpc.items_of(list);
+}
+
+/// The range of an item's `textEdit`; of an insert-and-replace edit the one that inserts, or the one that replaces.
+json.Value edit_range(json.Value item, bool is_insert) {
+    json.Value edit = MED_rpc.member(item, "textEdit");
+    json.Value range = MED_rpc.member(edit, "range");
+    str first = "replace";
+    str second = "insert";
+    if (is_insert) {
+        first = "insert";
+        second = "replace";
+    }
+    if (MED_rpc.is_null(range)) {
+        range = MED_rpc.member(edit, first);
+    }
+    if (MED_rpc.is_null(range)) {
+        range = MED_rpc.member(edit, second);
+    }
+    return range;
+}
+
+/// The row of the popup for one raw completion item.
+pub MED_ext_complete.Item item_of(json.Value one, str commit, int index) {
+    MED_ext_complete.Item item = MED_ext_complete.Item(MED_rpc.text_of(MED_rpc.member(one, "label")), commit: commit, data: index.to_str());
+    item.text = MED_rpc.text_of(MED_rpc.member(one, "insertText"));
+    item.filter = MED_rpc.text_of(MED_rpc.member(one, "filterText"));
+    item.sort = MED_rpc.text_of(MED_rpc.member(one, "sortText"));
+    item.kind = MED_rpc.int_of(MED_rpc.member(one, "kind"), 0);
+    item.is_preselect = MED_rpc.is_true(MED_rpc.member(one, "preselect"));
+    item.doc = MEDX_lsp_proto.documentation_text(MED_rpc.member(one, "documentation"));
+    // the signature part of the label (`labelDetails.detail`), then the item's own detail
+    json.Value extra = MED_rpc.member(one, "labelDetails");
+    str own = MED_rpc.text_of(MED_rpc.member(one, "detail"));
+    if (own.size() == 0) {
+        own = MED_rpc.text_of(MED_rpc.member(extra, "description"));
+    }
+    item.detail = (MED_rpc.text_of(MED_rpc.member(extra, "detail")).trim() + " " + own).trim();
+    return item;
+}
+
+// Leaving Insert mode ends what the popup waits for.
+Result<bool, str> mode_changed(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_ext.Info info) {
+    if (info.mode_before == MED_ext.MODE_INSERT) {
+        for (MEDX_lsp_server.Server one in state.servers) {
+            one.cancel("popup");
+            one.cancel("resolve");
+        }
+    }
+    return MEDX_lsp_client.done();
+}
+
+// The selected row wants its documentation.
+void resolve(MEDX_lsp_client.State state, Offer offer, MED_ext.Ctx context, MED_ext_complete.Item item) {
+    int index = item.data.parse_int().or(-1);
+    if (index < 0 || index >= offer.raw.size() || offer.resolved[index]) {
+        return;
+    }
+    match (completer(state, context)) {
+        case Some(MEDX_lsp_server.Server server): {
+            if (server.can_resolve()) {
+                List<json.Value> asked = offer.raw;
+                server.ask("resolve", "completionItem/resolve", offer.raw[index], (MED_ext.Ctx later, MED_rpc.Message message) => resolved(offer, asked, later, item, index, message));
+            }
+        }
+        case None: {
+        }
+    }
+}
+
+Result<bool, str> resolved(Offer offer, List<json.Value> asked, MED_ext.Ctx context, MED_ext_complete.Item item, int index, MED_rpc.Message message) {
+    // the popup may show another list by now
+    if (message.is_error || MED_rpc.is_null(message.body) || offer.raw.size() != asked.size() || index >= asked.size()) {
+        return MEDX_lsp_client.done();
+    }
+    offer.raw[index] = message.body;
+    offer.resolved[index] = true;
+    MED_ext_complete.Item fresh = item_of(message.body, item.commit, index);
+    fresh.label = item.label;
+    fresh.id = item.id;
+    context.update_completion(fresh);
+    return MEDX_lsp_client.done();
+}
+
+// ------------------------------------------------------------------ taking an item
+
+/** Take a row of the popup: its edit (or its text over the typed word), the edits elsewhere, a snippet, then the command it names when
+ * the server announced it. False for a plain word, which the editor puts in as if typed. */
+bool did_take(MEDX_lsp_client.State state, Offer offer, MED_ext.Ctx context, MED_ext_complete.Item item, int start) {
+    int index = item.data.parse_int().or(-1);
+    if (index < 0 || index >= offer.raw.size()) {
+        return false;
+    }
+    json.Value raw = offer.raw[index];
+    match (completer(state, context)) {
+        case Some(MEDX_lsp_server.Server server): {
+            if (!offer.resolved[index] && server.can_resolve()) {
+                raw = server.await(context, "completionItem/resolve", raw, RESOLVE_MS).or(raw);
+                if (MED_rpc.is_null(raw)) {
+                    raw = offer.raw[index];
+                }
+            }
+            if (is_plain(raw)) {
+                return false;
+            }
+            put(state, context, raw, context.cursor().row, start);
+            str name = MED_rpc.text_of(MED_rpc.member(MED_rpc.member(raw, "command"), "command"));
+            for (json.Value known in MED_rpc.items_of(MED_rpc.member(MED_rpc.member(server.capabilities, "executeCommandProvider"), "commands"))) {
+                if (name.size() > 0 && MED_rpc.text_of(known) == name) {
+                    MEDX_lsp_actions.run_action_command(state, context, raw);
+                }
+            }
+            return true;
+        }
+        case None: {
+            return false;
+        }
+    }
+}
+
+// Whether taking `item` is no more than typing its text.
+bool is_plain(json.Value item) {
+    return MED_rpc.is_null(MED_rpc.member(item, "textEdit")) && MED_rpc.items_of(MED_rpc.member(item, "additionalTextEdits")).size() == 0 && MED_rpc.int_of(MED_rpc.member(item, "insertTextFormat"), 1) != 2 && MED_rpc.is_null(MED_rpc.member(item, "command"));
+}
+
+/// Put `item` in for the word that begins at byte `start` of `row` and ends at the cursor; the cursor goes after it.
+void put(MEDX_lsp_client.State state, MED_ext.Ctx context, json.Value item, int row, int start) {
+    str line = context.line(row);
+    str inserted = MED_rpc.text_of(MED_rpc.member(item, "insertText"));
+    if (inserted.size() == 0) {
+        inserted = MED_rpc.text_of(MED_rpc.member(item, "label"));
+    }
+    MEDX_lsp_proto.TextEdit own = MEDX_lsp_proto.TextEdit(row, MEDX_lsp_proto.units_of(line, start), row, MEDX_lsp_proto.units_of(line, context.cursor().col), "");
+    json.Value range = edit_range(item, false);
+    if (!MED_rpc.is_null(range)) {
+        json.Value from = MED_rpc.member(range, "start");
+        json.Value stop = MED_rpc.member(range, "end");
+        own.line = MED_rpc.int_of(MED_rpc.member(from, "line"), row);
+        own.character = MED_rpc.int_of(MED_rpc.member(from, "character"), own.character);
+        own.end_line = MED_rpc.int_of(MED_rpc.member(stop, "line"), row);
+        // what was typed since the server answered is replaced too
+        int end = MED_rpc.int_of(MED_rpc.member(stop, "character"), own.end_character);
+        if (own.end_line != row || end > own.end_character) {
+            own.end_character = end;
+        }
+        str edited = MED_rpc.text_of(MED_rpc.member(MED_rpc.member(item, "textEdit"), "newText"));
+        if (edited.size() > 0) {
+            inserted = edited;
+        }
+    }
+    // a snippet goes in after the edits, where the word was
+    bool is_snippet = MED_rpc.int_of(MED_rpc.member(item, "insertTextFormat"), 1) == 2;
+    if (!is_snippet) {
+        own.new_text = inserted;
+    }
+    List<MEDX_lsp_proto.TextEdit> extras = MEDX_lsp_proto.edits_of(MED_rpc.member(item, "additionalTextEdits"));
+    List<MEDX_lsp_proto.TextEdit> edits = [own];
+    for (MEDX_lsp_proto.TextEdit extra in extras) {
+        edits.push(extra);
+    }
+    if (state.edit_file(context, state.doc_here(context).key, edits).size() > 0) {
+        return;
+    }
+    // an import added above moves the place down
+    List<int> moved = MEDX_lsp_proto.map_point(extras, own.line, own.character);
+    MED_buffer.Pos from = MED_buffer.Pos(moved[0], MEDX_lsp_proto.byte_of(context.line(moved[0]), moved[1]));
+    context.set_cursor(from);
+    if (is_snippet) {
+        if (MED_service.did_expand_snippet(context, inserted, from, from)) {
+            return;
+        }
+        inserted = MEDX_lsp_proto.plain_snippet(inserted);
+        context.did_replace(from, from, inserted);
+    }
+    context.set_cursor(MED_buffer.advance(from, inserted));
+}
+
+// ------------------------------------------------------------------ the finder
+
+/// `:Lsp complete`: ask for the completions at the cursor and offer them in the finder; `:Lsp complete N` takes row N of it.
+pub void command(MEDX_lsp_client.State state, MED_ext.Ctx context, str argument) {
+    match (MEDX_lsp_actions.server_for(state, context, "complete")) {
+        case Some(MEDX_lsp_server.Server server): {
+            if (argument.size() > 0) {
+                take(state, context, argument.parse_int().or(-1));
+            } else {
+                open_finder(state, context, server);
+            }
+        }
+        case None: {
+        }
+    }
+}
+
+void open_finder(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_server.Server server) {
+    MED_buffer.Pos cursor = context.cursor();
+    str line = context.line(cursor.row);
+    int start = cursor.col;
+    while (start > 0 && is_word_byte(line.byte_at(start - 1))) {
+        start = start - 1;
+    }
+    state.completion_row = cursor.row;
+    state.completion_start = start;
+    state.sync(context, true);
+    server.ask("complete", "textDocument/completion", parameters_of(state, context, 1, ""), (MED_ext.Ctx later, MED_rpc.Message message) => show_finder(state, later, message));
+}
+
+bool is_word_byte(int byte) {
+    return (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95 || byte >= 128;
+}
+
+/// Whether `left` sorts before `right` (byte order).
+pub bool is_before(str left, str right) {
+    int length = left.size();
+    if (right.size() < length) {
+        length = right.size();
+    }
+    for (int index in 0 .. length) {
+        if (left.byte_at(index) != right.byte_at(index)) {
+            return left.byte_at(index) < right.byte_at(index);
+        }
+    }
+    return left.size() < right.size();
+}
+
+Result<bool, str> show_finder(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_rpc.Message message) {
+    if (MEDX_lsp_actions.did_fail(context, message)) {
+        return MEDX_lsp_client.done();
+    }
+    // by the server's sortText (the label when it has none), equal ones as they came
+    List<str> keys = [];
+    List<json.Value> sorted = [];
+    for (json.Value item in rows_of(message.body)) {
+        str label = MED_rpc.text_of(MED_rpc.member(item, "label"));
+        if (label.size() == 0 || sorted.size() >= FINDER_LIMIT) {
+            continue;
+        }
+        str key = MED_rpc.text_of(MED_rpc.member(item, "sortText"));
+        if (key.size() == 0) {
+            key = label;
+        }
+        int low = 0;
+        int high = keys.size();
+        while (low < high) {
+            int middle = (low + high) / 2;
+            if (is_before(key, keys[middle])) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        keys.insert(low, key);
+        sorted.insert(low, item);
+    }
+    state.completions = sorted;
+    if (sorted.size() == 0) {
+        context.say("LSP: no completions");
+        return MEDX_lsp_client.done();
+    }
+    List<MED_ext.PickEntry> entries = [];
+    for (int index in 0 .. sorted.size()) {
+        str label = MED_rpc.text_of(MED_rpc.member(sorted[index], "label"));
+        str detail = MED_rpc.text_of(MED_rpc.member(sorted[index], "detail"));
+        if (detail.size() > 0) {
+            label = label + "  " + detail;
+        }
+        entries.push(MED_ext.PickEntry(label, action: "ex:Lsp complete " + index.to_str()));
+    }
+    // servers send everything that fits; the typed word narrows it here
+    str typed = "";
+    if (context.cursor().row == state.completion_row && context.cursor().col >= state.completion_start) {
+        typed = context.line(state.completion_row).substr(state.completion_start, context.cursor().col);
+    }
+    context.pick_list_for("Completion", entries, typed);
+    return MEDX_lsp_client.done();
+}
+
+void take(MEDX_lsp_client.State state, MED_ext.Ctx context, int which) {
+    if (which >= 0 && which < state.completions.size() && state.completion_row < context.line_count()) {
+        put(state, context, state.completions[which], state.completion_row, state.completion_start);
+    }
+}

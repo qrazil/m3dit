@@ -1,0 +1,791 @@
+/* What the Language Server Protocol says and m3's buffers do not: `file:` URIs, positions in UTF-16 columns, text edits, the one
+ * change between two texts, workspace edits, and the readable parts of hovers, signatures, hints and snippets. Plain functions
+ * over the JSON of ext/MED_rpc.m31: no server, no buffer.
+ *
+ * API */
+// ---
+/*   uri_of(path)  path_of(uri)              file:// URIs
+ *   byte_of(line, units)  units_of(line, byte)   a UTF-16 column to a byte offset and back
+ *   diagnostics_of(parameters)              the diagnostics of a publishDiagnostics
+ *   edits_of(value)  apply_edits(lines, edits)   TextEdits of a result, and a text with them applied
+ *   change_of(before, after)                the ranged change between two texts
+ *   workspace_ops(edit)                     the steps of a WorkspaceEdit
+ *   places_of(result)                       the locations of a result
+ *   hover_text  signature_lines  inlay_label  plain_snippet
+ *   initialize_parameters(root)             what m3 says it can do */
+
+import encoding.json;
+import ext.MED_rpc;
+import fs;
+import io;
+import plugins.lsp.MEDX_lsp_semtok;
+
+pub type Diagnostic {
+    pub int row;
+    pub int col;
+    pub int end_row;
+    pub int end_col;
+    /// 1 error, 2 warning, 3 information, 4 hint
+    pub int severity;
+    pub str message;
+}
+
+pub json.Value position_value(int line, int character) {
+    return MED_rpc.object(["line", "character"], [MED_rpc.number(line), MED_rpc.number(character)]);
+}
+
+// ---------------------------------------------------------------- files
+
+/// The text of `file`; "" when it cannot be read.
+pub str text_in(str file) {
+    match (io.read(file)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
+/// `path` without links and relative parts; "" when there is no such file.
+pub str real_path(str path) {
+    match (fs.realpath(path)) {
+        case Ok(str real): {
+            return real;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
+// ---------------------------------------------------------------- positions, URIs
+
+/// `path` as a file:// URI (the characters a URI cannot hold are %-escaped).
+pub str uri_of(str path) {
+    str absolute = path;
+    str out = "file://";
+    for (int byte in absolute.to_bytes()) {
+        bool is_plain = (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 47 || byte == 45 || byte == 46 || byte == 95 || byte == 126 || byte == 58;
+        if (is_plain) {
+            out = out + str.from_chars([byte]);
+        } else {
+            out = out + "%" + hex_digit(byte / 16) + hex_digit(byte % 16);
+        }
+    }
+    return out;
+}
+
+str hex_digit(int value) {
+    return "0123456789ABCDEF".substr(value, value + 1);
+}
+
+/// The path a file:// URI names ("" for any other kind of URI).
+pub str path_of(str uri) {
+    if (!uri.starts_with("file://")) {
+        return "";
+    }
+    bytes raw = uri.substr(7, uri.size()).to_bytes();
+    bytes out = [];
+    int index = 0;
+    while (index < raw.size()) {
+        if (raw[index] == 37 && index + 2 < raw.size()) {
+            int high = hex_value(raw[index + 1]);
+            int low = hex_value(raw[index + 2]);
+            if (high >= 0 && low >= 0) {
+                out.push(high * 16 + low);
+                index = index + 3;
+                continue;
+            }
+        }
+        out.push(raw[index]);
+        index = index + 1;
+    }
+    return out.utf8().or("");
+}
+
+int hex_value(int byte) {
+    if (byte >= 48 && byte <= 57) {
+        return byte - 48;
+    }
+    if (byte >= 65 && byte <= 70) {
+        return byte - 55;
+    }
+    if (byte >= 97 && byte <= 102) {
+        return byte - 87;
+    }
+    return -1;
+}
+
+/// The byte offset of UTF-16 column `units` in `line` (clamped to the line).
+pub int byte_of(str line, int units) {
+    int used = 0;
+    int offset = 0;
+    for (int code_point in line.chars()) {
+        if (used >= units) {
+            return offset;
+        }
+        offset = offset + str.from_chars([code_point]).size();
+        used = used + 1;
+        if (code_point > 65535) {
+            used = used + 1;
+        }
+    }
+    return offset;
+}
+
+/// The UTF-16 column of byte offset `byte` in `line`.
+pub int units_of(str line, int byte) {
+    int units = 0;
+    int offset = 0;
+    for (int code_point in line.chars()) {
+        if (offset >= byte) {
+            return units;
+        }
+        offset = offset + str.from_chars([code_point]).size();
+        units = units + 1;
+        if (code_point > 65535) {
+            units = units + 1;
+        }
+    }
+    return units;
+}
+
+// ---------------------------------------------------------------- results
+
+/** The diagnostics of a `textDocument/publishDiagnostics` notification, with
+ * positions as (line, UTF-16 column): the caller converts to bytes with the
+ * buffer text it has. */
+pub List<Diagnostic> diagnostics_of(json.Value parameters) {
+    List<Diagnostic> out = [];
+    for (json.Value item in MED_rpc.items_of(MED_rpc.member(parameters, "diagnostics"))) {
+        json.Value range = MED_rpc.member(item, "range");
+        json.Value from_value = MED_rpc.member(range, "start");
+        json.Value to_value = MED_rpc.member(range, "end");
+        int severity = MED_rpc.int_of(MED_rpc.member(item, "severity"), 1);
+        out.push(Diagnostic(MED_rpc.int_of(MED_rpc.member(from_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(from_value, "character"), 0), MED_rpc.int_of(MED_rpc.member(to_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(to_value, "character"), 0), severity, MED_rpc.text_of(MED_rpc.member(item, "message"))));
+    }
+    return out;
+}
+
+/// A text edit: a range in (line, UTF-16 column) and the replacement.
+pub type TextEdit {
+    pub int line;
+    pub int character;
+    pub int end_line;
+    pub int end_character;
+    pub str new_text;
+}
+
+/** TextEdits of an array value (a `textDocument/formatting` result, or the
+ * edits of one file in a WorkspaceEdit). */
+pub List<TextEdit> edits_of(json.Value value) {
+    List<TextEdit> out = [];
+    for (json.Value item in MED_rpc.items_of(value)) {
+        json.Value range = MED_rpc.member(item, "range");
+        json.Value from_value = MED_rpc.member(range, "start");
+        json.Value to_value = MED_rpc.member(range, "end");
+        out.push(TextEdit(MED_rpc.int_of(MED_rpc.member(from_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(from_value, "character"), 0), MED_rpc.int_of(MED_rpc.member(to_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(to_value, "character"), 0), MED_rpc.text_of(MED_rpc.member(item, "newText"))));
+    }
+    return out;
+}
+
+/// UTF-16 units of `text`.
+pub int utf16_size(str text) {
+    return units_of(text, text.size());
+}
+
+int count_of(str text, str piece) {
+    return text.split(piece).size() - 1;
+}
+
+/** Where the point (line, character) of the original document is after `edits` (all in original coordinates,
+ * as the LSP defines them) are applied: edits that end at or before the point move it, the rest leave it. */
+pub List<int> map_point(List<TextEdit> edits, int line, int character) {
+    List<TextEdit> ordered = [];
+    for (TextEdit one in edits) {
+        if (one.end_line > line || (one.end_line == line && one.end_character > character)) {
+            continue;
+        }
+        int place = ordered.size();
+        for (int index in 0 .. ordered.size()) {
+            TextEdit other = ordered[index];
+            if (one.line < other.line || (one.line == other.line && one.character < other.character)) {
+                place = index;
+                break;
+            }
+        }
+        ordered.insert(place, one);
+    }
+    int moved_lines = 0;
+    int shift = 0;
+    for (TextEdit one in ordered) {
+        int added = count_of(one.new_text, "\n");
+        moved_lines = moved_lines + added - (one.end_line - one.line);
+        if (one.end_line == line) {
+            if (added > 0) {
+                List<str> parts = one.new_text.split("\n");
+                shift = utf16_size(parts[parts.size() - 1]) - one.end_character;
+            } else if (one.line == one.end_line) {
+                shift = shift + utf16_size(one.new_text) - (one.end_character - one.character);
+            } else {
+                shift = one.character + utf16_size(one.new_text) - one.end_character;
+            }
+        }
+    }
+    return [line + moved_lines, character + shift];
+}
+
+// ---------------------------------------------------------------- incremental sync
+
+// Row `index` of a document whose text ends with a line break: the row after the last line is empty.
+str row_at(List<str> lines, int index) {
+    if (index >= lines.size()) {
+        return "";
+    }
+    return lines[index];
+}
+
+/** The one change that turns the document `before` (lines; its text is the lines joined with line breaks and a
+ * final one) into `after`, as a `TextDocumentContentChangeEvent` (a range in UTF-16 columns and the new text);
+ * null when they are the same. The range spans only what differs: the common leading and trailing rows are
+ * left out, then the common leading and trailing characters of the first and last row that differ. */
+pub json.Value change_of(List<str> before, List<str> after) {
+    int old_rows = before.size() + 1;
+    int new_rows = after.size() + 1;
+    int limit = old_rows;
+    if (new_rows < limit) {
+        limit = new_rows;
+    }
+    int head = 0;
+    while (head < limit - 1 && row_at(before, head) == row_at(after, head)) {
+        head = head + 1;
+    }
+    int tail = 0;
+    while (tail < limit - head && row_at(before, old_rows - 1 - tail) == row_at(after, new_rows - 1 - tail)) {
+        tail = tail + 1;
+    }
+    int old_end = old_rows - tail;
+    int new_end = new_rows - tail;
+    if (old_end == head && new_end == head) {
+        return json.Value.Null;
+    }
+    if (old_end == head) {
+        // rows were inserted before row `head`
+        List<str> inserted = [];
+        for (int index in head .. new_end) {
+            inserted.push(row_at(after, index));
+        }
+        return change_event(position_value(head, 0), position_value(head, 0), inserted.join("\n") + "\n");
+    }
+    if (new_end == head) {
+        // rows head .. old_end were removed
+        return change_event(position_value(head, 0), position_value(old_end, 0), "");
+    }
+    List<int> first_old = row_at(before, head).chars();
+    List<int> first_new = row_at(after, head).chars();
+    List<int> last_old = row_at(before, old_end - 1).chars();
+    List<int> last_new = row_at(after, new_end - 1).chars();
+    int prefix = 0;
+    while (prefix < first_old.size() && prefix < first_new.size() && first_old[prefix] == first_new[prefix]) {
+        prefix = prefix + 1;
+    }
+    int room_old = last_old.size();
+    if (old_end - 1 == head) {
+        room_old = room_old - prefix;
+    }
+    int room_new = last_new.size();
+    if (new_end - 1 == head) {
+        room_new = room_new - prefix;
+    }
+    int suffix = 0;
+    while (suffix < room_old && suffix < room_new && last_old[last_old.size() - 1 - suffix] == last_new[last_new.size() - 1 - suffix]) {
+        suffix = suffix + 1;
+    }
+    str start_head = str.from_chars(first_old.slice(0, prefix));
+    int start_units = utf16_size(start_head);
+    int end_units = utf16_size(str.from_chars(last_old.slice(0, last_old.size() - suffix)));
+    List<str> pieces = [];
+    for (int index in head .. new_end) {
+        pieces.push(row_at(after, index));
+    }
+    str first_piece = str.from_chars(first_new.slice(prefix, first_new.size()));
+    if (pieces.size() == 1) {
+        first_piece = str.from_chars(first_new.slice(prefix, first_new.size() - suffix));
+        pieces[0] = first_piece;
+    } else {
+        pieces[0] = first_piece;
+        pieces[pieces.size() - 1] = str.from_chars(last_new.slice(0, last_new.size() - suffix));
+    }
+    return change_event(position_value(head, start_units), position_value(old_end - 1, end_units), pieces.join("\n"));
+}
+
+json.Value change_event(json.Value from_value, json.Value to_value, str replacement) {
+    return MED_rpc.object(["range", "text"], [MED_rpc.object(["start", "end"], [from_value, to_value]), MED_rpc.text(replacement)]);
+}
+
+// ---------------------------------------------------------------- workspace edits
+
+/** One step of a WorkspaceEdit, in order: kind "edit" (a file's text edits, `version` the document version the
+ * server saw or -1), "create", "rename" (`path` to `target`) or "delete". */
+pub type FileOp {
+    pub str kind;
+    pub str path;
+    pub str target = "";
+    pub List<TextEdit> edits = [];
+    pub int version = -1;
+    pub bool is_overwrite = false;
+    pub bool is_ignored = false;
+}
+
+/** The steps of a WorkspaceEdit: `documentChanges` (text document edits and create / rename / delete
+ * operations) when it has them, else `changes`. */
+pub List<FileOp> workspace_ops(json.Value edit) {
+    List<FileOp> out = [];
+    List<json.Value> changes = MED_rpc.items_of(MED_rpc.member(edit, "documentChanges"));
+    if (changes.size() == 0) {
+        for (FileEdits one in workspace_edits(edit)) {
+            FileOp step = FileOp("edit", one.path);
+            step.edits = one.edits;
+            out.push(step);
+        }
+        return out;
+    }
+    for (json.Value change in changes) {
+        str kind = MED_rpc.text_of(MED_rpc.member(change, "kind"));
+        json.Value options = MED_rpc.member(change, "options");
+        if (kind == "create" || kind == "delete") {
+            FileOp step = FileOp(kind, path_of(MED_rpc.text_of(MED_rpc.member(change, "uri"))));
+            step.is_overwrite = MED_rpc.is_true(MED_rpc.member(options, "overwrite")) || MED_rpc.is_true(MED_rpc.member(options, "recursive"));
+            step.is_ignored = MED_rpc.is_true(MED_rpc.member(options, "ignoreIfExists")) || MED_rpc.is_true(MED_rpc.member(options, "ignoreIfNotExists"));
+            out.push(step);
+        } else if (kind == "rename") {
+            FileOp step = FileOp(kind, path_of(MED_rpc.text_of(MED_rpc.member(change, "oldUri"))));
+            step.target = path_of(MED_rpc.text_of(MED_rpc.member(change, "newUri")));
+            step.is_overwrite = MED_rpc.is_true(MED_rpc.member(options, "overwrite"));
+            step.is_ignored = MED_rpc.is_true(MED_rpc.member(options, "ignoreIfExists"));
+            out.push(step);
+        } else {
+            json.Value document = MED_rpc.member(change, "textDocument");
+            str uri = MED_rpc.text_of(MED_rpc.member(document, "uri"));
+            if (uri.size() > 0) {
+                FileOp step = FileOp("edit", path_of(uri));
+                step.edits = edits_of(MED_rpc.member(change, "edits"));
+                step.version = MED_rpc.int_of(MED_rpc.member(document, "version"), -1);
+                out.push(step);
+            }
+        }
+    }
+    return out;
+}
+
+/** A location: file path, line and UTF-16 column (path "" when the value is
+ * not one). Accepts Location and LocationLink. */
+pub type Place {
+    pub str path;
+    pub int line;
+    pub int character;
+}
+
+pub Place place_of(json.Value value) {
+    json.Value uri = MED_rpc.member(value, "uri");
+    json.Value range = MED_rpc.member(value, "range");
+    if (MED_rpc.is_null(uri)) {
+        uri = MED_rpc.member(value, "targetUri");
+        range = MED_rpc.member(value, "targetSelectionRange");
+    }
+    json.Value from_value = MED_rpc.member(range, "start");
+    return Place(path_of(MED_rpc.text_of(uri)), MED_rpc.int_of(MED_rpc.member(from_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(from_value, "character"), 0));
+}
+
+/// Locations of a result (one Location, an array, or null).
+pub List<Place> places_of(json.Value value) {
+    List<Place> out = [];
+    List<json.Value> items = MED_rpc.items_of(value);
+    if (items.size() == 0 && !MED_rpc.is_null(value)) {
+        Place single = place_of(value);
+        if (single.path.size() > 0) {
+            out.push(single);
+        }
+        return out;
+    }
+    for (json.Value item in items) {
+        Place one = place_of(item);
+        if (one.path.size() > 0) {
+            out.push(one);
+        }
+    }
+    return out;
+}
+
+/// The text of a hover result: a string, MarkedString(s) or MarkupContent.
+pub str hover_text(json.Value value) {
+    json.Value contents = MED_rpc.member(value, "contents");
+    if (MED_rpc.is_null(contents)) {
+        return "";
+    }
+    List<json.Value> items = MED_rpc.items_of(contents);
+    if (items.size() > 0) {
+        List<str> parts = [];
+        for (json.Value item in items) {
+            str piece = MED_rpc.text_of(item);
+            if (piece.size() == 0) {
+                piece = MED_rpc.text_of(MED_rpc.member(item, "value"));
+            }
+            if (piece.size() > 0) {
+                parts.push(piece);
+            }
+        }
+        return parts.join("\n\n");
+    }
+    str plain = MED_rpc.text_of(contents);
+    if (plain.size() > 0) {
+        return plain;
+    }
+    return MED_rpc.text_of(MED_rpc.member(contents, "value"));
+}
+
+/// The edits of a WorkspaceEdit as (path, edits) pairs.
+pub type FileEdits {
+    pub str path;
+    pub List<TextEdit> edits;
+}
+
+pub List<FileEdits> workspace_edits(json.Value edit) {
+    List<FileEdits> out = [];
+    json.Value changes = MED_rpc.member(edit, "changes");
+    match (changes) {
+        case Object(Map<str, json.Value> members): {
+            for (str uri in members.keys()) {
+                out.push(FileEdits(path_of(uri), edits_of(members.get(uri).or(json.Value.Null))));
+            }
+        }
+        case Null: {
+        }
+        case Bool(bool flag): {
+        }
+        case Int(int whole): {
+        }
+        case Float(float real): {
+        }
+        case Str(str words): {
+        }
+        case Array(List<json.Value> items): {
+        }
+    }
+    for (json.Value document in MED_rpc.items_of(MED_rpc.member(edit, "documentChanges"))) {
+        json.Value uri = MED_rpc.member(MED_rpc.member(document, "textDocument"), "uri");
+        if (!MED_rpc.is_null(uri)) {
+            out.push(FileEdits(path_of(MED_rpc.text_of(uri)), edits_of(MED_rpc.member(document, "edits"))));
+        }
+    }
+    return out;
+}
+
+/** `new_text` applied to `lines` by `edits` (any order; later ranges first so
+ * earlier positions stay valid). Positions are UTF-16 columns. */
+pub List<str> apply_edits(List<str> lines, List<TextEdit> edits) {
+    List<TextEdit> ordered = [];
+    for (TextEdit one in edits) {
+        int place = ordered.size();
+        for (int index in 0 .. ordered.size()) {
+            TextEdit other = ordered[index];
+            if (one.line > other.line || (one.line == other.line && one.character > other.character)) {
+                place = index;
+                break;
+            }
+        }
+        ordered.insert(place, one);
+    }
+    List<str> result = lines.slice(0, lines.size());
+    if (result.size() == 0) {
+        result.push("");
+    }
+    for (TextEdit one in ordered) {
+        int first = one.line;
+        int last = one.end_line;
+        if (first >= result.size()) {
+            first = result.size() - 1;
+            last = first;
+        }
+        if (last >= result.size()) {
+            last = result.size() - 1;
+        }
+        str head = result[first];
+        str tail = result[last];
+        int start_byte = byte_of(head, one.character);
+        int end_byte = byte_of(tail, one.end_character);
+        if (one.end_line >= lines.size()) {
+            end_byte = tail.size();
+        }
+        str inserted = one.new_text;
+        if (one.end_line >= lines.size() && inserted.ends_with("\n")) {
+            /* the edit runs to the end of the document, whose last line break
+             * is not a line of its own here */
+            inserted = inserted.substr(0, inserted.size() - 1);
+        }
+        str replaced = head.substr(0, start_byte) + inserted + tail.substr(end_byte, tail.size());
+        List<str> pieces = replaced.split("\n");
+        List<str> next = result.slice(0, first);
+        for (str piece in pieces) {
+            next.push(piece);
+        }
+        for (int index in last + 1 .. result.size()) {
+            next.push(result[index]);
+        }
+        result = next;
+    }
+    return result;
+}
+
+/// The parameters of `initialize` for the project at `root`.
+pub json.Value initialize_parameters(str root) {
+    json.Value yes = json.Value.Bool(true);
+    json.Value synchronization = MED_rpc.object(["didSave", "dynamicRegistration"], [yes, yes]);
+    json.Value markup = MED_rpc.object(["contentFormat", "dynamicRegistration"], [json.Value.Array([MED_rpc.text("markdown"), MED_rpc.text("plaintext")]), yes]);
+    json.Value diagnostics = MED_rpc.object(["relatedInformation", "versionSupport"], [json.Value.Bool(false), yes]);
+    json.Value signature = MED_rpc.object(["signatureInformation", "dynamicRegistration"], [MED_rpc.object(["documentationFormat", "parameterInformation"], [json.Value.Array([MED_rpc.text("plaintext")]), MED_rpc.object(["labelOffsetSupport"], [yes])]), yes]);
+    json.Value completion_item = MED_rpc.object(["snippetSupport", "documentationFormat", "resolveSupport", "insertReplaceSupport", "commitCharactersSupport", "labelDetailsSupport", "preselectSupport"], [yes, json.Value.Array([MED_rpc.text("markdown"), MED_rpc.text("plaintext")]), MED_rpc.object(["properties"], [json.Value.Array([MED_rpc.text("documentation"), MED_rpc.text("detail"), MED_rpc.text("additionalTextEdits")])]), yes, yes, yes, yes]);
+    json.Value completion = MED_rpc.object(["contextSupport", "completionItem", "dynamicRegistration"], [yes, completion_item, yes]);
+    json.Value plain = MED_rpc.object(["dynamicRegistration"], [yes]);
+    json.Value definition = MED_rpc.object(["linkSupport", "dynamicRegistration"], [json.Value.Bool(false), yes]);
+    json.Value rename = MED_rpc.object(["prepareSupport", "dynamicRegistration"], [json.Value.Bool(false), yes]);
+    json.Value action = MED_rpc.object(["isPreferredSupport", "dataSupport", "resolveSupport", "dynamicRegistration"], [json.Value.Bool(false), yes, MED_rpc.object(["properties"], [json.Value.Array([MED_rpc.text("edit")])]), yes]);
+    json.Value document_capabilities = MED_rpc.object(["completion", "synchronization", "hover", "signatureHelp", "inlayHint", "definition", "references", "rename", "codeAction", "formatting", "semanticTokens", "publishDiagnostics"], [completion, synchronization, markup, signature, plain, definition, plain, rename, action, plain, semantic_tokens_capability(), diagnostics]);
+    /* workspaceFolders is deliberately not declared: pyright then never starts
+     * analysing (the root is passed as rootUri and as one workspace folder) */
+    json.Value workspace_capabilities = MED_rpc.object(["applyEdit", "workspaceEdit", "didChangeWatchedFiles"], [json.Value.Bool(true), MED_rpc.object(["documentChanges", "resourceOperations", "failureHandling"], [json.Value.Bool(true), json.Value.Array([MED_rpc.text("create"), MED_rpc.text("rename"), MED_rpc.text("delete")]), MED_rpc.text("abort")]), plain]);
+    json.Value window_capabilities = MED_rpc.object(["workDoneProgress"], [json.Value.Bool(true)]);
+    json.Value general = MED_rpc.object(["positionEncodings"], [json.Value.Array([MED_rpc.text("utf-16")])]);
+    json.Value capabilities = MED_rpc.object(["textDocument", "workspace", "window", "general"], [document_capabilities, workspace_capabilities, window_capabilities, general]);
+    json.Value folder = MED_rpc.object(["uri", "name"], [MED_rpc.text(uri_of(root)), MED_rpc.text(base_name(root))]);
+    json.Value parameters = MED_rpc.object(["processId", "rootUri", "rootPath", "capabilities", "clientInfo", "workspaceFolders", "trace"], [json.Value.Null, MED_rpc.text(uri_of(root)), MED_rpc.text(root), capabilities, MED_rpc.object(["name", "version"], [MED_rpc.text("m3"), MED_rpc.text("0.1.0")]), json.Value.Array([folder]), MED_rpc.text("off")]);
+    return parameters;
+}
+
+/** What m3 tells a server about semantic tokens: whole-document requests, relative encoding, single-line tokens,
+ * the standard types and modifiers (engine/MEDX_lsp_semtok.m31 draws them over the lexical highlighter). */
+json.Value semantic_tokens_capability() {
+    List<json.Value> types = [];
+    for (str one in MEDX_lsp_semtok.STANDARD_TYPES) {
+        types.push(MED_rpc.text(one));
+    }
+    List<json.Value> modifiers = [];
+    for (str one in MEDX_lsp_semtok.STANDARD_MODIFIERS) {
+        modifiers.push(MED_rpc.text(one));
+    }
+    json.Value yes = json.Value.Bool(true);
+    json.Value off = json.Value.Bool(false);
+    return MED_rpc.object(["dynamicRegistration", "requests", "tokenTypes", "tokenModifiers", "formats", "overlappingTokenSupport", "multilineTokenSupport"], [yes, MED_rpc.object(["range", "full"], [off, yes]), json.Value.Array(types), json.Value.Array(modifiers), json.Value.Array([MED_rpc.text("relative")]), off, off]);
+}
+
+/// The legend names of a `semanticTokensProvider` (`tokenTypes` or `tokenModifiers`).
+pub List<str> legend_of(json.Value provider, str which) {
+    List<str> out = [];
+    for (json.Value one in MED_rpc.items_of(MED_rpc.member(MED_rpc.member(provider, "legend"), which))) {
+        out.push(MED_rpc.text_of(one));
+    }
+    return out;
+}
+
+/// The integers of a `data` array.
+pub List<int> ints_of(json.Value value) {
+    List<int> out = [];
+    for (json.Value one in MED_rpc.items_of(value)) {
+        out.push(MED_rpc.int_of(one, 0));
+    }
+    return out;
+}
+
+/// The text of an inlay hint label: a string or the values of its parts.
+pub str inlay_label(json.Value hint) {
+    json.Value label = MED_rpc.member(hint, "label");
+    str plain = MED_rpc.text_of(label);
+    if (plain.size() > 0) {
+        return plain;
+    }
+    str joined = "";
+    for (json.Value part in MED_rpc.items_of(label)) {
+        joined = joined + MED_rpc.text_of(MED_rpc.member(part, "value"));
+    }
+    return joined;
+}
+
+/// The text of a documentation value: a string or MarkupContent.
+pub str documentation_text(json.Value value) {
+    str plain = MED_rpc.text_of(value);
+    if (plain.size() > 0) {
+        return plain;
+    }
+    return MED_rpc.text_of(MED_rpc.member(value, "value"));
+}
+
+/** A signature help result as lines: the active signature, the active
+ * parameter and the documentation. Empty when there is no signature. */
+pub List<str> signature_lines(json.Value result) {
+    List<str> lines = [];
+    List<json.Value> signatures = MED_rpc.items_of(MED_rpc.member(result, "signatures"));
+    if (signatures.size() == 0) {
+        return lines;
+    }
+    int active = MED_rpc.int_of(MED_rpc.member(result, "activeSignature"), 0);
+    if (active < 0 || active >= signatures.size()) {
+        active = 0;
+    }
+    json.Value signature = signatures[active];
+    str label = MED_rpc.text_of(MED_rpc.member(signature, "label"));
+    lines.push(label);
+    int wanted = MED_rpc.int_of(MED_rpc.member(signature, "activeParameter"), -1);
+    if (wanted < 0) {
+        wanted = MED_rpc.int_of(MED_rpc.member(result, "activeParameter"), 0);
+    }
+    List<json.Value> parameters = MED_rpc.items_of(MED_rpc.member(signature, "parameters"));
+    if (wanted >= 0 && wanted < parameters.size()) {
+        json.Value parameter = MED_rpc.member(parameters[wanted], "label");
+        str name = MED_rpc.text_of(parameter);
+        List<json.Value> offsets = MED_rpc.items_of(parameter);
+        if (name.size() == 0 && offsets.size() == 2) {
+            int from = byte_of(label, MED_rpc.int_of(offsets[0], 0));
+            int stop = byte_of(label, MED_rpc.int_of(offsets[1], 0));
+            name = label.substr(from, stop);
+        }
+        if (name.size() > 0) {
+            lines.push("-> " + name);
+        }
+        str parameter_doc = documentation_text(MED_rpc.member(parameters[wanted], "documentation")).trim();
+        if (parameter_doc.size() > 0) {
+            lines.push(parameter_doc);
+        }
+    }
+    str doc = documentation_text(MED_rpc.member(signature, "documentation")).trim();
+    if (doc.size() > 0) {
+        for (str one in doc.split("\n")) {
+            lines.push(one);
+        }
+    }
+    return lines;
+}
+
+/** A completion snippet as plain text: placeholders `${1:name}` become their
+ * default, `$1` / `${1}` / `$0` vanish, `\$` is a dollar sign. */
+pub str plain_snippet(str snippet) {
+    bytes raw = snippet.to_bytes();
+    bytes out = [];
+    int index = 0;
+    while (index < raw.size()) {
+        int byte = raw[index];
+        if (byte == 92 && index + 1 < raw.size()) {
+            out.push(raw[index + 1]);
+            index = index + 2;
+            continue;
+        }
+        if (byte == 36 && index + 1 < raw.size()) {
+            int next = raw[index + 1];
+            if (next >= 48 && next <= 57) {
+                index = index + 2;
+                while (index < raw.size() && raw[index] >= 48 && raw[index] <= 57) {
+                    index = index + 1;
+                }
+                continue;
+            }
+            if (next == 123) {
+                // ${N}, ${N:default}, ${N|a,b|}: find the matching brace
+                int depth = 1;
+                int scan = index + 2;
+                while (scan < raw.size() && depth > 0) {
+                    if (raw[scan] == 92) {
+                        scan = scan + 2;
+                        continue;
+                    }
+                    if (raw[scan] == 123) {
+                        depth = depth + 1;
+                    } else if (raw[scan] == 125) {
+                        depth = depth - 1;
+                    }
+                    scan = scan + 1;
+                }
+                bytes inner = raw.substr(index + 2, scan - 1);
+                str inner_text = inner.utf8().or("");
+                int colon = inner_text.index_of(":").or(-1);
+                int bar = inner_text.index_of("|").or(-1);
+                if (colon >= 0) {
+                    inner_text = plain_snippet(inner_text.substr(colon + 1, inner_text.size()));
+                } else if (bar >= 0) {
+                    str choices = inner_text.substr(bar + 1, inner_text.size());
+                    int comma = choices.index_of(",").or(choices.size());
+                    int stop = choices.index_of("|").or(choices.size());
+                    if (comma < stop) {
+                        stop = comma;
+                    }
+                    inner_text = choices.substr(0, stop);
+                } else {
+                    inner_text = "";
+                }
+                out.extend(inner_text.to_bytes());
+                index = scan;
+                continue;
+            }
+        }
+        out.push(byte);
+        index = index + 1;
+    }
+    return out.utf8().or(snippet);
+}
+
+int last_byte(str text_value, int byte) {
+    int found = -1;
+    for (int index in 0 .. text_value.size()) {
+        if (text_value.byte_at(index) == byte) {
+            found = index;
+        }
+    }
+    return found;
+}
+
+str base_name(str path) {
+    return path.substr(last_byte(path, 47) + 1, path.size());
+}
+
+/// The LSP `languageId` of file `path` whose highlighter language is `lang`.
+pub str language_id_of(str path, str lang) {
+    str base = base_name(path);
+    int dot = last_byte(base, 46);
+    str extension = "";
+    if (dot >= 0) {
+        extension = base.substr(dot + 1, base.size()).to_lower();
+    }
+    if (extension == "ts" || extension == "mts" || extension == "cts") {
+        return "typescript";
+    }
+    if (extension == "tsx") {
+        return "typescriptreact";
+    }
+    if (extension == "jsx") {
+        return "javascriptreact";
+    }
+    if (extension == "lua") {
+        return "lua";
+    }
+    if (lang == "sh") {
+        return "shellscript";
+    }
+    if (lang == "m31") {
+        return "m31";
+    }
+    return lang;
+}
+
+/// The language a file is served as when the highlighter does not know it.
+pub str language_of_extension(str path) {
+    str base = base_name(path);
+    int dot = last_byte(base, 46);
+    if (dot < 0) {
+        return "";
+    }
+    str extension = base.substr(dot + 1, base.size()).to_lower();
+    if (extension == "lua") {
+        return "lua";
+    }
+    return "";
+}

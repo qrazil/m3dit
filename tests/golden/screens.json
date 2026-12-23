@@ -94,10 +94,10 @@
     98,
     true
    ],
-   "raw": "299ceecf7e1215b9590c8a90b2ec644b600bfb71",
+   "raw": "531f949915d7cb71adbcff54d1a30c4f0f608dce",
    "style": "b2af250fda1413ceb1dc97cfa0c42d4d5931d0b1",
    "text": [
-    "  ╭ Commands 86/86 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Commands 87/87 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > All keys  (<Space>?)                                                                       │",
@@ -934,10 +934,10 @@
     98,
     true
    ],
-   "raw": "d12d9ff79042ae3de1b61bce4d3f897f896f174d",
+   "raw": "20fd563f368b78c36f2aac23a58177f191850852",
    "style": "9b479b723f41f563a0e6ec94519f7014eeb3126c",
    "text": [
-    "  ╭ Keymap 296/296 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Keymap 297/297 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > <Space>?  All keys                                                                         │",
@@ -1594,7 +1594,7 @@
     100,
     true
    ],
-   "raw": "da9ec0643974d8fb096ea35ca4f3685cc9dd60fe",
+   "raw": "fab118c542ec086eacee09fe02511e1ac0b8f9e1",
    "style": "a22ee6f042b61d94086b085ba3018ea69210b004",
    "text": [
     "  1",
@@ -1622,7 +1622,7 @@
     "  on   terminal  :terminal, <Space>t, a shell or command on a pty in a buffer",
     "  on   session  remember the cursor position of each file",
     "  on   lsp  language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13)",
-    "Compiled plugins (api 0.15.0):",
+    "Compiled plugins (api 0.15.1):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",

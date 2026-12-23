@@ -1,0 +1,52 @@
+/* Unit checks for MEDX_lsp_semtok: decoding the relative token encoding (the example of the LSP specification), UTF-16 columns and the
+ * theme scope of a token. */
+
+import ext.MED_ext_vt;
+import plugins.lsp.MEDX_lsp_semtok;
+import tests.MED_check;
+
+MED_check.Check check = MED_check.Check();
+List<str> types = ["property", "type", "class"];
+List<str> mods = ["private", "static"];
+// LSP 3.17, "Semantic Tokens Request": three tokens on lines 2 and 5
+List<str> lines = ["", "", "  a private  class", "", "", "  Hello world"];
+lines[2] = "     abc ptyp";
+lines[5] = "  Helloworld";
+MEDX_lsp_semtok.Tokens tokens = MEDX_lsp_semtok.decode([2, 5, 3, 0, 3, 0, 5, 4, 1, 0, 3, 2, 7, 2, 0], types, mods, lines);
+check.eq_int("three tokens", tokens.count, 3);
+check.eq_str("the first is a property with both modifiers", MEDX_lsp_semtok.describe(tokens, 2, 5), "property private static");
+check.eq_str("the second is on the same row, relative to the first", MEDX_lsp_semtok.describe(tokens, 2, 10), "type");
+check.eq_str("the third is three rows down, with an absolute start", MEDX_lsp_semtok.describe(tokens, 5, 2), "class");
+check.eq_str("a column between tokens", MEDX_lsp_semtok.describe(tokens, 2, 8), "");
+check.eq_str("a row without tokens", MEDX_lsp_semtok.describe(tokens, 3, 0), "");
+// what is shown: a highlight in a theme scope per token that says more than the lexer
+List<MED_ext_vt.Highlight> shown = MEDX_lsp_semtok.highlights_of(tokens);
+check.eq_int("a highlight per token", shown.size(), 3);
+// UTF-16 columns: an astral character is two units, an accented one is one unit and two bytes
+List<str> wide_lines = ["\u{e9}\u{1f600}ab foo"];
+MEDX_lsp_semtok.Tokens wide = MEDX_lsp_semtok.decode([0, 5, 3, 1, 0, 0, 0, 0, 0, 0], ["x", "function"], [], wide_lines);
+check.eq_str("columns count UTF-16 units", MEDX_lsp_semtok.describe(wide, 0, 9), "function");
+check.eq_int("byte range of the token", wide.rows.get(0).or([])[0].from, 8);
+check.eq_int("ends after the word", wide.rows.get(0).or([])[0].stop, 11);
+check.eq_str("nothing in the accented prefix (a token of length 0 is dropped)", MEDX_lsp_semtok.describe(wide, 0, 0), "");
+// tokens outside the buffer are dropped
+MEDX_lsp_semtok.Tokens outside = MEDX_lsp_semtok.decode([7, 0, 3, 0, 0], types, mods, ["one"]);
+check.eq_int("a row past the end is dropped", outside.count, 0);
+// theme scopes of tokens
+List<str> standard = ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"];
+check.eq_str("keyword", MEDX_lsp_semtok.scope_of("keyword", 0, standard), "keyword");
+check.eq_str("a function declaration", MEDX_lsp_semtok.scope_of("function", 1, standard), "function");
+check.eq_str("a function use is a call", MEDX_lsp_semtok.scope_of("function", 0, standard), "function.call");
+check.eq_str("a method", MEDX_lsp_semtok.scope_of("method", 0, standard), "function.call");
+check.eq_str("struct is a type", MEDX_lsp_semtok.scope_of("struct", 0, standard), "type");
+check.eq_str("enumMember is a constant", MEDX_lsp_semtok.scope_of("enumMember", 0, standard), "constant");
+check.eq_str("a readonly variable is a constant", MEDX_lsp_semtok.scope_of("variable", 4, standard), "constant");
+check.eq_str("a default-library variable", MEDX_lsp_semtok.scope_of("variable", 512, standard), "variable.builtin");
+check.eq_str("a plain variable keeps the look of the lexer", MEDX_lsp_semtok.scope_of("variable", 0, standard), "");
+check.eq_str("a parameter keeps the look of the lexer", MEDX_lsp_semtok.scope_of("parameter", 0, standard), "");
+check.eq_str("macro", MEDX_lsp_semtok.scope_of("macro", 0, standard), "keyword.directive");
+check.eq_str("decorator", MEDX_lsp_semtok.scope_of("decorator", 0, standard), "attribute");
+check.eq_str("string", MEDX_lsp_semtok.scope_of("string", 0, standard), "string");
+check.eq_str("an unknown type", MEDX_lsp_semtok.scope_of("zzz", 0, standard), "");
+check.eq_int("variable tokens are not shown", MEDX_lsp_semtok.highlights_of(MEDX_lsp_semtok.decode([0, 0, 3, 0, 0], ["variable"], [], ["abc"])).size(), 0);
+check.finish("t_semtok");
