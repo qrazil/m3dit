@@ -59,12 +59,6 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>wd` | Normal | Close window | core | m3 |
 | `<Space>wo` | Normal | Only this window | core | m3 |
 | `<Space>w=` | Normal | Equalize windows | core | m3 |
-| `<Space>g` | Normal | +git | finder | m3 |
-| `<Space>gg` | Normal | Changed files | finder | m3 |
-| `<Space>gb` | Normal | Branches (checkout) | finder | m3 |
-| `<Space>gl` | Normal | Commit log | finder | m3 |
-| `<Space>gn` | Normal | New branch (type the name) | finder | m3 |
-| `<Space>gR` | Normal | Rename the branch (type the name) | finder | m3 |
 | `<Space>c` | Normal | +code | lsp | m3 |
 | `<Space>cr` | Normal | Rename symbol | lsp | m3 |
 | `<Space>ca` | Normal | Code action | lsp | m3 |
@@ -83,6 +77,7 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>qq` | Normal | Quit | core | m3 |
 | `<Space>qa` | Normal | Quit all | core | m3 |
 | `<Space>h` | Normal | +harpoon | harpoon | m3 |
+| `<Space>g` | Normal | +git | git | m3 |
 | `<Space>ha` | Normal | Harpoon: add this file | harpoon | m3 |
 | `<Space>he` | Normal | Harpoon: menu | harpoon | m3 |
 | `<Space>hn` | Normal | Harpoon: next | harpoon | m3 |
@@ -98,6 +93,11 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>8` | Normal | Harpoon: file 8 | harpoon | m3 |
 | `<Space>9` | Normal | Harpoon: file 9 | harpoon | m3 |
 | `<Space>st` | Normal | TODO comments | todo | m3 |
+| `<Space>gg` | Normal | Changed files | git | m3 |
+| `<Space>gb` | Normal | Branches (checkout) | git | m3 |
+| `<Space>gl` | Normal | Commit log | git | m3 |
+| `<Space>gn` | Normal | New branch (type the name) | git | m3 |
+| `<Space>gR` | Normal | Rename the branch (type the name) | git | m3 |
 | `<Space>gL` | Normal | Log of this file | git | m3 |
 | `<Space>gd` | Normal | Diff, working tree | git | m3 |
 | `<Space>uG` | Normal | Toggle git signs | git | m3 |
@@ -190,12 +190,6 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>:` | Normal | Commands | finder | m3 |
 | `<Space>?` | Normal | All keys | core | m3 |
 | `<Space>j` | Normal | Jump to a label | jump | m3 |
-| `<Space>g` | Normal | +git | finder | config |
-| `<Space>gg` | Normal | Changed files (status) | finder | config |
-| `<Space>gf` | Normal | Changed files | finder | config |
-| `<Space>gb` | Normal | Branches (checkout) | finder | config |
-| `<Space>gc` | Normal | Remote branches (checkout as local) | finder | config |
-| `<Space>gC` | Normal | Commit history | finder | config |
 | `<Space>l` | Normal | +diagnostics | lsp | config |
 | `<Space>ll` | Normal | Show diagnostics at the cursor | lsp | config |
 | `<Space>]]` | Normal | Next diagnostic | lsp | config |
@@ -214,6 +208,7 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>ch` | Normal | Toggle inlay hints | lsp | m3 |
 | `<Space>t` | Normal | Terminal | terminal | config |
 | `<Space>h` | Normal | +harpoon | harpoon | m3 |
+| `<Space>g` | Normal | +git | git | m3 |
 | `<Space>ha` | Normal | Harpoon: add this file | harpoon | m3 |
 | `<Space>he` | Normal | Harpoon: menu | harpoon | m3 |
 | `<Space>hn` | Normal | Harpoon: next | harpoon | m3 |
@@ -237,6 +232,11 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>gd` | Normal | Git diff (working tree) | git | m3 |
 | `<Space>gm` | Normal | Git blame list | git | m3 |
 | `<Space>gt` | Normal | Toggle git signs | git | m3 |
+| `<Space>gg` | Normal | Changed files (status) | git | m3 |
+| `<Space>gf` | Normal | Changed files | git | m3 |
+| `<Space>gb` | Normal | Branches (checkout) | git | m3 |
+| `<Space>gc` | Normal | Remote branches (checkout as local) | git | m3 |
+| `<Space>gC` | Normal | Commit history | git | m3 |
 
 ## Other keys of the default plugins, `nvim` and `legacy` profiles
 

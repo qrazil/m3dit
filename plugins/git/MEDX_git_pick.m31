@@ -1,0 +1,194 @@
+/* The finder lists of git (`:Branches`, `:Commits`, `:Changed`) and the checkout behind a branch row. They were
+ * `App.did_open_list_picker`, `App.run_git_command` and the parsers of `ui/MED_sources.m31`.
+ *
+ *   MEDX_git_pick.branches(context, is_remote)       local or remote branches; Enter checks one out
+ *   MEDX_git_pick.commits(context)                   the last 500 commits, with the commit as the preview
+ *   MEDX_git_pick.changed(context)                   the files `git status` names; Enter opens one
+ *   MEDX_git_pick.checkout(context, name, is_remote) switch to a branch; a remote one gets a local branch that tracks it
+ *
+ * `git` answers. It gets WAIT_MS before the editor goes on; the answer of a slow one is shown when it comes, and a checkout is
+ * never cut short. */
+
+import timer;
+import ext.MED_ext;
+import ext.MED_ext_proc;
+import plugins.git.MEDX_git_cmd;
+import plugins.git.MEDX_git_lib;
+
+const int WAIT_MS = 1000;
+const int NANOSECONDS_IN_MS = 1000000;
+const str NO_REPOSITORY = "Not a git repository (or git is not installed)";
+
+/// What to do with the output of a `git` that succeeded.
+interface OutputFn {
+    void run(MED_ext.Ctx context, str text);
+}
+
+/// One run of `git` and what it said so far.
+type Asked {
+    /// The title of the list that opens; "" when none does.
+    str title;
+    /// What a failure says; "" for git's own first line.
+    str refusal;
+    OutputFn done;
+    bytes output = [];
+    str errors = "";
+    bool is_ended = false;
+    /// The editor went on without the answer.
+    bool is_late = false;
+}
+
+void Asked.end(MED_ext.Ctx context, int code) {
+    is_ended = true;
+    if (code != 0) {
+        str said = refusal;
+        if (said.size() == 0) {
+            said = errors.split("\n")[0];
+        }
+        context.say(said);
+        return;
+    }
+    if (is_late && title.size() > 0 && context.mode() != MED_ext.MODE_NORMAL) {
+        // the user types: a list that opened now would take the keys
+        context.say(title + ": git answered late, open the list again");
+        return;
+    }
+    done.run(context, output.utf8().or(""));
+}
+
+void Asked.take(MED_ext.Ctx context, MED_ext_proc.ProcEvent event) {
+    match (event) {
+        case Started: {
+        }
+        case Output(bytes data): {
+            output.extend(data);
+        }
+        case Errors(str text): {
+            errors = errors + text;
+        }
+        case Exited(int code): {
+            end(context, code);
+        }
+        case Failed(str reason): {
+            errors = reason;
+            end(context, -1);
+        }
+    }
+}
+
+/// `take` as the handler of the program: what comes on later ticks.
+Result<bool, str> did_hear(MED_ext.Ctx context, Asked asked, MED_ext_proc.ProcEvent event) {
+    asked.take(context, event);
+    return Result<bool, str>.Ok(true);
+}
+
+/// Run `argv` in the project's root and give `asked` the answer.
+void ask(MED_ext.Ctx context, List<str> argv, Asked asked) {
+    MED_ext_proc.Process process = context.proc_spawn(MED_ext_proc.ProcSpec("git", argv), (MED_ext.Ctx context_then, MED_ext_proc.Process one, MED_ext_proc.ProcEvent event) => did_hear(context_then, asked, event));
+    int deadline = timer.monotonic_ns() + WAIT_MS * NANOSECONDS_IN_MS;
+    while (!asked.is_ended) {
+        int left = (deadline - timer.monotonic_ns()) / NANOSECONDS_IN_MS;
+        if (left <= 0) {
+            asked.is_late = true;
+            context.say("git is still running...");
+            return;
+        }
+        for (MED_ext_proc.ProcEvent event in context.proc_wait(process, left)) {
+            asked.take(context, event);
+        }
+    }
+}
+
+/** `git branch --format=%(HEAD)%(refname:short)` lines as entries; the current branch is marked. */
+pub List<MED_ext.PickEntry> parse_branches(List<str> lines, bool is_remote) {
+    List<MED_ext.PickEntry> out = [];
+    for (str line in lines) {
+        bool is_current = line.starts_with("*");
+        str name = line;
+        if (is_current || line.starts_with(" ")) {
+            name = line.substr(1, line.size());
+        }
+        name = name.trim();
+        if (name.size() == 0 || name.ends_with("/HEAD") || name.contains(" -> ")) {
+            continue;
+        }
+        str text = name;
+        if (is_current) {
+            text = name + "  (current)";
+        }
+        str command = "ex:Git checkout ";
+        if (is_remote) {
+            command = "ex:Git checkout --track ";
+        }
+        out.push(MED_ext.PickEntry(text, action: command + name));
+    }
+    return out;
+}
+
+/** `git status --porcelain=v1 -z` output as entries (`XY path`); `top` is the repository's top-level directory. */
+pub List<MED_ext.PickEntry> parse_status(str text, str top) {
+    List<MED_ext.PickEntry> out = [];
+    List<str> fields = text.split("\u{0}");
+    int index = 0;
+    while (index < fields.size()) {
+        str field = fields[index];
+        index = index + 1;
+        if (field.size() < 4) {
+            continue;
+        }
+        if (field.starts_with("R") || field.starts_with("C")) {
+            // the next field is the original name
+            index = index + 1;
+        }
+        out.push(MED_ext.PickEntry(field, path: top + "/" + field.substr(3, field.size())));
+    }
+    return out;
+}
+
+/// `:Branches [remote]`
+pub void branches(MED_ext.Ctx context, bool is_remote) {
+    str title = "Branches";
+    List<str> argv = ["git", "branch", "--format=%(HEAD)%(refname:short)"];
+    if (is_remote) {
+        title = "Remote branches";
+        argv = ["git", "branch", "-r", "--format= %(refname:short)"];
+    }
+    ask(context, argv, Asked(title, NO_REPOSITORY, (MED_ext.Ctx later, str text) => later.pick_list(title, parse_branches(MEDX_git_lib.split_lines(text), is_remote), -1)));
+}
+
+/// `:Commits`
+pub void commits(MED_ext.Ctx context) {
+    List<str> argv = ["git", "log", "--pretty=format:%h%x09%s%x09%an%x09%ar", "-n", "500"];
+    ask(context, argv, Asked("Commits", NO_REPOSITORY, (MED_ext.Ctx later, str text) => later.pick_list("Commits", MEDX_git_cmd.parse_log_lines(MEDX_git_lib.split_lines(text)), -1)));
+}
+
+/// `:Changed`
+pub void changed(MED_ext.Ctx context) {
+    str top = context.run_in(["git", "rev-parse", "--show-toplevel"], context.project_root(), "", WAIT_MS).text.trim();
+    if (top.size() == 0) {
+        context.say(NO_REPOSITORY);
+        return;
+    }
+    List<str> argv = ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"];
+    ask(context, argv, Asked("Changed files", NO_REPOSITORY, (MED_ext.Ctx later, str text) => show_changed(later, text, top)));
+}
+
+void show_changed(MED_ext.Ctx context, str text, str top) {
+    List<MED_ext.PickEntry> entries = [];
+    for (MED_ext.PickEntry one in parse_status(text, top)) {
+        // open them as the project would
+        entries.push(MED_ext.PickEntry(one.text, path: context.openable(one.path)));
+    }
+    context.pick_list("Changed files", entries, -1);
+}
+
+/// `:Git checkout NAME`, `:Git checkout --track REMOTE/NAME` (the rows of the branch lists)
+pub void checkout(MED_ext.Ctx context, str name, bool is_remote) {
+    List<str> argv = ["git", "checkout", name];
+    str said = "Switched to " + name + " (use :e! to reload changed files)";
+    if (is_remote) {
+        argv = ["git", "checkout", "--track", name];
+        said = "Checked out " + name;
+    }
+    ask(context, argv, Asked("", "", (MED_ext.Ctx later, str text) => later.say(said)));
+}

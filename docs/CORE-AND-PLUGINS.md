@@ -1252,7 +1252,7 @@ the process and service half of D is 0.14.
 | S8 `jump` | open: needs key capture with a label overlay | C7 (API 0.12), C8 (0.34.0) |
 | S9 `whichkey` | was a plugin in 0.18.0, folded back into the core in 0.22.0; the popup moves out again, the pending-key state stays core | C6 (0.34.0) |
 | S10 `finder` | open: the sources, commands, palette and frecency move; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (0.35.0) |
-| S11 `git` | done (0.21.0); the branch, commit and changed-file pickers join it, and the leaky git calls become service slots | C11, C14 |
+| S11 `git` | done (0.21.0); the branch, commit and changed-file pickers joined it, and the leaky git calls are service slots | C11, C14 |
 | S13 `explorer` | done (0.24.0); `:Explore`, `:Sexplore`, `:Vexplore` join it | C6 (0.34.0) |
 | S14 `terminal` | done (0.29.0, 0.32.3) | - |
 | S15 `session` | done (0.19.0); `:Session` stays core | - |

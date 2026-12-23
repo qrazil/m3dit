@@ -1,0 +1,24 @@
+// Unit checks for the parsers of MEDX_git_pick and the `git log` one of MEDX_git_cmd.
+
+import ext.MED_ext;
+import plugins.git.MEDX_git_cmd;
+import plugins.git.MEDX_git_pick;
+import tests.MED_check;
+
+MED_check.Check check = MED_check.Check();
+List<MED_ext.PickEntry> branches = MEDX_git_pick.parse_branches(["*main", " feat/x", " origin/HEAD", ""], false);
+check.eq_int("two branches", branches.size(), 2);
+check.eq_str("current marked", branches[0].text, "main  (current)");
+check.eq_str("checkout action", branches[1].action, "ex:Git checkout feat/x");
+List<MED_ext.PickEntry> remotes = MEDX_git_pick.parse_branches([" origin/main", " origin/HEAD"], true);
+check.eq_int("HEAD alias skipped", remotes.size(), 1);
+check.eq_str("remote action", remotes[0].action, "ex:Git checkout --track origin/main");
+List<MED_ext.PickEntry> commits = MEDX_git_cmd.parse_log_lines(["abc1234\tFix the thing\tAda\t2 days ago"]);
+check.eq_str("commit text", commits[0].text, "abc1234 Fix the thing  (Ada, 2 days ago)");
+check.eq_str("commit detail", commits[0].detail, "abc1234");
+List<MED_ext.PickEntry> changed = MEDX_git_pick.parse_status(" M a.txt\u{0}?? b.txt\u{0}R  new.txt\u{0}old.txt\u{0}", "/repo");
+check.eq_int("three changed", changed.size(), 3);
+check.eq_str("changed text", changed[0].text, " M a.txt");
+check.eq_str("changed path", changed[1].path, "/repo/b.txt");
+check.eq_str("rename takes the new name", changed[2].path, "/repo/new.txt");
+check.finish("t_git_pick");

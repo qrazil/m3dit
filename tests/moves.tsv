@@ -20,6 +20,6 @@ todo	todo	open_python	diff:open_python;cmd:Todo	-	-	-
 notify	notify	notify_toast	diff:notify_toast;cmd:Notify;cmd:Notifications	-	-	-
 statusline	statusline	bufferline,statusline_full	diff:bufferline;diff:statusline_full	-	-	-
 session	session	-	-	-	-	-
-git	git	git_gutter_status,git_hunk_jump,git_branches	diff:git_gutter_status;diff:git_hunk_jump;cmd:Git;cmd:Hunk	ui/MED_git.m31,ui/MED_gitcmd.m31,ui/MED_gitlib.m31,ui/MED_gitstatus.m31	MED_git[A-Za-z0-9_]*	-
+git	git	git_gutter_status,git_hunk_jump,git_branches	diff:git_gutter_status;diff:git_hunk_jump;diff:git_branches;cmd:Git;cmd:Hunk;cmd:Branches;cmd:Commits;cmd:Changed	ui/MED_git.m31,ui/MED_gitcmd.m31,ui/MED_gitlib.m31,ui/MED_gitstatus.m31	MED_git[A-Za-z0-9_]*|run_git_command|parse_(branches|commits|status)	-
 explorer	explorer	file_tree,git_tree_letters	diff:file_tree;cmd:Neotree	ui/MED_tree.m31	MED_tree[A-Za-z0-9_]*	-
 terminal	terminal	terminal_split	diff:terminal_split;cmd:Term;cmd:terminal	ui/MED_vt.m31	MED_vt[A-Za-z0-9_]*	-

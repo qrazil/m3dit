@@ -1,22 +1,25 @@
 /* The `git` plugin: the git gutter (signs for added, changed and removed rows against the index), the hunk commands
  * (`:Hunk stage|reset|undo|preview|next|prev`, `ih` / `ah` as text objects), `:Git log|show|diff|blame|line`,
- * `:GitSigns`, the branch and hunk counts for the status line, and the preview of commit entries in the finder. It
+ * the finder lists `:Branches`, `:Commits` and `:Changed`, `:GitSigns`, the branch and hunk counts for the status line, and the preview of commit entries in the finder. It
  * was `App.git_info`, `draw_sign`'s git half, `run_git_action`, `run_git_read`, `run_hunk_command`, the branch timer and
  * `ui/MED_git*.m31`; now it is these modules over the extension API: `Ctx.set_signs`, the services `vcs.summary` and `vcs.hunks`, `did_text_object`,
- * `show_text`, `open_scratch`, `pick_list`, `run_in`, `change_count` and `Registry.did_preview`. Reads go through the m31git
+ * `MED_ui.popup` and `prompt`, `open_scratch`, `pick_list`, `run_in`, `proc_spawn`, `change_count` and `Registry.did_preview`. Reads go through the m31git
  * library first; `git` runs (through `Ctx.run_in`) only where the library cannot answer.
  *
  *   MEDX_git_lib    the library calls (open a repository, HEAD and index contents, log, blame, show, diff, staging)
  *   MEDX_git_hunk   the diff of the buffer against the base, hunk patches and staging
- *   MEDX_git_cmd    what `:Git ARGS` shows */
+ *   MEDX_git_cmd    what `:Git ARGS` shows
+ *   MEDX_git_pick   the lists of branches, commits and changed files, and the checkout */
 
 import engine.MED_buffer;
 import ext.MED_ext;
 import ext.MED_service;
+import ext.MED_ui;
 import fs;
 import plugins.git.MEDX_git_cmd;
 import plugins.git.MEDX_git_hunk;
 import plugins.git.MEDX_git_lib;
+import plugins.git.MEDX_git_pick;
 
 /// How often (ms) HEAD and the branch are read again.
 const int REFRESH_MS = 3000;
@@ -262,19 +265,43 @@ Result<bool, str> ticked(State state, MED_ext.Ctx context, MED_ext.Info info) {
 
 // ------------------------------------------------------------------ :Git
 
-/** `:Git commit MESSAGE`, `:Git pull`, `:Git push`, `:Git fetch`: run in the background (they wait on the network or a hook), the
+/** `:Git commit [MESSAGE]` (without one a prompt asks for it), `:Git pull`, `:Git push`, `:Git fetch`: run in the background (they wait on the network or a hook), the
  * answer comes back through the `git` job as a message. Commit takes what is staged. */
 Result<bool, str> write_command(MED_ext.Ctx context, str word, str rest) {
     str directory = MEDX_git_hunk.directory_of(context.file);
     if (word == "commit") {
         if (rest.trim().size() == 0) {
-            return done(context, "Git commit: a message is needed (:Git commit MESSAGE)");
+            MED_ui.prompt(context, "git-commit", "Commit message", "", (MED_ext.Ctx later, str message) => commit(later, directory, message));
+            return Result<bool, str>.Ok(true);
         }
-        context.background("git", ["sh", "-c", "git -C \"$1\" commit -m \"$2\" 2>&1; echo m3-exit:$?", "sh", directory, rest.trim()]);
-        return done(context, "Committing...");
+        commit(context, directory, rest);
+        return Result<bool, str>.Ok(true);
     }
     context.background("git", ["sh", "-c", "git -C \"$1\" " + word + " 2>&1; echo m3-exit:$?", "sh", directory]);
     return done(context, "Git " + word + "...");
+}
+
+void commit(MED_ext.Ctx context, str directory, str message) {
+    if (message.trim().size() == 0) {
+        context.say("Git commit: a message is needed");
+        return;
+    }
+    context.background("git", ["sh", "-c", "git -C \"$1\" commit -m \"$2\" 2>&1; echo m3-exit:$?", "sh", directory, message.trim()]);
+    context.say("Committing...");
+}
+
+/// `:Git checkout [--track] BRANCH`: what a row of the branch lists runs.
+Result<bool, str> checkout_command(MED_ext.Ctx context, str rest) {
+    str name = rest.trim();
+    bool is_remote = name.starts_with("--track ");
+    if (is_remote) {
+        name = name.substr(8, name.size()).trim();
+    }
+    if (name.size() == 0 || name.starts_with("-")) {
+        return done(context, "Git checkout: a branch is needed (:Git checkout [--track] BRANCH)");
+    }
+    MEDX_git_pick.checkout(context, name, is_remote);
+    return Result<bool, str>.Ok(true);
 }
 
 /// The end of a background git job: the last line of its output, or "ok".
@@ -303,6 +330,9 @@ Result<bool, str> git_command(State state, MED_ext.Ctx context, str arguments) {
     str first = lead.substr(0, space);
     if (first == "commit" || first == "pull" || first == "push" || first == "fetch") {
         return write_command(context, first, lead.substr(space, lead.size()));
+    }
+    if (first == "checkout") {
+        return checkout_command(context, lead.substr(space, lead.size()));
     }
     MEDX_git_cmd.Out out = MEDX_git_cmd.run(shell_of(context), arguments, context.file, buffer_lines(context), context.cursor().row);
     if (out.error.size() > 0) {
@@ -651,7 +681,7 @@ Result<bool, str> hunk_command(State state, MED_ext.Ctx context, str arguments) 
         return done(context, "No hunk at the cursor");
     }
     if (word == "preview") {
-        context.show_text(MEDX_git_hunk.hunk_preview(info.hunks, index, info.base, buffer_lines(context)));
+        MED_ui.popup(context, "git-hunk", "Hunk", MEDX_git_hunk.hunk_preview(info.hunks, index, info.base, buffer_lines(context)));
         return Result<bool, str>.Ok(true);
     }
     if (word == "reset") {
@@ -721,9 +751,12 @@ Result<bool, str> Git.activate(MED_ext.Registry api) {
     State kept = state;
     api.did_hook(MED_ext.Event.BufferOpen, (MED_ext.Ctx context, MED_ext.Info info) => opened(kept, context, info));
     api.did_hook(MED_ext.Event.Tick, (MED_ext.Ctx context, MED_ext.Info info) => ticked(kept, context, info));
-    api.did_command("Git", "log, show, diff, blame or line of the git repository", (MED_ext.Ctx context, str arguments, bool is_bang) => git_command_or_line(kept, context, arguments));
+    api.did_command("Git", "log, show, diff, blame, line, commit, pull, push, fetch or checkout", (MED_ext.Ctx context, str arguments, bool is_bang) => git_command_or_line(kept, context, arguments));
     api.did_command("Hunk", "stage, reset, undo, preview, next or prev hunk", (MED_ext.Ctx context, str arguments, bool is_bang) => hunk_command(kept, context, arguments));
     api.did_command("SignsGit", "switch the git signs on or off", (MED_ext.Ctx context, str arguments, bool is_bang) => signs_command(kept, context));
+    api.did_command("Branches", "check out a branch (remote: one of a remote)", (MED_ext.Ctx context, str arguments, bool is_bang) => branches_command(context, arguments));
+    api.did_command("Commits", "the commits of the project", (MED_ext.Ctx context, str arguments, bool is_bang) => commits_command(context));
+    api.did_command("Changed", "the files git status names", (MED_ext.Ctx context, str arguments, bool is_bang) => changed_command(context));
     api.did_preview("commit", CommitPreview());
     api.did_text_object(MED_ext.TextObjectSpec("h"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => hunk_area(kept, context, query));
     MED_service.did_provide_vcs(api, (MED_ext.Ctx context, MED_service.Subject subject) => summary_of(kept, context, subject));
@@ -739,8 +772,24 @@ Result<bool, str> git_command_or_line(State state, MED_ext.Ctx context, str argu
     return git_command(state, context, arguments);
 }
 
+Result<bool, str> branches_command(MED_ext.Ctx context, str arguments) {
+    MEDX_git_pick.branches(context, arguments.trim() == "remote");
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> commits_command(MED_ext.Ctx context) {
+    MEDX_git_pick.commits(context);
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> changed_command(MED_ext.Ctx context) {
+    MEDX_git_pick.changed(context);
+    return Result<bool, str>.Ok(true);
+}
+
 pub void register(MED_ext.Registry api) {
     MED_ext.Spec spec = MED_ext.Spec("git", summary: "gutter signs, hunk keys, :Git log show diff blame");
+    spec.groups.push(MED_ext.GroupSpec("<Space>g", "git"));
     // nvim and legacy: the keys of 0.21.0 (his gitsigns maps are in `:Profile nvim`)
     key(spec, "<Space>gs", "Hunk stage", "Stage hunk", "nvim legacy");
     key(spec, "<Space>gr", "Hunk reset", "Reset hunk", "nvim legacy");
@@ -750,11 +799,21 @@ pub void register(MED_ext.Registry api) {
     key(spec, "<Space>gd", "Git diff", "Git diff (working tree)", "nvim legacy");
     key(spec, "<Space>gm", "Git blame", "Git blame list", "nvim legacy");
     key(spec, "<Space>gt", "SignsGit", "Toggle git signs", "nvim legacy");
+    key(spec, "<Space>gg", "Changed", "Changed files (status)", "nvim legacy");
+    key(spec, "<Space>gf", "Changed", "Changed files", "nvim legacy");
+    key(spec, "<Space>gb", "Branches", "Branches (checkout)", "nvim legacy");
+    key(spec, "<Space>gc", "Branches remote", "Remote branches (checkout as local)", "nvim legacy");
+    key(spec, "<Space>gC", "Commits", "Commit history", "nvim legacy");
     // default: the hunk keys are the Normal-mode chords gh{s r S R d D b l} (engine), not leader keys
+    key(spec, "<Space>gg", "Changed", "Changed files", "default");
+    key(spec, "<Space>gb", "Branches", "Branches (checkout)", "default");
+    key(spec, "<Space>gl", "Commits", "Commit log", "default");
+    typed(spec, "<Space>gn", ":!git checkout -b ", "New branch (type the name)", "default");
+    typed(spec, "<Space>gR", ":!git branch -m ", "Rename the branch (type the name)", "default");
     key(spec, "<Space>gL", "Git log %", "Log of this file", "default");
     key(spec, "<Space>gd", "Git diff", "Diff, working tree", "default");
     key(spec, "<Space>uG", "SignsGit", "Toggle git signs", "default");
-    typed(spec, "<Space>gc", ":Git commit ", "Commit (type the message)", "default");
+    key(spec, "<Space>gc", "Git commit", "Commit (type the message)", "default");
     key(spec, "<Space>gp", "Git pull", "Pull", "default");
     key(spec, "<Space>gP", "Git push", "Push", "default");
     api.did_plugin(spec, Git());

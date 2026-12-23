@@ -1421,12 +1421,6 @@ void App.run_request(str request) {
         open_picker("recent", arg);
     } else if (name == "Symbols") {
         open_picker("symbols", arg);
-    } else if (name == "Branches") {
-        open_picker("branches", arg);
-    } else if (name == "Commits") {
-        open_picker("commits", arg);
-    } else if (name == "Changed") {
-        open_picker("changed", arg);
     } else if (name == "Files") {
         open_picker("files", arg);
     } else if (name == "Buffers") {
@@ -3239,10 +3233,6 @@ bool App.should_quit_after_action(str action) {
         MED_ex.feed_keys(editor, MED_key.parse(action.substr(5, action.size())));
         return did_finish();
     }
-    if (action.starts_with("git:")) {
-        run_git_command(action.substr(4, action.size()));
-        return did_finish();
-    }
     if (action.starts_with("app:")) {
         run_app_action(action.substr(4, action.size()));
         return did_finish();
@@ -3423,13 +3413,17 @@ List<MED_keymap.Binding> App.leader_table() {
             }
         }
     }
-    for (MED_keymap.Binding row in from_plugins) {
-        table.push(row);
-    }
+    // the groups of the plugins stand before their single keys; only where the mode has a key of the group
     for (MED_ext.GroupEntry group in ext.groups) {
         if (group.prefix.starts_with("<Space>") && !ext.extensions[group.owner].is_off) {
-            table.push(MED_keymap.Binding(group.prefix.substr(7, group.prefix.size()), "+" + group.label, "", mode: leader_mode));
+            str prefix = group.prefix.substr(7, group.prefix.size());
+            if (MED_keymap.lookup(from_plugins, prefix, mode: leader_mode) == MED_keymap.IS_PREFIX) {
+                table.push(MED_keymap.Binding(prefix, "+" + group.label, "", mode: leader_mode));
+            }
         }
+    }
+    for (MED_keymap.Binding row in from_plugins) {
+        table.push(row);
     }
     return table;
 }
@@ -4272,7 +4266,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         if (editor.mode == MED_editor.CMDLINE && (editor.cmdline.starts_with("theme ") || editor.cmdline.starts_with("colo"))) {
             editor.theme_names = MED_theme.available(theme_directory);
         }
-        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Branches", "Commits", "Changed", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
+        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }
@@ -6205,57 +6199,6 @@ bool App.did_open_list_picker(str name, str arg) {
     } else if (name == "manager") {
         title = "Plugin manager (Enter runs a row, switches a plugin)";
         entries = manager_entries();
-    } else if (name == "branches" || name == "remotes") {
-        title = "Branches";
-        bool is_remote = name == "remotes";
-        List<str> argv = ["git", "branch", "--format=%(HEAD)%(refname:short)"];
-        if (is_remote) {
-            title = "Remote branches";
-            argv = ["git", "branch", "-r", "--format= %(refname:short)"];
-        }
-        match (MED_shell.lines(argv, root)) {
-            case Some(List<str> lines): {
-                entries = MED_sources.parse_branches(lines, is_remote);
-            }
-            case None: {
-                notice = "Not a git repository (or git is not installed)";
-                return false;
-            }
-        }
-    } else if (name == "commits") {
-        title = "Commits";
-        match (MED_shell.lines(["git", "log", "--pretty=format:%h%x09%s%x09%an%x09%ar", "-n", "500"], root)) {
-            case Some(List<str> lines): {
-                entries = MED_sources.parse_commits(lines);
-            }
-            case None: {
-                notice = "Not a git repository (or git is not installed)";
-                return false;
-            }
-        }
-    } else if (name == "changed") {
-        title = "Changed files";
-        str top = MED_shell.output(["git", "rev-parse", "--show-toplevel"], root).or("").trim();
-        match (MED_shell.output(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"], root)) {
-            case Some(str text): {
-                str relative_top = top;
-                if (top.size() == 0) {
-                    notice = "Not a git repository (or git is not installed)";
-                    return false;
-                }
-                entries = MED_sources.parse_status(text, relative_top);
-            }
-            case None: {
-                notice = "Not a git repository (or git is not installed)";
-                return false;
-            }
-        }
-        // the entries hold absolute paths; open them as the project would
-        List<MED_picker.Entry> mapped = [];
-        for (MED_picker.Entry one in entries) {
-            mapped.push(MED_picker.Entry(one.text, path: openable(one.path)));
-        }
-        entries = mapped;
     } else if (name == "diagnostics" || name == "buffer_diagnostics") {
         entries = diagnostic_entries(name == "buffer_diagnostics");
         if (entries.size() == 0) {
@@ -6403,29 +6346,6 @@ void App.save_undo(MED_host.Slot slot) {
         return;
     }
     MED_persist.save_undo(state_directory, absolute_of(slot.path), slot.editor);
-}
-
-/// `git:checkout BRANCH`, `git:checkout_remote REMOTE/BRANCH` (rows of the finder's branch lists).
-void App.run_git_command(str spec) {
-    int space = spec.index_of(" ").or(spec.size());
-    str action = spec.substr(0, space);
-    str arg = spec.substr(space + 1, spec.size()).trim();
-    root = MED_files.project_root();
-    if (action == "checkout") {
-        MED_shell.Ran ran = MED_shell.run(["git", "checkout", arg], root, "");
-        if (ran.code == 0) {
-            notice = "Switched to " + arg + " (use :e! to reload changed files)";
-        } else {
-            notice = first_line(ran.errors);
-        }
-    } else if (action == "checkout_remote") {
-        MED_shell.Ran ran = MED_shell.run(["git", "checkout", "--track", arg], root, "");
-        if (ran.code == 0) {
-            notice = "Checked out " + arg;
-        } else {
-            notice = first_line(ran.errors);
-        }
-    }
 }
 
 /// A new unnamed buffer holding `lines`, shown as unmodified.
@@ -9721,10 +9641,6 @@ bool is_recoverable(MED_host.Slot slot) {
 
 // ---------------------------------------------------------------- autocommands (MED_autocmd, `:autocmd`)
 
-// ---- :Git read commands and :Hunk over the m31git library (begin) ----
-
-// ---- :Git read commands and :Hunk (end) ----
-
 /* >>> completion popup (ui/MED_pum.m31) ------------------------------------------------------------------
  * `:set lspcomplete=auto` shows the popup while typing (trigger characters and identifier characters); CTRL-Space
  * asks for it at once. With the default `manual`, CTRL-Space opens the picker as before. Keys while it is open:
@@ -10310,8 +10226,6 @@ pub Result<App, str> open_all(List<str> paths) {
 // ---------------------------------------------------------------- finder sources
 
 // ---------------------------------------------------------------- state: recent, positions (harpoon is a plugin)
-
-// ---------------------------------------------------------------- git: hunks, blame, checkout
 
 // ---------------------------------------------------------------- language servers
 

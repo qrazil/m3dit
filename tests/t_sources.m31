@@ -16,24 +16,6 @@ check.eq_str("grep text", hit.text, "src/main.py:12: return 42  # TODO: later");
 MED_picker.Entry colon = MED_sources.parse_grep_line("a.txt:1:1:x:y:z");
 check.eq_str("colons in the text stay", colon.text, "a.txt:1: x:y:z");
 check.eq_str("junk is empty", MED_sources.parse_grep_line("nonsense").text, "");
-// git branches
-List<MED_picker.Entry> branches = MED_sources.parse_branches(["*main", " feat/x", " origin/HEAD", ""], false);
-check.eq_int("two branches", branches.size(), 2);
-check.eq_str("current marked", branches[0].text, "main  (current)");
-check.eq_str("checkout action", branches[1].action, "git:checkout feat/x");
-List<MED_picker.Entry> remotes = MED_sources.parse_branches([" origin/main", " origin/HEAD"], true);
-check.eq_int("HEAD alias skipped", remotes.size(), 1);
-check.eq_str("remote action", remotes[0].action, "git:checkout_remote origin/main");
-// commits
-List<MED_picker.Entry> commits = MED_sources.parse_commits(["abc1234\tFix the thing\tAda\t2 days ago"]);
-check.eq_str("commit text", commits[0].text, "abc1234 Fix the thing  (Ada, 2 days ago)");
-check.eq_str("commit detail", commits[0].detail, "abc1234");
-// status -z
-List<MED_picker.Entry> changed = MED_sources.parse_status(" M a.txt\u{0}?? b.txt\u{0}R  new.txt\u{0}old.txt\u{0}", "/repo");
-check.eq_int("three changed", changed.size(), 3);
-check.eq_str("changed text", changed[0].text, " M a.txt");
-check.eq_str("changed path", changed[1].path, "/repo/b.txt");
-check.eq_str("rename takes the new name", changed[2].path, "/repo/new.txt");
 // todos and symbols
 List<MED_picker.Entry> todos = MED_sources.todo_entries(["a", "x = 1  # TODO: later", "NOTETAKER", "// FIXME(x) no"], "f.py");
 check.eq_int("two todos", todos.size(), 2);

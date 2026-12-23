@@ -8,6 +8,10 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Branches, commits and changed files are in the `git` plugin** (`:Branches`, `:Commits`, `:Changed`, same keys); a build without it has neither the commands nor the
+  `<Space>g` keys. New: Enter on a row of `:Commits` shows the commit, `:Branches remote`, `:Git checkout [--track] BRANCH`. `ghd` opens a popup that scrolls and
+  closes with `q` or Escape (it was an overlay that any key closed), and `<Space>gc` asks for the commit message in a prompt. Golden screens re-recorded in rows
+  already allowed: `which_key_leader`, `keys_browser`, `command_palette`.
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
   every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen

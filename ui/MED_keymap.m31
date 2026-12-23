@@ -67,7 +67,7 @@ void tree(List<Binding> rows, str plugin, str keys, str label, str action) {
 }
 
 /** The `default` profile: docs/KEYMAP-REVIEW.md section 3.1 for the features m3 has (a key for a feature that is only planned
- * is not listed). Plugin keys (harpoon, git hunks, todo) come from the plugins' `MapSpec`s. */
+ * is not listed). Plugin keys (harpoon, git, todo) come from the plugins' `MapSpec`s. */
 List<Binding> default_rows() {
     List<Binding> rows = [];
     tree(rows, "core", "?", "All keys", "picker:help");
@@ -108,13 +108,6 @@ List<Binding> default_rows() {
     tree(rows, "core", "wd", "Close window", "ex:close");
     tree(rows, "core", "wo", "Only this window", "ex:only");
     tree(rows, "core", "w=", "Equalize windows", "ex:wincmd =");
-    // g: git (the hunk and log keys come from the git plugin)
-    tree(rows, "finder", "g", "+git", "");
-    tree(rows, "finder", "gg", "Changed files", "picker:changed");
-    tree(rows, "finder", "gb", "Branches (checkout)", "picker:branches");
-    tree(rows, "finder", "gl", "Commit log", "picker:commits");
-    tree(rows, "finder", "gn", "New branch (type the name)", "keys::!git checkout -b ");
-    tree(rows, "finder", "gR", "Rename the branch (type the name)", "keys::!git branch -m ");
     // c: code
     tree(rows, "lsp", "c", "+code", "");
     tree(rows, "lsp", "cr", "Rename symbol", "app:lsp_rename");
@@ -198,13 +191,6 @@ List<Binding> legacy_rows() {
     rows.push(leaf_row("m3", "finder", ":", "Commands", "picker:commands"));
     rows.push(leaf_row("m3", "core", "?", "All keys", "picker:help"));
     rows.push(leaf_row("m3", "jump", "j", "Jump to a label", "app:jump"));
-    // git (gitsigns, mini.pick git pickers)
-    rows.push(leaf_row("config", "finder", "g", "+git", ""));
-    rows.push(leaf_row("config", "finder", "gg", "Changed files (status)", "picker:changed"));
-    rows.push(leaf_row("config", "finder", "gf", "Changed files", "picker:changed"));
-    rows.push(leaf_row("config", "finder", "gb", "Branches (checkout)", "picker:branches"));
-    rows.push(leaf_row("config", "finder", "gc", "Remote branches (checkout as local)", "picker:remotes"));
-    rows.push(leaf_row("config", "finder", "gC", "Commit history", "picker:commits"));
     // diagnostics (the owner's ll ]] [[ and trouble)
     rows.push(leaf_row("config", "lsp", "l", "+diagnostics", ""));
     rows.push(leaf_row("config", "lsp", "ll", "Show diagnostics at the cursor", "app:diag_float"));
@@ -465,6 +451,10 @@ pub List<Binding> plugin_rows(MED_ext.Registry registry) {
         str action = "";
         match (entry.spec.action) {
             case Keys(str typed): {
+                // the palette can type a leader key's text; the others are keys to press
+                if (entry.spec.keys.starts_with("<Space>")) {
+                    action = "keys:" + typed;
+                }
             }
             case Command(str text): {
                 action = "ex:" + entry.command;
