@@ -151,7 +151,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done, in `ui/MED_glide.m31`, `ui/MED_anim.m31` | 0.34.0 (C6) |
 | Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done, in `ui/` | 0.34.0 (C6) |
 | `.editorconfig` | BUNDLED PLUGIN `editorconfig` | done, in `engine/MED_projconf.m31` | 0.34.0 (C6) |
-| Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done, in `ui/` | 0.34.0 (C6) |
+| Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done (`plugins/explorer/MEDX_explorer_listing.m31`) | - |
 | Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done, in `ui/` | 0.34.0 (C8) |
 | Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done, in `engine/MED_autopair.m31` | 0.34.0 (C8) |
 | Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing), in `engine/MED_surround.m31` | 0.34.0 (C8) |
@@ -1253,7 +1253,7 @@ the process and service half of D is 0.14.
 | S9 `whichkey` | was a plugin in 0.18.0, folded back into the core in 0.22.0; the popup moves out again, the pending-key state stays core | C6 (0.34.0) |
 | S10 `finder` | open: the sources, commands, palette and frecency move; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (0.35.0) |
 | S11 `git` | done (0.21.0); the branch, commit and changed-file pickers join it, and the leaky git calls become service slots | C11, C14 |
-| S13 `explorer` | done (0.24.0); `:Explore`, `:Sexplore`, `:Vexplore` join it | C6 (0.34.0) |
+| S13 `explorer` | done (0.24.0), with `:Explore`, `:Sexplore`, `:Vexplore` since C6 | - |
 | S14 `terminal` | done (0.29.0, 0.32.3) | - |
 | S15 `session` | done (0.19.0); `:Session` stays core | - |
 | S16 `colors` | not in the plan `core-1.0` (opt-in, after 1.0) | - |

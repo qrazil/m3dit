@@ -3,3 +3,4 @@
 # surfaces drive the whole panel.
 unit t_tree plugins/explorer/tests/t_tree.m31
 unit t_explorer plugins/explorer/tests/t_explorer.m31
+unit t_explore plugins/explorer/tests/t_explore.m31

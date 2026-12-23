@@ -1,0 +1,184 @@
+/* A directory as a buffer (`:Explore`, `:e DIR`, `m3 DIR`), netrw's way: `../`, the folders, the files. <CR> opens the entry under
+ * the cursor, `-` goes up, `R` `D` `%` `d` type `:Rename`, `:Delete`, `:Create` and `:Mkdir`, `gh` toggles the dotfiles. The host
+ * keeps the buffer (API 0.15.0, `Registry.did_directories`); this module gives the text and has the keys and the commands. */
+
+import engine.MED_key;
+import ext.MED_ext;
+import fs;
+import io;
+import plugins.explorer.MEDX_explorer_tree;
+
+pub type Listing {
+    bool is_hidden_shown = true;
+    /// The row the next text starts on, after a deletion (-1: by the entry asked for).
+    int kept_row = -1;
+}
+
+pub MED_ext.DirectoryText Listing.list(MED_ext.Ctx context, str directory, str focus) {
+    List<str> lines = ["../"];
+    for (str name in MEDX_explorer_tree.list_directory(directory, is_hidden_shown)) {
+        lines.push(name);
+    }
+    int row = lines.index_of(focus).or(1);
+    if (kept_row >= 0) {
+        row = kept_row;
+        kept_row = -1;
+    }
+    if (row >= lines.size()) {
+        row = lines.size() - 1;
+    }
+    return MED_ext.DirectoryText(lines, row: row);
+}
+
+pub bool Listing.did_key(MED_ext.Ctx context, str directory, List<int> keys) {
+    if (keys.size() == 2 && keys[0] == 103 && keys[1] == 104) {
+        is_hidden_shown = !is_hidden_shown;
+        context.open_directory(directory, "", 0);
+        return true;
+    }
+    if (keys.size() != 1) {
+        return false;
+    }
+    int key = keys[0];
+    str entry = context.line(context.cursor().row);
+    bool is_named = entry.size() > 0 && entry != "../";
+    if (key == 45 || (key == MED_key.CARRIAGE_RETURN && entry == "../")) {
+        context.open_directory(MEDX_explorer_tree.up_directory(directory), MEDX_explorer_tree.name_of(directory) + "/", 0);
+    } else if (key == MED_key.CARRIAGE_RETURN && entry.ends_with("/")) {
+        context.open_directory(MEDX_explorer_tree.joined(directory, entry), "", 0);
+    } else if (key == MED_key.CARRIAGE_RETURN && is_named) {
+        context.open_path(MEDX_explorer_tree.joined(directory, entry), 0);
+    } else if (key == 82 && is_named) {
+        context.begin_command("Rename " + entry.split("/").join("") + " ");
+    } else if (key == 68 && is_named) {
+        context.begin_command("Delete " + entry);
+    } else if (key == 37) {
+        context.begin_command("Create ");
+    } else if (key == 100) {
+        context.begin_command("Mkdir ");
+    } else {
+        return key == MED_key.CARRIAGE_RETURN;
+    }
+    return true;
+}
+
+/** `:Explore [DIR]` and its split forms (`how` as in `Ctx.open_directory`): `arguments`, else the directory of the file, whose
+ * entry gets the cursor. */
+Result<bool, str> explore(MED_ext.Ctx context, str arguments, int how) {
+    str directory = arguments.trim();
+    str focus = "";
+    if (fs.is_directory(context.file)) {
+        if (directory.size() == 0) {
+            directory = context.file;
+        }
+    } else {
+        focus = MEDX_explorer_tree.name_of(context.file);
+        if (directory.size() == 0) {
+            directory = MEDX_explorer_tree.parent_of(context.file);
+        }
+    }
+    context.open_directory(directory, focus, how);
+    return Result<bool, str>.Ok(true);
+}
+
+/// `:Rename OLD NEW`, `:Delete NAME`, `:Create NAME`, `:Mkdir NAME` in the directory the buffer shows.
+Result<bool, str> change(Listing listing, MED_ext.Ctx context, str name, str arguments) {
+    str directory = context.file;
+    if (!fs.is_directory(directory)) {
+        context.say("E492: Not an editor command: " + name);
+        return Result<bool, str>.Ok(true);
+    }
+    str given = arguments.trim();
+    int space = given.index_of(" ").or(-1);
+    if (given.size() == 0 || (name == "Rename" && space < 0)) {
+        context.say("E471: Argument required");
+        return Result<bool, str>.Ok(true);
+    }
+    str failure = "";
+    if (name == "Rename") {
+        str renamed = given.substr(space + 1, given.size()).trim();
+        failure = MEDX_explorer_tree.rename_path(MEDX_explorer_tree.joined(directory, given.substr(0, space)), MEDX_explorer_tree.joined(directory, renamed));
+        if (failure.size() == 0) {
+            context.open_directory(directory, renamed, 0);
+        }
+    } else if (name == "Delete") {
+        failure = remove_entry(MEDX_explorer_tree.joined(directory, given.split("/").join("")));
+        if (failure.size() == 0) {
+            listing.kept_row = context.cursor().row;
+            context.open_directory(directory, "", 0);
+        }
+    } else if (name == "Mkdir") {
+        match (fs.mkdir(MEDX_explorer_tree.joined(directory, given))) {
+            case Ok(bool did_make): {
+                context.open_directory(directory, given + "/", 0);
+            }
+            case Err(io.Error error): {
+                failure = "E739: Cannot create directory: " + error.to_str();
+            }
+        }
+    } else {
+        str target = MEDX_explorer_tree.joined(directory, given);
+        if (!fs.is_present(target)) {
+            match (io.write(target, "")) {
+                case Ok(int count): {
+                }
+                case Err(io.Error error): {
+                    failure = "E212: Can't open file for writing: " + error.to_str();
+                }
+            }
+        }
+        if (failure.size() == 0) {
+            context.open_path(target, 0);
+        }
+    }
+    if (failure.size() > 0) {
+        context.say(failure);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// Delete a file or an empty folder; "" or the error text. A folder with something in it stays: only the tree deletes those.
+str remove_entry(str target) {
+    if (!fs.is_directory(target)) {
+        return MEDX_explorer_tree.remove_path(target);
+    }
+    match (fs.rmdir(target)) {
+        case Ok(bool did_remove): {
+            return "";
+        }
+        case Err(io.Error error): {
+            return "E668: Could not remove directory: " + error.to_str();
+        }
+    }
+}
+
+/// The commands, for the plugin's description.
+pub List<MED_ext.CommandSpec> commands() {
+    List<MED_ext.CommandSpec> found = [];
+    found.push(MED_ext.CommandSpec("Explore", summary: "the directory of the file, or DIR, as a buffer", complete: "file"));
+    found.push(MED_ext.CommandSpec("Sexplore", summary: "Explore in a window below", complete: "file"));
+    found.push(MED_ext.CommandSpec("Vexplore", summary: "Explore in a window beside", complete: "file"));
+    found.push(MED_ext.CommandSpec("Rename", summary: "in a directory buffer: rename OLD NEW", complete: "file"));
+    found.push(MED_ext.CommandSpec("Delete", summary: "in a directory buffer: delete a file or an empty folder", complete: "file"));
+    found.push(MED_ext.CommandSpec("Create", summary: "in a directory buffer: make a file and edit it", complete: "file"));
+    found.push(MED_ext.CommandSpec("Mkdir", summary: "in a directory buffer: make a folder", complete: "file"));
+    return found;
+}
+
+/// Register the directory buffers and their commands.
+pub void install(MED_ext.Registry api) {
+    Listing listing = Listing();
+    api.did_directories(listing);
+    for (MED_ext.CommandSpec one in commands()) {
+        str name = one.name;
+        if (name == "Explore") {
+            api.did_command(name, one.summary, (MED_ext.Ctx context, str arguments, bool is_bang) => explore(context, arguments, 0));
+        } else if (name == "Sexplore") {
+            api.did_command(name, one.summary, (MED_ext.Ctx context, str arguments, bool is_bang) => explore(context, arguments, 1));
+        } else if (name == "Vexplore") {
+            api.did_command(name, one.summary, (MED_ext.Ctx context, str arguments, bool is_bang) => explore(context, arguments, 2));
+        } else {
+            api.did_command(name, one.summary, (MED_ext.Ctx context, str arguments, bool is_bang) => change(listing, context, name, arguments));
+        }
+    }
+}

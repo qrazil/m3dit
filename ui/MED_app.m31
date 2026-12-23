@@ -106,10 +106,6 @@ const int VKIND_LINE = 86;
 
 pub type App {
     pub MED_editor.Editor editor;
-    /** The git gutter of each file path, and how long since HEAD was last read.
-     * Directory listings show dotfiles (`gh` in a listing toggles it). */
-    pub bool is_dotfiles_listed = true;
-    bool is_pending_g = false;
     /// The match 'incsearch' shows while a pattern is typed (row -1: none).
     int inc_row = -1;
     int inc_col = 0;
@@ -1391,8 +1387,6 @@ void App.run_request(str request) {
         only_window();
     } else if (name.starts_with("tab") && name != "tabdo") {
         run_tab_command(name, arg, is_forced);
-    } else if (name == "Rename" || name == "Delete" || name == "Create" || name == "Mkdir") {
-        listing_file_command(name, arg);
     } else if (name == "resize" || name == "vresize") {
         str amount = arg.trim();
         bool is_vertical = name == "vresize";
@@ -1487,14 +1481,6 @@ void App.run_request(str request) {
         notice = manager.start("rollback");
     } else if (name == "PluginStatus") {
         overlay = manager.status(ext.plugin_names());
-    } else if (name == "Explore") {
-        open_listing(explore_directory(arg), current_file_name());
-    } else if (name == "Sexplore" || name == "Vexplore") {
-        str directory = explore_directory(arg);
-        str focus = current_file_name();
-        if (did_split(name == "Vexplore")) {
-            open_listing(directory, focus);
-        }
     } else {
         notice = "Not supported yet: :" + request.trim();
     }
@@ -2645,31 +2631,16 @@ bool App.is_in_listing() {
     return position >= 0 && slots[position].is_listing;
 }
 
-/// The directory `:Explore [dir]` shows: `arg`, else the directory of the file.
-str App.explore_directory(str arg) {
-    if (arg.trim().size() > 0) {
-        return arg.trim();
-    }
-    if (is_in_listing()) {
-        return path;
-    }
-    return parent_directory(path);
-}
-
-/// The name the listing cursor should rest on: the file being edited.
-str App.current_file_name() {
-    if (is_in_listing() || path.size() == 0) {
-        return "";
-    }
-    return base_name(path);
-}
-
 /** Show the listing of `directory` (in this window), with the cursor on the
  * line `focus`. The buffer it came from stays loaded, as the alternate. */
 void App.open_listing(str directory, str focus) {
     str target = plain_directory(directory);
     if (!fs.is_directory(target)) {
         notice = "E344: Can't find directory \"" + target + "\" in cdpath";
+        return;
+    }
+    if (!ext.is_directories_live()) {
+        notice = "\"" + target + "\" is a directory";
         return;
     }
     save_active();
@@ -2684,54 +2655,93 @@ void App.open_listing(str directory, str focus) {
             return;
         }
     }
-    adopt(listing_slot(next_id, target, focus, is_dotfiles_listed));
+    adopt(listing_slot(next_id, target, focus));
+}
+
+/// A context for the plugin that shows directories.
+MED_ext.Ctx App.directory_context(str directory) {
+    MED_ext.Ctx context = MED_ext.context(ext, editor, directory);
+    context.buffer_id = current_id;
+    context.owner = ext.directory_owner_index();
+    return context;
+}
+
+/// A slot for `directory` with the text the plugin gives it, the cursor on `focus`.
+MED_host.Slot App.listing_slot(int id, str directory, str focus) {
+    return listing_of(id, directory, ext.directory_driver.list(directory_context(directory), directory, focus));
 }
 
 /// Re-read the listing in the active buffer, now for `directory`.
 void App.reload_listing(str directory, str focus) {
-    MED_host.Slot fresh = listing_slot(current_id, directory, focus, is_dotfiles_listed);
+    show_listing(listing_slot(current_id, directory, focus));
+}
+
+/// Put the listing `fresh` in the place of the one in the active buffer.
+void App.show_listing(MED_host.Slot fresh) {
     MED_host.share_state(editor, fresh.editor);
     fresh.editor.view_height = current_text_rows();
     editor = fresh.editor;
-    path = directory;
+    path = fresh.path;
     saved_current = fresh.saved_current;
     left_column = 0;
+    slots[index_of(current_id)].listing = fresh.listing;
     save_active();
 }
 
-/// `-` in a listing: the directory above, the cursor on where we came from.
-void App.go_up_listing() {
-    str here = path;
-    open_listing(up_directory(here), base_name(here) + "/");
-}
-
-/// Enter in a listing: descend into the directory or edit the file.
-void App.open_listing_entry() {
-    str entry = editor.buffer.line(editor.row);
-    if (entry.size() == 0) {
-        return;
-    }
-    if (entry == "../") {
-        go_up_listing();
-        return;
-    }
-    str target = child_path(path, entry);
-    if (entry.ends_with("/")) {
-        open_listing(target, "");
-        return;
-    }
-    int listing_id = current_id;
-    edit(target, false);
-    if (current_id == listing_id) {
+/// Close the listing `id` when a key in it opened something else and no window shows it.
+void App.drop_listing(int id) {
+    if (current_id == id || index_of(id) < 0) {
         return;
     }
     save_active();
     for (MED_window.Win win in wins) {
-        if (win.buffer_id == listing_id) {
+        if (win.buffer_id == id) {
             return;
         }
     }
-    delete_buffer(listing_id.to_str(), true);
+    delete_buffer(id.to_str(), true);
+}
+
+/// A key typed in Normal mode in a listing: true when the plugin did the command it ends.
+bool App.did_directory_key(int key) {
+    List<int> keys = editor.pending.slice(0, editor.pending.size());
+    keys.push(key);
+    MED_ext.Ctx context = directory_context(path);
+    bool did_take = ext.directory_driver.did_key(context, path, keys);
+    if (did_take) {
+        editor.pending = [];
+    }
+    ext_finish(context);
+    return did_take;
+}
+
+/// The files of the command line that are directories: the plugin's text, or a buffer without a name when no plugin shows them.
+void App.load_startup_directories() {
+    for (int position in 0 .. slots.size()) {
+        MED_host.Slot slot = slots[position];
+        if (!slot.is_listing) {
+            continue;
+        }
+        if (ext.is_directories_live()) {
+            MED_host.Slot fresh = listing_slot(slot.id, slot.path, "");
+            MED_host.share_state(slot.editor, fresh.editor);
+            fresh.editor.view_height = slot.editor.view_height;
+            slot.editor = fresh.editor;
+            slot.listing = fresh.listing;
+            slot.saved_current = fresh.saved_current;
+        } else {
+            notice = "\"" + slot.path + "\" is a directory";
+            slot.is_listing = false;
+            slot.path = "";
+            slot.editor.buffer.path = "";
+        }
+        if (slot.id == current_id) {
+            editor = slot.editor;
+            path = slot.path;
+            saved_current = slot.saved_current;
+            buffers.look(current_id, editor);
+        }
+    }
 }
 
 /// Open the command line with `text` typed already.
@@ -2742,97 +2752,14 @@ void App.begin_command(str text) {
     }
 }
 
-/** Rename, delete, create in the listing's directory (`:Rename old new`,
- * `:Delete name`, `:Create name`, `:Mkdir name`). */
-void App.listing_file_command(str name, str arg) {
-    if (!is_in_listing()) {
-        notice = "E492: Not an editor command: " + name;
-        return;
-    }
-    str given = arg.trim();
-    if (given.size() == 0) {
-        notice = "E471: Argument required";
-        return;
-    }
-    int row = editor.row;
-    if (name == "Rename") {
-        int space = given.index_of(" ").or(-1);
-        if (space < 0) {
-            notice = "E471: Argument required";
-            return;
-        }
-        str old_name = given.substr(0, space);
-        str new_name = given.substr(space + 1, given.size()).trim();
-        match (fs.rename(child_path(path, old_name), child_path(path, new_name))) {
-            case Ok(bool is_renamed): {
-                reload_listing(path, new_name);
-            }
-            case Err(io.Error error): {
-                notice = "E141: Could not rename: " + error.to_str();
-            }
-        }
-    } else if (name == "Delete") {
-        str target = child_path(path, given.split("/").join(""));
-        bool is_directory = fs.is_directory(target);
-        if (is_directory) {
-            match (fs.rmdir(target)) {
-                case Ok(bool is_removed): {
-                    reload_listing(path, "");
-                }
-                case Err(io.Error error): {
-                    notice = "E668: Could not remove directory: " + error.to_str();
-                }
-            }
-        } else {
-            match (fs.remove(target)) {
-                case Ok(bool is_removed): {
-                    reload_listing(path, "");
-                }
-                case Err(io.Error error): {
-                    notice = "E141: Could not delete: " + error.to_str();
-                }
-            }
-        }
-        editor.row = row;
-        editor.clamp();
-        editor.want_from_cursor();
-    } else if (name == "Mkdir") {
-        match (fs.mkdir(child_path(path, given))) {
-            case Ok(bool is_made): {
-                reload_listing(path, given + "/");
-            }
-            case Err(io.Error error): {
-                notice = "E739: Cannot create directory: " + error.to_str();
-            }
-        }
-    } else if (name == "Create") {
-        str target = child_path(path, given);
-        if (!fs.is_present(target)) {
-            match (io.write(target, "")) {
-                case Ok(int count): {
-                }
-                case Err(io.Error error): {
-                    notice = "E212: Can't open file for writing: " + error.to_str();
-                    return;
-                }
-            }
-        }
-        edit(target, false);
-    }
-}
-
-/** The text of a listing cannot change: undo whatever the last key did by
- * reading the directory again, as Vim refuses with E21 on a non-modifiable buffer. */
+/** The text of a listing cannot change: put back what the last key changed, as Vim refuses with E21 on a
+ * non-modifiable buffer. */
 void App.keep_listing_read_only() {
     bool is_typing = editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE;
     if (editor.current == saved_current && !is_typing) {
         return;
     }
-    int row = editor.row;
-    reload_listing(path, "");
-    editor.row = row;
-    editor.clamp();
-    editor.want_from_cursor();
+    show_listing(listing_of(current_id, path, MED_ext.DirectoryText(slots[index_of(current_id)].listing, row: editor.row)));
     notice = "E21: Cannot make changes, 'modifiable' is off";
 }
 
@@ -4055,46 +3982,13 @@ bool App.should_quit_after(int key) {
     if (sent == MED_key.ESC) {
         last_key = 0;
     }
-    if (editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && is_in_listing() && !is_pending_g) {
-        if (sent == MED_key.CARRIAGE_RETURN) {
-            open_listing_entry();
-            return did_finish();
+    if (editor.mode == MED_editor.NORMAL && is_in_listing() && ext.is_directories_live()) {
+        int listing_id = current_id;
+        if (did_directory_key(sent)) {
+            bool is_quitting = did_finish();
+            drop_listing(listing_id);
+            return is_quitting;
         }
-        if (sent == 45) {
-            go_up_listing();
-            return did_finish();
-        }
-        str entry_name = editor.buffer.line(editor.row);
-        if (sent == 82 && entry_name != "../" && entry_name.size() > 0) {
-            // netrw R: rename (the command line comes with the old name)
-            begin_command("Rename " + entry_name.split("/").join("") + " ");
-            return false;
-        }
-        if (sent == 68 && entry_name != "../" && entry_name.size() > 0) {
-            begin_command("Delete " + entry_name);
-            return false;
-        }
-        if (sent == 37) {
-            begin_command("Create ");
-            return false;
-        }
-        if (sent == 100) {
-            begin_command("Mkdir ");
-            return false;
-        }
-        if (sent == 103) {
-            is_pending_g = true;
-            return false;
-        }
-    }
-    if (is_pending_g) {
-        is_pending_g = false;
-        if (sent == 104 && editor.mode == MED_editor.NORMAL && is_in_listing()) {
-            is_dotfiles_listed = !is_dotfiles_listed;
-            reload_listing(path, "");
-            return false;
-        }
-        MED_ex.feed(editor, 103);
     }
     bool was_insert = editor.mode == MED_editor.INSERT;
     MED_ex.feed(editor, sent);
@@ -4272,7 +4166,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         if (editor.mode == MED_editor.CMDLINE && (editor.cmdline.starts_with("theme ") || editor.cmdline.starts_with("colo"))) {
             editor.theme_names = MED_theme.available(theme_directory);
         }
-        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Branches", "Commits", "Changed", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
+        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Branches", "Commits", "Changed", "Session", "checktime", "recover"];
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }
@@ -9221,6 +9115,15 @@ void App.ext_finish(MED_ext.Ctx context) {
             apply_pane_op(one);
         }
     }
+    if (context.directory_ops.size() > 0) {
+        List<MED_ext.DirectoryOp> openings = context.directory_ops;
+        context.directory_ops = [];
+        for (MED_ext.DirectoryOp one in openings) {
+            if (one.how == 0 || did_split(one.how == 2)) {
+                open_listing(one.directory, one.focus);
+            }
+        }
+    }
     if (context.has_panel_focus) {
         context.has_panel_focus = false;
         ext.is_panel_focused = ext.is_panel_live();
@@ -9511,11 +9414,13 @@ pub void App.ext_started() {
     ext.state_directory = state_directory;
     autocmd_started();
     if (ext.is_empty()) {
+        load_startup_directories();
         return;
     }
     save_active();
     buffers.look(current_id, editor);
     ext.activate_eager();
+    load_startup_directories();
     load_startup_sources();
     for (MED_host.Slot slot in slots) {
         if (!slot.is_listing) {
@@ -10082,34 +9987,15 @@ str base_name(str file) {
     return file.substr(spot + 1, file.size());
 }
 
-/// The text of a directory listing: `../`, then folders, then files.
-str listing_text(str directory, bool is_hidden_shown) {
-    List<str> lines = ["../"];
-    for (str name in MED_files.list_directory(directory, is_hidden_shown)) {
-        lines.push(name);
-    }
-    return lines.join("\n") + "\n";
-}
-
-/** A listing slot for `directory`, the cursor on the line `focus` (the first
- * entry when there is no such line). */
-MED_host.Slot listing_slot(int id, str directory, str focus, bool is_hidden_shown) {
-    MED_editor.Editor loaded = MED_editor.new(listing_text(directory, is_hidden_shown));
+/// A listing slot for `directory` that shows `shown`.
+MED_host.Slot listing_of(int id, str directory, MED_ext.DirectoryText shown) {
+    MED_editor.Editor loaded = MED_editor.new(shown.lines.join("\n") + "\n");
     loaded.buffer.path = directory;
-    int row = 0;
-    if (loaded.buffer.line_count() > 1) {
-        row = 1;
-    }
-    for (int index in 0 .. loaded.buffer.line_count()) {
-        if (focus.size() > 0 && loaded.buffer.line(index) == focus) {
-            row = index;
-        }
-    }
-    loaded.row = row;
+    loaded.row = shown.row;
     loaded.clamp();
     loaded.want_from_cursor();
     loaded.number = id;
-    return MED_host.Slot(id, loaded, directory, is_listing: true);
+    return MED_host.Slot(id, loaded, directory, is_listing: true, listing: shown.lines);
 }
 
 /// Vim's "file info" message for a buffer just read.
@@ -10257,10 +10143,11 @@ pub Result<App, str> open(str path) {
     return open_all([path]);
 }
 
-/// The slot of one command line argument: a directory is its listing (`m3 .` is `:Explore .`), as in nvim.
+/** The slot of one command line argument. The text of a directory comes when the plugins are there
+ * (`App.load_startup_directories`). */
 Result<MED_host.Slot, str> startup_slot(int id, str path) {
     if (path.size() > 0 && fs.is_directory(path)) {
-        return Result<MED_host.Slot, str>.Ok(listing_slot(id, plain_directory(path), "", true));
+        return Result<MED_host.Slot, str>.Ok(listing_of(id, plain_directory(path), MED_ext.DirectoryText([])));
     }
     return read_slot(id, path);
 }

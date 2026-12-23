@@ -129,7 +129,7 @@ Additive; `0.5` plugins are refused until rebuilt (`Spec` defaults to `0.6`). Th
 | `Panel`, `Registry.did_panel(panel)` | a column at the left that the windows share the rest with: the plugin says its `columns(screen_width)`, draws, takes keys while focused, mouse presses and wheel turns, and a timer; the host keeps the layout, the separator, the focus and the keys that stay the editor's (`<Space>`, `:`, `<C-w>`) | explorer |
 | `Canvas` (`text`, `fill`) | the panel's rectangle, drawn in theme scope names (the host resolves them, so transparency and the 16-colour twin apply) | explorer |
 | `Ctx.focus_panel()`, `blur_panel()`, `is_panel_focused()` | give the keys to the panel or take them back | explorer |
-| `Ctx.begin_command(text)` | open the command line with `text` typed (the prompts of the tree: `:Neotree add NAME`) | explorer |
+| `Ctx.begin_command(text)` | open the command line with `text` typed (in a directory buffer: `:Rename OLD `) | explorer |
 | `Ctx.open_path(path, how)` | open a path here (0), in a window below (1) or beside (2) | explorer |
 | `Ctx.rename_buffer(from, to)` | the buffer of `from` is now the file `to` (a rename in the tree) | explorer |
 | `Ctx.working_directory()` | the editor's working directory | explorer |
@@ -574,6 +574,20 @@ What such a cursor has selected is a `Layer.set_highlights` with the scope `ui.s
 on `Tick`, as `mock_collab` does.
 
 The host's side, not for plugins: `Registry.has_polls`.
+
+**Directories.** `api.did_directories(driver)`: the plugin shows directories as buffers, for `:e DIR`, `m3 DIR` and `Ctx.open_directory`. One plugin does;
+without one `:e DIR` says `"DIR" is a directory` and opens nothing. The proof is `plugins/explorer/tests/t_explore.m31`.
+
+| addition | what it is | used by |
+|---|---|---|
+| `DirectoryDriver.list(ctx, directory, focus)` | the text, a `DirectoryText(lines, row)`; `row` is where the cursor starts, `focus` the entry it should be on ("" for none). It is asked each time the directory is opened or read again | explorer |
+| `DirectoryDriver.did_key(ctx, directory, keys)` | Normal mode: `keys` are the keys of the command so far, asked after each one (`g`, then `g` and `h`). True: the plugin did the command; false: the editor goes on | explorer |
+| `Ctx.open_directory(directory, focus, how)` | show it here (0), in a window below (1) or beside (2). In a directory buffer 0 takes that buffer's place, so the same directory again reads it anew | explorer |
+
+The host keeps the buffer: its text cannot be edited (E21) or written (E382), and it is closed when a key in it opened something else and no window shows it.
+In its commands `Ctx.file` is the directory. The host's side, not for plugins: `Registry.is_directories_live`, `directory_owner_index`.
+
+A plugin's command may be abbreviated while the abbreviation names one command (`:Vex`), as Vim does with user commands.
 
 ## 1. What an extension is
 

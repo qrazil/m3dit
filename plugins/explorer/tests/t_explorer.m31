@@ -1,7 +1,9 @@
 /* The explorer through the App: the sidebar opens beside the text, its keys move, expand, add, copy, filter and open, <C-w>h and <C-w>l
  * move the focus between it and the windows, and :Neotree close / reveal work. The model is plugin state, so this reads the screen, the
- * command line prompts (they carry the path of the row under the cursor) and the panel's focus. */
+ * message line (`i` names the row under the cursor), the disk after a prompt, and the panel's focus. */
 
+import ext.MED_ext;
+import ext.MED_service;
 import fs;
 import io;
 import os;
@@ -10,7 +12,6 @@ import tests.MED_check;
 import tui.app.TUI_app;
 import tui.core.TUI_buffer;
 import ui.MED_app;
-import engine.MED_editor;
 
 term.Event press(int code_point) {
     return term.Event.Key(term.Key(term.Code.Char(code_point), 0));
@@ -110,8 +111,7 @@ match (MED_app.open_all([side + "/main.txt"])) {
         type_text(app, "H");
         type_text(app, "l");
         type_text(app, "a");
-        check.eq_int("a opens a command line", app.editor.mode, MED_editor.CMDLINE);
-        check.eq_str("prefilled with the folder", app.editor.cmdline, "Neotree add " + side + "/lib/");
+        check.ok("a opens a prompt", app.ext.focused_float() >= 0);
         type_text(app, "new.txt\n");
         check.ok("the file is created", fs.is_file(side + "/lib/new.txt"));
         type_text(app, "i");
@@ -119,11 +119,23 @@ match (MED_app.open_all([side + "/main.txt"])) {
         type_text(app, "yp");
         check.ok("copy and paste", fs.is_file(side + "/lib/new_copy.txt"));
         type_text(app, "d");
-        check.ok("d prompts with the path", app.editor.cmdline.starts_with("Neotree delete " + side + "/lib/new"));
+        check.ok("d opens a prompt", app.ext.focused_float() >= 0);
         type_text(app, "\x1b");
-        type_text(app, "r");
-        check.ok("r prompts with the path", app.editor.cmdline.starts_with("Neotree rename "));
-        type_text(app, "\x1b");
+        check.ok("Esc closes it", app.ext.focused_float() < 0);
+        check.ok("and nothing is deleted", fs.is_file(side + "/lib/new_copy.txt"));
+        type_text(app, "c.bak\n");
+        check.ok("c copies to the name typed", fs.is_file(side + "/lib/new_copy.txt.bak"));
+        type_text(app, "r2\n");
+        check.ok("r renames", fs.is_file(side + "/lib/new_copy.txt.bak2") && !fs.is_present(side + "/lib/new_copy.txt.bak"));
+        type_text(app, "d\n");
+        check.ok("d and Enter delete", !fs.is_present(side + "/lib/new_copy.txt.bak2"));
+        type_text(app, "P");
+        check.ok("P previews in a popup", app.ext.focused_float() >= 0);
+        type_text(app, "q");
+        type_text(app, "?");
+        check.ok("? is a popup", app.ext.focused_float() >= 0);
+        type_text(app, "q");
+        check.ok("q closes it and the tree has the keys", app.ext.focused_float() < 0 && app.ext.is_panel_focused);
         type_text(app, "/util\n");
         app.render(screen, screen.area());
         check.eq_int("the filter leaves the folder and the match", rows_shown(screen, 10), 2);
@@ -146,6 +158,15 @@ match (MED_app.open_all([side + "/main.txt"])) {
         check.ok("reveal opens it again", app.ext.panel_columns(80) > 0);
         type_text(app, "i");
         check.eq_str("and selects the current file", app.notice, side + "/main.txt");
+        app.render(screen, screen.area());
+        check.ok("no gap without a provider of icons", screen.row_text(1).starts_with("v lib/") || screen.row_text(1).starts_with("> lib/"));
+        app.ext.did_declare("Provider", "icons and problems", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+        MED_service.did_provide_icons(app.ext, (MED_ext.Ctx context, str name, str kind) => Option<MED_service.Icon>.Some(MED_service.Icon(kind.substr(0, 1).to_upper(), scope: "ui.tree.directory")));
+        MED_service.did_provide_diagnostics(app.ext, (MED_ext.Ctx context, MED_service.Subject subject) => Option<MED_service.Diagnostics>.Some(MED_service.Diagnostics(errors: subject.path.size())));
+        app.tick(300);
+        app.render(screen, screen.area());
+        check.ok("an icon in front of a folder", screen.row_text(1).contains(" D lib/") || screen.row_text(1).contains(" O lib/"));
+        check.ok("and of a file", screen.to_str().contains("  F main.txt"));
         type_text(app, ":Neotree close\n");
     }
 }
