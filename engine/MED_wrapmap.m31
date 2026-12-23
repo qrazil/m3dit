@@ -11,6 +11,7 @@
 // ---
 /*   MED_wrapmap.Settings                         the window and options a layout depends on (Editor.wrap_settings() fills it)
  *   MED_wrapmap.build(settings, line)            Layout: offsets, vcols, row starts
+ *   MED_wrapmap.build_padded(settings, line, pads)   the same with virtual text between the characters
  *   MED_wrapmap.Layout.vcol_at(col)               start vcol of the cluster at byte `col` (the end of the line past it)
  *   MED_wrapmap.Layout.end_vcol_at(col)           last vcol the cluster at `col` covers
  *   MED_wrapmap.Layout.col_for_vcol(want, is_one_more)  the cluster covering vcol `want` (Vim's coladvance)
@@ -31,6 +32,19 @@ pub type Layout {
     /// The head (showbreak + breakindent cells) of each row after the first.
     pub int head = 0;
     pub int width = 0;
+    /// The byte and the first vcol of each text that stands between the characters (`Pad`), in order.
+    pub List<int> pad_offsets = [];
+    pub List<int> pad_vcols = [];
+}
+
+/// The vcol of the place before byte `col`, which is before the virtual text there.
+pub int Layout.before(int col) {
+    for (int index in 0 .. pad_offsets.size()) {
+        if (pad_offsets[index] == col) {
+            return pad_vcols[index];
+        }
+    }
+    return vcol_at(col);
 }
 
 /// Start vcol of the cluster at byte `col`.
@@ -94,6 +108,12 @@ pub int Layout.col_for_vcol(int want, bool is_one_more) {
         return offsets[count];
     }
     return offsets[count - 1];
+}
+
+/// Cells before the character at byte `col` that belong to no character (virtual text).
+pub type Pad {
+    pub int col;
+    pub int cells;
 }
 
 /// What a layout depends on: the text width of the window and the options.
@@ -165,6 +185,12 @@ int string_width(str text, int tab) {
 
 /// Lay `line` out in the window.
 pub Layout build(Settings settings, str line) {
+    return build_padded(settings, line, []);
+}
+
+/// Lay `line` out with virtual text between its characters; `pads` are in the order of their columns.
+pub Layout build_padded(Settings settings, str line, List<Pad> pads) {
+    int pad = 0;
     Layout map = Layout();
     int width = settings.width;
     map.width = width;
@@ -185,6 +211,12 @@ pub Layout build(Settings settings, str line) {
     bool is_text_seen = false;
     for (int index in 0 .. count) {
         int offset = offsets[index];
+        while (pad < pads.size() && pads[pad].col <= offset) {
+            map.pad_offsets.push(offset);
+            map.pad_vcols.push(vcol);
+            vcol = vcol + pads[pad].cells;
+            pad = pad + 1;
+        }
         int size = MED_text.cell_width(line, offset, vcol, tab);
         bool is_wide = size == 2 && MED_text.cp_at(line, offset) >= 128;
         // a wide character that does not fit in the last cell of a row starts the next row
@@ -243,6 +275,12 @@ pub Layout build(Settings settings, str line) {
         map.ends.push(vcol + size - 1);
         vcol = vcol + size;
     }
+    while (pad < pads.size()) {
+        map.pad_offsets.push(line.size());
+        map.pad_vcols.push(vcol);
+        vcol = vcol + pads[pad].cells;
+        pad = pad + 1;
+    }
     map.vcols.push(vcol);
     map.ends.push(vcol);
     // row starts: the first cluster whose start is in a new row
@@ -253,6 +291,11 @@ pub Layout build(Settings settings, str line) {
             row = row + 1;
             map.breaks.push(offsets[index]);
         }
+    }
+    // virtual text after the last character may need rows of its own
+    while (pads.size() > 0 && (row + 1) * width < vcol) {
+        row = row + 1;
+        map.breaks.push(line.size());
     }
     return map;
 }

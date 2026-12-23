@@ -1,0 +1,143 @@
+/* Drawing what plugins show on a text (engine/MED_decor.m31, ext/MED_ext_vt.m31): the highlights, the text between and after
+ * the characters and the lines between the lines. MED_app draws the text itself and asks here for the rest.
+ *
+ * API */
+// ---
+/*   MED_render.dress_of(ext, context, editor, row, is_active)   what line `row` wears, asked once for each line drawn
+ *   MED_render.fill_line(...)       the background of highlights that cover the whole width
+ *   MED_render.styled(...)          a character's style with the highlights on it
+ *   MED_render.draw_pads(...)       the texts between the characters
+ *   MED_render.draw_after(...)      the texts after the end of the line
+ *   MED_render.draw_line(...)       one virtual line */
+
+import engine.MED_decor;
+import engine.MED_editor;
+import engine.MED_num;
+import engine.MED_wrapmap;
+import ext.MED_ext;
+import ext.MED_ext_vt;
+import tui.core.TUI_buffer;
+import tui.core.TUI_style;
+import tui.core.TUI_text;
+import ui.MED_theme;
+
+pub type Dress {
+    pub List<MED_decor.Span> spans = [];
+    pub List<MED_decor.Text> texts = [];
+    /// There is text between the characters: `layout` says where everything is.
+    pub bool has_pads = false;
+    pub MED_wrapmap.Layout layout = MED_wrapmap.Layout();
+}
+
+pub Dress dress_of(MED_ext.Registry ext, MED_ext.Ctx context, MED_editor.Editor editor, int row, bool is_active) {
+    Dress dress = Dress();
+    if (!editor.buffer.decor.is_empty()) {
+        dress.spans = editor.buffer.decor.spans_at(row);
+        dress.texts = editor.buffer.decor.texts_at(row);
+        for (MED_decor.Text text in dress.texts) {
+            if (text.place == MED_decor.INLINE) {
+                dress.has_pads = true;
+            }
+        }
+        if (dress.has_pads) {
+            dress.layout = editor.shown_layout(row);
+        }
+    }
+    if (ext.has_renderers()) {
+        MED_ext_vt.Line line = MED_ext_vt.Line(context.buffer_id, row, editor.buffer.line(row), is_active);
+        ext.paint(context, line);
+        for (MED_decor.Span span in line.spans) {
+            // the hooks are below the layers
+            dress.spans.insert(0, span);
+        }
+        for (MED_decor.Text text in line.texts) {
+            dress.texts.push(text);
+        }
+    }
+    return dress;
+}
+
+/// Lay the highlights that cover the whole width over `columns` empty cells.
+pub void fill_line(TUI_buffer.Buffer buffer, MED_theme.Theme theme, Dress dress, int x, int y, int columns) {
+    for (MED_decor.Span span in dress.spans) {
+        if (!span.is_line) {
+            continue;
+        }
+        TUI_style.Style over = theme.style(span.scope);
+        for (int cell in 0 .. columns) {
+            buffer.set_str(x + cell, y, " ", TUI_style.Style.unpack(buffer.style_at(x + cell, y)).merged(over));
+        }
+    }
+}
+
+/// `style` with the highlights at byte `offset` over it.
+pub TUI_style.Style styled(MED_theme.Theme theme, Dress dress, int offset, TUI_style.Style style) {
+    TUI_style.Style made = style;
+    for (MED_decor.Span span in dress.spans) {
+        if (offset >= span.from && offset < span.stop) {
+            made = made.merged(theme.style(span.scope));
+        }
+    }
+    return made;
+}
+
+/* `chunks` from column `spot` of a line on, as far as it is inside the `columns` cells from column `left`, which stand at `x`.
+ * The cells keep their background where the scope has none. Gives the column after it. */
+int put_chunks(TUI_buffer.Buffer buffer, MED_theme.Theme theme, List<MED_decor.Chunk> chunks, int x, int y, int left, int columns, int spot) {
+    int column = spot;
+    for (MED_decor.Chunk chunk in chunks) {
+        TUI_style.Style look = theme.look(chunk.scope);
+        TUI_style.Style own = theme.style(chunk.scope);
+        for (str cluster in TUI_text.clusters(chunk.text)) {
+            int cells = MED_num.larger(TUI_text.width(cluster), 1);
+            if (column >= left && column + cells <= left + columns) {
+                TUI_style.Style beneath = TUI_style.Style.unpack(buffer.style_at(x + column - left, y));
+                buffer.set_str(x + column - left, y, cluster, look.merged(TUI_style.Style(background: beneath.background)).merged(TUI_style.Style(background: own.background)), max: cells);
+            }
+            column = column + cells;
+        }
+    }
+    return column;
+}
+
+/// The texts between the characters, on the row that shows the columns from `left` on.
+pub void draw_pads(TUI_buffer.Buffer buffer, MED_theme.Theme theme, Dress dress, int x, int y, int left, int columns) {
+    int pad = 0;
+    for (MED_decor.Text text in dress.texts) {
+        if (text.place == MED_decor.INLINE && pad < dress.layout.pad_vcols.size()) {
+            put_chunks(buffer, theme, text.chunks, x, y, left, columns, dress.layout.pad_vcols[pad]);
+            pad = pad + 1;
+        }
+    }
+}
+
+/// The text `text` over the characters from column `spot` on.
+pub void draw_over(TUI_buffer.Buffer buffer, MED_theme.Theme theme, MED_decor.Text text, int x, int y, int left, int columns, int spot) {
+    put_chunks(buffer, theme, text.chunks, x, y, left, columns, spot);
+}
+
+/// The texts after the end of the line, which is at column `spot`: one cell between each.
+pub void draw_after(TUI_buffer.Buffer buffer, MED_theme.Theme theme, Dress dress, int x, int y, int left, int columns, int spot) {
+    int column = spot;
+    for (MED_decor.Text text in dress.texts) {
+        if (text.place == MED_decor.AT_END) {
+            column = put_chunks(buffer, theme, text.chunks, x, y, left, columns, column + 1);
+        }
+    }
+}
+
+/// One virtual line, `left` columns scrolled off.
+pub void draw_line(TUI_buffer.Buffer buffer, MED_theme.Theme theme, MED_decor.Line line, int x, int y, int left, int columns) {
+    int column = put_chunks(buffer, theme, line.chunks, x, y, left, columns, 0);
+    if (line.fill.size() == 0) {
+        return;
+    }
+    str scope = "ui.virtual";
+    if (line.chunks.size() > 0) {
+        scope = line.chunks[line.chunks.size() - 1].scope;
+    }
+    List<MED_decor.Chunk> one = [MED_decor.Chunk(line.fill, scope: scope)];
+    while (column < left + columns) {
+        column = put_chunks(buffer, theme, one, x, y, left, columns, column);
+    }
+}

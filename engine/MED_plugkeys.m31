@@ -116,6 +116,9 @@ pub type Table {
     pub List<Operator> operators = [];
     pub List<Object> objects = [];
     pub List<InsertHook> inserts = [];
+    /// A plugin gives folds, or indents, for some language: ask the host.
+    pub bool has_folds = false;
+    pub bool has_indents = false;
 }
 
 pub int Table.operator_at(List<int> keys, int index, bool is_visual) {

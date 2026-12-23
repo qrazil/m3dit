@@ -1,6 +1,6 @@
 # Extending m3
 
-Status: API 0.12.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.12.0 added is sections 0.1 to 0.10; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
+Status: API 0.13.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.13.0 added is sections 0.1 to 0.11; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
 
@@ -387,6 +387,76 @@ The host's side, not for plugins: `Registry.operator_wants`, `did_run_operator`,
 
 Limits: a count before an insert (`3i(`) repeats the characters a hook typed, not its `<C-g>U<Left>` moves.
 
+### 0.11 API 0.13.0 (m3 0.35.0): marks on the text, providers, views
+
+Additive; `0.12` plugins are refused until rebuilt (`Spec` defaults to `0.13`). The proof is the fixture plugin `mock_ai`
+(`tests/fixtures/plugins/mock_ai/`: 2,000 streamed tokens in a float and as ghost text), with `tests/t_ext_vtext.m31`,
+`python3 tests/plugins_pty.py --only mock_ai` and three golden screens (`tests/screen_pty.py BINARY --mocks`). The consumers named
+below are the bundled plugins of C11 and later. Rows count from 0, columns are bytes, `stop` is exclusive.
+
+**Layers** (`ext/MED_ext_vt.m31`). `Ctx.layer(buffer, name)` is a `Layer`: this plugin's marks of one kind in one buffer (nvim's namespace). Each call
+replaces what the layer had of that kind. They show in every window on the buffer, and never reach the file, a register or a motion.
+
+| addition | what it is | used by |
+|---|---|---|
+| `Layer.set_highlights(marks)` | `Highlight(from, stop, scope, priority, is_line)`: a theme scope over the text, over lines too. The scope's colours go over the syntax, a higher `priority` over a lower one; a search match and the selection go over all. `is_line`: whole rows, to the edge of the window | treesitter, search, lsp (diagnostics), diff |
+| `Layer.set_texts(texts)` | `VirtualText(row, col, chunks, place, priority)`; a `Chunk(text, scope)` is text in one scope. `Place.End`: after the line, one cell away, cut at the edge. `Place.Inline`: between the characters; the rest moves right and wraps. `Place.Over`: over the characters, not over a selected or matched one | lsp (inlay hints, messages), snippets (ghost text), git (blame) |
+| `Layer.set_lines(lines)` | `VirtualLine(row, chunks, is_above, fill)`: a line above or below line `row`; `fill` repeats one cell to the edge | diff (filler), lsp |
+| `Layer.clear()` | all of it goes. So it does with `:PluginDisable` and with the buffer | all |
+| `Buf.repaint()` | draw soon, without a key. A Layer's calls do it by themselves | all |
+
+Marks follow the text, through `u` as well: text typed at the start of a highlight or at its end stays outside, text typed inside belongs to it.
+A mark whose text is deleted is gone and `u` does not bring it back, so a plugin sets its layer again on `TextChanged`. A reload
+(`:e!`) takes all of them. In Insert mode the cursor stands before
+inline text at its column. The cursor passes virtual lines; `CTRL-E`, `zt` and the mouse count their rows. A closed fold hides the marks in it. A motion
+(`gj`, `|`, the wanted column of `j`) counts the columns of the text alone.
+
+**The render hook.** `api.did_render(option, run)`: `run` is `(Ctx, Line)` and is called for each line that is drawn, each time, while the boolean option
+`option` is on ("" for always). On the `Line` (`buffer_id`, `row`, `text`, `is_active`) `Line.highlight(from, stop, scope)`,
+`Line.overlay(col, text, scope)` and `Line.after(text, scope)` show for this frame only. It is for what follows from the line itself (guides: `│` at the
+indent columns; an overlay keeps the background of its cells) or from a table by row. A line costs one call per hook, so it reads no file and does not
+measure the buffer. With no hook and no layer a frame does no extra work. Used by guides.
+
+**Providers.** For a language (`filetype`, "" for all).
+
+| addition | what it is | used by |
+|---|---|---|
+| `api.did_fold_provider(filetype, run)` | `(Ctx) => Option<List<FoldRange>>`, the folds of `:set foldmethod=expr` (rows, both included; nested, never crossing). Asked after a change, on the key path, so it answers from what is at hand: None keeps the folds there are, and `Buf.refresh_folds()` has it asked again when the parse is done. `'foldlevel'` and the z commands work as for `indent`. Without a provider `expr` is `manual`, as before | treesitter, lsp |
+| `api.did_indent_provider(filetype, run)` | `(Ctx, row) => Option<int>`, the columns line `row` is indented by: for `=`, and for a line opened with `o`, `O` or <CR>. None: the editor's own rule. `=` goes down line by line, so the lines above are done | treesitter |
+| `api.did_completion_source(spec, run)` | rows for the completion popup, below | lsp, snippets |
+
+**Completion sources** (`ext/MED_ext_complete.m31`). The popup, its keys, the matching and the ranking are the core's; rows of several sources and of the
+language server are ranked together. CTRL-N and the CTRL-X modes do not ask sources.
+
+| addition | what it is | used by |
+|---|---|---|
+| `SourceSpec(name, filetype, triggers, is_auto, accept, selected)` | when it is asked: a character of `triggers`, a letter of a word (`is_auto`), and CTRL-Space | lsp, snippets |
+| `Query` to `Answer(items, is_incomplete, start)` | `Query.row`, `col`, `start`, `prefix`, `trigger`, `is_manual`. `is_incomplete`: ask again when the word changes. `start`: where the text to replace begins, if not at the word; a source that disagrees with the open popup is left out | lsp |
+| `Item(label, text, filter, sort, kind, detail, doc, commit, data)` | one row; `data` is the source's own note | lsp, snippets |
+| `Ctx.complete(query, answer)` | the answer when it comes later (return an empty `Answer` first). It is dropped when that popup is gone | lsp |
+| `SourceSpec.selected`, `Ctx.update_completion(item)` | a row is selected for 80 ms: fetch its `doc` and give the item back | lsp (resolve) |
+| `SourceSpec.accept` | `did_accept(context, item, start)`: true when the source put the text in itself, with edits elsewhere if need be. False (and by default): the core puts `Item.text` in place of the word. Either way it is part of the insert's undo step; `.` repeats only the core's | snippets, lsp (additional edits) |
+
+**Views** (`ext/MED_ui.m31`). A view is a value a `Float` or a `Panel` keeps: it draws in the canvas it is given and answers whether it took a key.
+
+| addition | what it is | used by |
+|---|---|---|
+| `Canvas.part(x, y, columns, rows)` | a part of a canvas as a canvas; with `MED_ui.divide` that is a split layout inside one float | miller, finder |
+| `Input`, `MED_ui.new_input(text)` | one line with a caret: arrows, CTRL-A, CTRL-E, CTRL-W, CTRL-U. `prompt` uses it | finder, search |
+| `ListView(rows)` with `Row(text, scope, icon, icon_scope, note)`, `MED_ui.plain_rows(texts)` | a list with a selected row, scrolling, an icon and a note at the right | miller, finder |
+| `TreeView(nodes)` with `Node(depth, row, has_children, is_open, data)` | `TreeView.refresh()` after a change of `nodes`; `TreeView.selected()` is an index in `nodes`; `l` opens, `h` closes or goes up, `TreeView.did_toggle()` | explorer |
+| `TableView(heads, weights, cells)` | columns that share the width by weight, under a heading | lsp (`:LspInstall`), diff |
+| `MED_ui.menu(ctx, id, title, items, keys, run)` | `select` with a key for each row | ai, dap |
+
+`MED_ext.MODE_INSERT` is new beside `MODE_NORMAL`.
+
+The host's side, not for plugins: `Registry.has_renderers`, `paint`, `has_folds_for`, `folds_for`, `indent_for`, `has_source_for`, `ask_sources`, `did_accept`,
+`note_selected`, `Buf.decor`, `Buf.owner_name` and `MED_ext_vt.layer_on`. The marks live in `engine/MED_decor.m31` (one `Decor` a buffer, moved by
+`Buffer.splice`), are measured by `engine/MED_view.m31` and drawn by `ui/MED_render.m31`.
+
+Limits: a virtual line is one screen row and does not wrap; the wrap marks of `'showbreak'` count as text columns, so inline text is placed after them; with a
+language server and `lspcomplete` not `auto`, CTRL-Space asks the server only.
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),
@@ -646,20 +716,20 @@ so the API grows until it carries all of them. The rules for these slices: each 
 is refused until rebuilt, as before, but no call is removed until 1.0.0-rc1); each lands right before the moves that need
 it, in its own commits; each addition names the plugin that uses it, here and in the slice's own section when it ships; and
 one mock big plugin in `tests/fixtures/plugins/` proves each slice on the day it lands. The milestone ids are those of the
-plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.10
+plan `core-1.0`; the release is in docs/NORTH-STAR.md section 6. This section is the plan; the shipped sections 0.1 to 0.11
 above are the record.
 
 | slice | release | what it adds | used by | proven by |
 |---|---|---|---|---|
 | 0.11.0 (C5, shipped: section 0.9) | 0.34.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `editorconfig`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
 | 0.12.0 (C7, shipped: section 0.10) | 0.34.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | `opfixture` (`tests/t_ext_ops.m31`), the oracle corpora 88 to 92 |
-| 0.13.0 (C10) | 0.35.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
+| 0.13.0 (C10, shipped: section 0.11) | 0.35.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
 | 0.14.0 (C14) | 0.36.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
 | 0.15.0 (C23) | 0.39.0 | read-only selections (`Win.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |
 | 1.0.0 (C27) | 1.0.0-rc1, 1.0.0 | the freeze: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0), and section 3's 1.x rule applies; `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
 
 **The inventory.** `python3 scripts/check_docs.py --api` lists every `pub` function and method of `ext/MED_ext.m31`,
-`ext/MED_ext_buf.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
+`ext/MED_ext_buf.m31`, `ext/MED_ext_vt.m31`, `ext/MED_ext_complete.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
 (it exits 0 whatever the count); from 1.0.0-rc1 it is a gate (1.0 bar row 8). A function counts as named when its name
 appears as a whole word inside a code span of this file (`Ctx.name(...)`, `api.name`, `name`).
 

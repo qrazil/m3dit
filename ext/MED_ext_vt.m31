@@ -1,0 +1,224 @@
+/* Virtual text and highlights for plugins (extension API 0.13.0, docs/EXTENSIONS.md 0.11): what a plugin shows on a buffer
+ * without changing it. The file, the registers and every motion know nothing of it.
+ *
+ * API */
+// ---
+/*   context.layer(buffer, name)      a Layer: one plugin's marks of one kind in one buffer (nvim's namespace)
+ *     layer.set_highlights(marks)    stretches of text in a theme scope (Highlight)
+ *     layer.set_texts(texts)         text after a line, between two characters or over them (VirtualText)
+ *     layer.set_lines(lines)         lines above or below a line of the buffer (VirtualLine)
+ *     layer.clear()
+ *   MED_ext_vt.Line                  what a render hook (`Registry.did_render`) gets for each line drawn
+ *     line.highlight(from, stop, scope) overlay(col, text, scope) after(text, scope)
+ *
+ * Each `set_` call replaces what the layer had of that kind. Marks move with the text while the user edits; a mark whose text
+ * is deleted goes, and `u` does not bring it back: set the layer again on `TextChanged`. */
+
+import engine.MED_buffer;
+import engine.MED_decor;
+import ext.MED_ext_buf;
+
+/// Text in the theme scope `scope`.
+pub type Chunk {
+    pub str text;
+    pub str scope = "ui.virtual";
+}
+
+/** The text from `from` up to `stop` (not included) in the theme scope `scope`: the scope's colours and attributes go over
+ * those the text has. Of two highlights on one place the higher `priority` wins (the syntax is below all of them, a search
+ * match and the selection above). */
+pub type Highlight {
+    pub MED_buffer.Pos from;
+    pub MED_buffer.Pos stop;
+    pub str scope;
+    pub int priority = 100;
+    /// The lines `from.row` to `stop.row`, both included, over the whole width of the window.
+    pub bool is_line = false;
+}
+
+pub enum Place {
+    /// After the end of the line, one cell away. It is cut at the edge of the window.
+    End;
+    /** Between the characters: the text from `col` on moves to the right, and wraps. In Insert mode the cursor stands before
+     * it, and what is typed there goes before it. */
+    Inline;
+    /// Over the characters from `col` on. It gives way to the selection and to a search match.
+    Over;
+}
+
+/// Text at byte `col` of line `row` (`col` means nothing for `Place.End`).
+pub type VirtualText {
+    pub int row;
+    pub int col;
+    pub List<Chunk> chunks;
+    pub Place place = Place.End;
+    /// The order of texts at one place: the lowest comes first.
+    pub int priority = 100;
+}
+
+/// One line that is not in the buffer, above or below line `row`. The cursor passes it; the window scrolls over it.
+pub type VirtualLine {
+    pub int row;
+    pub List<Chunk> chunks;
+    pub bool is_above = false;
+    /// One cell, repeated to the edge of the window in the last chunk's scope ("-" for the filler of a diff); "" for none.
+    pub str fill = "";
+}
+
+/// One plugin's marks of one name in one buffer. It may be kept between handlers.
+pub type Layer {
+    MED_ext_buf.Buf buffer;
+    str name;
+}
+
+/// Show `marks`, and none of the highlights this layer had. Rows outside the buffer are left out.
+pub void Layer.set_highlights(List<Highlight> marks) {
+    List<MED_decor.Span> spans = [];
+    int last = buffer.line_count() - 1;
+    for (Highlight one in marks) {
+        for (int row in one.from.row .. one.stop.row + 1) {
+            if (row < 0 || row > last) {
+                continue;
+            }
+            int from = 0;
+            int stop = MED_decor.LINE_END;
+            if (!one.is_line && row == one.from.row) {
+                from = one.from.col;
+            }
+            if (!one.is_line && row == one.stop.row) {
+                stop = one.stop.col;
+            }
+            if (from < stop) {
+                spans.push(MED_decor.Span(row, from, stop, one.scope, priority: one.priority, is_line: one.is_line));
+            }
+        }
+    }
+    match (buffer.decor()) {
+        case Some(MED_decor.Decor decor): {
+            MED_decor.Layer known = decor.layer(buffer.owner_name(), name);
+            known.spans = spans;
+            decor.note(known);
+            buffer.repaint();
+        }
+        case None: {
+        }
+    }
+}
+
+/// Show `texts`, and none of the virtual texts this layer had.
+pub void Layer.set_texts(List<VirtualText> texts) {
+    List<MED_decor.Text> made = [];
+    for (VirtualText one in texts) {
+        if (one.row < 0 || one.row >= buffer.line_count()) {
+            continue;
+        }
+        int place = MED_decor.AT_END;
+        match (one.place) {
+            case End: {
+            }
+            case Inline: {
+                place = MED_decor.INLINE;
+            }
+            case Over: {
+                place = MED_decor.OVERLAY;
+            }
+        }
+        int col = one.col;
+        int size = buffer.line(one.row).size();
+        if (col > size) {
+            col = size;
+        }
+        if (col < 0) {
+            col = 0;
+        }
+        made.push(MED_decor.Text(one.row, col, place, chunks_of(one.chunks), priority: one.priority));
+    }
+    match (buffer.decor()) {
+        case Some(MED_decor.Decor decor): {
+            MED_decor.Layer known = decor.layer(buffer.owner_name(), name);
+            known.texts = made;
+            decor.note(known);
+            buffer.repaint();
+        }
+        case None: {
+        }
+    }
+}
+
+/// Show `lines`, and none of the virtual lines this layer had. Lines at one place stand in the order given.
+pub void Layer.set_lines(List<VirtualLine> lines) {
+    List<MED_decor.Line> made = [];
+    for (VirtualLine one in lines) {
+        if (one.row >= 0 && one.row < buffer.line_count()) {
+            made.push(MED_decor.Line(one.row, one.is_above, chunks_of(one.chunks), fill: one.fill));
+        }
+    }
+    match (buffer.decor()) {
+        case Some(MED_decor.Decor decor): {
+            MED_decor.Layer known = decor.layer(buffer.owner_name(), name);
+            known.lines = made;
+            decor.note(known);
+            buffer.repaint();
+        }
+        case None: {
+        }
+    }
+}
+
+/// Take everything of this layer away.
+pub void Layer.clear() {
+    match (buffer.decor()) {
+        case Some(MED_decor.Decor decor): {
+            decor.forget(buffer.owner_name(), name);
+            buffer.repaint();
+        }
+        case None: {
+        }
+    }
+}
+
+/// The layer `name` of the plugin `buffer` was given to (`Ctx.layer` makes it).
+pub Layer layer_on(MED_ext_buf.Buf buffer, str name) {
+    return Layer(buffer, name);
+}
+
+List<MED_decor.Chunk> chunks_of(List<Chunk> given) {
+    List<MED_decor.Chunk> chunks = [];
+    for (Chunk one in given) {
+        // a line break is no text
+        chunks.push(MED_decor.Chunk(one.text.split("\n").join(" "), scope: one.scope));
+    }
+    return chunks;
+}
+
+// ------------------------------------------------------------------ the render hook
+
+/** One line of the buffer as it is drawn, for `Registry.did_render`. What is put on it lasts for this drawing only. A render hook
+ * cannot take room on the screen (text between characters or lines between lines): that is a Layer's. */
+pub type Line {
+    pub int buffer_id;
+    pub int row;
+    pub str text;
+    /// The line is in the window with the cursor.
+    pub bool is_active;
+    /// What the hooks asked for (the host draws it).
+    pub List<MED_decor.Span> spans = [];
+    pub List<MED_decor.Text> texts = [];
+}
+
+/// Bytes `from` up to `stop` in the theme scope `scope`.
+pub void Line.highlight(int from, int stop, str scope) {
+    if (from < stop) {
+        spans.push(MED_decor.Span(row, from, stop, scope));
+    }
+}
+
+/// `over` over the characters from byte `col` on, unless they are selected or a search match.
+pub void Line.overlay(int col, str over, str scope) {
+    texts.push(MED_decor.Text(row, col, MED_decor.OVERLAY, [MED_decor.Chunk(over, scope: scope)]));
+}
+
+/// `after` after the end of the line.
+pub void Line.after(str after, str scope) {
+    texts.push(MED_decor.Text(row, 0, MED_decor.AT_END, [MED_decor.Chunk(after, scope: scope)]));
+}

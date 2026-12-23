@@ -4,6 +4,8 @@
  *   MED_ui.popup(ctx, id, title, lines)                   a scrollable text popup (j k g G, q closes)
  *   MED_ui.prompt(ctx, id, title, initial, InputFn)       one line of input; Enter runs the function, Escape closes
  *   MED_ui.select(ctx, id, title, items, SelectFn)        a menu; j k or the arrows move, Enter runs the function with the row
+ *   MED_ui.menu(ctx, id, title, items, keys, SelectFn)    the same with a key for each row
+ *   MED_ui.Input ListView TreeView TableView              views a Float or a Panel draws in (a part of) its canvas and gives its keys to
  *   MED_ui.divide(total, weights, gap)                    sizes that share `total` cells by weights (a layout helper)
  *   MED_ui.stack(whole, ids, weights, is_vertical)        the specs of floats side by side (or stacked) inside `whole`
  *
@@ -11,6 +13,8 @@
 
 import ext.MED_ext;
 import engine.MED_key;
+import engine.MED_num;
+import engine.MED_text;
 
 /// What `prompt` calls when Enter is pressed: the text typed.
 pub interface InputFn {
@@ -20,6 +24,306 @@ pub interface InputFn {
 /// What `select` calls when Enter is pressed: the 0-based row.
 pub interface SelectFn {
     void run(MED_ext.Ctx context, int index);
+}
+
+// ------------------------------------------------------------------ views (0.13.0)
+
+/// A line of text being typed. The caret is before the character number `caret`.
+pub type Input {
+    pub str value;
+    pub int caret = 0;
+}
+
+/// Edit with `key`; true when it was one of the input's: characters, Backspace, the arrows, CTRL-A, CTRL-E, CTRL-U and CTRL-W.
+pub bool Input.did_key(int key) {
+    List<int> had = value.chars();
+    int from = caret;
+    if (key == MED_key.LEFT) {
+        caret = MED_num.larger(caret - 1, 0);
+        return true;
+    } else if (key == MED_key.RIGHT) {
+        caret = MED_num.smaller(caret + 1, had.size());
+        return true;
+    } else if (key == 1) {
+        caret = 0;
+        return true;
+    } else if (key == 5) {
+        caret = had.size();
+        return true;
+    } else if (key == MED_key.BACKSPACE || key == 8) {
+        from = MED_num.larger(caret - 1, 0);
+    } else if (key == 21) {
+        from = 0;
+    } else if (key == 23) {
+        while (from > 0 && had[from - 1] == 32) {
+            from = from - 1;
+        }
+        while (from > 0 && had[from - 1] != 32) {
+            from = from - 1;
+        }
+    } else if (key >= 32 && key < MED_key.UP_KEY) {
+        value = str.from_chars(had.slice(0, caret)) + str.from_chars([key]) + str.from_chars(had.slice(caret, had.size()));
+        caret = caret + 1;
+        return true;
+    } else {
+        return false;
+    }
+    value = str.from_chars(had.slice(0, from)) + str.from_chars(had.slice(caret, had.size()));
+    caret = from;
+    return true;
+}
+
+/// Draw it in row 0 of the canvas; a long line is scrolled so that the caret stays in sight.
+pub void Input.draw(MED_ext.Canvas canvas, str scope, bool is_focused) {
+    canvas.fill(0, 0, canvas.width, scope, false);
+    List<int> cells = value.chars();
+    int from = 0;
+    while (from < caret && MED_text.line_width(str.from_chars(cells.slice(from, caret)), 1) >= canvas.width) {
+        from = from + 1;
+    }
+    canvas.text(0, 0, str.from_chars(cells.slice(from, cells.size())), scope, false, canvas.width);
+    if (is_focused) {
+        canvas.cursor(MED_text.line_width(str.from_chars(cells.slice(from, caret)), 1), 0);
+    }
+}
+
+pub Input new_input(str initial) {
+    return Input(initial, caret: initial.chars().size());
+}
+
+/// One row of a ListView: a sign or an icon, the text, and a word at the right edge.
+pub type Row {
+    pub str text;
+    pub str scope = "";
+    pub str icon = "";
+    pub str icon_scope = "";
+    pub str note = "";
+}
+
+/// Rows without icons.
+pub List<Row> plain_rows(List<str> texts) {
+    List<Row> rows = [];
+    for (str one in texts) {
+        rows.push(Row(one));
+    }
+    return rows;
+}
+
+/// Rows of which one is selected; it scrolls to keep that one in sight.
+pub type ListView {
+    pub List<Row> rows;
+    pub int selected = 0;
+    pub int first = 0;
+    /// The scopes of a row and of the selected row.
+    pub str scope = "ui.menu";
+    pub str selected_scope = "ui.menu.selected";
+    int height = 1;
+}
+
+/// Move with `j` `k`, the arrows, CTRL-N, CTRL-P, CTRL-D, CTRL-U, `g` and `G`; true when `key` was one of them.
+pub bool ListView.did_key(int key) {
+    int last = MED_num.larger(rows.size() - 1, 0);
+    if (key == 106 || key == MED_key.DOWN || key == 14) {
+        selected = selected + 1;
+    } else if (key == 107 || key == MED_key.UP_KEY || key == 16) {
+        selected = selected - 1;
+    } else if (key == 4) {
+        selected = selected + MED_num.larger(height / 2, 1);
+    } else if (key == 21) {
+        selected = selected - MED_num.larger(height / 2, 1);
+    } else if (key == 103) {
+        selected = 0;
+    } else if (key == 71) {
+        selected = last;
+    } else {
+        return false;
+    }
+    selected = MED_num.clamp(selected, 0, last);
+    return true;
+}
+
+/// Draw the rows; `is_marked` shows which is selected.
+pub void ListView.draw(MED_ext.Canvas canvas, bool is_marked) {
+    height = canvas.height;
+    first = MED_num.clamp(first, selected - height + 1, selected);
+    first = MED_num.clamp(first, 0, MED_num.larger(rows.size() - height, 0));
+    for (int line in 0 .. height) {
+        int index = first + line;
+        str look = scope;
+        bool is_selected = is_marked && index == selected && index < rows.size();
+        if (is_selected) {
+            look = selected_scope;
+        }
+        canvas.fill(0, line, canvas.width, look, false);
+        if (index >= rows.size()) {
+            continue;
+        }
+        Row row = rows[index];
+        int x = 1;
+        int room = canvas.width - 1;
+        if (row.note.size() > 0) {
+            int cells = MED_text.line_width(row.note, 1);
+            if (cells + 8 < room) {
+                canvas.text(canvas.width - cells - 1, line, row.note, look, false, cells);
+                room = room - cells - 2;
+            }
+        }
+        if (row.icon.size() > 0) {
+            str own = row.icon_scope;
+            if (own.size() == 0 || is_selected) {
+                own = look;
+            }
+            canvas.text(x, line, row.icon, own, false, room);
+            int cells = MED_text.line_width(row.icon, 1) + 1;
+            x = x + cells;
+            room = room - cells;
+        }
+        if (row.scope.size() > 0 && !is_selected) {
+            look = row.scope;
+        }
+        if (room > 0) {
+            canvas.text(x, line, row.text, look, false, room);
+        }
+    }
+}
+
+/// One node of a TreeView. The nodes are a flat list, each followed by those below it, which are one deeper.
+pub type Node {
+    pub int depth;
+    pub Row row;
+    pub bool has_children = false;
+    pub bool is_open = false;
+    /// The plugin's own note (a path).
+    pub str data = "";
+}
+
+/// A tree: nodes that open and close.
+pub type TreeView {
+    pub List<Node> nodes;
+    pub ListView view = ListView([]);
+    /// The nodes shown, by row.
+    List<int> shown = [];
+}
+
+/// Work the rows out again; call it after changing `nodes`.
+pub void TreeView.refresh() {
+    shown = [];
+    List<Row> rows = [];
+    int hidden_below = -1;
+    for (int index in 0 .. nodes.size()) {
+        Node node = nodes[index];
+        if (hidden_below >= 0 && node.depth > hidden_below) {
+            continue;
+        }
+        hidden_below = -1;
+        str arrow = "  ";
+        if (node.has_children) {
+            arrow = "▸ ";
+            if (node.is_open) {
+                arrow = "▾ ";
+            } else {
+                hidden_below = node.depth;
+            }
+        }
+        shown.push(index);
+        rows.push(Row(node.row.text, scope: node.row.scope, icon: "  ".repeat(node.depth) + arrow + node.row.icon, icon_scope: node.row.icon_scope, note: node.row.note));
+    }
+    view.rows = rows;
+    view.selected = MED_num.clamp(view.selected, 0, MED_num.larger(rows.size() - 1, 0));
+}
+
+/// The index in `nodes` of the selected node; -1 in an empty tree.
+pub int TreeView.selected() {
+    if (view.selected < shown.size()) {
+        return shown[view.selected];
+    }
+    return -1;
+}
+
+/// Open or close the selected node; false when it has nothing below it.
+pub bool TreeView.did_toggle() {
+    int index = selected();
+    if (index < 0 || !nodes[index].has_children) {
+        return false;
+    }
+    nodes[index].is_open = !nodes[index].is_open;
+    refresh();
+    return true;
+}
+
+/// Move like a ListView; `l` opens the node, `h` closes it or goes to the one it is under. Enter is the plugin's.
+pub bool TreeView.did_key(int key) {
+    int index = selected();
+    if (index >= 0 && (key == 108 || key == MED_key.RIGHT)) {
+        if (!nodes[index].is_open) {
+            did_toggle();
+        }
+        return true;
+    }
+    if (index >= 0 && (key == 104 || key == MED_key.LEFT)) {
+        if (nodes[index].is_open) {
+            did_toggle();
+            return true;
+        }
+        int row = view.selected;
+        while (row > 0 && nodes[shown[row]].depth >= nodes[index].depth) {
+            row = row - 1;
+        }
+        if (nodes[shown[row]].depth < nodes[index].depth) {
+            view.selected = row;
+        }
+        return true;
+    }
+    return view.did_key(key);
+}
+
+pub void TreeView.draw(MED_ext.Canvas canvas, bool is_marked) {
+    view.draw(canvas, is_marked);
+}
+
+/// Rows of cells under a heading; the columns share the width by `weights`.
+pub type TableView {
+    pub List<str> heads;
+    pub List<int> weights;
+    pub List<List<str>> cells;
+    pub ListView view = ListView([]);
+}
+
+/// Move like a ListView.
+pub bool TableView.did_key(int key) {
+    view.rows = plain_rows([]);
+    for (int index in 0 .. cells.size()) {
+        view.rows.push(Row(""));
+    }
+    return view.did_key(key);
+}
+
+pub void TableView.draw(MED_ext.Canvas canvas, bool is_marked) {
+    List<int> widths = divide(canvas.width - 1, weights, 1);
+    view.rows = [];
+    for (int index in 0 .. cells.size()) {
+        view.rows.push(Row(""));
+    }
+    canvas.fill(0, 0, canvas.width, view.scope, false);
+    MED_ext.Canvas body = canvas.part(0, 1, canvas.width, canvas.height - 1);
+    view.draw(body, is_marked);
+    int x = 1;
+    for (int column in 0 .. widths.size()) {
+        if (column < heads.size() && widths[column] > 0) {
+            canvas.text(x, 0, heads[column], view.scope, true, widths[column]);
+        }
+        for (int line in 0 .. body.height) {
+            int index = view.first + line;
+            if (index < cells.size() && column < cells[index].size() && widths[column] > 0) {
+                str look = view.scope;
+                if (is_marked && index == view.selected) {
+                    look = view.selected_scope;
+                }
+                body.text(x, line, cells[index][column], look, false, widths[column]);
+            }
+        }
+        x = x + widths[column] + 1;
+    }
 }
 
 // ------------------------------------------------------------------ popup
@@ -101,43 +405,24 @@ pub void popup(MED_ext.Ctx context, str id, str title, List<str> lines) {
 
 type InputPrompt {
     str id;
-    str value;
+    Input input;
     InputFn done;
 }
 
 void InputPrompt.draw(MED_ext.Canvas canvas, bool is_focused) {
-    canvas.fill(0, 0, canvas.width, "ui.popup", false);
-    canvas.text(0, 0, value, "ui.popup", false, canvas.width);
-    if (is_focused) {
-        canvas.cursor(value.chars().size(), 0);
-    }
+    input.draw(canvas, "ui.popup", is_focused);
 }
 
 bool InputPrompt.did_key(MED_ext.Ctx context, int key) {
     if (key == MED_key.CARRIAGE_RETURN || key == 10) {
-        str typed = value;
         context.float_close(id);
-        done.run(context, typed);
-        return true;
-    }
-    if (key == MED_key.BACKSPACE || key == 127 || key == 8) {
-        List<int> cells = value.chars();
-        if (cells.size() > 0) {
-            cells.pop();
-            value = str.from_chars(cells);
-        }
-        return true;
-    }
-    if (key == 21) {
-        value = "";
+        done.run(context, input.value);
         return true;
     }
     if (key == MED_key.ESC) {
         return false;
     }
-    if (key >= 32 && key < MED_key.UP_KEY) {
-        value = value + str.from_chars([key]);
-    }
+    input.did_key(key);
     return true;
 }
 
@@ -151,58 +436,38 @@ void InputPrompt.did_close(MED_ext.Ctx context) {
 /// Open a one-line input with `initial` text; Enter closes it and runs `done` with the text, Escape closes it.
 pub void prompt(MED_ext.Ctx context, str id, str title, str initial, InputFn done) {
     MED_ext.FloatSpec spec = MED_ext.FloatSpec(id, title: title, width: 50, height: 3, anchor: "top", row: 4);
-    context.float_open(spec, InputPrompt(id, initial, done));
+    context.float_open(spec, InputPrompt(id, new_input(initial), done));
 }
 
 // ------------------------------------------------------------------ select
 
 type SelectMenu {
     str id;
-    List<str> items;
-    int selected = 0;
+    ListView view;
+    /// The key that takes each row at once; [] for none.
+    List<str> keys;
     SelectFn done;
 }
 
 void SelectMenu.draw(MED_ext.Canvas canvas, bool is_focused) {
-    int first = 0;
-    if (selected >= canvas.height) {
-        first = selected - canvas.height + 1;
-    }
-    for (int row in 0 .. canvas.height) {
-        int index = first + row;
-        str scope = "ui.menu";
-        if (index == selected) {
-            scope = "ui.menu.selected";
-        }
-        canvas.fill(0, row, canvas.width, scope, false);
-        if (index < items.size()) {
-            canvas.text(1, row, items[index], scope, false, canvas.width - 1);
-        }
-    }
+    view.draw(canvas, true);
 }
 
 bool SelectMenu.did_key(MED_ext.Ctx context, int key) {
-    if (key == 106 || key == MED_key.DOWN || key == 14) {
-        if (selected + 1 < items.size()) {
-            selected = selected + 1;
-        }
-        return true;
-    }
-    if (key == 107 || key == MED_key.UP_KEY || key == 16) {
-        if (selected > 0) {
-            selected = selected - 1;
-        }
-        return true;
-    }
+    int chosen = -1;
     if (key == MED_key.CARRIAGE_RETURN || key == 10) {
-        int chosen = selected;
+        chosen = view.selected;
+    } else if (key > 32 && key < MED_key.UP_KEY) {
+        chosen = keys.index_of(str.from_chars([key])).or(-1);
+    }
+    if (chosen >= 0) {
         context.float_close(id);
-        if (chosen < items.size()) {
+        if (chosen < view.rows.size()) {
             done.run(context, chosen);
         }
         return true;
     }
-    return key != MED_key.ESC;
+    return view.did_key(key) || key != MED_key.ESC;
 }
 
 bool SelectMenu.did_tick(MED_ext.Ctx context, int elapsed_ms) {
@@ -214,6 +479,24 @@ void SelectMenu.did_close(MED_ext.Ctx context) {
 
 /// Open a menu of `items`; Enter closes it and runs `done` with the row, Escape closes it.
 pub void select(MED_ext.Ctx context, str id, str title, List<str> items, SelectFn done) {
+    open_menu(context, id, title, items, [], done);
+}
+
+/** Like `select`, and the key `keys[row]` (one character) takes a row at once; it is shown before the row (0.13.0). `j` and `k` move
+ * unless they are such keys. */
+pub void menu(MED_ext.Ctx context, str id, str title, List<str> items, List<str> keys, SelectFn done) {
+    List<str> labels = [];
+    for (int index in 0 .. items.size()) {
+        if (index < keys.size()) {
+            labels.push(keys[index] + "  " + items[index]);
+        } else {
+            labels.push("   " + items[index]);
+        }
+    }
+    open_menu(context, id, title, labels, keys, done);
+}
+
+void open_menu(MED_ext.Ctx context, str id, str title, List<str> items, List<str> keys, SelectFn done) {
     int widest = title.size() + 2;
     for (str one in items) {
         if (one.size() + 2 > widest) {
@@ -225,7 +508,7 @@ pub void select(MED_ext.Ctx context, str id, str title, List<str> items, SelectF
         height = 20;
     }
     MED_ext.FloatSpec spec = MED_ext.FloatSpec(id, title: title, width: widest + 2, height: height);
-    context.float_open(spec, SelectMenu(id, items, done));
+    context.float_open(spec, SelectMenu(id, ListView(plain_rows(items)), keys, done));
 }
 
 // ------------------------------------------------------------------ layout

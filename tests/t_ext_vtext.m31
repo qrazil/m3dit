@@ -1,0 +1,513 @@
+/* Virtual text, highlight layers, the render hook, and fold, indent and completion providers (docs/EXTENSIONS.md 0.11), in the
+ * App: what is on the screen, where the cursor is, and how the marks follow the text. The views of MED_ui at the end. */
+
+import engine.MED_buffer;
+import engine.MED_decor;
+import engine.MED_key;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+import ext.MED_ext_complete;
+import ext.MED_ext_vt;
+import ext.MED_ui;
+import term;
+import tests.MED_check;
+import tui.core.TUI_buffer;
+import tui.core.TUI_style;
+import ui.MED_app;
+import ui.MED_theme;
+
+MED_check.Check check = MED_check.Check();
+
+const int COLUMNS = 80;
+const int ROWS = 24;
+
+void type_keys(MED_app.App app, str keys) {
+    for (int code in MED_key.parse(keys)) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else if (code == 127) {
+            app.handle(term.Event.Key(term.Key(term.Code.Backspace, 0)));
+        } else if (code == 9) {
+            app.handle(term.Event.Key(term.Key(term.Code.Tab, 0)));
+        } else if (code < 32) {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code + 96), term.CTRL)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+TUI_buffer.Buffer draw(MED_app.App app) {
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(COLUMNS, ROWS);
+    app.render(screen, screen.area());
+    return screen;
+}
+
+/// The first `count` rows of the window without the number column, the ends trimmed, "|" between them.
+str rows(MED_app.App app, int count) {
+    TUI_buffer.Buffer screen = draw(app);
+    List<str> out = [];
+    for (int row in 0 .. count) {
+        str text = "";
+        for (int x in 0 .. COLUMNS) {
+            text = text + screen.symbol_at(x, row);
+        }
+        while (text.ends_with(" ")) {
+            text = text.substr(0, text.size() - 1);
+        }
+        out.push(text);
+    }
+    return out.join("|");
+}
+
+/// The cell of the cursor, "column,row".
+str cursor(MED_app.App app) {
+    draw(app);
+    return app.cursor_x.to_str() + "," + app.cursor_y.to_str();
+}
+
+void put(MED_app.App app, str text) {
+    type_keys(app, "<Esc><Esc>");
+    app.editor.buffer.replace_all(text.split("|"));
+    app.editor.row = 0;
+    app.editor.col = 0;
+    app.editor.view_top = 0;
+    app.editor.view_skip = 0;
+    app.editor.view_left = 0;
+}
+
+str layer_of(MED_app.App app) {
+    List<str> out = [];
+    for (MED_decor.Layer layer in app.editor.buffer.decor.layers) {
+        for (MED_decor.Span span in layer.spans) {
+            str stop = span.stop.to_str();
+            if (span.stop == MED_decor.LINE_END) {
+                stop = "$";
+            }
+            out.push(span.row.to_str() + ":" + span.from.to_str() + "-" + stop);
+        }
+        for (MED_decor.Text text in layer.texts) {
+            out.push("t" + text.row.to_str() + ":" + text.col.to_str());
+        }
+        for (MED_decor.Line line in layer.lines) {
+            out.push("l" + line.row.to_str());
+        }
+    }
+    return out.join(" ");
+}
+
+MED_buffer.Pos at(int row, int col) {
+    return MED_buffer.Pos(row, col);
+}
+
+MED_ext_vt.VirtualText inline(int row, int col, str text) {
+    return MED_ext_vt.VirtualText(row, col, [MED_ext_vt.Chunk(text)], place: MED_ext_vt.Place.Inline);
+}
+
+// ------------------------------------------------------------------ what the providers note
+
+type Seen {
+    bool is_ready = true;
+    int fold_calls = 0;
+    str asked = "";
+    str taken = "";
+    bool is_own_accept = false;
+    bool is_late = false;
+    List<MED_ext_complete.Query> late = [];
+    bool is_painting = true;
+    bool is_partial = false;
+}
+
+Option<List<MED_ext.FoldRange>> pair_fold(Seen seen, MED_ext.Ctx context) {
+    seen.fold_calls = seen.fold_calls + 1;
+    if (!seen.is_ready) {
+        return Option<List<MED_ext.FoldRange>>.None;
+    }
+    List<MED_ext.FoldRange> found = [MED_ext.FoldRange(1, 2)];
+    return Option<List<MED_ext.FoldRange>>.Some(found);
+}
+
+Option<int> width_of(MED_ext.Ctx context, int row) {
+    if (row > 0 && context.line(row - 1).ends_with(":")) {
+        return Option<int>.Some(3);
+    }
+    if (context.line(row).starts_with("}")) {
+        return Option<int>.Some(0);
+    }
+    return Option<int>.None;
+}
+
+MED_ext_complete.Answer fruit(Seen seen, MED_ext_complete.Query query) {
+    seen.asked = seen.asked + "[" + query.trigger + query.prefix + "]";
+    if (seen.is_late) {
+        seen.late.push(query);
+        return MED_ext_complete.Answer();
+    }
+    if (seen.is_partial) {
+        // a server's cut list: one item, which depends on what is typed
+        return MED_ext_complete.Answer(items: [MED_ext_complete.Item(query.prefix + "_more")], is_incomplete: true);
+    }
+    return MED_ext_complete.Answer(items: [MED_ext_complete.Item("apple", text: "apple()", detail: "fruit"), MED_ext_complete.Item("apricot"), MED_ext_complete.Item("banana", commit: ".")]);
+}
+
+type OwnAccept {
+    Seen seen;
+}
+
+bool OwnAccept.did_accept(MED_ext.Ctx context, MED_ext_complete.Item item, int start) {
+    seen.taken = item.label + "@" + start.to_str();
+    if (seen.is_own_accept) {
+        MED_buffer.Pos here = context.cursor();
+        context.did_replace(at(here.row, start), here, "<" + item.label + ">");
+        context.set_cursor(at(here.row, start + item.label.size() + 2));
+        return true;
+    }
+    return false;
+}
+
+type Docs {
+}
+
+void Docs.selected(MED_ext.Ctx context, MED_ext_complete.Item item) {
+    MED_ext_complete.Item full = clone(item);
+    full.doc = "all about " + item.label;
+    context.update_completion(full);
+}
+
+void paint_hook(Seen seen, MED_ext_vt.Line line) {
+    if (seen.is_painting && line.text.starts_with("hook")) {
+        line.overlay(5, "#", "error");
+        line.after("(" + line.row.to_str() + ")", "hint");
+        line.highlight(0, 4, "error");
+    }
+}
+
+type Fixture {
+    Seen seen;
+}
+
+Result<bool, str> Fixture.activate(MED_ext.Registry api) {
+    api.did_render("fixture_paint", (MED_ext.Ctx context, MED_ext_vt.Line line) => paint_hook(seen, line));
+    api.did_fold_provider("", (MED_ext.Ctx context) => pair_fold(seen, context));
+    api.did_indent_provider("", (MED_ext.Ctx context, int row) => width_of(context, row));
+    api.did_completion_source(MED_ext.SourceSpec("fruit", triggers: "@", accept: OwnAccept(seen), selected: Docs()), (MED_ext.Ctx context, MED_ext_complete.Query query) => fruit(seen, query));
+    return Result<bool, str>.Ok(true);
+}
+
+MED_ext.Ctx context_of(MED_app.App app, int owner) {
+    MED_ext.Ctx context = MED_ext.context(app.ext, app.editor, app.path);
+    context.buffer_id = app.current_id;
+    context.owner = owner;
+    return context;
+}
+
+// ------------------------------------------------------------------ the cases
+
+void moving(MED_check.Check check, MED_app.App app, MED_ext_vt.Layer layer) {
+    put(app, "one two three|four five|six");
+    layer.set_highlights([MED_ext_vt.Highlight(at(0, 4), at(0, 7), "error"), MED_ext_vt.Highlight(at(1, 5), at(2, 2), "error")]);
+    check.eq_str("a range over lines is a span for each", layer_of(app), "0:4-7 1:5-$ 2:0-2");
+    type_keys(app, "ixx<Esc>");
+    check.eq_str("text before it moves it", layer_of(app), "0:6-9 1:5-$ 2:0-2");
+    type_keys(app, "u");
+    check.eq_str("and u moves it back", layer_of(app), "0:4-7 1:5-$ 2:0-2");
+    type_keys(app, "0wia<Esc>");
+    check.eq_str("typed at its start: it begins after that", layer_of(app), "0:5-8 1:5-$ 2:0-2");
+    type_keys(app, "0wllib<Esc>");
+    check.eq_str("typed inside: it grows", layer_of(app), "0:5-9 1:5-$ 2:0-2");
+    type_keys(app, "O<Esc>");
+    check.eq_str("a line above", layer_of(app), "1:5-9 2:5-$ 3:0-2");
+    type_keys(app, "jdd");
+    check.eq_str("its line deleted: it is gone", layer_of(app), "1:5-$ 2:0-2");
+    layer.clear();
+    check.ok("clear leaves nothing", app.editor.buffer.decor.is_empty());
+    put(app, "abcdef|x");
+    layer.set_highlights([MED_ext_vt.Highlight(at(0, 1), at(0, 5), "error")]);
+    type_keys(app, "03li<CR><Esc>");
+    check.eq_str("a line break inside splits it", layer_of(app), "0:1-$ 1:0-2");
+    put(app, "a|b|c");
+    layer.clear();
+    layer.set_lines([MED_ext_vt.VirtualLine(1, [MED_ext_vt.Chunk("v")])]);
+    layer.set_texts([MED_ext_vt.VirtualText(2, 0, [MED_ext_vt.Chunk("e")])]);
+    type_keys(app, "O<Esc>");
+    check.eq_str("lines and texts at the end follow their line", layer_of(app), "t3:0 l2");
+    type_keys(app, "2jdd");
+    check.eq_str("and go with it", layer_of(app), "t2:0");
+    layer.clear();
+}
+
+void on_screen(MED_check.Check check, MED_app.App app, MED_ext_vt.Layer layer) {
+    put(app, "alpha beta|gamma|delta");
+    layer.set_texts([MED_ext_vt.VirtualText(0, 0, [MED_ext_vt.Chunk("note")]), inline(1, 2, "<in>"), MED_ext_vt.VirtualText(2, 1, [MED_ext_vt.Chunk("XY")], place: MED_ext_vt.Place.Over)]);
+    check.eq_str("after, between and over", rows(app, 3), "alpha beta note|ga<in>mma|dXYta");
+    check.eq_str("the text is what it was", app.editor.buffer.lines.join("|"), "alpha beta|gamma|delta");
+    type_keys(app, "j0ll");
+    check.eq_str("the cursor is on its character", cursor(app), "6,1");
+    type_keys(app, "i");
+    check.eq_str("in Insert mode before the text there", cursor(app), "2,1");
+    type_keys(app, "Z");
+    check.eq_str("typed text goes before it", rows(app, 2), "alpha beta note|gaZ<in>mma");
+    type_keys(app, "<Esc>");
+    layer.set_texts([inline(0, 10, "END")]);
+    check.eq_str("at the end of a line", rows(app, 1), "alpha betaEND");
+    type_keys(app, "ggA");
+    check.eq_str("the cursor before it", cursor(app), "10,0");
+    type_keys(app, "<Esc>");
+    layer.clear();
+    // lines between the lines
+    layer.set_lines([MED_ext_vt.VirtualLine(0, [MED_ext_vt.Chunk("top")], is_above: true), MED_ext_vt.VirtualLine(1, [MED_ext_vt.Chunk("x")], fill: "-")]);
+    str filler = "x" + "-".repeat(COLUMNS - 1);
+    check.eq_str("above and below, filled to the edge", rows(app, 5), "top|alpha beta|gaZmma|" + filler + "|delta");
+    type_keys(app, "gg0");
+    check.eq_str("the cursor is on the line", cursor(app), "0,1");
+    type_keys(app, "jj");
+    check.eq_str("and passes them", cursor(app), "0,4");
+    layer.clear();
+}
+
+void wrapping(MED_check.Check check, MED_app.App app, MED_ext_vt.Layer layer) {
+    // 80 columns: 78 letters, then 4 cells of text
+    put(app, "a".repeat(78) + "bcdef|next");
+    layer.set_texts([inline(0, 78, "<==>")]);
+    check.eq_str("the text and its line wrap together", rows(app, 3), "a".repeat(78) + "<=|=>bcdef|next");
+    type_keys(app, "078l");
+    check.eq_str("the cursor is on the second row", cursor(app), "2,1");
+    type_keys(app, "j");
+    check.eq_str("the next line is below both", cursor(app), "3,2");
+    // the window has room for the rows, not for the lines
+    List<str> many = [];
+    for (int index in 0 .. 30) {
+        many.push("line " + index.to_str());
+    }
+    put(app, many.join("|"));
+    List<MED_ext_vt.VirtualLine> between = [];
+    for (int index in 0 .. 30) {
+        between.push(MED_ext_vt.VirtualLine(index, [MED_ext_vt.Chunk("~" + index.to_str())]));
+    }
+    layer.clear();
+    layer.set_lines(between);
+    draw(app);
+    type_keys(app, "14j");
+    str shown = rows(app, ROWS - 2);
+    check.ok("scrolled to the cursor's line " + shown, shown.contains("line 14") && shown.contains("~8"));
+    check.ok("the cursor is on that line", app.cursor_y < ROWS - 2);
+    type_keys(app, "G");
+    check.ok("the last line", rows(app, ROWS - 2).contains("line 29"));
+    type_keys(app, "gg");
+    check.ok("and the first", rows(app, 2) == "line 0|~0");
+    layer.clear();
+    // no wrap: the window scrolls sideways
+    type_keys(app, ":set nowrap<CR>");
+    put(app, "a".repeat(60) + "b" + "c".repeat(60));
+    layer.set_texts([inline(0, 60, "<=====>")]);
+    type_keys(app, "060l");
+    draw(app);
+    check.eq_int("nowrap: the text counts", app.cursor_x + app.editor.view_left, 67);
+    type_keys(app, "$");
+    draw(app);
+    check.eq_int("nowrap: to the end", app.cursor_x + app.editor.view_left, 127);
+    check.ok("and it is on the screen", app.cursor_x < COLUMNS);
+    check.ok("the text left of the window is cut", rows(app, 1).contains("c"));
+    type_keys(app, ":set wrap<CR>");
+    layer.clear();
+}
+
+void looks(MED_check.Check check, MED_app.App app, MED_ext_vt.Layer layer, Seen seen) {
+    put(app, "word word|line");
+    TUI_buffer.Buffer plain = draw(app);
+    layer.set_highlights([MED_ext_vt.Highlight(at(0, 5), at(0, 9), "error"), MED_ext_vt.Highlight(at(1, 0), at(1, 0), "ui.selection", is_line: true)]);
+    TUI_buffer.Buffer marked = draw(app);
+    TUI_style.Style error = app.theme.style("error");
+    check.ok("a highlight colours its cells", TUI_style.Style.unpack(marked.style_at(5, 0)) == TUI_style.Style.unpack(plain.style_at(5, 0)).merged(error));
+    check.ok("and no other", marked.style_at(4, 0) == plain.style_at(4, 0) && marked.style_at(9, 0) == plain.style_at(9, 0));
+    check.ok("a line highlight goes to the edge", marked.style_at(COLUMNS - 2, 1) != plain.style_at(COLUMNS - 2, 1));
+    layer.clear();
+    TUI_buffer.Buffer after = draw(app);
+    bool is_same = true;
+    for (int y in 0 .. ROWS) {
+        for (int x in 0 .. COLUMNS) {
+            is_same = is_same && after.style_at(x, y) == plain.style_at(x, y) && after.symbol_at(x, y) == plain.symbol_at(x, y);
+        }
+    }
+    check.ok("cleared, the screen is what it was", is_same);
+    layer.set_texts([MED_ext_vt.VirtualText(1, 4, [MED_ext_vt.Chunk("x")], place: MED_ext_vt.Place.Over)]);
+    put(app, "short");
+    check.ok("all the text replaced: no marks", app.editor.buffer.decor.is_empty() && rows(app, 1) == "short");
+    put(app, "hook a b|other");
+    check.eq_str("the render hook", rows(app, 2), "hook # b (0)|other");
+    type_keys(app, ":set nofixture_paint<CR>");
+    check.eq_str("its option turns it off", rows(app, 2), "hook a b|other");
+    type_keys(app, ":set fixture_paint<CR>");
+}
+
+void folding(MED_check.Check check, MED_app.App app, Seen seen, MED_ext_vt.Layer layer) {
+    put(app, "a|b|c|d");
+    type_keys(app, ":set foldmethod=expr foldlevel=99<CR>");
+    draw(app);
+    type_keys(app, "jzc");
+    check.ok("zc closes the provider's fold", rows(app, 3).ends_with("|d"));
+    type_keys(app, "zo");
+    check.eq_str("zo opens it", rows(app, 4), "a|b|c|d");
+    seen.is_ready = false;
+    type_keys(app, "zcggxu");
+    draw(app);
+    check.ok("while the plugin does not know, the folds stay", app.editor.folds.size() == 1);
+    seen.is_ready = true;
+    int calls = seen.fold_calls;
+    draw(app);
+    check.eq_int("and nobody asks again", seen.fold_calls, calls);
+    context_of(app, 0).buffer().refresh_folds();
+    app.tick(10);
+    type_keys(app, "l");
+    check.eq_int("until the plugin says so", seen.fold_calls, calls + 1);
+    type_keys(app, "zE:set foldmethod=manual<CR>zE");
+    // `=` and new lines
+    put(app, "if:|x|    }|  y");
+    type_keys(app, "gg=G");
+    check.eq_str("= asks the provider", app.editor.buffer.lines.join("|"), "if:|   x|}|y");
+    type_keys(app, "ggoz<Esc>");
+    check.eq_str("o does", app.editor.buffer.line(1), "   z");
+    type_keys(app, "ggA<CR>w<Esc>");
+    check.eq_str("and <CR>", app.editor.buffer.line(1), "   w");
+}
+
+void completing(MED_check.Check check, MED_app.App app, Seen seen) {
+    put(app, "x");
+    seen.asked = "";
+    type_keys(app, "A @");
+    check.eq_str("the trigger asked", seen.asked, "[@]");
+    app.tick(10);
+    check.ok("the items are in the popup", app.pum.is_open && app.pum.shown.size() == 3);
+    type_keys(app, "ap");
+    check.eq_int("typing narrows it", app.pum.shown.size(), 2);
+    type_keys(app, "<C-n>");
+    check.ok("selected " + app.pum.item().label, app.pum.item().label == "apple");
+    app.tick(400);
+    app.tick(400);
+    check.eq_str("its documentation came", app.pum.item().doc, "all about apple");
+    type_keys(app, "<C-y>");
+    check.eq_str("taken: the item's text replaces the word", app.editor.buffer.line(0), "x @apple()");
+    check.eq_str("the source was told", seen.taken, "apple@3");
+    check.ok("the popup is closed", !app.pum.is_open);
+    type_keys(app, "!<Esc>");
+    check.eq_str("and typing goes on after it", app.editor.buffer.line(0), "x @apple()!");
+    type_keys(app, "u");
+    check.eq_str("one undo step", app.editor.buffer.line(0), "x");
+    type_keys(app, "<C-r>o<Esc>");
+    put(app, "x|y");
+    type_keys(app, "A @ap");
+    app.tick(10);
+    type_keys(app, "<C-n><C-y>;<Esc>j.");
+    check.eq_str(". repeats what was put in", app.editor.buffer.line(1), "y @apple();");
+    // the source puts it in itself
+    seen.is_own_accept = true;
+    put(app, "x");
+    type_keys(app, "A @ap");
+    app.tick(10);
+    type_keys(app, "<C-n><C-y>-<Esc>");
+    check.eq_str("the source's own edit", app.editor.buffer.line(0), "x @<apple>-");
+    type_keys(app, "u");
+    check.eq_str("in the same undo step", app.editor.buffer.line(0), "x");
+    seen.is_own_accept = false;
+    // late answers
+    seen.is_late = true;
+    put(app, "x");
+    seen.late = [];
+    type_keys(app, "A @a");
+    app.tick(10);
+    check.ok("nothing yet", !app.pum.is_open);
+    context_of(app, 0).complete(seen.late[0], MED_ext_complete.Answer(items: [MED_ext_complete.Item("aardvark")]));
+    app.tick(10);
+    check.ok("the late answer opens the popup", app.pum.is_open && app.pum.shown.size() == 1);
+    type_keys(app, "<Esc>");
+    context_of(app, 0).complete(seen.late[0], MED_ext_complete.Answer(items: [MED_ext_complete.Item("aardvark")]));
+    app.tick(10);
+    check.ok("one after the insert does not", !app.pum.is_open);
+    seen.is_late = false;
+    // a list that is not complete is asked for again
+    seen.is_partial = true;
+    put(app, "x");
+    type_keys(app, "A @");
+    app.tick(10);
+    check.ok("a first part", app.pum.is_open && app.pum.shown.size() == 1);
+    type_keys(app, "q");
+    app.tick(10);
+    check.ok("asked again with the longer word", app.pum.is_open && app.pum.all.size() == 1 && app.pum.all[0].label == "q_more");
+    type_keys(app, "<Esc>");
+    seen.is_partial = false;
+    // CTRL-N without a popup is the editor's own completion
+    put(app, "banter|b");
+    type_keys(app, "jA<C-n>");
+    check.eq_str("CTRL-N takes words of the buffer", app.editor.buffer.line(1), "banter");
+    type_keys(app, "<Esc>");
+}
+
+void views(MED_check.Check check, MED_app.App app) {
+    MED_ui.Input input = MED_ui.new_input("ab cd");
+    input.did_key(MED_key.LEFT);
+    input.did_key(120);
+    check.eq_str("input: a character at the caret", input.value, "ab cxd");
+    input.did_key(23);
+    check.eq_str("input: CTRL-W", input.value, "ab d");
+    input.did_key(21);
+    check.eq_str("input: CTRL-U", input.value, "d");
+    check.ok("input: Enter is not its key", !input.did_key(13));
+    MED_ui.TreeView tree = MED_ui.TreeView([MED_ui.Node(0, MED_ui.Row("src"), has_children: true), MED_ui.Node(1, MED_ui.Row("a")), MED_ui.Node(1, MED_ui.Row("b")), MED_ui.Node(0, MED_ui.Row("docs"))]);
+    tree.refresh();
+    tree.did_key(106);
+    check.eq_int("tree: closed, the next row is docs", tree.selected(), 3);
+    tree.did_key(107);
+    tree.did_key(108);
+    tree.did_key(106);
+    tree.did_key(106);
+    check.eq_int("tree: open, b", tree.selected(), 2);
+    tree.did_key(104);
+    check.eq_int("tree: h goes to the parent", tree.selected(), 0);
+    tree.did_key(104);
+    tree.did_key(106);
+    check.eq_int("tree: and closes it", tree.selected(), 3);
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(30, 6);
+    MED_ext.Canvas canvas = MED_ext.canvas_over(screen, app.theme, 0, 0, 30, 6);
+    MED_ui.TableView table = MED_ui.TableView(["name", "size"], [2, 1], [["one", "1"], ["two", "22"], ["three", "333"]]);
+    table.did_key(106);
+    table.draw(canvas.part(0, 0, 30, 3), true);
+    check.ok("table: the heading " + screen.row_text(0), screen.row_text(0).contains("name") && screen.row_text(0).contains("size"));
+    check.ok("table: rows below it", screen.row_text(1).contains("one") && screen.row_text(2).contains("22"));
+    check.eq_str("a part draws nothing outside itself", screen.row_text(3).trim(), "");
+    table.did_key(71);
+    table.draw(canvas.part(0, 0, 30, 3), true);
+    check.ok("table: it scrolls", screen.row_text(2).contains("three"));
+}
+
+Seen seen = Seen();
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        MED_ext.Spec spec = MED_ext.Spec("fixture", summary: "marks and providers");
+        spec.options.push(MED_ext.new_option("fixture_paint", "bool", "true", "the render hook"));
+        check.ok("registered " + app.ext.problems.join("; "), app.ext.did_plugin(spec, Fixture(seen)));
+        app.ext_install();
+        app.ext_started();
+        check.eq_str("nothing was refused", app.ext.problems.join("; "), "");
+        type_keys(app, ":set nonumber norelativenumber signcolumn=no noanimate<CR>");
+        draw(app);
+        MED_ext.Ctx context = context_of(app, 0);
+        MED_ext_vt.Layer layer = context.layer(context.buffer(), "test");
+        moving(check, app, layer);
+        on_screen(check, app, layer);
+        wrapping(check, app, layer);
+        looks(check, app, layer, seen);
+        folding(check, app, seen, layer);
+        completing(check, app, seen);
+        layer.set_texts([MED_ext_vt.VirtualText(0, 0, [MED_ext_vt.Chunk("note")])]);
+        check.ok("a mark is there", !app.editor.buffer.decor.is_empty());
+        type_keys(app, ":PluginDisable fixture<CR>");
+        check.ok("switched off, its marks are gone", app.editor.buffer.decor.is_empty());
+        views(check, app);
+    }
+    case Err(str reason): {
+        check.ok("open: " + reason, false);
+    }
+}
+check.finish("t_ext_vtext");

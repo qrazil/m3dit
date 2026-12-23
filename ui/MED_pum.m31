@@ -19,6 +19,7 @@
  *   MED_pum.draw(buffer, pum, layout, styles ...) */
 
 import encoding.json;
+import ext.MED_ext_complete;
 import tui.core.TUI_buffer;
 import tui.core.TUI_geometry;
 import tui.core.TUI_style;
@@ -52,6 +53,9 @@ pub type Item {
     /// `completionItem/resolve` has been answered for it (or was not needed).
     pub bool is_resolved = false;
     pub json.Value raw = json.Value.Null;
+    /// The plugin source it came from (-1: the language server), and the item as the source gave it.
+    pub int source = -1;
+    pub MED_ext_complete.Item given = MED_ext_complete.Item("");
 }
 
 /// How well a typed prefix fits a text.
@@ -219,6 +223,23 @@ pub int Pum.selected_at() {
     return shown[selected].position;
 }
 
+/// Show other items under the same prefix: the rows are matched and ranked again, the selection stays on its label.
+pub void Pum.replace_items(List<Item> items) {
+    str typed = prefix;
+    str kept = item().label;
+    all = items;
+    prefix = "\u{1}";
+    selected = -1;
+    refilter(typed);
+    for (int index in 0 .. shown.size()) {
+        if (kept.size() > 0 && all[shown[index].position].label == kept) {
+            selected = index;
+        }
+    }
+    keep_selection_visible(row_limit);
+    is_open = shown.size() > 0;
+}
+
 /// Where the list and the documentation panel go, in screen cells.
 pub type Layout {
     pub int x = 0;
@@ -282,6 +303,25 @@ pub List<Item> parse(List<json.Value> raw_items) {
         out.push(item_of(one, label, index));
     }
     return out;
+}
+
+/// The Item for `given` of plugin source `source`, the `index`th of its answer.
+pub Item item_from(MED_ext_complete.Item given, int source, int index) {
+    str label = clean(given.label);
+    Item item = Item(label, label, label);
+    if (given.filter.size() > 0) {
+        item.filter = clean(given.filter);
+    }
+    if (given.sort.size() > 0) {
+        item.sort = given.sort;
+    }
+    item.kind = given.kind;
+    item.detail = clean(given.detail);
+    item.doc = given.doc;
+    item.index = index;
+    item.source = source;
+    item.given = given;
+    return item;
 }
 
 /// The Item of one raw completion item (`label` already cleaned).

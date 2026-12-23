@@ -18,6 +18,8 @@
  * gap buffer) can replace it behind these methods. `splice` is the only
  * mutator, so every change is an `Edit` the undo tree can reverse. */
 
+import engine.MED_decor;
+
 /** A position in a buffer. `col` is a byte offset on a grapheme boundary and
  * may equal the line's size (the position after the last character). */
 pub type Pos {
@@ -92,6 +94,8 @@ pub type Buffer {
     pub List<Change> changes = [];
     /// The origin of the changes being made now.
     pub str origin = "";
+    /// What plugins show on the text; it moves with the text.
+    pub MED_decor.Decor decor = MED_decor.Decor();
 }
 
 /// Note that rows `start` up to `old_end` became `start` up to `new_end`.
@@ -125,6 +129,7 @@ pub List<Change> Buffer.take_changes() {
 
 /// Give the buffer `rows` as its text, without an edit to undo.
 pub void Buffer.replace_all(List<str> rows) {
+    decor.clear();
     int before = lines.size();
     lines = rows;
     if (lines.size() == 0) {
@@ -170,6 +175,10 @@ pub Edit Buffer.splice(Pos from, Pos position, str replacement) {
         dirty_row = from.row;
     }
     is_modified = true;
+    if (!decor.is_empty()) {
+        Pos end = advance(from, replacement);
+        decor.shift(MED_decor.Shift(from.row, from.col, position.row, position.col, end.row, end.col, position.col >= lines[position.row].size()));
+    }
     if (removed != replacement) {
         is_empty = false;
     }

@@ -51,6 +51,7 @@ import timer;
 import ui.MED_lsp;
 import ui.MED_lists;
 import ui.MED_pum;
+import ui.MED_render;
 import ui.MED_glide;
 import ui.MED_host;
 import ui.MED_picker;
@@ -72,7 +73,9 @@ import ui.MED_window;
 import engine.MED_view;
 import engine.MED_wrapmap;
 import ext.MED_ext;
+import ext.MED_ext_complete;
 import ext.MED_ext_enabled;
+import engine.MED_decor;
 
 /// Rows below the text: the status line and the command line.
 const int FOOTER_ROWS = 2;
@@ -173,7 +176,7 @@ pub type App {
     Map<str, int> lsp_ticks = {};
     int lsp_quiet_ms = 0;
     // >>> completion popup state (ui/MED_pum.m31; the methods are in the "completion popup" section)
-    MED_pum.Pum pum = MED_pum.Pum();
+    pub MED_pum.Pum pum = MED_pum.Pum();
     int pum_request = 0;
     int pum_row = 0;
     int pum_word = 0;
@@ -184,6 +187,9 @@ pub type App {
     int pum_resolve_at = -1;
     int pum_resolve_wait = -1;
     int pum_shown_at = -2;
+    /// The plugins' sources that have more items than they gave, and the last number an item of theirs got.
+    List<int> pum_again = [];
+    int pum_item_id = 0;
     // <<< completion popup state
     /// What the last WorkspaceEdit changed (files, edits).
     int lsp_edit_files = 0;
@@ -3617,6 +3623,10 @@ TUI_app.Action App.tick_work(int elapsed_ms) {
         did_stream();
     }
     TUI_app.Action action = tick_rest(elapsed_ms);
+    if (ext.edits.is_repaint) {
+        ext.edits.is_repaint = false;
+        return TUI_app.Action.Redraw;
+    }
     if (is_ext_changed || is_live_changed) {
         return TUI_app.Action.Redraw;
     }
@@ -3636,8 +3646,12 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
     }
     // a yank or delete reaches the system clipboard here, not in the key that made it (no process is started per keystroke)
     flush_clipboard(true);
-    if ((servers.size() > 0 || is_lsp_wanted()) && did_tick_lsp(elapsed_ms)) {
-        return TUI_app.Action.Redraw;
+    if (servers.size() > 0 || is_lsp_wanted()) {
+        if (did_tick_lsp(elapsed_ms)) {
+            return TUI_app.Action.Redraw;
+        }
+    } else if (pum_resolve_wait >= 0) {
+        pum_tick(elapsed_ms);
     }
     if (!has_picker && !source.is_done) {
         stop_source();
@@ -3757,6 +3771,13 @@ bool App.should_quit_after(int key) {
     if (editor.mode == MED_editor.INSERT && (key == MED_key.NUL || key == (MED_key.MOD_CTRL | 32)) && has_server_here()) {
         // CTRL-Space: language server completion
         lsp_complete_key();
+        if (is_pum_auto()) {
+            source_ask("", true, []);
+        }
+        return did_finish();
+    }
+    if (editor.mode == MED_editor.INSERT && (key == MED_key.NUL || key == (MED_key.MOD_CTRL | 32)) && ext.has_source_for(buffers.filetype_of(current_id))) {
+        source_ask("", true, []);
         return did_finish();
     }
     if (editor.mode == MED_editor.INSERT && key == 19 && has_server_here()) {
@@ -4139,9 +4160,19 @@ bool App.did_place_cursor(int screen_x, int screen_y) {
             if (is_laid) {
                 parts = editor.wrap_layout(editor.buffer.line(row)).breaks.size();
             }
+            if (editor.buffer.decor.has_inline(row)) {
+                parts = editor.shown_layout(row).breaks.size();
+            }
+        }
+        // the virtual lines around it: a press on one goes to the nearest row of the text
+        int text_parts = parts;
+        int lead = 0;
+        if (editor.buffer.decor.has_lines()) {
+            lead = MED_view.above_of(editor, row);
+            parts = lead + parts + editor.buffer.decor.lines_at(row, false).size();
         }
         int skipped = 0;
-        if (row == editor.view_top && is_wrap) {
+        if (row == editor.view_top && (is_wrap || lead > 0)) {
             skipped = MED_view.top_skip(editor);
         }
         int visible = parts - skipped;
@@ -4149,14 +4180,23 @@ bool App.did_place_cursor(int screen_x, int screen_y) {
             visible = 1;
         }
         if (remaining < visible || row + 1 >= editor.buffer.line_count()) {
-            part = remaining + skipped;
-            if (part > parts - 1) {
-                part = parts - 1;
-            }
+            part = MED_num.clamp(remaining + skipped - lead, 0, text_parts - 1);
             break;
         }
         remaining = remaining - visible;
         row = row + 1;
+    }
+    if (text_width > 0 && editor.buffer.decor.has_inline(row)) {
+        // text between the characters: a press on it goes to the character after it
+        int from = left_column;
+        if (is_wrap) {
+            from = part * text_width;
+        }
+        editor.row = row;
+        editor.col = editor.shown_layout(row).col_for_vcol(from + MED_num.larger(x_cell - gutter_width(), 0), false);
+        editor.clamp();
+        editor.want_from_cursor();
+        return true;
     }
     if (is_laid && is_wrap && text_width > 0) {
         // 'linebreak' / 'showbreak' / 'breakindent': the pointer is over a virtual column of the laid-out line
@@ -4586,7 +4626,7 @@ List<int> App.search_spans(MED_editor.Editor subject, MED_regex.Regex regex, int
     return spans;
 }
 
-void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left, bool is_active, int row, int x_start, int y, int text_width, int from, int stop_at, List<int> spans) {
+void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left, bool is_active, int row, int x_start, int y, int text_width, int from, int stop_at, List<int> spans, MED_render.Dress dress) {
     str line = subject.buffer.line(row);
     List<int> syntax_classes = MED_hl.classes_of(subject, row, syntax_lang);
     TUI_style.Style plain = theme.text_look(MED_theme.PLAIN);
@@ -4627,6 +4667,9 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
             }
         }
     }
+    if (dress.spans.size() > 0) {
+        MED_render.fill_line(buffer, theme, dress, x_start, y, text_width);
+    }
     bool is_guides = is_plugin_on("guides") && subject.is_option_on("indentguides", true) && !is_list;
     int guide_step = subject.shiftwidth;
     if (guide_step <= 0) {
@@ -4653,7 +4696,11 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
     bool is_laid = subject.is_wrap_special();
     MED_wrapmap.Layout laid = MED_wrapmap.Layout();
     int line_end_spot = MED_text.line_width(line, subject.tab);
-    if (is_laid) {
+    if (dress.has_pads) {
+        is_laid = true;
+        laid = dress.layout;
+        line_end_spot = laid.total();
+    } else if (is_laid) {
         laid = subject.wrap_layout(line);
         line_end_spot = laid.total();
     }
@@ -4683,6 +4730,9 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
                 if (offset >= mark.from && offset < mark.stop && (!mark.is_in_comment || offset >= syntax_classes.size() || syntax_classes[offset] == SYN_class.COMMENT)) {
                     style = theme.look(mark.scope);
                 }
+            }
+            if (dress.spans.size() > 0) {
+                style = MED_render.styled(theme, dress, offset, style);
             }
             if (is_in_spans(spans, offset)) {
                 style = found;
@@ -4749,6 +4799,21 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
         // a double-width character that does not fit in the last cell goes to the next row, a '>' marks the gap
         buffer.set_str(x_start + text_width - 1, y, ">", theme.look("ui.virtual.whitespace"));
     }
+    if (dress.has_pads) {
+        MED_render.draw_pads(buffer, theme, dress, x_start, y, left, text_width);
+    }
+    for (MED_decor.Text over in dress.texts) {
+        if (over.place != MED_decor.OVERLAY || over.col < from || (over.col >= stop_at && stop_at < line.size()) || is_in_spans(spans, over.col)) {
+            continue;
+        }
+        int over_spot = MED_text.display_col(line, over.col, subject.tab);
+        if (is_laid) {
+            over_spot = laid.vcol_at(over.col);
+        }
+        if (!is_active || !is_selected(row, over.col, over_spot)) {
+            MED_render.draw_over(buffer, theme, over, x_start, y, left, text_width, over_spot);
+        }
+    }
     if (is_active && ext.labels.size() > 0) {
         for (MED_ext.Label label in ext.labels) {
             if (label.row != row || label.col < from || label.col > line.size() || (label.col >= stop_at && stop_at < line.size())) {
@@ -4774,7 +4839,8 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
         Map<str, str> by_row = hints.get(hints_for).or({});
         str hint_text = by_row.get(row.to_str()).or("");
         if (hint_text.size() > 0) {
-            int end_spot = MED_text.line_width(line, subject.tab) + 1;
+            int end_spot = line_end_spot + 1;
+            line_end_spot = end_spot + MED_text.line_width(hint_text, subject.tab);
             int room = left + text_width - end_spot;
             if (end_spot >= left && room > 0) {
                 if (hint_text.size() > room) {
@@ -4783,6 +4849,9 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
                 buffer.set_str(x_start + end_spot - left, y, hint_text, theme.look("ui.virtual.inlay-hint"));
             }
         }
+    }
+    if (dress.texts.size() > 0 && stop_at >= line.size()) {
+        MED_render.draw_after(buffer, theme, dress, x_start, y, left, text_width, line_end_spot);
     }
 }
 
@@ -5048,6 +5117,13 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
     if (is_wrap && subject.is_wrap_special()) {
         cursor_spot = subject.wrap_layout(subject.buffer.line(subject.row)).vcol_at(subject.col);
     }
+    bool is_dressed = !subject.buffer.decor.is_empty() || ext.has_renderers();
+    MED_render.Dress bare = MED_render.Dress();
+    List<MED_ext.Ctx> dress_contexts = [];
+    if (is_dressed) {
+        dress_contexts.push(MED_ext.context(ext, subject, file));
+        dress_contexts[0].buffer_id = win.buffer_id;
+    }
     left = subject.view_left;
     TUI_style.Style dim = theme.look("ui.linenr");
     TUI_style.Style filler = theme.look("ui.virtual.whitespace");
@@ -5115,6 +5191,10 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
             continue;
         }
         str line = subject.buffer.line(row);
+        MED_render.Dress dress = bare;
+        if (is_dressed) {
+            dress = MED_render.dress_of(ext, dress_contexts[0], subject, row, is_active);
+        }
         List<int> breaks = [0];
         if (is_wrap) {
             breaks = MED_text.wrap_breaks(line, text_width, subject.tab);
@@ -5128,9 +5208,19 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
         int line_cells = 0;
         bool is_laid = is_wrap && subject.is_wrap_special();
         MED_wrapmap.Layout laid = MED_wrapmap.Layout();
+        if (is_wrap && dress.has_pads) {
+            is_laid = true;
+        }
+        if (dress.has_pads && row == subject.row) {
+            cursor_spot = subject.shown_cursor(dress.layout);
+        }
         if (is_laid) {
-            // 'linebreak' / 'showbreak' / 'breakindent': rows start at multiples of the width in virtual columns
-            laid = subject.wrap_layout(line);
+            // 'linebreak' / 'showbreak' / 'breakindent', virtual text: rows start at multiples of the width in virtual columns
+            if (dress.has_pads) {
+                laid = dress.layout;
+            } else {
+                laid = subject.wrap_layout(line);
+            }
             breaks = laid.breaks;
             total = breaks.size();
             line_cells = laid.total();
@@ -5145,20 +5235,30 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
             line_cells = found_spots[found_spots.size() - 1];
             break_spots = found_spots.slice(0, found_spots.size() - 1);
         }
-        if (is_wrap && subject.row == row && subject.col >= line.size() && subject.mode != MED_editor.NORMAL && subject.mode != MED_editor.VISUAL) {
+        if (is_wrap && !dress.has_pads && subject.row == row && subject.col >= line.size() && subject.mode != MED_editor.NORMAL && subject.mode != MED_editor.VISUAL) {
             // the cursor after the last character may need a row of its own
             if (line_cells - break_spots[total - 1] >= text_width) {
                 total = total + 1;
             }
         }
+        // the rows of the line: virtual lines above it, its text (`total` rows), virtual lines below
+        List<MED_decor.Line> above = [];
+        List<MED_decor.Line> below = [];
+        int lead = 0;
+        if (is_dressed && subject.buffer.decor.has_lines()) {
+            above = subject.buffer.decor.lines_at(row, true);
+            below = subject.buffer.decor.lines_at(row, false);
+            lead = MED_view.above_of(subject, row);
+        }
+        int all_parts = lead + total + below.size();
         int first_part = 0;
-        if (is_wrap && row == subject.view_top) {
+        if (row == subject.view_top) {
             first_part = MED_view.top_skip(subject);
-            if (first_part > total - 1) {
-                first_part = total - 1;
+            if (first_part > all_parts - 1) {
+                first_part = all_parts - 1;
             }
         }
-        int visible = total - first_part;
+        int visible = all_parts - first_part;
         if (row == subject.row) {
             int cursor_part = 0;
             for (int part in 0 .. breaks.size()) {
@@ -5173,18 +5273,32 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
                     cursor_part = breaks.size();
                     base = line_cells;
                 }
+                if (dress.has_pads) {
+                    cursor_part = MED_num.smaller(cursor_spot / text_width, total - 1);
+                    base = cursor_part * text_width;
+                }
             }
-            cursor_screen_row = screen_row + cursor_part - first_part;
+            cursor_screen_row = screen_row + lead + cursor_part - first_part;
             cursor_screen_x = cursor_spot - base;
         }
-        for (int part in first_part .. total) {
-            int shown_part = part - first_part;
+        for (int slot in first_part .. all_parts) {
+            int part = slot - lead;
+            int shown_part = slot - first_part;
             if (screen_row + shown_part >= rows) {
                 break;
             }
             int part_y = y + shown_part;
             if (subject.sign_columns > 0) {
                 buffer.set_str(frame.x, part_y, " ", gutter_style);
+            }
+            if (part < 0) {
+                // (the last ones, when they are more than the window can show)
+                MED_render.draw_line(buffer, theme, above[above.size() + part], frame.x + gutter, part_y, left, text_width);
+                continue;
+            }
+            if (part >= total) {
+                MED_render.draw_line(buffer, theme, below[part - total], frame.x + gutter, part_y, left, text_width);
+                continue;
             }
             if (part == 0) {
                 buffer.set_str(frame.x + subject.sign_columns, part_y, number_text(subject, row, gutter), dim);
@@ -5220,12 +5334,12 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
                 }
                 buffer.set_str(frame.x + gutter + mark_at, part_y, mark, filler);
             }
-            draw_line(buffer, subject, base, is_active, row, frame.x + gutter, part_y, text_width, from, stop_at, spans);
-            if (shown_part == 0 && first_part > 0) {
+            draw_line(buffer, subject, base, is_active, row, frame.x + gutter, part_y, text_width, from, stop_at, spans, dress);
+            if (part > 0 && shown_part == 0 && first_part > 0) {
                 buffer.set_str(frame.x + gutter, part_y, "<<<", filler);
             }
         }
-        if (screen_row > 0 && screen_row + visible > rows && is_wrap) {
+        if (screen_row > 0 && screen_row + lead + total - first_part > rows && is_wrap) {
             // a last line that does not fit: what fits, then "@@@" (display=lastline)
             buffer.set_str(frame.x + gutter, frame.y + rows - 1, "@@@", filler);
         }
@@ -5317,6 +5431,7 @@ void App.draw_wildmenu(TUI_buffer.Buffer buffer, TUI_geometry.Rect area) {
 pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
     follow_background();
     follow_transparent();
+    ext.edits.is_repaint = false;
     if (!MED_theme.is_empty(theme.base)) {
         buffer.fill(full, " ", theme.base);
     }
@@ -7603,6 +7718,9 @@ void App.lsp_complete_key() {
 
 /// Close the popup and drop a request still in flight (the server is told: `$/cancelRequest`).
 void App.pum_close() {
+    // an answer still under way is for this popup
+    ext.completion_serial = ext.completion_serial + 1;
+    pum_again = [];
     if (!pum.is_open && pum_request == 0 && pum_wait_ms < 0 && pum_resolve_wait < 0) {
         return;
     }
@@ -7704,6 +7822,11 @@ void App.pum_answer(str purpose, json.Value result) {
             break;
         }
     }
+    for (MED_pum.Item other in pum.all) {
+        if (other.source >= 0 && pum.is_open && pum.row == editor.row && pum.anchor == anchor) {
+            items.push(other);
+        }
+    }
     pum = MED_pum.open(items, editor.row, anchor, line_text.substr(anchor, editor.col), is_incomplete);
     int limit = editor.opts.get("pumheight").or("").parse_int().or(0);
     if (limit > 0) {
@@ -7721,7 +7844,7 @@ void App.pum_note_selection() {
     }
     pum_shown_at = spot;
     pum_resolve_wait = -1;
-    if (spot >= 0 && !pum.all[spot].is_resolved) {
+    if (spot >= 0 && (pum.all[spot].source >= 0 || !pum.all[spot].is_resolved)) {
         pum_resolve_wait = 0;
     }
 }
@@ -7743,6 +7866,13 @@ void App.pum_tick(int elapsed_ms) {
             pum_resolve_wait = -1;
             int found = pum_server();
             int spot = pum.selected_at();
+            if (spot >= 0 && pum.is_open && pum.all[spot].source >= 0) {
+                MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+                context.buffer_id = current_id;
+                ext.note_selected(pum.all[spot].source, context, pum.all[spot].given);
+                ext_finish(context);
+                return;
+            }
             if (found >= 0 && spot >= 0 && pum.is_open && MED_lsp.is_true(MED_lsp.member(MED_lsp.member(servers[found].capabilities, "completionProvider"), "resolveProvider"))) {
                 int id = servers[found].request("completionItem/resolve", pum.all[spot].raw);
                 pum_resolve_id = id;
@@ -7819,6 +7949,12 @@ bool App.did_use_pum_key(int key) {
         pum_close();
         return false;
     }
+    if (pum.selected >= 0 && pum.item().source >= 0) {
+        if (key > 32 && key < 127 && pum.item().given.commit.contains(str.from_chars([key]))) {
+            pum_accept();
+        }
+        return false;
+    }
     if (pum.selected >= 0 && key > 32 && key < 127) {
         int found = pum_server();
         if (found >= 0 && servers[found].is_commit_character(pum.item().raw, str.from_chars([key]))) {
@@ -7854,8 +7990,18 @@ void App.pum_typed(int key, bool was_insert) {
         str before = pum.prefix;
         pum.refilter(editor.buffer.line(editor.row).substr(pum.anchor, editor.col));
         if (pum.shown.size() == 0) {
+            // a list that was not complete may have rows for the longer word
+            List<int> again = pum_again;
             pum_close();
+            if (again.size() > 0) {
+                source_ask("", false, again);
+            } else {
+                source_wanted(key);
+            }
             return;
+        }
+        if (pum_again.size() > 0 && pum.prefix != before) {
+            source_ask("", false, pum_again);
         }
         pum_note_selection();
         if (pum.is_incomplete && pum.prefix != before) {
@@ -7870,6 +8016,7 @@ void App.pum_typed(int key, bool was_insert) {
 
 // With the popup closed, a typed character may ask for one: after `lspcomplete=auto` only.
 void App.pum_wanted(int key) {
+    source_wanted(key);
     if (!is_pum_auto() || key < 33 || key >= 63000 || pum_server() < 0) {
         return;
     }
@@ -7918,6 +8065,10 @@ void App.pum_accept() {
     if (item.label.size() == 0) {
         return;
     }
+    if (item.source >= 0) {
+        source_accept(item);
+        return;
+    }
     json.Value raw = pum_resolved(item);
     lsp_completion_row = pum.row;
     lsp_completion_byte = pum.anchor;
@@ -7933,6 +8084,115 @@ void App.pum_accept() {
             }
         }
     }
+}
+
+// A typed character may open the popup for the plugins' sources.
+void App.source_wanted(int key) {
+    if (key < 33 || key == MED_key.BACKSPACE || key >= 63000 || !ext.has_source_for(buffers.filetype_of(current_id))) {
+        return;
+    }
+    if (is_completion_byte(key) || key >= 128) {
+        source_ask("", false, []);
+    } else {
+        source_ask(str.from_chars([key]), false, []);
+    }
+}
+
+/// Ask the plugins' completion sources (`again`: only those) for the word before the cursor.
+void App.source_ask(str trigger, bool is_manual, List<int> again) {
+    str line_text = editor.buffer.line(editor.row);
+    int start = editor.col;
+    while (start > 0 && is_completion_byte(line_text.byte_at(start - 1))) {
+        start = start - 1;
+    }
+    MED_ext_complete.Query query = MED_ext_complete.Query(editor.row, editor.col, start, line_text.substr(start, editor.col), trigger: trigger, is_manual: is_manual, serial: ext.completion_serial);
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    context.buffer_id = current_id;
+    ext.ask_sources(buffers.filetype_of(current_id), context, query, again);
+    ext_finish(context);
+}
+
+/// Put the answers of the plugins' sources, and the items they completed, in the popup.
+void App.source_take() {
+    List<MED_ext.Answered> answers = ext.answers;
+    List<MED_ext_complete.Item> updates = ext.updates;
+    ext.answers = [];
+    ext.updates = [];
+    for (MED_ext.Answered one in answers) {
+        if (one.serial != ext.completion_serial || one.row != editor.row || editor.mode != MED_editor.INSERT || (pum.is_open && pum.row != editor.row)) {
+            continue;
+        }
+        str line_text = editor.buffer.line(editor.row);
+        int start = one.start;
+        if (start > editor.col || (pum.is_open && pum.anchor != start)) {
+            continue;
+        }
+        // a source's new answer takes the place of its last one
+        List<MED_pum.Item> items = [];
+        for (MED_pum.Item known in pum.all) {
+            if (pum.is_open && known.source != one.source) {
+                items.push(known);
+            }
+        }
+        int index = 0;
+        for (int position in 0 .. one.answer.items.size()) {
+            MED_ext_complete.Item given = one.answer.items[position];
+            if (given.label.size() == 0 || index >= MED_pum.MAX_ITEMS) {
+                continue;
+            }
+            pum_item_id = pum_item_id + 1;
+            given.id = pum_item_id;
+            items.push(MED_pum.item_from(given, one.source, index));
+            index = index + 1;
+        }
+        if (pum.is_open) {
+            pum.replace_items(items);
+        } else {
+            pum = MED_pum.open(items, editor.row, start, line_text.substr(start, editor.col), false);
+            int limit = editor.opts.get("pumheight").or("").parse_int().or(0);
+            if (limit > 0) {
+                pum.row_limit = limit;
+            }
+        }
+        List<int> again = [];
+        for (int asking in pum_again) {
+            if (asking != one.source) {
+                again.push(asking);
+            }
+        }
+        if (one.answer.is_incomplete) {
+            again.push(one.source);
+        }
+        pum_again = again;
+        pum_shown_at = -2;
+        pum_note_selection();
+        ext.edits.is_repaint = true;
+    }
+    for (MED_ext_complete.Item fresh in updates) {
+        for (int position in 0 .. pum.all.size()) {
+            MED_pum.Item known = pum.all[position];
+            if (known.source >= 0 && known.given.id == fresh.id) {
+                pum.update(position, MED_pum.item_from(fresh, known.source, known.index));
+                ext.edits.is_repaint = true;
+            }
+        }
+    }
+}
+
+/// Take a row a plugin's source gave: the source puts it in, or its text replaces the typed word.
+void App.source_accept(MED_pum.Item item) {
+    int start = pum.anchor;
+    pum_close();
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    context.buffer_id = current_id;
+    if (!MED_vim.did_in_insert(editor, (MED_editor.Editor subject) => ext.did_accept(item.source, context, item.given, start))) {
+        str text = item.given.text;
+        if (text.size() == 0) {
+            text = item.given.label;
+        }
+        MED_vim.put_completion(editor, start, text);
+    }
+    ext_finish(context);
 }
 
 /// Draw the popup and its documentation panel over the text, beside the cursor.
@@ -8705,6 +8965,9 @@ void App.ext_finish(MED_ext.Ctx context) {
             slots[position].editor.user_commands = ext_commands;
         }
         editor.user_commands = ext_commands;
+    }
+    if (ext.answers.size() > 0 || ext.updates.size() > 0) {
+        source_take();
     }
     if (context.notice.size() > 0) {
         notice = context.notice;

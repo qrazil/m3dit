@@ -16,6 +16,7 @@
  * `Host` and `Edits` are the editor's side (ui/MED_host.m31 implements `Host`). */
 
 import engine.MED_buffer;
+import engine.MED_decor;
 import engine.MED_editor;
 import engine.MED_undorebase;
 
@@ -88,6 +89,8 @@ pub type Edits {
     List<MED_editor.Editor> open = [];
     /// A handler changed text since `did_close` last ran.
     bool is_changed = false;
+    /// A handler changed what is shown on a text: the next tick redraws.
+    pub bool is_repaint = false;
 }
 
 /** Whether a handler may change `editor` now: its undo block is closed (it is then the handler's until `did_close`), or a
@@ -320,6 +323,41 @@ pub bool Buf.did_set_lines(int first, int stop, List<str> fresh) {
         text = "\n" + text;
     }
     return did_replace(before, last, text);
+}
+
+/// The plugin the handle was given to (its layers are kept under this name).
+pub str Buf.owner_name() {
+    return owner;
+}
+
+/// What is shown on the text, for ext/MED_ext_vt.m31.
+pub Option<MED_decor.Decor> Buf.decor() {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            return Option<MED_decor.Decor>.Some(found.buffer.decor);
+        }
+        case None: {
+            return Option<MED_decor.Decor>.None;
+        }
+    }
+}
+
+/// Draw the screen again soon, also when no key is typed.
+pub void Buf.repaint() {
+    edits.is_repaint = true;
+}
+
+/** The plugin's fold provider has other folds for this buffer than it gave last (a parse in the background ended): ask it
+ * again (0.13.0). A change of the text needs no call. */
+pub void Buf.refresh_folds() {
+    match (editor()) {
+        case Some(MED_editor.Editor found): {
+            found.fold_tick = -1;
+            edits.is_repaint = true;
+        }
+        case None: {
+        }
+    }
 }
 
 /// What this plugin noted for this buffer under `key` ("" when nothing).

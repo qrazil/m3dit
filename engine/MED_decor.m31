@@ -1,0 +1,482 @@
+/* What plugins show on a buffer's text without changing it: highlighted stretches, text between or after the characters
+ * and lines between the lines. It is kept in layers (a plugin and a name), and `Buffer.splice` moves it with the text.
+ * Drawing is ui/MED_render.m31's; the plugins' side is ext/MED_ext_vt.m31.
+ *
+ * API */
+// ---
+/*   buffer.decor                                  the Decor of a buffer
+ *     decor.layer(owner, name)                    the layer, made when it is new; `note` after changing its lists
+ *     decor.forget(owner, name)                     take a layer away ("" for every layer of the owner)
+ *     decor.is_empty() has_lines() has_inline(row)     cheap questions the view asks for every line
+ *     decor.spans_at(row) texts_at(row) lines_at(row, is_above)     what to draw, the lowest priority first
+ *     decor.shift(...)                            the text changed: positions follow it
+ *
+ * Every list is ordered by row. A highlight that spans lines is one Span per line. */
+
+/// The column of "to the end of the line".
+pub const int LINE_END = 1000000000;
+/// Where a Text stands: after the end of its line, between two characters, or over the characters from its column on.
+pub const int AT_END = 0;
+pub const int INLINE = 1;
+pub const int OVERLAY = 2;
+
+/// Text in one theme scope.
+pub type Chunk {
+    pub str text;
+    pub str scope = "ui.virtual";
+}
+
+/// Bytes `from` up to `stop` of line `row` in the theme scope `scope`, laid over what is there.
+pub type Span {
+    pub int row;
+    pub int from;
+    pub int stop;
+    pub str scope;
+    pub int priority = 100;
+    /// The scope covers the whole width of the window.
+    pub bool is_line = false;
+}
+
+pub type Text {
+    pub int row;
+    pub int col;
+    pub int place;
+    pub List<Chunk> chunks;
+    pub int priority = 100;
+}
+
+/// A line that is not in the buffer, above or below line `row`.
+pub type Line {
+    pub int row;
+    pub bool is_above;
+    pub List<Chunk> chunks;
+    /// Repeated to the right edge in the scope of the last chunk; "" for nothing.
+    pub str fill = "";
+}
+
+pub type Layer {
+    pub str owner;
+    pub str name;
+    pub List<Span> spans = [];
+    pub List<Text> texts = [];
+    pub List<Line> lines = [];
+}
+
+pub type Decor {
+    pub List<Layer> layers = [];
+    /// Bumped when something that takes room on the screen changed.
+    pub int stamp = 0;
+    int line_total = 0;
+    int inline_total = 0;
+}
+
+pub bool Decor.is_empty() {
+    return layers.size() == 0;
+}
+
+/// Whether there are lines between the lines.
+pub bool Decor.has_lines() {
+    return line_total > 0;
+}
+
+pub Layer Decor.layer(str owner, str name) {
+    for (Layer one in layers) {
+        if (one.owner == owner && one.name == name) {
+            return one;
+        }
+    }
+    Layer fresh = Layer(owner, name);
+    layers.push(fresh);
+    return fresh;
+}
+
+/// The lists of a layer changed: put them in order and count them again.
+pub void Decor.note(Layer layer) {
+    order_spans(layer.spans);
+    order_texts(layer.texts);
+    order_lines(layer.lines);
+    recount();
+}
+
+void Decor.recount() {
+    int before = line_total + inline_total;
+    line_total = 0;
+    inline_total = 0;
+    for (Layer one in layers) {
+        line_total = line_total + one.lines.size();
+        for (Text text in one.texts) {
+            if (text.place == INLINE) {
+                inline_total = inline_total + 1;
+            }
+        }
+    }
+    if (before + line_total + inline_total > 0) {
+        stamp = stamp + 1;
+    }
+}
+
+pub void Decor.forget(str owner, str name) {
+    List<Layer> kept = [];
+    for (Layer one in layers) {
+        if (one.owner != owner || (name.size() > 0 && one.name != name)) {
+            kept.push(one);
+        }
+    }
+    if (kept.size() < layers.size()) {
+        layers = kept;
+        recount();
+    }
+}
+
+/// All the text was replaced: no mark has a place any more.
+pub void Decor.clear() {
+    if (layers.size() > 0) {
+        layers = [];
+        recount();
+    }
+}
+
+pub bool Decor.has_inline(int row) {
+    if (inline_total == 0) {
+        return false;
+    }
+    for (Layer one in layers) {
+        int index = first_text(one.texts, row);
+        while (index < one.texts.size() && one.texts[index].row == row) {
+            if (one.texts[index].place == INLINE) {
+                return true;
+            }
+            index = index + 1;
+        }
+    }
+    return false;
+}
+
+pub List<Span> Decor.spans_at(int row) {
+    List<Span> found = [];
+    for (Layer one in layers) {
+        int index = first_span(one.spans, row);
+        while (index < one.spans.size() && one.spans[index].row == row) {
+            Span span = one.spans[index];
+            int slot = found.size();
+            while (slot > 0 && found[slot - 1].priority > span.priority) {
+                slot = slot - 1;
+            }
+            found.insert(slot, span);
+            index = index + 1;
+        }
+    }
+    return found;
+}
+
+/// The texts of `row`, by column, and by priority where they share one.
+pub List<Text> Decor.texts_at(int row) {
+    List<Text> found = [];
+    for (Layer one in layers) {
+        int index = first_text(one.texts, row);
+        while (index < one.texts.size() && one.texts[index].row == row) {
+            Text text = one.texts[index];
+            int slot = found.size();
+            while (slot > 0 && (found[slot - 1].col > text.col || (found[slot - 1].col == text.col && found[slot - 1].priority > text.priority))) {
+                slot = slot - 1;
+            }
+            found.insert(slot, text);
+            index = index + 1;
+        }
+    }
+    return found;
+}
+
+pub List<Line> Decor.lines_at(int row, bool is_above) {
+    List<Line> found = [];
+    if (line_total == 0) {
+        return found;
+    }
+    for (Layer one in layers) {
+        int index = first_line(one.lines, row);
+        while (index < one.lines.size() && one.lines[index].row == row) {
+            if (one.lines[index].is_above == is_above) {
+                found.push(one.lines[index]);
+            }
+            index = index + 1;
+        }
+    }
+    return found;
+}
+
+/// Move everything as the text under it moved.
+pub void Decor.shift(Shift change) {
+    bool is_same_lines = change.old_row == change.row && change.new_row == change.row;
+    bool did_drop = false;
+    for (int position in 0 .. layers.size()) {
+        Layer one = layers[position];
+        shift_spans(one, change, is_same_lines);
+        if (one.texts.size() > 0 && did_drop_texts(one, change, is_same_lines)) {
+            did_drop = true;
+        }
+        if (one.lines.size() > 0 && !is_same_lines) {
+            List<Line> kept = [];
+            for (int index in 0 .. one.lines.size()) {
+                Line line = one.lines[index];
+                int now = change.line(line.row);
+                if (now >= 0) {
+                    line.row = now;
+                    kept.push(line);
+                } else {
+                    did_drop = true;
+                }
+            }
+            one.lines = kept;
+        }
+    }
+    if (did_drop) {
+        recount();
+    } else if (line_total + inline_total > 0) {
+        stamp = stamp + 1;
+    }
+}
+
+// ------------------------------------------------------------------ following the text
+
+/// The replacement of one range: where it began, where the old text ended and where the new one does.
+pub type Shift {
+    pub int row;
+    pub int col;
+    pub int old_row;
+    pub int old_col;
+    pub int new_row;
+    pub int new_col;
+    /// Nothing was left of the last line after the old text.
+    pub bool is_rest_empty;
+}
+
+// Where the place (`row`, `col`) is now; one inside the replaced text goes to its end (`is_right`) or its start.
+List<int> Shift.place(int at_row, int at_col, bool is_right) {
+    if (at_row < row || (at_row == row && (at_col < col || (at_col == col && !is_right)))) {
+        return [at_row, at_col];
+    }
+    if (at_row > old_row) {
+        return [at_row + new_row - old_row, at_col];
+    }
+    if (at_row == old_row && at_col >= old_col) {
+        if (at_col == LINE_END) {
+            return [new_row, LINE_END];
+        }
+        return [new_row, new_col + at_col - old_col];
+    }
+    if (is_right) {
+        return [new_row, new_col];
+    }
+    return [row, col];
+}
+
+// The line that `at_row` is now; -1 when all of it was deleted.
+int Shift.line(int at_row) {
+    if (at_row < row) {
+        return at_row;
+    }
+    if (at_row > old_row) {
+        return at_row + new_row - old_row;
+    }
+    if (row == old_row) {
+        // text put before the line, not into it
+        if (col == 0 && old_col == 0 && !is_rest_empty) {
+            return new_row;
+        }
+        return row;
+    }
+    if (at_row == old_row && col == 0) {
+        return new_row;
+    }
+    if (at_row == row && col > 0) {
+        return row;
+    }
+    if (at_row == old_row && !is_rest_empty) {
+        return new_row;
+    }
+    return -1;
+}
+
+void shift_spans(Layer layer, Shift change, bool is_same_lines) {
+    int index = first_span(layer.spans, change.row);
+    int count = layer.spans.size();
+    if (index >= count || (is_same_lines && layer.spans[index].row > change.row)) {
+        return;
+    }
+    List<Span> moved = [];
+    while (index < count && layer.spans[index].row <= change.old_row) {
+        Span span = layer.spans[index];
+        index = index + 1;
+        if (span.is_line) {
+            int now = change.line(span.row);
+            if (now >= 0) {
+                span.row = now;
+                moved.push(span);
+            }
+            continue;
+        }
+        List<int> from = change.place(span.row, span.from, true);
+        List<int> stop = change.place(span.row, span.stop, false);
+        if (from[0] > stop[0] || (from[0] == stop[0] && from[1] >= stop[1])) {
+            continue;
+        }
+        if (from[0] == stop[0]) {
+            moved.push(Span(from[0], from[1], stop[1], span.scope, priority: span.priority));
+            continue;
+        }
+        // a line break was put into it
+        moved.push(Span(from[0], from[1], LINE_END, span.scope, priority: span.priority));
+        for (int between in from[0] + 1 .. stop[0]) {
+            moved.push(Span(between, 0, LINE_END, span.scope, priority: span.priority));
+        }
+        if (stop[1] > 0) {
+            moved.push(Span(stop[0], 0, stop[1], span.scope, priority: span.priority));
+        }
+    }
+    int delta = change.new_row - change.old_row;
+    int first = first_span(layer.spans, change.row);
+    if (is_same_lines && moved.size() == index - first) {
+        for (int slot in 0 .. moved.size()) {
+            layer.spans[first + slot] = moved[slot];
+        }
+        return;
+    }
+    List<Span> fresh = layer.spans.slice(0, first);
+    for (Span span in moved) {
+        fresh.push(span);
+    }
+    while (index < count) {
+        Span span = layer.spans[index];
+        span.row = span.row + delta;
+        fresh.push(span);
+        index = index + 1;
+    }
+    layer.spans = fresh;
+    order_spans(layer.spans);
+}
+
+// True when a text went away with its line.
+bool did_drop_texts(Layer layer, Shift change, bool is_same_lines) {
+    if (is_same_lines) {
+        int index = first_text(layer.texts, change.row);
+        while (index < layer.texts.size() && layer.texts[index].row == change.row) {
+            Text text = layer.texts[index];
+            if (text.place != AT_END) {
+                text.col = change.place(text.row, text.col, true)[1];
+            }
+            index = index + 1;
+        }
+        return false;
+    }
+    List<Text> kept = [];
+    for (int index in 0 .. layer.texts.size()) {
+        Text text = layer.texts[index];
+        if (text.place == AT_END) {
+            int now = change.line(text.row);
+            if (now >= 0) {
+                text.row = now;
+                kept.push(text);
+            }
+            continue;
+        }
+        bool is_inside = (text.row > change.row || (text.row == change.row && text.col >= change.col)) && text.row < change.old_row;
+        if (is_inside && change.line(text.row) < 0) {
+            continue;
+        }
+        List<int> now = change.place(text.row, text.col, true);
+        text.row = now[0];
+        text.col = now[1];
+        kept.push(text);
+    }
+    bool did_drop = kept.size() < layer.texts.size();
+    layer.texts = kept;
+    order_texts(layer.texts);
+    return did_drop;
+}
+
+// ------------------------------------------------------------------ ordered lists
+
+int first_span(List<Span> spans, int row) {
+    int low = 0;
+    int high = spans.size();
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (spans[middle].row < row) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+int first_text(List<Text> texts, int row) {
+    int low = 0;
+    int high = texts.size();
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (texts[middle].row < row) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+int first_line(List<Line> lines, int row) {
+    int low = 0;
+    int high = lines.size();
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (lines[middle].row < row) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+// The lists come ordered or nearly so: an insertion sort that keeps equal rows in the order given.
+void order_spans(List<Span> spans) {
+    for (int index in 1 .. spans.size()) {
+        Span held = spans[index];
+        int slot = index;
+        while (slot > 0 && spans[slot - 1].row > held.row) {
+            spans[slot] = spans[slot - 1];
+            slot = slot - 1;
+        }
+        if (slot < index) {
+            spans[slot] = held;
+        }
+    }
+}
+
+void order_texts(List<Text> texts) {
+    for (int index in 1 .. texts.size()) {
+        Text held = texts[index];
+        int slot = index;
+        while (slot > 0 && texts[slot - 1].row > held.row) {
+            texts[slot] = texts[slot - 1];
+            slot = slot - 1;
+        }
+        if (slot < index) {
+            texts[slot] = held;
+        }
+    }
+}
+
+void order_lines(List<Line> lines) {
+    for (int index in 1 .. lines.size()) {
+        Line held = lines[index];
+        int slot = index;
+        while (slot > 0 && lines[slot - 1].row > held.row) {
+            lines[slot] = lines[slot - 1];
+            slot = slot - 1;
+        }
+        if (slot < index) {
+            lines[slot] = held;
+        }
+    }
+}

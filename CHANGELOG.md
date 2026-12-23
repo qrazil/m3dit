@@ -8,6 +8,11 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Extension API 0.13.0** (docs/EXTENSIONS.md section 0.11); plugins built for 0.12 must be rebuilt. Marks on a buffer that move with its text
+  (`Ctx.layer`: highlights, text after, between and over the characters, lines between the lines), a hook on each line as it is drawn
+  (`did_render`), providers of folds (`:set foldmethod=expr`), indents (`=`, `o`, `O`, <CR>) and rows of the completion popup, and views for floats and
+  panels (`MED_ui`: input, list, menu, tree, table). The fixture plugin `mock_ai` proves it: a streamed answer in a float and as ghost text. Nothing
+  changes for a user of the bundled plugins, except that the input of a plugin's prompt has a caret that the arrows move.
 - **Extension API 0.12.0** (docs/EXTENSIONS.md section 0.10); plugins built for 0.11 must be rebuilt. Operators with a count, `.`, one undo step and
   input keys of their own (`did_operator`), text objects (`did_text_object`), hooks on the keys typed in Insert mode (`did_insert_hook`), and key
   capture with labels over the text and a key menu. The fixture plugin `opfixture` proves it. Nothing changes for a user of the bundled plugins.

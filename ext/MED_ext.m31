@@ -32,6 +32,10 @@
  *   api.did_operator(spec, run)                     an operator: a motion, text object or selection, then its own input keys
  *   api.did_text_object(spec, find)                 a text object, `i{key}` and `a{key}`
  *   api.did_insert_hook(keys, run)                  keys the plugin may answer in Insert mode
+ *   api.did_render(option, RenderFn)                highlights and text on each line as it is drawn
+ *   api.did_fold_provider(filetype, FoldFn)         the folds of `foldmethod=expr`
+ *   api.did_indent_provider(filetype, IndentFn)     the indent `=` and a new line get
+ *   api.did_completion_source(spec, CompletionFn)   rows of the completion popup
  * What a handler gets, a `Ctx` (the parameter is called `context`):
  *   read     context.line_count() line(row) text() cursor() mode() option(name) is_option_on(name)
  *            register(name) directory(), and the field context.file
@@ -40,6 +44,7 @@
  *            commands use, and everything one handler changed is one undo step
  *   buffers  context.buffer() buffers() buffer_of(id) (ext/MED_ext_buf.m31: a handle on any buffer) and
  *            context.transaction(buffer, edits, options)
+ *   marks    context.layer(buffer, name) (ext/MED_ext_vt.m31: highlights, virtual text, virtual lines)
  *   keys     context.did_type(keys) capture_keys(capture) release_keys() set_labels(labels) set_key_menu(title, items)
  *   show     context.say(text) pick(title, entries) set_segment(name, text)
  *   process  context.run(argv, timeout_ms) (blocks the editor: at most MAX_BLOCKING_MS) and
@@ -61,12 +66,15 @@ import engine.MED_complete;
 import engine.MED_editor;
 import engine.MED_ex;
 import engine.MED_key;
+import engine.MED_num;
 import engine.MED_option;
 import engine.MED_plugkeys;
 import engine.MED_register;
 import engine.MED_shell;
 import engine.MED_text;
 import ext.MED_ext_buf;
+import ext.MED_ext_complete;
+import ext.MED_ext_vt;
 import fs;
 import io;
 import os;
@@ -82,11 +90,12 @@ import ui.MED_theme;
 /** The API version: major.minor.patch. While the major is 0 a plugin built for 0.M.p runs on a host 0.M.q with
  * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
 pub const int API_MAJOR = 0;
-pub const int API_MINOR = 12;
+pub const int API_MINOR = 13;
 pub const int API_PATCH = 0;
-pub const str API_VERSION = "0.12.0";
+pub const str API_VERSION = "0.13.0";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
+pub const int MODE_INSERT = 1;
 /// The longest `context.run` may block the editor.
 pub const int MAX_BLOCKING_MS = 1000;
 /// Consecutive failures after which an extension is switched off.
@@ -566,6 +575,115 @@ type InsertEntry {
     InsertFn run;
 }
 
+// ------------------------------------------------------------------ rendering, folds, indents, completion (0.13.0)
+
+/** Called for every line of the buffer that is drawn, each time it is drawn (0.13.0, `Registry.did_render`): put highlights and
+ * text on `line`. It must be quick (a screen has 60 lines and a frame a few milliseconds) and changes nothing. */
+pub interface RenderFn {
+    void paint(Ctx context, MED_ext_vt.Line line);
+}
+
+/// Lines `start` to `end`, both included (0.13.0). Folds may hold one another; they may not cross.
+pub type FoldRange {
+    pub int start;
+    pub int end;
+}
+
+/** The folds of the buffer in `context`, for `foldmethod=expr` (0.13.0). None: not known yet, keep the ones there are; call
+ * `Buf.refresh_folds` when they are. Asked after each change of the text, on the key path: answer from what is at hand. */
+pub interface FoldFn {
+    Option<List<FoldRange>> folds(Ctx context);
+}
+
+/// The indent of line `row` in columns (0.13.0), for `=` and for a line opened with `o`, `O` or <CR>; None for the editor's own rule.
+pub interface IndentFn {
+    Option<int> indent(Ctx context, int row);
+}
+
+/// The items for `query` (0.13.0): at once, or an empty Answer now and `Ctx.complete` later.
+pub interface CompletionFn {
+    MED_ext_complete.Answer items(Ctx context, MED_ext_complete.Query query);
+}
+
+/** The user took `item`, whose text begins at byte `start` of the cursor's line (0.13.0). True: the source put it in (a snippet, an
+ * edit elsewhere in the file); false: the editor does. All of it belongs to the insert's undo step. */
+pub interface AcceptFn {
+    bool did_accept(Ctx context, MED_ext_complete.Item item, int start);
+}
+
+/// `item` was selected a moment ago (0.13.0): fetch what it lacks (`doc`, `detail`) and give it back with `Ctx.update_completion`.
+pub interface SelectedFn {
+    void selected(Ctx context, MED_ext_complete.Item item);
+}
+
+type PlainAccept {
+}
+
+bool PlainAccept.did_accept(Ctx context, MED_ext_complete.Item item, int start) {
+    return false;
+}
+
+AcceptFn plain_accept() {
+    return PlainAccept();
+}
+
+type PlainSelected {
+}
+
+void PlainSelected.selected(Ctx context, MED_ext_complete.Item item) {
+}
+
+SelectedFn plain_selected() {
+    return PlainSelected();
+}
+
+/// A source of the completion popup (0.13.0).
+pub type SourceSpec {
+    pub str name;
+    /// The language it is for; "" for every buffer.
+    pub str filetype = "";
+    /// Characters that open the popup, besides CTRL-Space.
+    pub str triggers = "";
+    /// A letter of a word opens the popup too.
+    pub bool is_auto = false;
+    pub AcceptFn accept = plain_accept();
+    pub SelectedFn selected = plain_selected();
+}
+
+type RenderEntry {
+    int owner;
+    str option;
+    RenderFn run;
+}
+
+type FoldEntry {
+    int owner;
+    str filetype;
+    FoldFn run;
+}
+
+type IndentEntry {
+    int owner;
+    str filetype;
+    IndentFn run;
+}
+
+type SourceEntry {
+    int owner;
+    SourceSpec spec;
+    CompletionFn run;
+}
+
+/// An answer of source `source` for the popup `serial` (the host takes them).
+pub type Answered {
+    pub int source;
+    pub int serial;
+    pub int row;
+    /// Where the text to replace begins.
+    pub int start;
+    pub MED_ext_complete.Answer answer;
+}
+
 /// The result of a job started with `context.background`: the lines the child wrote to standard output.
 pub interface JobFn {
     Result<bool, str> run(Ctx context, str job, List<str> lines);
@@ -683,6 +801,14 @@ pub void Canvas.fill(int x, int y, int columns, str scope, bool is_bold) {
             buffer.set_str(origin_x + x + offset, origin_y + y, " ", look);
         }
     }
+}
+
+/** The part of the canvas from column `x`, row `y`, at most `columns` wide and `rows` high (0.13.0): a view draws in its own part as if
+ * it had the canvas to itself. */
+pub Canvas Canvas.part(int x, int y, int columns, int rows) {
+    int left = MED_num.clamp(x, 0, width);
+    int top = MED_num.clamp(y, 0, height);
+    return Canvas(MED_num.clamp(columns, 0, width - left), MED_num.clamp(rows, 0, height - top), buffer, origin_x + left, origin_y + top, theme);
 }
 
 /// A canvas over `buffer` at column `x`, row `y` of the screen (the host makes it).
@@ -914,7 +1040,7 @@ pub type Spec {
     pub str name;
     pub str summary = "";
     pub int api_major = 0;
-    pub int api_minor = 12;
+    pub int api_minor = 13;
     pub int api_patch = 0;
     /// Not registered unless every one of these is built in and on.
     pub List<str> requires = [];
@@ -1205,6 +1331,15 @@ pub type Registry {
     pub List<Label> labels = [];
     pub str menu_title = "";
     pub List<MenuItem> menu_items = [];
+    /// Render hooks, fold and indent providers and completion sources (0.13.0).
+    List<RenderEntry> renderers = [];
+    List<FoldEntry> fold_providers = [];
+    List<IndentEntry> indent_providers = [];
+    List<SourceEntry> sources = [];
+    /// The popup the sources answer for, and the answers and refreshed items the host has not taken yet.
+    pub int completion_serial = 0;
+    pub List<Answered> answers = [];
+    pub List<MED_ext_complete.Item> updates = [];
 }
 
 /// Whether the registry holds anything at all (the App skips every hook when not).
@@ -1659,6 +1794,7 @@ pub void Registry.set_off(int owner, bool is_off) {
             }
         }
         git_summaries = {};
+        drop_layers(owner);
         is_screen_dirty = true;
     }
     if (!is_off) {
@@ -1913,6 +2049,175 @@ pub List<Span> Registry.decorate(str line, MED_editor.Editor editor) {
         }
     }
     return marks;
+}
+
+// What the plugin shows on the texts goes away with it.
+void Registry.drop_layers(int owner) {
+    for (int id in edits.host.ids()) {
+        match (edits.host.editor_of(id)) {
+            case Some(MED_editor.Editor found): {
+                found.buffer.decor.forget(extensions[owner].name, "");
+            }
+            case None: {
+            }
+        }
+    }
+}
+
+/** Ask `run` about every line as it is drawn, while the boolean option `option` (default on; "" for none) is on (0.13.0). For what
+ * follows from the line itself and the options, or is looked up in a table by row; what is set once is a `Ctx.layer`. */
+pub bool Registry.did_render(str option, RenderFn run) {
+    if (current < 0) {
+        problem("api.did_render called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    renderers.push(RenderEntry(current, option, run));
+    return true;
+}
+
+/// Whether a render hook is registered (the renderer skips `paint` otherwise).
+pub bool Registry.has_renderers() {
+    return renderers.size() > 0;
+}
+
+/// Let the live render hooks paint `line` (the host calls it).
+pub void Registry.paint(Ctx context, MED_ext_vt.Line line) {
+    for (RenderEntry one in renderers) {
+        if (extensions[one.owner].is_off || (one.option.size() > 0 && !context.is_flag_on(one.option, true))) {
+            continue;
+        }
+        context.owner = one.owner;
+        one.run.paint(context, line);
+    }
+}
+
+/** Give the folds of buffers of the language `filetype` ("" for all), which `:set foldmethod=expr` then shows (0.13.0). The first
+ * provider for a language has it. */
+pub bool Registry.did_fold_provider(str filetype, FoldFn run) {
+    if (current < 0) {
+        problem("api.did_fold_provider called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    fold_providers.push(FoldEntry(current, filetype, run));
+    keys.has_folds = true;
+    return true;
+}
+
+/// Whether a live plugin gives the folds of `filetype` (the host calls it).
+pub bool Registry.has_folds_for(str filetype) {
+    for (FoldEntry one in fold_providers) {
+        if ((one.filetype.size() == 0 || one.filetype == filetype) && !extensions[one.owner].is_off) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The folds of a buffer of `filetype` (the host calls it).
+pub Option<List<FoldRange>> Registry.folds_for(str filetype, Ctx context) {
+    for (FoldEntry one in fold_providers) {
+        if ((one.filetype.size() == 0 || one.filetype == filetype) && !extensions[one.owner].is_off) {
+            context.owner = one.owner;
+            return one.run.folds(context);
+        }
+    }
+    return Option<List<FoldRange>>.None;
+}
+
+/// Say how lines of the language `filetype` ("" for all) are indented (0.13.0). The first provider that knows a line has it.
+pub bool Registry.did_indent_provider(str filetype, IndentFn run) {
+    if (current < 0) {
+        problem("api.did_indent_provider called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    indent_providers.push(IndentEntry(current, filetype, run));
+    keys.has_indents = true;
+    return true;
+}
+
+/// The indent of line `row` in a buffer of `filetype` (the host calls it).
+pub Option<int> Registry.indent_for(str filetype, Ctx context, int row) {
+    for (IndentEntry one in indent_providers) {
+        if ((one.filetype.size() > 0 && one.filetype != filetype) || extensions[one.owner].is_off) {
+            continue;
+        }
+        context.owner = one.owner;
+        match (one.run.indent(context, row)) {
+            case Some(int width): {
+                return Option<int>.Some(width);
+            }
+            case None: {
+            }
+        }
+    }
+    return Option<int>.None;
+}
+
+/// Feed the completion popup (0.13.0): `run` is asked when the user types a trigger, a word (`is_auto`) or CTRL-Space.
+pub bool Registry.did_completion_source(SourceSpec spec, CompletionFn run) {
+    if (current < 0) {
+        problem("api.did_completion_source called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    sources.push(SourceEntry(current, spec, run));
+    return true;
+}
+
+/// Whether a live source is there for `filetype` (the host calls it).
+pub bool Registry.has_source_for(str filetype) {
+    for (SourceEntry one in sources) {
+        if ((one.spec.filetype.size() == 0 || one.spec.filetype == filetype) && !extensions[one.owner].is_off) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Ask the sources of `filetype` that want `query` (the host calls it): with `again` not empty only those, for the rest of a list.
+ * Their answers are in `answers`. */
+pub void Registry.ask_sources(str filetype, Ctx context, MED_ext_complete.Query query, List<int> again) {
+    for (int position in 0 .. sources.size()) {
+        SourceEntry one = sources[position];
+        if ((one.spec.filetype.size() > 0 && one.spec.filetype != filetype) || extensions[one.owner].is_off) {
+            continue;
+        }
+        bool is_wanted = query.is_manual || (query.trigger.size() == 0 && one.spec.is_auto) || (query.trigger.size() > 0 && one.spec.triggers.contains(query.trigger));
+        if (again.size() > 0) {
+            is_wanted = again.contains(position);
+        }
+        if (!is_wanted) {
+            continue;
+        }
+        context.owner = one.owner;
+        MED_ext_complete.Query asked = MED_ext_complete.Query(query.row, query.col, query.start, query.prefix, trigger: query.trigger, is_manual: query.is_manual, source: position, serial: query.serial);
+        note_answer(asked, one.run.items(context, asked));
+    }
+}
+
+// An answer for the host to take.
+void Registry.note_answer(MED_ext_complete.Query query, MED_ext_complete.Answer answer) {
+    int start = answer.start;
+    if (start < 0) {
+        start = query.start;
+    }
+    answers.push(Answered(query.source, query.serial, query.row, start, answer));
+}
+
+/// Whether source `source` put `item` in itself (the host calls it).
+pub bool Registry.did_accept(int source, Ctx context, MED_ext_complete.Item item, int start) {
+    if (extensions[sources[source].owner].is_off) {
+        return false;
+    }
+    context.owner = sources[source].owner;
+    return sources[source].spec.accept.did_accept(context, item, start);
+}
+
+/// Tell source `source` that `item` is selected (the host calls it).
+pub void Registry.note_selected(int source, Ctx context, MED_ext_complete.Item item) {
+    if (!extensions[sources[source].owner].is_off) {
+        context.owner = sources[source].owner;
+        sources[source].spec.selected.selected(context, item);
+    }
 }
 
 /** Dock a panel at the left of the screen (0.6.0): the windows share the rest. One panel; the first plugin to ask owns the
@@ -2316,6 +2621,7 @@ bool Registry.did_finish(int owner, Result<bool, str> outcome) {
             if (broken.failures >= FAILURE_LIMIT) {
                 broken.is_off = true;
                 keys.set_owner(owner, false);
+                drop_layers(owner);
                 problem("ext " + broken.name + ": switched off after " + FAILURE_LIMIT.to_str() + " failures in a row");
             }
             return false;
@@ -3088,6 +3394,22 @@ pub void Ctx.set_key_menu(str title, List<MenuItem> items) {
     registry.menu_title = title;
     registry.menu_items = items;
     registry.is_screen_dirty = true;
+}
+
+/** The layer `name` of this plugin on `buffer` (0.13.0): highlights and virtual text that move with the text, until the layer is
+ * cleared, the buffer closed or the plugin switched off. */
+pub MED_ext_vt.Layer Ctx.layer(MED_ext_buf.Buf buffer, str name) {
+    return MED_ext_vt.layer_on(buffer, name);
+}
+
+/// Answer `query` of the completion popup later than in `CompletionFn.items` (0.13.0). Too late, it is dropped.
+pub void Ctx.complete(MED_ext_complete.Query query, MED_ext_complete.Answer answer) {
+    registry.note_answer(query, answer);
+}
+
+/// `item`, which `SelectedFn.selected` was called for, with its documentation or detail (0.13.0).
+pub void Ctx.update_completion(MED_ext_complete.Item item) {
+    registry.updates.push(item);
 }
 
 /// Run an ex line (`set tabstop=2`, `normal! gg`) as if typed. Same rule as `replace` about open undo blocks.

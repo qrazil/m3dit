@@ -1,0 +1,51 @@
+/* What a completion source gives the editor's popup (extension API 0.13.0, docs/EXTENSIONS.md 0.11). Plain data: the source is
+ * registered with `Registry.did_completion_source` and answers a Query with an Answer, at once or later with
+ * `Ctx.complete(query, answer)`. The popup itself, its keys, the matching and the ranking are the editor's. */
+
+/// One row of the popup.
+pub type Item {
+    /// What is shown.
+    pub str label;
+    /// What is put in place of the typed text; "" for the label.
+    pub str text = "";
+    /// What the typed text is matched against, and what orders equal matches; "" for the label.
+    pub str filter = "";
+    pub str sort = "";
+    /// The kind, as the Language Server Protocol numbers them (3 function, 6 variable, 15 snippet ...); 0 for none.
+    pub int kind = 0;
+    pub str detail = "";
+    /// Shown beside the list while the row is selected (Markdown).
+    pub str doc = "";
+    /// Characters that take the selected row and are then typed.
+    pub str commit = "";
+    /// The source's own note, given back when the row is taken.
+    pub str data = "";
+    /// The popup's number for it, 0 before it has one.
+    pub int id = 0;
+}
+
+/// What is to be completed.
+pub type Query {
+    pub int row;
+    /// The cursor, and where the word before it begins, as bytes of the line.
+    pub int col;
+    pub int start;
+    /// The text between them.
+    pub str prefix;
+    /// The character that asked ("." when it is in `SourceSpec.triggers`); "" for a letter of a word or CTRL-Space.
+    pub str trigger = "";
+    /// CTRL-Space.
+    pub bool is_manual = false;
+    /// The source that was asked, and the popup it was asked for: an answer that comes too late is dropped.
+    pub int source = 0;
+    pub int serial = 0;
+}
+
+pub type Answer {
+    pub List<Item> items = [];
+    /// Ask again when the prefix changes: there are more items than these.
+    pub bool is_incomplete = false;
+    /** Where the text to replace begins, when it is not `Query.start` (-1). Rows of sources that disagree cannot share the
+     * popup: the first answer keeps it. */
+    pub int start = -1;
+}

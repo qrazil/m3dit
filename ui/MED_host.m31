@@ -12,8 +12,9 @@
  *     buffers.saved_after(id, node)  the saved undo node of the active buffer after handlers ran
  *     buffers.wanted(ext, ...)       what Tab completes after the plugin command being typed
  *     buffers.look(id, editor)       this is the active buffer's state: not a change to report
- *     buffers.wants(...) did_operate(...) area_of(...) typed_for(...)
- *                                    MED_editor's KeyHost: the engine calls a plugin's operator, text object or Insert hook
+ *     buffers.wants(...) did_operate(...) area_of(...) typed_for(...) has_folds(...) folds_of(...) indent_of(...)
+ *                                    MED_editor's KeyHost: the engine calls a plugin's operator, text object, Insert hook,
+ *                                    fold or indent provider
  *     buffers.watch(ext, ...)        fire ModeChanged, TextChanged and CursorMoved for what happened since */
 
 import engine.MED_buffer;
@@ -281,6 +282,31 @@ pub Option<List<int>> Buffers.typed_for(MED_editor.Editor editor, int key) {
         context.close_edits();
     }
     return answer;
+}
+
+pub bool Buffers.has_folds(MED_editor.Editor editor) {
+    return ext.has_folds_for(filetype_of(editor.number));
+}
+
+pub Option<List<MED_editor.Fold>> Buffers.folds_of(MED_editor.Editor editor) {
+    match (ext.folds_for(filetype_of(editor.number), key_context(editor))) {
+        case Some(List<MED_ext.FoldRange> given): {
+            List<MED_editor.Fold> folds = [];
+            for (MED_ext.FoldRange one in given) {
+                if (one.start >= 0 && one.start <= one.end && one.end < editor.buffer.line_count()) {
+                    folds.push(MED_editor.Fold(start: one.start, end: one.end, is_closed: true, is_level: true));
+                }
+            }
+            return Option<List<MED_editor.Fold>>.Some(folds);
+        }
+        case None: {
+            return Option<List<MED_editor.Fold>>.None;
+        }
+    }
+}
+
+pub Option<int> Buffers.indent_of(MED_editor.Editor editor, int row) {
+    return ext.indent_for(filetype_of(editor.number), key_context(editor), row);
 }
 
 /** After an event is handled: ModeChanged and CursorMoved for the active buffer, each at most once, and between them

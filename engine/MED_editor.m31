@@ -15,6 +15,7 @@
  * would restore. `redo_child` of a node is the branch redo follows. */
 
 import engine.MED_buffer;
+import engine.MED_decor;
 import engine.MED_register;
 import engine.MED_text;
 import engine.MED_wrapmap;
@@ -116,7 +117,7 @@ pub type SubRun {
     pub bool is_have_first = false;
 }
 
-/** The code behind the keys in `Editor.plugin_keys`: the front end calls the plugins (ui/MED_host.m31). The engine holds the
+/** The code behind `Editor.plugin_keys` (keys, folds, indents): the front end calls the plugins (ui/MED_host.m31). The engine holds the
  * undo block open around each call, so that what the plugin changes belongs to the command or the insert session. */
 pub interface KeyHost {
     /// Whether the operator wants another key: MED_plugkeys.READY, KEY, TEXT or CANCEL.
@@ -127,6 +128,11 @@ pub interface KeyHost {
     Option<MED_plugkeys.Area> area_of(Editor editor, int position, MED_plugkeys.Query query);
     /// The keys to type instead of `key` in Insert mode; None to type it as usual.
     Option<List<int>> typed_for(Editor editor, int key);
+    /// Whether a plugin gives this buffer's folds (`foldmethod=expr`), and what they are; None when it does not know yet.
+    bool has_folds(Editor editor);
+    Option<List<Fold>> folds_of(Editor editor);
+    /// The indent of line `row` in columns; None when no plugin says.
+    Option<int> indent_of(Editor editor, int row);
 }
 
 type NoKeyHost {
@@ -146,6 +152,18 @@ Option<MED_plugkeys.Area> NoKeyHost.area_of(Editor editor, int position, MED_plu
 
 Option<List<int>> NoKeyHost.typed_for(Editor editor, int key) {
     return Option<List<int>>.None;
+}
+
+bool NoKeyHost.has_folds(Editor editor) {
+    return false;
+}
+
+Option<List<Fold>> NoKeyHost.folds_of(Editor editor) {
+    return Option<List<Fold>>.None;
+}
+
+Option<int> NoKeyHost.indent_of(Editor editor, int row) {
+    return Option<int>.None;
 }
 
 KeyHost no_key_host() {
@@ -213,6 +231,8 @@ pub type Editor {
     pub int view_valid_text = 0;
     pub int view_valid_height = 0;
     pub int view_valid_width = 0;
+    /// `buffer.decor.stamp` then: lines between the lines move the window too.
+    pub int view_valid_decor = 0;
     pub int view_skip = 0;
     /// The first display column shown while lines do not wrap (Vim's leftcol).
     pub int view_left = 0;
@@ -1292,6 +1312,34 @@ pub MED_wrapmap.Settings Editor.wrap_settings() {
 /// How `line` lies in the window under 'linebreak', 'showbreak' and 'breakindent'.
 pub MED_wrapmap.Layout Editor.wrap_layout(str line) {
     return MED_wrapmap.build(wrap_settings(), line);
+}
+
+/** Line `line_row` with the virtual text between its characters, as the window shows it. Only the view and the drawing
+ * use it: a motion, a count and the wanted column know the text alone. */
+pub MED_wrapmap.Layout Editor.shown_layout(int line_row) {
+    MED_wrapmap.Settings settings = MED_wrapmap.Settings(width: MED_decor.LINE_END, tab: tab);
+    if (view_width > 0 && is_option_on("wrap", true)) {
+        settings = wrap_settings();
+    }
+    List<MED_wrapmap.Pad> pads = [];
+    for (MED_decor.Text text in buffer.decor.texts_at(line_row)) {
+        if (text.place == MED_decor.INLINE) {
+            int cells = 0;
+            for (MED_decor.Chunk chunk in text.chunks) {
+                cells = cells + MED_text.line_width(chunk.text, tab);
+            }
+            pads.push(MED_wrapmap.Pad(text.col, cells));
+        }
+    }
+    return MED_wrapmap.build_padded(settings, buffer.line(line_row), pads);
+}
+
+/// Where the cursor stands in `shown_layout`: in Insert mode before the virtual text at its column.
+pub int Editor.shown_cursor(MED_wrapmap.Layout layout) {
+    if (mode == INSERT || mode == REPLACE) {
+        return layout.before(col);
+    }
+    return layout.vcol_at(col);
 }
 
 /// The vcol where the cluster at byte `line_col` of line `line_row` starts.

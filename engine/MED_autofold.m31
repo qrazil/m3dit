@@ -21,17 +21,23 @@
  * marker: `{{{` opens and `}}}` closes a fold (a number after the marker sets the level); the fold spans both marker
  * lines. 'foldmarker' changes the markers.
  *
- * Not done: foldmethod expr, syntax and diff; `zf`, `zd`, `zD` and `zE` under indent and marker (they report E350 and
+ * expr: the folds a plugin gives (`Registry.did_fold_provider`); there is no 'foldexpr'.
+ *
+ * Not done: foldmethod syntax and diff; `zf`, `zd`, `zD` and `zE` under indent and marker (they report E350 and
  * friends where nvim would edit the markers or refuse). */
 
 import engine.MED_editor;
 import engine.MED_num;
 import engine.MED_text;
 
-/// The method in force: "manual", "indent" or "marker" (the others are stored but behave as manual).
+/** The method in force: "manual", "indent", "marker", or "expr" when a plugin gives the buffer's folds (`expr` without one,
+ * and the others, are stored but behave as manual). */
 pub str method_of(MED_editor.Editor editor) {
     str name = editor.opts.get("foldmethod").or("manual");
     if (name == "indent" || name == "marker") {
+        return name;
+    }
+    if (name == "expr" && editor.plugin_keys.has_folds && editor.key_host.has_folds(editor)) {
         return name;
     }
     return "manual";
@@ -432,6 +438,18 @@ pub void sync(MED_editor.Editor editor) {
     List<MED_editor.Fold> fresh = [];
     if (method == "indent") {
         fresh = indent_folds(editor);
+    } else if (method == "expr") {
+        match (editor.key_host.folds_of(editor)) {
+            case Some(List<MED_editor.Fold> given): {
+                fresh = sorted(given);
+            }
+            case None: {
+                // the plugin is still at work: the folds stay as they moved with the text
+                if (method == editor.fold_method) {
+                    fresh = editor.folds;
+                }
+            }
+        }
     } else {
         fresh = marker_folds(editor);
     }

@@ -25,13 +25,42 @@ pub int rows_of(MED_editor.Editor editor, int row) {
             return 0;
         }
     }
+    if (editor.buffer.decor.has_lines()) {
+        return above_of(editor, row) + text_rows_of(editor, row) + editor.buffer.decor.lines_at(row, false).size();
+    }
+    return text_rows_of(editor, row);
+}
+
+// The screen rows of the text of line `row` alone.
+int text_rows_of(MED_editor.Editor editor, int row) {
     if (!editor.is_option_on("wrap", true) || editor.view_width < 1) {
         return 1;
+    }
+    if (editor.buffer.decor.has_inline(row)) {
+        return editor.shown_layout(row).breaks.size();
     }
     if (editor.is_wrap_special()) {
         return editor.wrap_layout(editor.buffer.line(row)).breaks.size();
     }
     return MED_text.wrap_breaks(editor.buffer.line(row), editor.view_width, editor.tab).size();
+}
+
+/// The virtual lines shown above line `row`: at most what leaves a row of the window for the line itself.
+pub int above_of(MED_editor.Editor editor, int row) {
+    int count = editor.buffer.decor.lines_at(row, true).size();
+    return MED_num.smaller(count, MED_num.larger(editor.view_height - 1, 0));
+}
+
+// The screen row of the cursor in its line's rows.
+int cursor_part(MED_editor.Editor editor) {
+    int part = 0;
+    if (editor.view_width > 0 && editor.is_option_on("wrap", true)) {
+        part = editor.cursor_vcol() / editor.view_width;
+        if (editor.buffer.decor.has_inline(editor.row)) {
+            part = editor.shown_cursor(editor.shown_layout(editor.row)) / editor.view_width;
+        }
+    }
+    return part + above_of(editor, editor.row);
 }
 
 /// The rows of the top line that are scrolled off the top of the window.
@@ -299,7 +328,7 @@ void scroll_to_top(MED_editor.Editor editor, int min_scroll, bool is_always) {
 /* With 'wrap' a line can take several rows: scroll further until the cursor
  * line is in the window. */
 void fit_wrapped(MED_editor.Editor editor) {
-    if (!editor.is_option_on("wrap", true) || editor.view_width < 1) {
+    if ((!editor.is_option_on("wrap", true) && !editor.buffer.decor.has_lines()) || editor.view_width < 1) {
         return;
     }
     int used = 0;
@@ -329,6 +358,9 @@ pub void horizontal(MED_editor.Editor editor) {
     int cells = 1;
     if (editor.col < line.size()) {
         cells = MED_text.cell_width(line, editor.col, start, editor.tab);
+    }
+    if (editor.buffer.decor.has_inline(editor.row)) {
+        start = editor.shown_cursor(editor.shown_layout(editor.row));
     }
     int end = start + cells - 1;
     int cursor_virtual = start;
@@ -391,7 +423,7 @@ pub void update(MED_editor.Editor editor) {
 void update_view(MED_editor.Editor editor) {
     horizontal(editor);
     if (editor.view_valid_row >= 0) {
-        if (editor.row == editor.view_valid_row && editor.current == editor.view_valid_text && editor.view_height == editor.view_valid_height && editor.view_width == editor.view_valid_width) {
+        if (editor.row == editor.view_valid_row && editor.current == editor.view_valid_text && editor.view_height == editor.view_valid_height && editor.view_width == editor.view_valid_width && editor.buffer.decor.stamp == editor.view_valid_decor) {
             return;
         }
         editor.view_valid_row = -1;
@@ -404,9 +436,9 @@ void update_view(MED_editor.Editor editor) {
     }
     if (top_skip(editor) > 0 && editor.row == editor.view_top && editor.view_width > 0) {
         // the cursor is above the visible part of the top line: show it
-        int cursor_part = editor.cursor_vcol() / editor.view_width;
-        if (cursor_part < editor.view_skip) {
-            editor.view_skip = cursor_part;
+        int part = cursor_part(editor);
+        if (part < editor.view_skip) {
+            editor.view_skip = part;
         }
     }
     mark_valid(editor);
@@ -416,7 +448,11 @@ void update_view(MED_editor.Editor editor) {
  * with 'smoothscroll'): the wanted column moves into the visible rows. */
 void show_cursor_in_top(MED_editor.Editor editor) {
     int skip = top_skip(editor);
-    if (skip == 0 || editor.row != editor.view_top || editor.view_width < 1) {
+    if (editor.buffer.decor.has_lines()) {
+        // the virtual lines above are not rows of the text
+        skip = skip - above_of(editor, editor.view_top);
+    }
+    if (skip <= 0 || editor.row != editor.view_top || editor.view_width < 1 || !editor.is_option_on("wrap", true)) {
         return;
     }
     int width = editor.view_width;
@@ -542,6 +578,7 @@ void mark_valid(MED_editor.Editor editor) {
     editor.view_valid_text = editor.current;
     editor.view_valid_height = editor.view_height;
     editor.view_valid_width = editor.view_width;
+    editor.view_valid_decor = editor.buffer.decor.stamp;
 }
 
 /// Move the cursor inside the 'scrolloff' margins of the window.
