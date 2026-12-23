@@ -631,16 +631,6 @@ pub str unstage_hunk_at(str path, Hunks unstaged, int row) {
     }
 }
 
-/// The hunks as pairs (first row, row count) in the buffer, for the `ih` / `ah` text objects.
-pub List<int> spans(Hunks hunks) {
-    List<int> out = [];
-    for (int index in 0 .. hunks.froms.size()) {
-        out.push(hunks.froms[index]);
-        out.push(hunks.counts[index]);
-    }
-    return out;
-}
-
 /// `git show REV` for the preview and `git:show`: through the library, else `git`. Empty when neither can.
 pub List<str> show_lines(MEDX_git_lib.Shell shell, str directory, str rev) {
     match (MEDX_git_lib.show_lines(directory, rev)) {

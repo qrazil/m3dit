@@ -75,7 +75,7 @@ check.eq_int("head row of an appended row", MEDX_git_hunk.head_row_of(to_head, 7
 check.eq_int("index row before the changes", MEDX_git_hunk.index_row_of(to_head, 0), 0);
 check.eq_int("index row inside a change has none", MEDX_git_hunk.index_row_of(to_head, 2), -1);
 check.eq_int("index row after them", MEDX_git_hunk.index_row_of(to_head, 4), 4);
-check.eq_int("spans pair rows and counts", MEDX_git_hunk.spans(to_head).size(), 2 * to_head.froms.size());
+check.eq_int("a row count for each hunk", to_head.counts.size(), to_head.froms.size());
 // ---- the finder's `:Git log -L` range and the argument parser
 check.eq_int("range A,B from", MEDX_git_cmd.parse_range("5,9")[0], 5);
 check.eq_int("range A,B to", MEDX_git_cmd.parse_range("5,9")[1], 9);

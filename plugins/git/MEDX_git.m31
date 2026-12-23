@@ -1,8 +1,8 @@
 /* The `git` plugin: the git gutter (signs for added, changed and removed rows against the index), the hunk commands
- * (`:Hunk stage|reset|undo|preview|next|prev`, `ih` / `ah` through the hunk spans), `:Git log|show|diff|blame|line`,
+ * (`:Hunk stage|reset|undo|preview|next|prev`, `ih` / `ah` as text objects), `:Git log|show|diff|blame|line`,
  * `:GitSigns`, the branch and hunk counts for the status line, and the preview of commit entries in the finder. It
  * was `App.git_info`, `draw_sign`'s git half, `run_git_action`, `run_git_read`, `run_hunk_command`, the branch timer and
- * `ui/MED_git*.m31`; now it is these modules over API 0.5.0: `Ctx.set_signs`, `set_hunk_spans`, `set_git_summary`,
+ * `ui/MED_git*.m31`; now it is these modules over the extension API: `Ctx.set_signs`, the services `vcs.summary` and `vcs.hunks`, `did_text_object`,
  * `show_text`, `open_scratch`, `pick_list`, `run_in`, `change_count` and `Registry.did_preview`. Reads go through the m31git
  * library first; `git` runs (through `Ctx.run_in`) only where the library cannot answer.
  *
@@ -12,6 +12,7 @@
 
 import engine.MED_buffer;
 import ext.MED_ext;
+import ext.MED_service;
 import fs;
 import plugins.git.MEDX_git_cmd;
 import plugins.git.MEDX_git_hunk;
@@ -23,6 +24,8 @@ const int FIRST_BRANCH_MS = 500;
 
 /// What is known about the file of one buffer.
 type FileInfo {
+    /// The absolute path, for who asks by it.
+    str path = "";
     /// HEAD was asked for (and, when `has_base`, answered).
     bool is_checked = false;
     bool has_base = false;
@@ -78,56 +81,92 @@ MED_ext.Sign sign_of(int row, int kind) {
     return MED_ext.Sign(row, "_", "diff.minus");
 }
 
-/// The status line numbers for the file as last diffed.
-MED_ext.GitSummary summary_of(State state, MED_ext.Ctx context) {
-    MED_ext.GitSummary summary = MED_ext.GitSummary(branch: state.branch);
-    match (state.files.get(context.buffer_id.to_str())) {
+/// What is known of the buffer `subject` names, by its number or its file.
+Option<FileInfo> known_of(State state, MED_service.Subject subject) {
+    if (subject.buffer_id > 0) {
+        return state.files.get(subject.buffer_id.to_str());
+    }
+    for (str number in state.files.keys()) {
+        FileInfo known = state.files.get(number).or(FileInfo());
+        if (known.path == subject.path && known.path.size() > 0) {
+            return Option<FileInfo>.Some(known);
+        }
+    }
+    return Option<FileInfo>.None;
+}
+
+/// The service `vcs.summary`: the branch and the counts of the file as last compared. Files that are in no buffer are not looked at.
+Option<MED_service.Vcs> summary_of(State state, MED_ext.Ctx context, MED_service.Subject subject) {
+    MED_service.Vcs summary = MED_service.Vcs(branch: state.branch);
+    match (known_of(state, subject)) {
         case Some(FileInfo known): {
-            if (known.has_base) {
-                summary.has_hunks = true;
-                for (int kind in known.hunks.kinds) {
-                    if (kind == MEDX_git_hunk.ADDED) {
-                        summary.added = summary.added + 1;
-                    } else if (kind == MEDX_git_hunk.CHANGED) {
-                        summary.changed = summary.changed + 1;
-                    } else if (kind == MEDX_git_hunk.REMOVED) {
-                        summary.removed = summary.removed + 1;
-                    }
+            if (!known.has_base || !context.is_flag_on("gitsigns", true)) {
+                return Option<MED_service.Vcs>.Some(summary);
+            }
+            summary.has_hunks = true;
+            for (int kind in known.hunks.kinds) {
+                if (kind == MEDX_git_hunk.ADDED) {
+                    summary.added = summary.added + 1;
+                } else if (kind == MEDX_git_hunk.CHANGED) {
+                    summary.changed = summary.changed + 1;
+                } else if (kind == MEDX_git_hunk.REMOVED) {
+                    summary.removed = summary.removed + 1;
+                }
+            }
+        }
+        case None: {
+            if (subject.buffer_id == 0) {
+                return Option<MED_service.Vcs>.None;
+            }
+        }
+    }
+    return Option<MED_service.Vcs>.Some(summary);
+}
+
+/// The service `vcs.hunks`.
+List<MED_service.Hunk> hunks_of(State state, MED_ext.Ctx context, int buffer_id) {
+    List<MED_service.Hunk> found = [];
+    match (known_of(state, MED_service.of_buffer(buffer_id))) {
+        case Some(FileInfo known): {
+            if (known.has_base && context.is_flag_on("gitsigns", true)) {
+                for (int index in 0 .. known.hunks.froms.size()) {
+                    found.push(MED_service.Hunk(known.hunks.froms[index], known.hunks.counts[index]));
                 }
             }
         }
         case None: {
         }
     }
-    return summary;
+    return found;
 }
 
-/// Tell the host what the file looks like now: the signs, the hunk spans and the status line counts.
-void publish(State state, MED_ext.Ctx context, FileInfo info) {
+/** The text object `ih`: the rows of the hunk under the cursor; `ah` takes the blank rows after it too. None between hunks, and at one that
+ * only removed lines. */
+Option<MED_ext.Area> hunk_area(State state, MED_ext.Ctx context, MED_ext.ObjectQuery query) {
+    for (MED_service.Hunk one in hunks_of(state, context, context.buffer_id)) {
+        int stop = one.row + one.count - 1;
+        if (query.position.row < one.row || query.position.row > stop) {
+            continue;
+        }
+        while (query.is_around && stop + 1 < context.line_count() && context.line(stop + 1).trim().size() == 0) {
+            stop = stop + 1;
+        }
+        return Option<MED_ext.Area>.Some(MED_ext.Area(MED_buffer.Pos(one.row, 0), MED_buffer.Pos(stop, context.line(stop).size()), is_linewise: true));
+    }
+    return Option<MED_ext.Area>.None;
+}
+
+/// Show the signs of the file as it is now.
+void publish(MED_ext.Ctx context, FileInfo info) {
     List<MED_ext.Sign> signs = [];
-    MED_ext.GitSummary summary = MED_ext.GitSummary(branch: state.branch);
     if (info.has_base) {
-        summary.has_hunks = true;
         for (int row in 0 .. info.hunks.kinds.size()) {
-            int kind = info.hunks.kinds[row];
-            if (kind == MEDX_git_hunk.NONE) {
-                continue;
-            }
-            signs.push(sign_of(row, kind));
-            if (kind == MEDX_git_hunk.ADDED) {
-                summary.added = summary.added + 1;
-            } else if (kind == MEDX_git_hunk.CHANGED) {
-                summary.changed = summary.changed + 1;
-            } else {
-                summary.removed = summary.removed + 1;
+            if (info.hunks.kinds[row] != MEDX_git_hunk.NONE) {
+                signs.push(sign_of(row, info.hunks.kinds[row]));
             }
         }
-        context.set_hunk_spans(MEDX_git_hunk.spans(info.hunks));
-    } else {
-        context.set_hunk_spans([]);
     }
     context.set_signs(signs, info.has_base);
-    context.set_git_summary(summary);
 }
 
 /** The git information of this buffer's file, brought up to date: HEAD is read once, the diff again when the text
@@ -138,8 +177,6 @@ FileInfo refresh(State state, MED_ext.Ctx context, bool is_forced) {
     str slot_key = context.buffer_id.to_str();
     if (file.size() == 0 || !context.is_flag_on("gitsigns", true) || fs.is_directory(file)) {
         context.set_signs([], false);
-        context.set_hunk_spans([]);
-        context.set_git_summary(MED_ext.GitSummary(branch: state.branch));
         return info;
     }
     match (state.files.get(slot_key)) {
@@ -172,8 +209,9 @@ FileInfo refresh(State state, MED_ext.Ctx context, bool is_forced) {
             info.hunks = MEDX_git_hunk.diff(info.base, buffer_lines(context));
         }
     }
+    info.path = context.absolute_path();
     state.files.set(slot_key, info);
-    publish(state, context, info);
+    publish(context, info);
     return info;
 }
 
@@ -200,12 +238,7 @@ Result<bool, str> ticked(State state, MED_ext.Ctx context, MED_ext.Info info) {
     }
     if (state.branch_ms >= REFRESH_MS || (state.branch.size() == 0 && state.branch_ms >= FIRST_BRANCH_MS)) {
         state.branch_ms = 0;
-        str before = state.branch;
         read_branch(state, context);
-        if (state.branch != before) {
-            // only a changed branch is told to the host (the signs stay as they are)
-            context.set_git_summary(summary_of(state, context));
-        }
     }
     if (is_forced) {
         refresh(state, context, true);
@@ -692,6 +725,9 @@ Result<bool, str> Git.activate(MED_ext.Registry api) {
     api.did_command("Hunk", "stage, reset, undo, preview, next or prev hunk", (MED_ext.Ctx context, str arguments, bool is_bang) => hunk_command(kept, context, arguments));
     api.did_command("SignsGit", "switch the git signs on or off", (MED_ext.Ctx context, str arguments, bool is_bang) => signs_command(kept, context));
     api.did_preview("commit", CommitPreview());
+    api.did_text_object(MED_ext.TextObjectSpec("h"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => hunk_area(kept, context, query));
+    MED_service.did_provide_vcs(api, (MED_ext.Ctx context, MED_service.Subject subject) => summary_of(kept, context, subject));
+    MED_service.did_provide_hunks(api, (MED_ext.Ctx context, int buffer_id) => hunks_of(kept, context, buffer_id));
     api.did_job("git", (MED_ext.Ctx context, str job, List<str> lines) => job_ended(context, job, lines));
     return Result<bool, str>.Ok(true);
 }

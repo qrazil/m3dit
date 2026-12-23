@@ -5,6 +5,7 @@
 import io;
 import os;
 import ext.MED_ext;
+import ext.MED_service;
 import tests.MED_check;
 import tui.core.TUI_buffer;
 import ui.MED_app;
@@ -55,11 +56,16 @@ match (MED_app.open(file)) {
         app.render(screen, screen.area());
         check.ok(":PluginDisable hides it", !screen.row_text(0).contains("statusline.txt"));
         type_text(app, ":PluginEnable statusline\r:buffer 1\r");
-        app.ext.git_summaries.set(app.current_id.to_str(), MED_ext.GitSummary(branch: "main"));
+        // a provider in place of git
+        type_text(app, ":PluginDisable git\r");
+        app.tick(300);
+        check.ok("no provider: no branch", !app.ext.segments().contains("main"));
+        app.ext.did_declare("Provider", "answers", MED_ext.API_MAJOR, MED_ext.API_MINOR);
+        MED_service.did_provide_vcs(app.ext, (MED_ext.Ctx context, MED_service.Subject subject) => Option<MED_service.Vcs>.Some(MED_service.Vcs(branch: "main", has_hunks: true, added: 1, removed: 2)));
         app.tick(300);
         screen = TUI_buffer.Buffer.sized(240, 12);
         app.render(screen, screen.area());
-        check.ok("the branch shows after a Tick", screen.to_str().contains("main"));
+        check.ok("the branch and the hunks show after a Tick", screen.to_str().contains("main +1 ~0 -2"));
         app.diagnostics.set(app.path, [MED_lsp.Diagnostic(0, 0, 0, 1, 1, "bad"), MED_lsp.Diagnostic(0, 0, 0, 1, 2, "meh")]);
         app.tick(300);
         app.render(screen, screen.area());

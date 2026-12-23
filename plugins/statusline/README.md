@@ -8,7 +8,8 @@ errors and warnings for the file, and what the server is busy with. It also give
 ` 1 name + ` labels above the windows from two open buffers (`+` marks unsaved changes; the active one in
 `ui.bufferline.active`); `:set nobufferline` hides it. The line of tab pages is the core's and shows from two pages.
 
-API used (0.3.0): `Ctx.status()` (the host answers with the branch, hunk counts, diagnostics and server activity),
+API used (0.14.0): the services `vcs.summary` and `diagnostics.summary` (`MED_service.vcs`, `diagnostics`; without a provider that part is
+left out, except that errors, warnings and activity still come from `Ctx.status()` while the language client is in the core),
 `Ctx.set_segment` (the text, refreshed on every `Tick` and at `BufferOpen`, so a change shows within 250 ms) and
 `Registry.did_bar` (the labels of the buffer line; the host draws them). It is eager.
 
