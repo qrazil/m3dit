@@ -115,5 +115,5 @@ check.ok("mapclear <buffer>", MED_ex.did_run_line(editor, "nmapclear <buffer>"))
 check.ok("the local table is empty and the global kept", !editor.local_maps.has_any_mapping() && editor.maps.has_any("n"));
 check.ok("a listing marks local maps", MED_ex.did_run_line(editor, "nnoremap <buffer> c x") && MED_ex.did_run_line(editor, "nmap <buffer>") && editor.message.contains("@"));
 // the editor's own table of UI commands is data
-check.ok("UI commands are in the editor", editor.ui_commands.contains("Files") && editor.ui_commands.contains("Plugins") && !editor.ui_commands.contains("substitute"));
+check.ok("UI commands are in the editor", editor.ui_commands.contains("Registers") && editor.ui_commands.contains("Plugins") && !editor.ui_commands.contains("substitute"));
 check.finish("t_map");

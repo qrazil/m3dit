@@ -4,3 +4,4 @@
 git
 explorer
 statusline
+finder

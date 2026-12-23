@@ -5,7 +5,7 @@ m3 remembers where you were.
 * The **cursor position** of each file is put back when the file is opened (a file you opened with `:e`, or on the command
   line). A cursor already moved by a restored `:Session` is left alone.
 * The **recent files** list (`$XDG_STATE_HOME/m3/recent`, 200 files) feeds `<Space>fr` and `:Recent`.
-* Each file in front counts as a **visit** for the finder's frecency ordering (`<Space>ff` lists often and recently used
+* Each file in front counts as a **visit** (the service `file.visited`, which the `finder` plugin provides) for the frecency ordering (`<Space>ff` lists often and recently used
   files first).
 
 It writes within 250 ms of a change (a `Tick` handler notes the file in front and its cursor row), when a buffer is closed

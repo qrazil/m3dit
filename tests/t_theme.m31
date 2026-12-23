@@ -625,9 +625,8 @@ match (MED_app.open_all([""])) {
         check.eq_str("typing filters, and previews the match", app.theme.name, "mine");
         app.handle(named(term.Code.Escape));
         check.eq_str("cancelling that too", app.theme.name, chosen);
-        type_text(app, ":Commands\n");
-        type_text(app, "colour scheme");
-        check.ok("the command palette offers the picker", app.has_picker && app.picker.current().or(MED_picker.Entry("")).action == "picker:themes");
+        type_text(app, " ?colour scheme");
+        check.ok("the list of keys offers the picker", app.has_picker && app.picker.current().or(MED_picker.Entry("")).action == "picker:themes");
         app.handle(named(term.Code.Escape));
         // :source and the startup file run :theme before the first frame
         write_file(work + "/startup.vim", "\" a comment\nset number\ncolorscheme nord\n");

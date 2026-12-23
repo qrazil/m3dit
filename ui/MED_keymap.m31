@@ -77,23 +77,23 @@ List<Binding> default_rows() {
     tree(rows, "explorer", "e", "File tree (the current file revealed)", "ex:Neotree reveal");
     tree(rows, "notify", "n", "Notification history", "ex:Notifications");
     // f: find files
-    tree(rows, "finder", "f", "+files", "");
+    tree(rows, "core", "f", "+files", "");
     tree(rows, "finder", "ff", "Find files", "picker:files");
     tree(rows, "finder", "fr", "Recent files", "picker:recent");
     tree(rows, "finder", "fb", "Buffers", "picker:buffers");
     tree(rows, "finder", "fg", "Live grep (this buffer)", "picker:lines");
-    tree(rows, "finder", "fe", "File explorer (picker)", "picker:explore");
+    tree(rows, "core", "fe", "File explorer (picker)", "picker:explore");
     tree(rows, "core", "fn", "New file", "ex:enew");
     // s: search
-    tree(rows, "finder", "s", "+search", "");
+    tree(rows, "core", "s", "+search", "");
     tree(rows, "finder", "sg", "Live grep (project)", "picker:grep");
     tree(rows, "finder", "sw", "Grep the word under the cursor", "picker:word");
-    tree(rows, "finder", "so", "Options", "picker:options");
-    tree(rows, "finder", "sm", "Marks", "picker:marks");
+    tree(rows, "core", "so", "Options", "picker:options");
+    tree(rows, "core", "sm", "Marks", "picker:marks");
     tree(rows, "finder", "ss", "Symbols in this file", "picker:symbols");
-    tree(rows, "finder", "sq", "Generic list", "picker:list");
+    tree(rows, "core", "sq", "Generic list", "picker:list");
     tree(rows, "finder", "sC", "Commands", "picker:commands");
-    tree(rows, "finder", "sp", "Plugins", "picker:plugins");
+    tree(rows, "core", "sp", "Plugins", "picker:plugins");
     tree(rows, "core", "sn", "Clear search highlight", "ex:nohlsearch");
     // b: buffers
     tree(rows, "core", "b", "+buffers", "");
@@ -131,7 +131,7 @@ List<Binding> default_rows() {
     tree(rows, "terminal", "T", "Send this line to the terminal", "ex:TermSend");
     tree(rows, "core", "u", "+ui toggles", "");
     tree(rows, "lsp", "uh", "Toggle inlay hints", "app:lsp_hints");
-    tree(rows, "finder", "uC", "Colour schemes (themes)", "picker:themes");
+    tree(rows, "core", "uC", "Colour schemes (themes)", "picker:themes");
     tree(rows, "core", "q", "+quit", "");
     tree(rows, "core", "qq", "Quit", "ex:quit");
     tree(rows, "core", "qa", "Quit all", "ex:qall");
@@ -175,23 +175,23 @@ List<Binding> legacy_rows() {
     rows.push(leaf_row("config", "explorer", "e", "File tree", "ex:Neotree toggle"));
     rows.push(leaf_row("m3", "explorer", "E", "Reveal file in the tree", "ex:Neotree reveal"));
     // finder (the owner's mini.pick / fzf-lua maps)
-    rows.push(leaf_row("config", "finder", "f", "+find", ""));
+    rows.push(leaf_row("config", "core", "f", "+find", ""));
     rows.push(leaf_row("config", "finder", "ff", "Find files", "picker:files"));
     rows.push(leaf_row("config", "finder", "fg", "Live grep", "picker:grep"));
     rows.push(leaf_row("config", "finder", "fr", "Recent files", "picker:recent"));
     rows.push(leaf_row("config", "finder", "fb", "Buffers", "picker:buffers"));
-    rows.push(leaf_row("config", "finder", "fe", "File explorer (picker)", "picker:explore"));
-    rows.push(leaf_row("config", "finder", "fq", "Generic list", "picker:list"));
+    rows.push(leaf_row("config", "core", "fe", "File explorer (picker)", "picker:explore"));
+    rows.push(leaf_row("config", "core", "fq", "Generic list", "picker:list"));
     rows.push(leaf_row("config", "finder", "fd", "Lines of this buffer", "picker:lines"));
     rows.push(leaf_row("m3", "finder", "fw", "Grep the word under the cursor", "picker:word"));
-    rows.push(leaf_row("m3", "finder", "fh", "Help: all keys", "picker:help"));
+    rows.push(leaf_row("m3", "core", "fh", "Help: all keys", "picker:help"));
     rows.push(leaf_row("m3", "finder", "fc", "Commands", "picker:commands"));
-    rows.push(leaf_row("m3", "finder", "fo", "Options", "picker:options"));
-    rows.push(leaf_row("m3", "finder", "fm", "Marks", "picker:marks"));
+    rows.push(leaf_row("m3", "core", "fo", "Options", "picker:options"));
+    rows.push(leaf_row("m3", "core", "fm", "Marks", "picker:marks"));
     rows.push(leaf_row("m3", "finder", "fx", "Diagnostics", "picker:diagnostics"));
     rows.push(leaf_row("m3", "finder", "fs", "Symbols in this file", "picker:symbols"));
-    rows.push(leaf_row("m3", "finder", "fl", "Plugins", "picker:plugins"));
-    rows.push(leaf_row("m3", "finder", "fC", "Colour schemes (themes)", "picker:themes"));
+    rows.push(leaf_row("m3", "core", "fl", "Plugins", "picker:plugins"));
+    rows.push(leaf_row("m3", "core", "fC", "Colour schemes (themes)", "picker:themes"));
     rows.push(leaf_row("m3", "finder", " ", "Find files", "picker:files"));
     rows.push(leaf_row("m3", "finder", ",", "Switch buffer", "picker:buffers"));
     rows.push(leaf_row("m3", "finder", "/", "Live grep", "picker:grep"));
@@ -213,8 +213,8 @@ List<Binding> legacy_rows() {
     rows.push(leaf_row("config", "lsp", "x", "+trouble", ""));
     rows.push(leaf_row("config", "lsp", "xx", "Diagnostics", "picker:diagnostics"));
     rows.push(leaf_row("config", "lsp", "xX", "Diagnostics of this buffer", "picker:buffer_diagnostics"));
-    rows.push(leaf_row("config", "finder", "xQ", "Generic list", "picker:list"));
-    rows.push(leaf_row("config", "finder", "xL", "Generic list", "picker:list"));
+    rows.push(leaf_row("config", "core", "xQ", "Generic list", "picker:list"));
+    rows.push(leaf_row("config", "core", "xL", "Generic list", "picker:list"));
     rows.push(leaf_row("config", "finder", "cs", "Symbols", "picker:symbols"));
     rows.push(leaf_row("m3", "lsp", "c", "+code", ""));
     rows.push(leaf_row("m3", "lsp", "cr", "Rename symbol", "app:lsp_rename"));

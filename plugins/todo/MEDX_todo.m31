@@ -1,5 +1,5 @@
 /* The `todo` plugin: TODO FIXME HACK XXX NOTE WARN PERF BUG in a comment are drawn as a badge (theme scope `ui.todo`),
- * `:Todo` lists them across the project in the finder (the core's `todos` source: ripgrep or the built-in grep),
+ * `:Todo` lists them across the project (the `todos` list of the `finder` plugin; without it, those of the buffer),
  * `:Todo next` and `:Todo prev` (`]t`, `[t` of `bracketed`) jump between them in the buffer, `<Space>ft` lists them.
  * It was a branch in `App.draw_line`, `:Todo` in the core's command table and a row of the finder keys. The highlight
  * is a `Decorator` (API 0.3.0); the option `todohl` still switches it off (`:set notodohl`). */
@@ -110,8 +110,26 @@ Result<bool, str> todo(MED_ext.Ctx context, str arguments) {
     if (word == "next" || word == "prev") {
         return jump(context, word == "next");
     }
-    context.open_picker("todos", arguments);
+    if (context.has_picker("todos")) {
+        context.open_picker("todos", arguments);
+    } else {
+        list_buffer(context);
+    }
     return Result<bool, str>.Ok(true);
+}
+
+/// The lines of the buffer with a TODO word, as a finder list.
+void list_buffer(MED_ext.Ctx context) {
+    List<MED_ext.PickEntry> rows = [];
+    Hit found = Hit();
+    for (int row in 0 .. context.line_count()) {
+        str line = context.line(row);
+        int column = find_word(line, found);
+        if (column >= 0) {
+            rows.push(MED_ext.PickEntry((row + 1).to_str() + "  " + line.trim().split("\t").join(" "), path: context.file, line: row, column: column));
+        }
+    }
+    context.pick_list("TODO", rows, -1);
 }
 
 type Todo {

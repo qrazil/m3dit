@@ -1,0 +1,54 @@
+/* Project grep for the finder where `rg` is not installed.
+ *
+ * A `Corpus` is the readable text files of a list of paths, loaded once; `search` matches one query line by line
+ * (ext/MED_util.m31's `matcher`: smart-case, substring or regex). A hit carries the 0-based line, the byte column of the match
+ * and the line. */
+
+import ext.MED_util;
+import fs;
+
+/// Hits returned at most.
+pub const int MAX_HITS = 2000;
+
+pub type Hit {
+    pub str path;
+    pub int line;
+    pub int column;
+    pub str text;
+}
+
+pub type Corpus {
+    pub List<str> paths = [];
+    pub List<str> texts = [];
+}
+
+/// Read `files` (relative to `root`) into a corpus.
+pub Corpus load(str root, List<str> files) {
+    Corpus corpus = Corpus();
+    for (str relative in files) {
+        match (MED_util.searchable(fs.join(root, relative))) {
+            case Some(str text): {
+                corpus.paths.push(relative);
+                corpus.texts.push(text);
+            }
+            case None: {
+            }
+        }
+    }
+    return corpus;
+}
+
+/// Every line of the corpus the query matches, in file order (at most MAX_HITS).
+pub List<Hit> search(Corpus corpus, str query, bool is_fixed) {
+    List<Hit> hits = [];
+    MED_util.Matcher matcher = MED_util.matcher(query, is_fixed);
+    for (int file in 0 .. corpus.paths.size()) {
+        for (MED_util.LineHit hit in matcher.find_in(corpus.texts[file], MAX_HITS - hits.size())) {
+            hits.push(Hit(corpus.paths[file], hit.row, hit.column, hit.text));
+        }
+        if (hits.size() >= MAX_HITS) {
+            break;
+        }
+    }
+    return hits;
+}

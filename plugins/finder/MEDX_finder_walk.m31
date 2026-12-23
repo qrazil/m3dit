@@ -1,0 +1,77 @@
+/* The project's files without a program to list them: a walk that honours .gitignore, for a machine with neither `rg`, `fd` nor `git`.
+ *
+ * `list_files(root, ...)` returns the paths below `root` relative to it, `/` separated, files only, depth first in name order. It
+ * never enters `.git` or an ignored directory, does not follow symbolic links, and skips dot files unless asked. */
+
+import fs;
+import io;
+import plugins.finder.MEDX_finder_ignore;
+
+/// The most files a walk returns (a guard for a walk started at `/`).
+const int MAX_FILES = 100000;
+
+str read_text(str path) {
+    if (!fs.is_file(path)) {
+        return "";
+    }
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
+/** The files below `root`; dot files only when `is_hidden_shown`, ignored files
+ * only when `is_ignore_used` is false. */
+pub List<str> list_files(str root, bool is_hidden_shown, bool is_ignore_used) {
+    List<str> out = [];
+    MEDX_finder_ignore.Ignore ignore = MEDX_finder_ignore.Ignore();
+    if (is_ignore_used) {
+        ignore.add_text("", read_text(fs.join(root, ".git/info/exclude")));
+    }
+    walk_directory(root, "", is_hidden_shown, is_ignore_used, ignore, out);
+    return out;
+}
+
+void walk_directory(str root, str relative_directory, bool is_hidden_shown, bool is_ignore_used, MEDX_finder_ignore.Ignore ignore, List<str> out) {
+    str here = fs.join(root, relative_directory);
+    if (relative_directory.size() == 0) {
+        here = root;
+    }
+    List<str> names = [];
+    match (fs.listdir(here)) {
+        case Ok(List<str> found): {
+            names = found;
+        }
+        case Err(io.Error error): {
+            return;
+        }
+    }
+    int mark = ignore.size();
+    if (is_ignore_used) {
+        ignore.add_text(relative_directory, read_text(fs.join(here, ".gitignore")));
+    }
+    for (str name in names) {
+        if (out.size() >= MAX_FILES) {
+            break;
+        }
+        if (name == ".git" || (!is_hidden_shown && name.starts_with("."))) {
+            continue;
+        }
+        str relative = relative_directory + name;
+        str full = fs.join(here, name);
+        bool is_directory = fs.is_directory(full) && !fs.is_link(full);
+        if (is_ignore_used && ignore.is_ignored(relative, is_directory)) {
+            continue;
+        }
+        if (is_directory) {
+            walk_directory(root, relative + "/", is_hidden_shown, is_ignore_used, ignore, out);
+        } else {
+            out.push(relative);
+        }
+    }
+    ignore.truncate(mark);
+}

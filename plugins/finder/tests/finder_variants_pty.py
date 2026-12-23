@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The finder's typing sequence on terminals that measure text differently (docs/FINDER.md).
 
-    python3 tests/finder_variants_pty.py ./m3 [--quick]
+    python3 plugins/finder/tests/finder_variants_pty.py ./m3 [--quick]
 
 Linux emulators agreed with the renderer and real Macs did not, so this replays what m3 writes on
 several kinds of terminal. Over a tree whose names hold what terminals disagree on (text emoji
@@ -31,7 +31,7 @@ except ImportError:
     sys.exit(0)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bench"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "bench"))
 sys.path.insert(0, HERE)
 import uxperf  # noqa: E402
 

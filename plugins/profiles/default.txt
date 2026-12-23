@@ -14,3 +14,4 @@ session
 git
 explorer
 terminal
+finder

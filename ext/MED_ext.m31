@@ -38,6 +38,7 @@
  *   api.did_completion_source(spec, CompletionFn)   rows of the completion popup
  *   api.did_service(id, ServiceFn)                  answer other plugins under an id (ext/MED_service.m31)
  *   api.did_buffer_source(scheme, BufferSource)     buffers that are not files: `:e SCHEME://NAME`
+ *   api.did_picker(spec, PickerSource)              a named finder list, filled while it is open: `picker:NAME`
  * What a handler gets, a `Ctx` (the parameter is called `context`):
  *   read     context.line_count() line(row) text() cursor() mode() option(name) is_option_on(name)
  *            register(name) directory(), and the field context.file
@@ -355,9 +356,11 @@ pub type Status {
     pub str busy = "";
 }
 
-/// Where `Ctx.status` gets its answer; the App provides it.
+/// Where `Ctx.status`, `Ctx.buffer_list` and `Ctx.palette` get their answers; the App provides it.
 pub interface StatusFeed {
     Status status();
+    List<BufferInfo> buffer_list();
+    List<PickEntry> palette();
 }
 
 type NoFeed {
@@ -365,6 +368,14 @@ type NoFeed {
 
 Status NoFeed.status() {
     return Status();
+}
+
+List<BufferInfo> NoFeed.buffer_list() {
+    return [];
+}
+
+List<PickEntry> NoFeed.palette() {
+    return [];
 }
 
 StatusFeed no_feed() {
@@ -778,7 +789,8 @@ pub type GitSummary {
 
 /** One row of a finder list a plugin builds (0.5.0, `Ctx.pick_list`): the text shown and matched, the file and
  * 0-based line and column it opens, a `detail` the plugin's preview provider (`did_preview`) understands, and an
- * `action` row run on Enter (`ex:LINE`, `picker:NAME`, `keys:KEYS`). */
+ * `action` row run on Enter (`ex:LINE`, `picker:NAME`, `keys:KEYS`). In a list of buffers `buffer_id` is what it shows and opens;
+ * `heat` and `stamp` say how often (in thousandths) and when (epoch seconds) it was last used: a hot row comes first (0.15.0). */
 pub type PickEntry {
     pub str text;
     pub str path = "";
@@ -786,6 +798,68 @@ pub type PickEntry {
     pub int column = 0;
     pub str detail = "";
     pub str action = "";
+    pub int buffer_id = 0;
+    pub int heat = 0;
+    pub int stamp = 0;
+}
+
+/// What kind of rows a named finder list has: how they open, what the keys are and what is previewed (0.15.0).
+pub enum PickerKind {
+    /// Rows with a place or an action, as `Ctx.pick_list` has them.
+    List;
+    /// Files, ranked by file name first; CTRL-H and Tab ask for hidden and ignored ones.
+    Files;
+    /// Open buffers (`PickEntry.buffer_id`).
+    Buffers;
+    /// Places in files that match the prompt: the source is asked again when the prompt changes. The keys of Files, and CTRL-F.
+    Search;
+    /// Commands to run (`PickEntry.action`).
+    Commands;
+}
+
+/// A finder list that is opened by its name: a key's `picker:NAME`, `Ctx.open_picker(NAME, argument)` (0.15.0).
+pub type PickerSpec {
+    pub str name;
+    pub str title;
+    pub PickerKind kind = PickerKind.List;
+    /// The rows of a List are file paths: ranked as Files are, with the relevance shown.
+    pub bool is_path = false;
+}
+
+/// What a finder list is asked for (0.15.0).
+pub type PickerQuery {
+    /// Which question this is: `Ctx.picker_add` takes it back, and rows for an older one are dropped.
+    pub int serial;
+    /// The prompt of a Search; else the argument the list was opened with.
+    pub str text = "";
+    pub bool has_hidden = false;
+    pub bool has_ignored = false;
+    /// The text is to be taken literally.
+    pub bool is_fixed = false;
+}
+
+/** Fills a named finder list (0.15.0). The host has the prompt, the ranking, the keys, the preview and the drawing. */
+pub interface PickerSource {
+    /** Find the rows of `query` and give them with `Ctx.picker_add`, now or on later ticks. Called when the list opens, when a toggle
+     * changed what it lists, and for a Search when typing paused. Ok(false): there is nothing to list, and it does not open. */
+    Result<bool, str> ask(Ctx context, PickerQuery query);
+    /// The symbol in front of a row, asked for the rows on the screen each time they are drawn. None: no symbol and no gap.
+    Option<MED_ext_vt.Chunk> mark(Ctx context, PickEntry entry);
+    /// The list was closed: stop what still looks for rows.
+    void did_close(Ctx context);
+}
+
+type PickerEntry {
+    int owner;
+    PickerSpec spec;
+    PickerSource run;
+}
+
+/// Rows for question `serial` of the open list; `is_done`: there are no more.
+pub type PickerRows {
+    pub int serial;
+    pub List<PickEntry> entries;
+    pub bool is_done;
 }
 
 /** One change to a generic list (0.7.0, docs/LIST.md): `kind` is "set", "add", "clear" or "open", `name` the list (empty for the
@@ -1383,6 +1457,7 @@ pub type Registry {
     int panel_owner = -1;
     pub bool is_panel_focused = false;
     List<PreviewEntry> previewers = [];
+    List<PickerEntry> pickers = [];
     /// The operators, text objects and Insert-mode hooks (0.12.0): what the engine looks up, and at the same positions their code.
     pub MED_plugkeys.Table keys = MED_plugkeys.Table();
     pub List<OperatorEntry> operators = [];
@@ -2422,6 +2497,83 @@ pub bool Registry.has_preview(str kind) {
     return false;
 }
 
+/// Give the finder list `spec.name` its rows (0.15.0). A name has one source, and those the core lists itself (`help`, `marks` ...) stay its own.
+pub bool Registry.did_picker(PickerSpec spec, PickerSource run) {
+    if (current < 0) {
+        problem("api.did_picker called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    int taken = picker_index(spec.name);
+    if (taken >= 0) {
+        problem(extensions[current].name + ": the finder list " + spec.name + " is already filled by " + owner_name(pickers[taken].owner));
+        return false;
+    }
+    pickers.push(PickerEntry(current, spec, run));
+    return true;
+}
+
+int Registry.picker_index(str name) {
+    for (int position in 0 .. pickers.size()) {
+        if (pickers[position].spec.name == name && !extensions[pickers[position].owner].is_off) {
+            return position;
+        }
+    }
+    return -1;
+}
+
+/// Whether a live plugin fills the finder list `name`.
+pub bool Registry.has_picker(str name) {
+    return picker_index(name) >= 0;
+}
+
+/// The description of the finder list `name`, for the host.
+pub Option<PickerSpec> Registry.picker_spec(str name) {
+    int position = picker_index(name);
+    if (position < 0) {
+        return Option<PickerSpec>.None;
+    }
+    return Option<PickerSpec>.Some(pickers[position].spec);
+}
+
+/// `PickerSource.ask` of the list `name`, for the host. False when it does not open.
+pub bool Registry.did_ask_picker(str name, Ctx context, PickerQuery query) {
+    int position = picker_index(name);
+    if (position < 0) {
+        return false;
+    }
+    PickerEntry entry = pickers[position];
+    context.owner = entry.owner;
+    Result<bool, str> answer = entry.run.ask(context, query);
+    did_finish(entry.owner, answer);
+    match (answer) {
+        case Ok(bool is_open): {
+            return is_open;
+        }
+        case Err(str reason): {
+            return false;
+        }
+    }
+}
+
+/// `PickerSource.mark` of a row of the list `name`, for the host.
+pub Option<MED_ext_vt.Chunk> Registry.picker_mark(str name, Ctx context, PickEntry row) {
+    int position = picker_index(name);
+    if (position < 0) {
+        return Option<MED_ext_vt.Chunk>.None;
+    }
+    context.owner = pickers[position].owner;
+    return pickers[position].run.mark(context, row);
+}
+
+/// Tell the source of the list `name` that it was closed (the host calls it).
+pub void Registry.close_picker(str name, Ctx context) {
+    int position = picker_index(name);
+    if (position >= 0) {
+        context.owner = pickers[position].owner;
+        pickers[position].run.did_close(context);
+    }
+}
+
 /// Replace the signs of buffer `buffer_id` (0.5.0).
 pub void Registry.put_signs(int owner, int buffer_id, List<Sign> signs, bool is_reserved) {
     SignSet set = SignSet(owner, is_reserved: is_reserved);
@@ -3398,16 +3550,16 @@ pub type Ctx {
     pub bool has_pick = false;
     pub str pick_title = "";
     pub List<MED_picker.Entry> pick_entries = [];
-    /** `open_picker` was called: the App opens the core finder source of that name.
-     * What `notify` collected: the App sends each as a `Message` (or shows it in the message line when no plugin takes it).
-     * What `note_visit` collected: the App counts each file as visited for the finder. */
-    pub List<str> visits = [];
+    /** `open_picker` was called: the App opens the finder list of that name.
+     * What `notify` collected: the App sends each as a `Message` (or shows it in the message line when no plugin takes it). */
     pub List<str> note_texts = [];
     pub List<int> note_levels = [];
     /// `show_key_help` was called: the App shows the which-key popup for the pending keys.
     pub bool has_key_help = false;
     pub str picker_name = "";
     pub str picker_argument = "";
+    /// What `picker_add` collected (0.15.0), in order.
+    pub List<PickerRows> picker_rows = [];
     /// How many edits the handlers made (the dispatcher closes the undo block when there were any).
     pub int edits = 0;
     /// The extension whose handler is running (jobs started now belong to it).
@@ -3910,9 +4062,10 @@ pub bool Ctx.did_set_global_state_lines(str name, List<str> lines) {
     return true;
 }
 
-/// Count `absolute` as visited for the finder's frecency ordering (`<Space>ff` lists often and recently used files first).
+/** Say that the user went to the file `absolute`: the service `file.visited`, which the finder answers to list often and
+ * recently used files first. Nothing happens without it. */
 pub void Ctx.note_visit(str absolute) {
-    visits.push(absolute);
+    service("file.visited", json.Value.Str(absolute));
 }
 
 /// Whether there is a state directory to keep `state_lines` in.
@@ -3937,17 +4090,43 @@ pub Status Ctx.status() {
     return registry.feed.status();
 }
 
+/// The buffers of the session in the order of `:ls`, listings and panes too, named as `:ls` names them (0.15.0).
+pub List<BufferInfo> Ctx.buffer_list() {
+    return registry.feed.buffer_list();
+}
+
+/// The commands that keys and plugins offer, each with its label, its key and the action that runs it (0.15.0): a command palette.
+pub List<PickEntry> Ctx.palette() {
+    return registry.feed.palette();
+}
+
+/// Whether the program `name` is on the PATH (0.15.0).
+pub bool Ctx.has_program(str name) {
+    return MED_shell.which(name).is_some();
+}
+
 /** Show the which-key popup for the keys now pending (the leader menu, or the prefix help of `g` `z` `[` `]` `<C-w>`
  * and the operators). The popup closes by itself when the keys are done. Meant for a `PendingKeys` handler. */
 pub void Ctx.show_key_help() {
     has_key_help = true;
 }
 
-/** Open one of the core finder's own sources by name (`todos`, `files`, `grep`, `recent` ...), as `:Files` and its
- * kin do; `argument` is the text typed after the command. The finder opens when the current command returns. */
+/** Open a finder list by name: one of the core's (`list`, `marks`, `options` ...) or one a plugin fills (`did_picker`: `files`,
+ * `grep` ...); `argument` is the text typed after the command. It opens when the current command returns. */
 pub void Ctx.open_picker(str name, str argument) {
     picker_name = name;
     picker_argument = argument;
+}
+
+/// Whether a plugin that is on fills the finder list `name` (0.15.0).
+pub bool Ctx.has_picker(str name) {
+    return registry.has_picker(name);
+}
+
+/** Add rows to the open finder list, for the question `query` its source was asked (0.15.0); `is_done`: these are the last. Rows for a
+ * list that was closed or asked something else since are dropped. */
+pub void Ctx.picker_add(PickerQuery query, List<PickEntry> entries, bool is_done) {
+    picker_rows.push(PickerRows(query.serial, entries, is_done));
 }
 
 /** Open the finder list on files: entry `i` shows `labels[i]` and opens `files[i]` (absolute paths) where it was last

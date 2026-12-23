@@ -8,6 +8,10 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **The finder's lists are a plugin** (`plugins/finder`): files, grep, buffers, recent, lines, word, TODOs, the command palette and the frecency, with
+  `:Files` `:Grep` `:Buffers` `:Recent` `:Commands`. Keys and screens are as before. The picker itself (prompt, ranking, preview) stays in the core and lists
+  the keys, options, marks, the list and themes without it. Rows show a file icon when a plugin provides icons. Without the plugin `:Todo` lists the buffer.
+  API 0.15.0: `Registry.did_picker` and what belongs to it (docs/EXTENSIONS.md section 0.13).
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
   every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen

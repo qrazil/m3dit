@@ -1,0 +1,345 @@
+/* The `finder` plugin: what the fuzzy finder lists. Files, grep, buffers, recent files, the lines of the buffer, the word under the
+ * cursor and the command palette, with `:Files` `:Grep` `:Buffers` `:Recent` `:Commands`; the `todos` list of the `todo` plugin; and
+ * the frecency of files (docs/FINDER.md). The picker itself (prompt, ranking, keys, preview, drawing) is the core's: the plugin gives
+ * it rows (`Registry.did_picker`), from `rg`, `fd` or `git` while they run, or from a walk of its own where none is installed.
+ *
+ *   MEDX_finder_sources    the command lines, the parser of what they print, rows of text at hand
+ *   MEDX_finder_walk       the project's files without a program (MEDX_finder_ignore: .gitignore)
+ *   MEDX_finder_grep       the search without a program
+ *   MEDX_finder_frecency   how often and how lately each file was opened */
+
+import date;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+import ext.MED_ext_proc;
+import ext.MED_ext_vt;
+import ext.MED_service;
+import fs;
+import plugins.finder.MEDX_finder_frecency;
+import plugins.finder.MEDX_finder_grep;
+import plugins.finder.MEDX_finder_sources;
+import plugins.finder.MEDX_finder_walk;
+
+/// The state file of the visits (docs/FINDER.md).
+const str STATE = "frecency";
+const List<str> TODO_WORDS = ["TODO", "FIXME", "HACK", "XXX", "NOTE", "WARN", "PERF", "BUG"];
+/// The programs that can list files, the best first.
+const List<str> LISTERS = ["rg", "fd", "git"];
+
+/// What the lists share.
+type Finder {
+    MEDX_finder_frecency.Store store = MEDX_finder_frecency.Store();
+    bool is_store_read = false;
+    /// The program that looks for rows now; at most one.
+    List<MED_ext_proc.Process> running = [];
+    /// The texts the built-in grep read, and the toggles they were read with; dropped when the list closes.
+    MEDX_finder_grep.Corpus corpus = MEDX_finder_grep.Corpus();
+    str corpus_key = "";
+}
+
+void Finder.stop() {
+    for (MED_ext_proc.Process process in running) {
+        process.kill();
+    }
+    running = [];
+}
+
+/// Run `argv` in the project's root and give its lines to the list as they come.
+void Finder.start(MED_ext.Ctx context, MED_ext.PickerQuery query, List<str> argv, RowFn make) {
+    MED_ext_proc.LineReader reader = MED_ext_proc.LineReader();
+    running = [context.proc_spawn(MED_ext_proc.ProcSpec(argv[0], argv), (MED_ext.Ctx later, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event) => take(later, query, reader, make, event))];
+}
+
+/// The visits, read on first use.
+MEDX_finder_frecency.Store Finder.visits(MED_ext.Ctx context) {
+    int days = context.option("finderhalflife").parse_int().or(MEDX_finder_frecency.DEFAULT_HALF_LIFE_DAYS);
+    if (days < 1) {
+        days = 1;
+    }
+    if (!is_store_read) {
+        store = MEDX_finder_frecency.parse(context.global_state_lines(STATE), days);
+        is_store_read = true;
+    }
+    store.half_life_days = days;
+    return store;
+}
+
+/// The user went to the file `absolute`: count it and write the state (a clean run keeps none).
+void Finder.note(MED_ext.Ctx context, str absolute) {
+    if (!context.has_state()) {
+        return;
+    }
+    int now = date.now();
+    MEDX_finder_frecency.Store known = visits(context);
+    known.visit(absolute, now);
+    context.did_set_global_state_lines(STATE, known.to_lines(now));
+}
+
+void Finder.list_files(MED_ext.Ctx context, MED_ext.PickerQuery query) {
+    str root = context.project_root();
+    str prefix = opening_prefix(context);
+    MEDX_finder_frecency.Store known = visits(context);
+    int now = date.now();
+    RowFn make = (str line) => file_row(known, now, MEDX_finder_sources.plain_path(line), prefix + MEDX_finder_sources.plain_path(line), root + "/" + MEDX_finder_sources.plain_path(line));
+    List<str> programs = [];
+    for (str name in LISTERS) {
+        if (context.has_program(name)) {
+            programs.push(name);
+        }
+    }
+    List<str> argv = MEDX_finder_sources.files_command(programs, query.has_hidden, query.has_ignored, fs.is_present(root + "/.git"));
+    if (argv.size() > 0) {
+        start(context, query, argv, make);
+        return;
+    }
+    context.picker_add(query, rows_of(MEDX_finder_walk.list_files(root, query.has_hidden, !query.has_ignored), make), true);
+}
+
+void Finder.list_matches(MED_ext.Ctx context, MED_ext.PickerQuery query, str pattern) {
+    if (pattern.size() == 0) {
+        context.picker_add(query, [], true);
+        return;
+    }
+    str prefix = opening_prefix(context);
+    if (context.has_program("rg")) {
+        start(context, query, MEDX_finder_sources.grep_command(pattern, query.is_fixed, query.has_hidden, query.has_ignored), (str line) => grep_row(prefix, line));
+        return;
+    }
+    List<MED_ext.PickEntry> rows = [];
+    for (MEDX_finder_grep.Hit hit in find(context, query, pattern)) {
+        MED_ext.PickEntry row = MEDX_finder_sources.hit_row(hit.path, hit.line, hit.column, hit.text);
+        row.path = prefix + hit.path;
+        rows.push(row);
+    }
+    context.picker_add(query, rows, true);
+}
+
+/// The built-in search; the files are read once for each setting of the toggles.
+List<MEDX_finder_grep.Hit> Finder.find(MED_ext.Ctx context, MED_ext.PickerQuery query, str pattern) {
+    str key = query.has_hidden.to_str() + query.has_ignored.to_str();
+    if (corpus_key != key) {
+        str root = context.project_root();
+        corpus = MEDX_finder_grep.load(root, MEDX_finder_walk.list_files(root, query.has_hidden, !query.has_ignored));
+        corpus_key = key;
+    }
+    return MEDX_finder_grep.search(corpus, pattern, query.is_fixed);
+}
+
+/// TODO comments of the project, for the `todo` plugin.
+void Finder.list_todos(MED_ext.Ctx context, MED_ext.PickerQuery query) {
+    if (context.has_program("rg")) {
+        list_matches(context, query, "\\b(" + TODO_WORDS.join("|") + ")\\b");
+        return;
+    }
+    str prefix = opening_prefix(context);
+    List<MED_ext.PickEntry> rows = [];
+    for (MEDX_finder_grep.Hit hit in find(context, query, "(" + TODO_WORDS.join("|") + ")")) {
+        if (TODO_WORDS.contains(MEDX_finder_sources.word_at(hit.text, hit.column))) {
+            MED_ext.PickEntry row = MEDX_finder_sources.hit_row(hit.path, hit.line, hit.column, hit.text);
+            row.path = prefix + hit.path;
+            rows.push(row);
+        }
+    }
+    context.picker_add(query, rows, true);
+}
+
+/// Recent files below the project's root (the `session` plugin's list), newest first.
+void Finder.list_recent(MED_ext.Ctx context, MED_ext.PickerQuery query) {
+    str base = context.project_root() + "/";
+    MEDX_finder_frecency.Store known = visits(context);
+    int now = date.now();
+    List<MED_ext.PickEntry> rows = [];
+    for (str file in context.global_state_lines("recent")) {
+        if (file.starts_with(base) && fs.is_file(file)) {
+            rows.push(file_row(known, now, file.substr(base.size(), file.size()), context.openable(file), file));
+        }
+    }
+    context.picker_add(query, rows, true);
+}
+
+/// One line of a program's output as a row; its text is "" for a line to leave out.
+interface RowFn {
+    MED_ext.PickEntry row(str line);
+}
+
+Result<bool, str> take(MED_ext.Ctx context, MED_ext.PickerQuery query, MED_ext_proc.LineReader reader, RowFn make, MED_ext_proc.ProcEvent event) {
+    match (event) {
+        case Started: {
+        }
+        case Output(bytes data): {
+            context.picker_add(query, rows_of(reader.feed(data), make), false);
+        }
+        case Errors(str text): {
+        }
+        case Exited(int code): {
+            context.picker_add(query, rows_of([reader.rest()], make), true);
+        }
+        case Failed(str reason): {
+            context.picker_add(query, [], true);
+            context.say(reason);
+        }
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+List<MED_ext.PickEntry> rows_of(List<str> lines, RowFn make) {
+    List<MED_ext.PickEntry> rows = [];
+    for (str line in lines) {
+        if (line.size() > 0) {
+            MED_ext.PickEntry row = make.row(line);
+            if (row.text.size() > 0) {
+                rows.push(row);
+            }
+        }
+    }
+    return rows;
+}
+
+/// What stands before a path relative to the project's root when the editor opens it: "" or "../../".
+str opening_prefix(MED_ext.Ctx context) {
+    str probe = context.openable(context.project_root() + "/x");
+    return probe.substr(0, probe.size() - 1);
+}
+
+// ------------------------------------------------------------------ frecency
+
+/// A row of a file, with how hot the file is.
+MED_ext.PickEntry file_row(MEDX_finder_frecency.Store known, int now, str relative, str path, str absolute) {
+    if (known.items.size() == 0) {
+        return MED_ext.PickEntry(relative, path: path);
+    }
+    return MED_ext.PickEntry(relative, path: path, heat: known.heat(absolute, now), stamp: known.last(absolute));
+}
+
+// ------------------------------------------------------------------ the lists
+
+MED_ext.PickEntry grep_row(str prefix, str line) {
+    MED_ext.PickEntry row = MEDX_finder_sources.parse_grep_line(line);
+    row.path = prefix + row.path;
+    return row;
+}
+
+void list_buffers(MED_ext.Ctx context, MED_ext.PickerQuery query) {
+    List<MED_ext.PickEntry> rows = [];
+    for (MED_ext.BufferInfo one in context.buffer_list()) {
+        str text = one.id.to_str() + "  " + one.name;
+        if (one.is_modified) {
+            text = text + " [+]";
+        }
+        if (one.is_current) {
+            text = text + "  (current)";
+        }
+        rows.push(MED_ext.PickEntry(text, buffer_id: one.id));
+    }
+    context.picker_add(query, rows, true);
+}
+
+/// Open the grep list on the word under the cursor.
+bool did_grep_word(MED_ext.Ctx context) {
+    str word = MEDX_finder_sources.word_at(context.line(context.cursor().row), context.cursor().col);
+    if (word.size() == 0) {
+        context.say("No word under the cursor");
+        return false;
+    }
+    context.open_picker("grep", word);
+    return false;
+}
+
+/// The source of the list `name`.
+type Source {
+    str name;
+    Finder finder;
+}
+
+Result<bool, str> Source.ask(MED_ext.Ctx context, MED_ext.PickerQuery query) {
+    finder.stop();
+    if (name == "word") {
+        return Result<bool, str>.Ok(did_grep_word(context));
+    }
+    if (name == "files") {
+        finder.list_files(context, query);
+    } else if (name == "grep") {
+        finder.list_matches(context, query, query.text);
+    } else if (name == "todos") {
+        finder.list_todos(context, query);
+    } else if (name == "recent") {
+        finder.list_recent(context, query);
+    } else if (name == "buffers") {
+        list_buffers(context, query);
+    } else if (name == "lines") {
+        context.picker_add(query, MEDX_finder_sources.line_rows(context.text().split("\n"), context.file), true);
+    } else {
+        context.picker_add(query, context.palette(), true);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// The icon of the row's file, when a plugin has icons (docs/EXTENSIONS.md 0.12); the lines of one buffer need none.
+Option<MED_ext_vt.Chunk> Source.mark(MED_ext.Ctx context, MED_ext.PickEntry entry) {
+    str file = entry.path;
+    if (entry.buffer_id > 0) {
+        match (context.buffer_of(entry.buffer_id)) {
+            case Some(MED_ext_buf.Buf buffer): {
+                file = buffer.name();
+            }
+            case None: {
+            }
+        }
+    }
+    if (file.size() > 0 && name != "lines" && context.has_service(MED_service.ICON)) {
+        match (MED_service.icon(context, file, "file")) {
+            case Some(MED_service.Icon icon): {
+                return Option<MED_ext_vt.Chunk>.Some(MED_ext_vt.Chunk(icon.text, scope: icon.scope));
+            }
+            case None: {
+            }
+        }
+    }
+    return Option<MED_ext_vt.Chunk>.None;
+}
+
+void Source.did_close(MED_ext.Ctx context) {
+    finder.stop();
+    finder.corpus = MEDX_finder_grep.Corpus();
+    finder.corpus_key = "";
+}
+
+// ------------------------------------------------------------------ the plugin
+
+type Plugin {
+    Finder finder;
+}
+
+Result<bool, str> Plugin.activate(MED_ext.Registry api) {
+    Finder shared = finder;
+    for (MED_ext.PickerSpec spec in lists()) {
+        api.did_picker(spec, Source(spec.name, shared));
+    }
+    for (MED_ext.CommandSpec one in commands()) {
+        str list = one.name.to_lower();
+        api.did_command(one.name, one.summary, (MED_ext.Ctx context, str arguments, bool is_bang) => open(context, list, arguments));
+    }
+    MED_service.did_count_visits(api, (MED_ext.Ctx context, str absolute) => shared.note(context, absolute));
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> open(MED_ext.Ctx context, str list, str arguments) {
+    context.open_picker(list, arguments);
+    return Result<bool, str>.Ok(true);
+}
+
+List<MED_ext.PickerSpec> lists() {
+    return [MED_ext.PickerSpec("files", "Files", kind: MED_ext.PickerKind.Files), MED_ext.PickerSpec("grep", "Grep", kind: MED_ext.PickerKind.Search), MED_ext.PickerSpec("buffers", "Buffers", kind: MED_ext.PickerKind.Buffers), MED_ext.PickerSpec("commands", "Commands", kind: MED_ext.PickerKind.Commands), MED_ext.PickerSpec("recent", "Recent", is_path: true), MED_ext.PickerSpec("lines", "Lines"), MED_ext.PickerSpec("todos", "TODO"), MED_ext.PickerSpec("word", "Grep")];
+}
+
+List<MED_ext.CommandSpec> commands() {
+    return [MED_ext.command("Files", "find a file of the project"), MED_ext.command("Grep", "search the project as you type"), MED_ext.command("Buffers", "switch buffer"), MED_ext.command("Recent", "recent files of the project"), MED_ext.command("Commands", "command palette")];
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("finder", summary: "fuzzy pickers: files, grep, buffers, recent, git, symbols");
+    for (MED_ext.CommandSpec one in commands()) {
+        spec.commands.push(one);
+    }
+    api.did_plugin(spec, Plugin(Finder()));
+}

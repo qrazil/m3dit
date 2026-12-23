@@ -1,0 +1,2 @@
+name: finder
+summary: fuzzy pickers: files, grep, buffers, recent, git, symbols

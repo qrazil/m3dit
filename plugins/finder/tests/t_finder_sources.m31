@@ -1,0 +1,33 @@
+// Unit checks for MEDX_finder_sources: the command lines, what rg prints, the lines of a buffer, the word under the cursor.
+
+import ext.MED_ext;
+import plugins.finder.MEDX_finder_sources;
+import tests.MED_check;
+
+MED_check.Check check = MED_check.Check();
+MED_ext.PickEntry hit = MEDX_finder_sources.parse_grep_line("./src/main.py:12:5:    return 42  # TODO: later");
+check.eq_str("grep path", hit.path, "src/main.py");
+check.eq_int("grep line", hit.line, 11);
+check.eq_int("grep column", hit.column, 4);
+check.eq_str("grep text", hit.text, "src/main.py:12: return 42  # TODO: later");
+check.eq_str("colons in the text stay", MEDX_finder_sources.parse_grep_line("a.txt:1:1:x:y:z").text, "a.txt:1: x:y:z");
+check.eq_str("junk is empty", MEDX_finder_sources.parse_grep_line("nonsense").text, "");
+// the first program that can list the files
+check.eq_str("rg first", MEDX_finder_sources.files_command(["rg", "fd", "git"], false, false, true)[0], "rg");
+check.ok("the toggles are flags", MEDX_finder_sources.files_command(["fd"], true, true, true).join(" ").ends_with("--hidden --no-ignore"));
+check.eq_str("git in a repository", MEDX_finder_sources.files_command(["git"], false, false, true)[0], "git");
+check.eq_int("not outside of one", MEDX_finder_sources.files_command(["git"], false, false, false).size(), 0);
+check.eq_int("nor for hidden files", MEDX_finder_sources.files_command(["git"], true, false, true).size(), 0);
+List<str> argv = MEDX_finder_sources.grep_command("-x", true, false, false);
+check.eq_str("a query that looks like a flag is none", argv.slice(argv.size() - 5, argv.size()).join(" "), "--fixed-strings -e -x -- .");
+// rows of a buffer
+List<MED_ext.PickEntry> rows = MEDX_finder_sources.line_rows(["a", "", "b"], "f");
+check.eq_int("blank lines skipped", rows.size(), 2);
+check.eq_str("line text", rows[1].text, "3  b");
+check.eq_int("line row", rows[1].line, 2);
+// the word under the cursor
+check.eq_str("inside a word", MEDX_finder_sources.word_at("let foo_1 = 2", 6), "foo_1");
+check.eq_str("on its first letter", MEDX_finder_sources.word_at("let foo", 4), "foo");
+check.eq_str("past the end", MEDX_finder_sources.word_at("let", 3), "");
+check.eq_str("an empty line", MEDX_finder_sources.word_at("", 0), "");
+check.finish("t_finder_sources");

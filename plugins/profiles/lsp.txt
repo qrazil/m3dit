@@ -4,3 +4,4 @@
 statusline
 notify
 bracketed
+finder

@@ -17,7 +17,6 @@
  * below / beside (files, buffers, grep). In the explorer `-` on an empty prompt goes
  * up a directory. */
 
-import ui.MED_frecency;
 import ui.MED_fuzzy;
 import engine.MED_key;
 
@@ -32,6 +31,10 @@ pub const int KIND_LIST = 7;
 /// Most rows ranked and kept (the list shows a window of them).
 const int MAX_SHOWN = 5000;
 const int PAGE = 10;
+/// The boost of an entry that is infinitely hot (the ranking's tier is 100000 points).
+pub const int BOOST_CAP = 150;
+/// The boost from which the list shows its marker.
+pub const int MARK_FROM = 45;
 
 pub type Entry {
     /// What is shown and matched.
@@ -47,6 +50,16 @@ pub type Entry {
     pub str action = "";
     /// What the preview asks for when it is not a file (a commit hash).
     pub str detail = "";
+    /** How often and how lately it was used, in thousandths, and the epoch second of the last time (`apply_heat`);
+     * 0 for never. */
+    pub int heat = 0;
+    pub int stamp = 0;
+}
+
+/// A symbol in front of a row, and the theme scope it is drawn in.
+pub type Mark {
+    pub str text = "";
+    pub str scope = "";
 }
 
 pub enum Outcome {
@@ -147,6 +160,8 @@ pub type Picker {
     /// Typing ranks once per batch of keys (the front end calls `refresh`), not per key.
     pub bool is_deferred = false;
     pub bool is_stale = false;
+    /// The symbols of the rows on the screen, the first of them for row `top`; empty for none.
+    pub List<Mark> marks = [];
 }
 
 /// The entries CTRL-Q sends: the marked ones, or every shown one.
@@ -193,15 +208,32 @@ pub void Picker.set_frecency(List<int> fresh_heat, List<int> fresh_recency) {
     recency = fresh_recency;
     boosts = [];
     for (int one in fresh_heat) {
-        boosts.push(MED_frecency.boost_of(one));
+        boosts.push(boost_of(one));
     }
     has_pool = false;
     refilter();
 }
 
+/// Rank by the heat the entries came with, when one has any (a source is done).
+pub void Picker.apply_heat() {
+    bool is_any = false;
+    List<int> heats = [];
+    List<int> stamps = [];
+    for (Entry entry in entries) {
+        heats.push(entry.heat);
+        stamps.push(entry.stamp);
+        if (entry.heat > 0) {
+            is_any = true;
+        }
+    }
+    if (is_any) {
+        set_frecency(heats, stamps);
+    }
+}
+
 /// Whether entry `index` is frecent enough to be marked in the list.
 pub bool Picker.is_frecent(int index) {
-    return index < boosts.size() && boosts[index] >= MED_frecency.MARK_FROM;
+    return index < boosts.size() && boosts[index] >= MARK_FROM;
 }
 
 /** Whether a longer prompt can be answered from the matches of the shorter one: it
@@ -472,6 +504,16 @@ pub Outcome Picker.feed(int key) {
         return edited();
     }
     return Outcome.Stay;
+}
+
+/** The ranking boost for a heat in thousandths, `BOOST_CAP * heat / (heat + 1000)`: one fresh visit is half the cap, a handful
+ * nearly all of it. The cap is well below one ranking tier, so heat reorders matches of the same kind and never lifts a worse match
+ * over a better one (docs/FINDER.md). */
+pub int boost_of(int heat) {
+    if (heat <= 0) {
+        return 0;
+    }
+    return BOOST_CAP * heat / (heat + 1000);
 }
 
 /// A heat in the sort: the hottest entry first, the most recently visited among equals.

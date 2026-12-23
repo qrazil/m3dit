@@ -74,7 +74,7 @@ changes: `Spec` defaults to `0.3`).
 | `Ctx.project_root() absolute_path() relative_path(p) openable(p)` | paths of the project and of the context's file | harpoon |
 | `Ctx.state_lines(name)`, `Ctx.did_set_state_lines(name, lines)`, `Ctx.has_state()` | per-user, per-project state file `NAME-PROJECT` in m3's state directory; nothing when there is none | harpoon |
 | `Ctx.open_file(abs)`, `Ctx.say_later(text)` | queue `:edit`, and a message that is shown after the file's own | harpoon |
-| `Ctx.pick_files(title, labels, files)`, `Ctx.pick_lines(title, lines)`, `Ctx.open_picker(name, arg)` | the finder list on files or text, or one of the core's own sources (`todos`) | harpoon, notify, todo |
+| `Ctx.pick_files(title, labels, files)`, `Ctx.pick_lines(title, lines)`, `Ctx.open_picker(name, arg)` | the finder list on files or text, or a named list: one of the core's, or a plugin's (0.13; `todos` is `finder`'s) | harpoon, notify, todo |
 | `Registry.did_decorate(option, Decorator)`, `Span`, `Decorator` | a decorator returns, for each drawn line, stretches to draw in a theme scope (`is_in_comment`: only cells the syntax highlighter classed as comment); `option` is a boolean option (default on) that switches it | todo |
 | `Ctx.set_jump_mark()` | the position `<C-o>` returns to | todo |
 | `Ctx.is_flag_on(name, default)` | a boolean option with the default the core uses | whichkey |
@@ -96,7 +96,7 @@ Additive again; `0.3` plugins are refused until rebuilt (`Spec` defaults to `0.4
 | addition | what it is | used by |
 |---|---|---|
 | `Ctx.global_state_lines(name)`, `Ctx.did_set_global_state_lines(name, lines)` | the user's state file `name` in m3's state directory, not per project (`recent`, `positions`) | session |
-| `Ctx.note_visit(abs)` | count a visit for the finder's frecency ordering | session |
+| `Ctx.note_visit(abs)` | count a visit for the finder's frecency ordering; since 0.15.0 the service `file.visited` (0.13), so nothing without the `finder` plugin | session |
 | `Ctx.set_cursor` | now also remembers the display column (`j` and `k` keep the column the plugin set) | session, todo |
 
 ### 0.3 API 0.5.0 (m3 0.21.0): what `git` needed
@@ -571,6 +571,27 @@ or a text object of a plugin runs once at each cursor, so most plugins need noth
 
 What such a cursor has selected is a `Layer.set_highlights` with the scope `ui.selection`. There is no event for a cursor that moved: compare `selections()`
 on `Tick`, as `mock_collab` does.
+
+**Named finder lists.** The prompt, the ranking, the keys, the toggles, the preview and the drawing of a finder list are the core's (`ui/MED_picker.m31`);
+what a list holds can be a plugin's. The `finder` plugin gives `files`, `grep`, `buffers`, `recent`, `lines`, `commands`, `word` and `todos` that way
+(`plugins/finder/`, tests `plugins/finder/tests/t_finder.m31`).
+
+| addition | what it is | used by |
+|---|---|---|
+| `Registry.did_picker(spec, run)` | register the list `spec.name`; false (and a message) for a name that is taken. The leader rows `picker:NAME` and `Ctx.open_picker(NAME, arg)` open it. It goes with `:PluginDisable` | finder |
+| `PickerSpec(name, title, kind, is_path)` | `kind`, a `PickerKind`: `List` (rows ranked as text), `Files` (ranked by file name, with the percentage and the frecency mark), `Buffers` (`buffer_id` is what a row opens), `Search` (the prompt goes to the source, which does the search), `Commands` (rows are actions). `is_path`: rank a `List` of paths as files are | finder |
+| `PickerSource`: `ask(ctx, query)`, `mark(ctx, entry)`, `did_close(ctx)` | the interface `run` has. `ask` finds the rows, at once or over later ticks; Ok(false) opens nothing. `mark` is the symbol in front of a drawn row (`Chunk`: text and scope), None for none. `did_close`: stop what still runs | finder |
+| `PickerQuery(serial, text, has_hidden, has_ignored, is_fixed)` | one question to the source: the prompt of a `Search`, else the argument the list was opened with, and the toggles | finder |
+| `Ctx.picker_add(query, entries, is_done)` | give rows for `query`; rows for an older question, or for a list that was closed, are dropped | finder |
+| `Ctx.has_picker(name)` | whether a plugin that is on gives the list. A plugin that opens another's list asks first and has an answer for no | todo |
+| `PickEntry.buffer_id`, `heat`, `stamp` | the buffer a row stands for; how often and how lately its file was used (thousandths of a visit, epoch seconds), which orders `Files` rows | finder |
+| `Ctx.buffer_list()` | `List<BufferInfo>`: the buffers of `:ls`, named as it names them | finder |
+| `Ctx.palette()` | the rows of the command palette: every key and command that is on, as `PickEntry` with its action | finder |
+| `Ctx.has_program(name)` | whether `name` is an executable on `$PATH` | finder |
+| `MED_util.matcher(query, is_fixed)`, `Matcher.find_in(text, limit)`, `MED_util.searchable(path)` | the text search of `:vimgrep`: literal or regex with smart case, the hits as `LineHit(row, column, text)`; `searchable` reads a file unless it is binary or too large | finder, the core's `:vimgrep` |
+
+The service `file.visited` (`MED_service.VISITED`): a provider calls `did_count_visits(api, run)`, `run`: `(Ctx, str absolute) => void`; `Ctx.note_visit(absolute)`
+asks it. Without a provider a visit is not counted. Provider: finder; consumer: session.
 
 ## 1. What an extension is
 

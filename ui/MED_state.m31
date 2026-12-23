@@ -62,8 +62,17 @@ pub void write_lines(str directory, str name, List<str> lines) {
             return;
         }
     }
-    match (io.write(directory + "/" + name, lines.join("\n") + "\n")) {
+    // a reader never sees half a file
+    str temporary = directory + "/" + name + ".tmp";
+    match (io.write(temporary, lines.join("\n") + "\n")) {
         case Ok(int count): {
+        }
+        case Err(io.Error error): {
+            return;
+        }
+    }
+    match (fs.rename(temporary, directory + "/" + name)) {
+        case Ok(bool did_rename): {
         }
         case Err(io.Error error): {
         }
