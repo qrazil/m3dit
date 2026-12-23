@@ -96,9 +96,9 @@ import ui.MED_theme;
 /** The API version: major.minor.patch. While the major is 0 a plugin built for 0.M.p runs on a host 0.M.q with
  * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
 pub const int API_MAJOR = 0;
-pub const int API_MINOR = 14;
+pub const int API_MINOR = 15;
 pub const int API_PATCH = 0;
-pub const str API_VERSION = "0.14.0";
+pub const str API_VERSION = "0.15.0";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 pub const int MODE_INSERT = 1;
@@ -1102,7 +1102,7 @@ pub type Spec {
     pub str name;
     pub str summary = "";
     pub int api_major = 0;
-    pub int api_minor = 14;
+    pub int api_minor = 15;
     pub int api_patch = 0;
     /// Not registered unless every one of these is built in and on.
     pub List<str> requires = [];

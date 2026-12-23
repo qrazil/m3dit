@@ -1,6 +1,6 @@
 # Extending m3
 
-Status: API 0.14.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.14.0 added is sections 0.1 to 0.12; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
+Status: API 0.15.0, experimental (the plugin layer is section 0, what 0.3.0 to 0.15.0 added is sections 0.1 to 0.13; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the event names of 0.2). Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
 
@@ -556,6 +556,22 @@ nobody has registered yet is a file name.
 The host's side, not for plugins: `Registry.has_source`, `source_stamp`, `source_read`, `source_write`, `has_procs`, `did_poll_procs`; `Process.begin`, `collect`,
 `take_events`, `end_now`, `is_over`, `wake`.
 
+### 0.13 API 0.15.0 (m3 0.39.0): selections and cursors that are not the user's
+
+Additive; `0.14` plugins are refused until rebuilt (`Spec` defaults to `0.15`). The proof is the fixture plugin `mock_collab`, which tells its peers
+where the user's cursors are and shows theirs: `python3 tests/plugins_pty.py --only mock_collab`.
+
+m3 has several cursors since 0.39.0 (docs/CORE-AND-PLUGINS.md D1). They are the core's: a plugin reads them and cannot move or add one. A command, an operator
+or a text object of a plugin runs once at each cursor, so most plugins need nothing new.
+
+| addition | what it is | used by |
+|---|---|---|
+| `Buf.selections()` | `List<Selection>`: every cursor in the buffer, the primary first. `Selection(anchor, head, kind, is_primary)`: `head` is the cursor, `kind` a `SelectionKind` (`None`, `Char`, `Line`, `Block`); with `None` `anchor` is `head`. Both ends are included. A copy, taken when it is asked for; an empty list for a closed buffer | `mock_collab` |
+| `Layer.set_cursors(cursors)` | `List<Caret>`, `Caret(place, scope)`: show the character at `place`, or a blank cell at the end of the line, in a theme scope (`ui.cursor` by default). They replace the ones the layer had and leave its `set_texts` alone. They move with the text, and go with a deleted line, `Layer.clear` or `:PluginDisable` | `mock_collab` |
+
+What such a cursor has selected is a `Layer.set_highlights` with the scope `ui.selection`. There is no event for a cursor that moved: compare `selections()`
+on `Tick`, as `mock_collab` does.
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),
@@ -824,7 +840,7 @@ above are the record.
 | 0.12.0 (C7, shipped: section 0.10) | 0.34.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | `opfixture` (`tests/t_ext_ops.m31`), the oracle corpora 88 to 92 |
 | 0.13.0 (C10, shipped: section 0.11) | 0.35.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
 | 0.14.0 (C14, shipped: section 0.12) | 0.36.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.did_service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.did_buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
-| 0.15.0 (C23) | 0.39.0 | read-only selections (`Win.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |
+| 0.15.0 (C23, shipped: section 0.13) | 0.39.0 | read-only selections (`Buf.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |
 | 1.0.0 (C27) | 1.0.0-rc1, 1.0.0 | the freeze: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0), and section 3's 1.x rule applies; `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
 
 **The inventory.** `python3 scripts/check_docs.py --api` lists every `pub` function and method of `ext/MED_ext.m31`,

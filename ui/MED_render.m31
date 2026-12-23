@@ -8,6 +8,7 @@
  *   MED_render.styled(...)          a character's style with the highlights on it
  *   MED_render.draw_pads(...)       the texts between the characters
  *   MED_render.draw_after(...)      the texts after the end of the line
+ *   MED_render.draw_caret(...)      a cursor that is not the terminal's: another one of the user's, or a plugin's
  *   MED_render.draw_line(...)       one virtual line */
 
 import engine.MED_decor;
@@ -124,6 +125,15 @@ pub void draw_after(TUI_buffer.Buffer buffer, MED_theme.Theme theme, Dress dress
             column = put_chunks(buffer, theme, text.chunks, x, y, left, columns, column + 1);
         }
     }
+}
+
+/// A cursor in the theme scope `scope` over the character of `cells` cells at column `spot`.
+pub void draw_caret(TUI_buffer.Buffer buffer, MED_theme.Theme theme, str scope, int x, int y, int left, int columns, int spot, int cells) {
+    if (spot < left || spot + cells > left + columns) {
+        return;
+    }
+    TUI_style.Style over = theme.style(scope);
+    buffer.set_style(x + spot - left, y, TUI_style.Style.unpack(buffer.style_at(x + spot - left, y)).merged(over));
 }
 
 /// One virtual line, `left` columns scrolled off.

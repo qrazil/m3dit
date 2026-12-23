@@ -4,7 +4,9 @@
  *
  * Each line of CASES_FILE is one case, tab separated:
  *
- *   index  hex(text)  row  col  key,key,key...
+ *   index  hex(text)  row  col  key,key,key...  [plugins]  [row,col row,col ...]
+ *
+ * The last field is more cursors besides the one at (row, col), for oracle_multicursor.py.
  *
  * For every case this builds an `Editor` on the text, puts the cursor at
  * (row, col), feeds the keys and prints one result line, tab separated:
@@ -15,6 +17,7 @@
  * for the registers the oracle also reports. The nvim driver prints the same
  * line, so the comparison is a text diff. */
 
+import engine.MED_cursors;
 import engine.MED_editor;
 import engine.MED_vim;
 import engine.MED_ex;
@@ -110,6 +113,14 @@ str run_case(str line) {
     }
     editor.buffer.lines = text.split("\n");
     editor.init_marks();
+    if (fields.size() > 6) {
+        for (str place in fields[6].split(" ")) {
+            List<str> parts = place.split(",");
+            editor.row = parts[0].parse_int().or(0);
+            editor.col = parts[1].parse_int().or(0);
+            MED_cursors.park(editor);
+        }
+    }
     editor.row = row;
     editor.col = col;
     editor.clamp();

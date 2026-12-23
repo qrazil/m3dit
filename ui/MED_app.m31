@@ -76,7 +76,9 @@ import ext.MED_ext;
 import ext.MED_ext_complete;
 import ext.MED_ext_enabled;
 import ext.MED_service;
+import engine.MED_cursors;
 import engine.MED_decor;
+import engine.MED_sel;
 
 /// Rows below the text: the status line and the command line.
 const int FOOTER_ROWS = 2;
@@ -825,6 +827,66 @@ bool App.did_reload_active() {
     }
 }
 
+/** `:checktime!` (`<Space>R` in the `nvim` profile): read every buffer's file again, changed on disk or not. Buffers with
+ * unsaved changes stay as they are, and the notice counts them. */
+void App.reload_all() {
+    save_active();
+    int count = 0;
+    int skipped = 0;
+    str problem = "";
+    for (int position in 0 .. slots.size()) {
+        MED_host.Slot slot = slots[position];
+        if (slot.is_listing || slot.path.size() == 0 || slot.title.size() > 0) {
+            continue;
+        }
+        if (is_slot_modified(slot)) {
+            skipped = skipped + 1;
+            continue;
+        }
+        if (stamp_of(slot, true).size() == 0) {
+            // never written, or gone from the disk: the text is all there is
+            continue;
+        }
+        if (slot.id == current_id) {
+            if (did_reload_active()) {
+                count = count + 1;
+            } else {
+                problem = notice;
+            }
+            continue;
+        }
+        match (load_slot(slot.id, slot.path)) {
+            case Ok(MED_host.Slot fresh): {
+                MED_host.share_state(slot.editor, fresh.editor);
+                fresh.editor.buffer.note_rows(0, slot.editor.buffer.line_count(), fresh.editor.buffer.line_count());
+                apply_project(fresh);
+                fresh.editor.row = MED_num.smaller(slot.editor.row, fresh.editor.buffer.line_count() - 1);
+                fresh.editor.col = slot.editor.col;
+                fresh.editor.clamp();
+                fresh.editor.want_from_cursor();
+                slot.editor = fresh.editor;
+                slot.stamp = fresh.stamp;
+                slot.saved_current = fresh.saved_current;
+                count = count + 1;
+            }
+            case Err(str reason): {
+                problem = reason;
+            }
+        }
+    }
+    if (problem.size() > 0) {
+        notice = problem;
+        return;
+    }
+    notice = count.to_str() + " buffers reloaded";
+    if (count == 1) {
+        notice = "1 buffer reloaded";
+    }
+    if (skipped > 0) {
+        notice = notice + ", " + skipped.to_str() + " with unsaved changes left alone";
+    }
+}
+
 /** Notice a change of the active buffer's file on disk ('autoread'): an unmodified buffer is read again, a modified
  * one only gets the warning, once per change. `:checktime` and every tick of a quiet Normal mode run this. */
 void App.check_disk(bool is_asked) {
@@ -1292,6 +1354,8 @@ void App.run_request(str request) {
         write_all();
     } else if (name == "Session") {
         run_session(arg);
+    } else if (name == "checktime" && is_forced) {
+        reload_all();
     } else if (name == "checktime") {
         check_disk(true);
     } else if (name == "recover") {
@@ -1851,6 +1915,7 @@ int App.current_text_rows() {
 
 /// Make window `id` the active one: its buffer and cursor come back.
 void App.focus_window(int id) {
+    MED_cursors.collapse(editor);
     save_active();
     int position = win_index(id);
     if (position < 0 || id == current_win) {
@@ -4027,7 +4092,7 @@ bool App.did_quit_after_paste(List<int> keys) {
         for (int key in keys) {
             body.push(key);
         }
-        MED_vim.paste_plain(editor, paste_text(body));
+        MED_cursors.paste_plain(editor, paste_text(body));
     } else {
         for (int key in keys) {
             MED_ex.feed(editor, key);
@@ -4310,6 +4375,7 @@ pub TUI_app.Action App.handle_mouse(TUI_mouse.Routed routed) {
                 is_dragging = true;
                 edge_total_ms = 0;
                 edge_wait_ms = 0;
+                MED_cursors.collapse(editor);
                 drag_x = gesture.x;
                 drag_y = gesture.y;
                 if (editor.mode == MED_editor.VISUAL) {
@@ -4548,41 +4614,6 @@ int App.gutter_width() {
     return gutter_of(editor);
 }
 
-/** Whether the character at (`row`, `col`), shown from display column `spot`,
- * is inside the Visual selection. */
-bool App.is_selected(int row, int col, int spot) {
-    if (editor.mode != MED_editor.VISUAL) {
-        return false;
-    }
-    MED_buffer.Pos anchor = MED_buffer.Pos(editor.vrow, editor.vcol);
-    MED_buffer.Pos cursor = editor.cursor();
-    MED_buffer.Pos first = anchor;
-    MED_buffer.Pos last = cursor;
-    if (anchor.cmp(cursor) > 0) {
-        first = cursor;
-        last = anchor;
-    }
-    if (row < first.row || row > last.row) {
-        return false;
-    }
-    if (editor.vkind == VKIND_LINE) {
-        return true;
-    }
-    if (editor.vkind == VKIND_CHAR) {
-        MED_buffer.Pos here = MED_buffer.Pos(row, col);
-        return here.cmp(first) >= 0 && here.cmp(last) <= 0;
-    }
-    int anchor_spot = MED_text.display_col(editor.buffer.line(editor.vrow), editor.vcol, editor.tab);
-    int cursor_spot = MED_text.display_col(editor.buffer.line(editor.row), editor.col, editor.tab);
-    int low = anchor_spot;
-    int high = cursor_spot;
-    if (anchor_spot > cursor_spot) {
-        low = cursor_spot;
-        high = anchor_spot;
-    }
-    return spot >= low && spot <= high;
-}
-
 /// The sign of one row: a mark's letter, a diagnostic, else the sign a plugin gave (git).
 void App.draw_sign(TUI_buffer.Buffer buffer, MED_editor.Editor shown, int buffer_id, int row, int x, int y) {
     for (int code in 97 .. 123) {
@@ -4648,6 +4679,10 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
     List<int> syntax_classes = MED_hl.classes_of(subject, row, syntax_lang);
     TUI_style.Style plain = theme.text_look(MED_theme.PLAIN);
     TUI_style.Style selected = theme.style("ui.selection");
+    List<MED_sel.Area> areas = [];
+    if (is_active) {
+        areas = MED_cursors.areas_on(subject, row);
+    }
     TUI_style.Style found = theme.look("search.match");
     bool is_list = subject.is_option_on("list", false);
     ListChars list_chars = ListChars();
@@ -4721,7 +4756,30 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
         laid = subject.wrap_layout(line);
         line_end_spot = laid.total();
     }
+    // no cell of the line looks different for where it is: only the syntax class decides, so equal ones are drawn together
+    bool is_uniform = !is_laid && !is_list && marks.size() == 0 && dress.spans.size() == 0 && spans.size() == 0 && inc_row < 0 && areas.size() == 0 && cursor_spot < 0 && color_columns.size() == 0;
     while (offset < line.size() && offset < stop_at) {
+        if (is_uniform && spot >= left && (!is_guides || offset >= lead_to)) {
+            int most = MED_num.smaller(MED_num.smaller(line.size(), stop_at), offset + left + text_width - spot);
+            int until = plain_run(line, syntax_classes, offset, most);
+            if (until > offset) {
+                int variant = MED_theme.PLAIN;
+                if (is_cursor_line) {
+                    variant = MED_theme.ON_CURSOR_LINE;
+                }
+                TUI_style.Style style = theme.text_look(variant);
+                if (offset < syntax_classes.size()) {
+                    style = theme.class_look(syntax_classes[offset], variant);
+                }
+                buffer.set_str(x_start + spot - left, y, line.substr(offset, until), style);
+                spot = spot + until - offset;
+                offset = until;
+                if (spot >= left + text_width && !subject.is_option_on("wrap", true)) {
+                    break;
+                }
+                continue;
+            }
+        }
         int width = MED_text.cell_width(line, offset, spot, subject.tab);
         if (is_laid) {
             // virtual columns of the laid-out line: the heads of continuation rows and grown blanks are in them
@@ -4757,12 +4815,12 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
             if (inc_row >= 0 && is_in_preview(row, offset, line.size())) {
                 style = theme.look("search.current");
             }
-            if (is_active && is_selected(row, offset, spot)) {
+            if (is_selected(areas, row, offset, spot)) {
                 style = style.merged(selected);
             }
             str text = shown(line, offset, next, width);
             int code_point = MED_text.cp_at(line, offset);
-            if (is_guides && code_point == 32 && offset < lead_to && spot % guide_step == 0 && !is_selected(row, offset, spot) && !is_in_spans(spans, offset)) {
+            if (is_guides && code_point == 32 && offset < lead_to && spot % guide_step == 0 && !is_selected(areas, row, offset, spot) && !is_in_spans(spans, offset)) {
                 text = "\u{2502}";
                 style = theme.look("ui.virtual.indent-guide").merged(TUI_style.Style(background: style.background));
             }
@@ -4800,7 +4858,7 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
                         is_marked = true;
                     }
                 }
-                if (is_marked && !is_selected(row, offset, spot) && !is_in_spans(spans, offset)) {
+                if (is_marked && !is_selected(areas, row, offset, spot) && !is_in_spans(spans, offset)) {
                     style = theme.look("ui.virtual.whitespace").merged(TUI_style.Style(background: style.background));
                 }
             }
@@ -4827,9 +4885,40 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
         if (is_laid) {
             over_spot = laid.vcol_at(over.col);
         }
-        if (!is_active || !is_selected(row, over.col, over_spot)) {
+        if (!is_selected(areas, row, over.col, over_spot)) {
             MED_render.draw_over(buffer, theme, over, x_start, y, left, text_width, over_spot);
         }
+    }
+    List<MED_decor.Text> carets = [];
+    for (MED_decor.Text text in dress.texts) {
+        if (text.place == MED_decor.CARET) {
+            carets.push(text);
+        }
+    }
+    if (is_active) {
+        for (MED_sel.Cursor other in subject.cursors) {
+            if (other.row == row) {
+                carets.push(MED_decor.Text(row, other.col, MED_decor.CARET, [MED_decor.Chunk("", scope: "ui.cursor." + cursor_mode())]));
+            }
+        }
+    }
+    for (MED_decor.Text caret in carets) {
+        bool is_at_end = caret.col >= line.size();
+        if (caret.col < from || (is_at_end && stop_at < line.size()) || (!is_at_end && caret.col >= stop_at)) {
+            continue;
+        }
+        int caret_spot = line_end_spot;
+        int caret_cells = 1;
+        if (!is_at_end) {
+            caret_spot = MED_text.display_col(line, caret.col, subject.tab);
+            if (is_laid) {
+                caret_spot = laid.vcol_at(caret.col);
+            }
+            if (line.byte_at(caret.col) != 9) {
+                caret_cells = MED_text.cell_width(line, caret.col, caret_spot, subject.tab);
+            }
+        }
+        MED_render.draw_caret(buffer, theme, caret.chunks[0].scope, x_start, y, left, text_width, caret_spot, caret_cells);
     }
     if (is_active && ext.labels.size() > 0) {
         for (MED_ext.Label label in ext.labels) {
@@ -6681,8 +6770,6 @@ bool App.did_pane_tick(int elapsed_ms) {
     return did_change;
 }
 
-// ------------------------------------------------------------------ floats (API 0.9.0)
-
 /// The rectangle of a float in `area`, from its spec.
 TUI_geometry.Rect App.float_rect(MED_ext.FloatSpec spec, TUI_geometry.Rect area) {
     int width = spec.width;
@@ -7928,6 +8015,16 @@ bool App.did_use_pum_key(int key) {
             pum_note_selection();
             return true;
         }
+        // CTRL-D shows and hides the documentation, Shift-J and Shift-K scroll it
+        if (key == 4) {
+            pum.is_doc_hidden = !pum.is_doc_hidden;
+            pum.doc_top = 0;
+            return true;
+        }
+        if ((key == 74 || key == 75) && pum.is_doc_shown) {
+            pum.scroll_doc(key == 74);
+            return true;
+        }
     }
     if (key == MED_key.TAB || key == 14 || key == MED_key.DOWN) {
         pum.move(1);
@@ -8207,7 +8304,7 @@ void App.source_accept(MED_pum.Item item) {
         if (text.size() == 0) {
             text = item.given.label;
         }
-        MED_vim.put_completion(editor, start, text);
+        MED_cursors.put_completion(editor, start, text);
     }
     ext_finish(context);
 }
@@ -8222,8 +8319,9 @@ void App.draw_pum(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int rows) {
     }
     str typed = editor.buffer.line(editor.row).substr(pum.anchor, editor.col);
     int anchor_x = cursor_x - MED_text.line_width(typed, editor.tab);
-    List<str> doc = MED_pum.doc_lines(pum.item(), MED_pum.DOC_MAX - 2);
+    List<str> doc = pum.shown_doc();
     MED_pum.Layout spot = MED_pum.place(pum, anchor_x, cursor_y, TUI_geometry.Rect(area.x, area.y, area.width, rows), doc);
+    pum.is_doc_shown = spot.doc_width > 0 && spot.doc_height > 0;
     pum.keep_selection_visible(spot.height);
     TUI_style.Style base = theme.look("ui.menu");
     MED_pum.Styles styles = MED_pum.Styles(base, theme.look("ui.menu.selected"), theme.look("ui.picker.match"), theme.look("ui.text.inactive"), theme.look("ui.popup"));
@@ -9435,6 +9533,47 @@ bool App.did_tick_procs() {
     }
     return is_changed;
 }
+
+// Whether one of the selections holds the character at (`row`, `col`), shown from display column `spot`.
+bool is_selected(List<MED_sel.Area> areas, int row, int col, int spot) {
+    for (MED_sel.Area area in areas) {
+        if (area.is_inside(row, col, spot)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Where the printable ASCII from `from` with one syntax class ends, at most at `stop`. The character before a non-ASCII one is
+ * left out: it may carry a combining mark. */
+int plain_run(str line, List<int> classes, int from, int stop) {
+    int index = from;
+    int count = classes.size();
+    int class_id = -1;
+    if (from < count) {
+        class_id = classes[from];
+    }
+    while (index < stop) {
+        int byte = line.byte_at(index);
+        if (byte < 32 || byte > 126) {
+            break;
+        }
+        int here = -1;
+        if (index < count) {
+            here = classes[index];
+        }
+        if (here != class_id) {
+            break;
+        }
+        index = index + 1;
+    }
+    if (index > from && index < line.size() && line.byte_at(index) > 127) {
+        index = index - 1;
+    }
+    return index;
+}
+
+// ------------------------------------------------------------------ floats (API 0.9.0)
 
 /// The title of the finder over a list.
 str list_title(str name) {

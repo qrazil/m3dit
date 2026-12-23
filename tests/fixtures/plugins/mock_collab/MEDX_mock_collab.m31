@@ -6,10 +6,16 @@
  *
  *   i SITE COUNT PARENT_SITE PARENT_COUNT CODE    a character after the one named PARENT (0 0: at the start)
  *   d SITE COUNT                                  that character is deleted
+ *   c SITE (HEAD_SITE HEAD_COUNT ANCHOR_SITE ANCHOR_COUNT)...
+ *                                                 where the cursors of SITE are, each on a character (0 0: at the end), and
+ *                                                 where its selection began (the same character without one)
  *
  * The text is a replicated list of characters (RGA): each has a name nobody else gives, a deleted one stays as a grave, and
  * two insertions after one character are ordered by their names. Operations therefore commute, and two editors that have
  * seen the same ones have the same text.
+ *
+ * The peers' cursors and selections show in the text (API 0.15): Buf.selections says where the user's are, Layer.set_cursors
+ * and set_highlights draw the others'.
  *
  * What it uses of the API: Event.TextChanged with its rows and origin (what the user typed), Ctx.transaction with is_remote
  * (what the peer typed), Ctx.buffer and Buf (the shared buffer need not be the shown one), Spec.options, and a program on a
@@ -18,6 +24,7 @@
 import engine.MED_buffer;
 import ext.MED_ext;
 import ext.MED_ext_buf;
+import ext.MED_ext_vt;
 
 const str NAME = "mock_collab";
 /// A tick reads what the relay sent, this many bytes at most.
@@ -43,6 +50,11 @@ type Share {
     /// What the peers sent and the buffer has not got yet.
     List<str> inbox = [];
     List<MED_ext_buf.Buf> shared = [];
+    /// The cursors of each peer, by site: four numbers for each cursor.
+    Map<str, List<int>> peers = {};
+    /// What was last said about the cursors here, and the change count of the text the peers' were drawn on.
+    str said = "";
+    int drawn_at = -1;
 }
 
 // The text of the live characters. Every line ends with "\n", the last one too unless two peers deleted that end.
@@ -90,6 +102,71 @@ int Share.offset_of(int stop) {
     return passed;
 }
 
+// The name of the character at `spot`, "0 0" past the last one.
+str Share.name_at(str screen, MED_buffer.Pos spot) {
+    int offset = line_start(screen, spot.row) + spot.col;
+    int index = index_at(offset);
+    while (index < marks.size() && marks[index].is_dead) {
+        index = index + 1;
+    }
+    if (index >= marks.size()) {
+        return "0 0";
+    }
+    return marks[index].site.to_str() + " " + marks[index].count.to_str();
+}
+
+// Where the character with that name is, or was before it was deleted.
+MED_buffer.Pos Share.spot_of(str screen, int from_site, int count) {
+    int index = index_of(from_site, count);
+    if (index < 0) {
+        index = marks.size();
+    }
+    int offset = offset_of(index);
+    if (offset > screen.size()) {
+        offset = screen.size();
+    }
+    return place(screen, offset);
+}
+
+/// Tell the peers where the cursors here are, when they moved.
+void Share.tell_cursors(MED_ext.Ctx context) {
+    str screen = shown(text());
+    str line = "c " + site.to_str();
+    for (MED_ext_buf.Selection one in shared[0].selections()) {
+        line = line + " " + name_at(screen, one.head) + " " + name_at(screen, one.anchor);
+    }
+    if (line != said) {
+        said = line;
+        context.pty_write(pty, (line + "\n").to_bytes());
+    }
+}
+
+/// Show the peers' cursors and what they have selected.
+void Share.draw_peers(MED_ext.Ctx context) {
+    str screen = shown(text());
+    List<MED_ext_vt.Caret> carets = [];
+    List<MED_ext_vt.Highlight> selected = [];
+    for (str peer in peers.keys()) {
+        List<int> numbers = peers.get(peer).or([]);
+        int index = 0;
+        while (index + 3 < numbers.size()) {
+            MED_buffer.Pos head = spot_of(screen, numbers[index], numbers[index + 1]);
+            MED_buffer.Pos anchor = spot_of(screen, numbers[index + 2], numbers[index + 3]);
+            carets.push(MED_ext_vt.Caret(head));
+            if (anchor.cmp(head) < 0) {
+                selected.push(MED_ext_vt.Highlight(anchor, head, "ui.selection"));
+            } else if (anchor.cmp(head) > 0) {
+                selected.push(MED_ext_vt.Highlight(head, MED_buffer.Pos(anchor.row, anchor.col + 1), "ui.selection"));
+            }
+            index = index + 4;
+        }
+    }
+    MED_ext_vt.Layer layer = context.layer(shared[0], "peers");
+    layer.set_cursors(carets);
+    layer.set_highlights(selected);
+    drawn_at = shared[0].change_count();
+}
+
 /// Put the character `fresh` after the one at `parent` (-1: at the start). Gives its index.
 int Share.insert(int parent, Mark fresh) {
     int index = parent + 1;
@@ -110,6 +187,8 @@ void Share.begin(MED_ext_buf.Buf buffer) {
     partial = "";
     is_ready = false;
     shared = [buffer];
+    peers = {};
+    said = "";
     for (int code in (buffer.text() + "\n").chars()) {
         marks.push(Mark(0, marks.size() + 1, str.from_chars([code])));
     }
@@ -242,6 +321,12 @@ Result<bool, str> Share.tick(MED_ext.Ctx context) {
         return Result<bool, str>.Err("the relay is gone");
     }
     if (inbox.size() == 0) {
+        if (is_ready && shown(text()) == shared[0].text()) {
+            tell_cursors(context);
+            if (peers.size() > 0 && drawn_at != shared[0].change_count()) {
+                draw_peers(context);
+            }
+        }
         return Result<bool, str>.Ok(true);
     }
     // an empty transaction asks whether the buffer takes changes now (a `:s///c` prompt does not)
@@ -255,6 +340,14 @@ Result<bool, str> Share.tick(MED_ext.Ctx context) {
     }
     List<MED_ext_buf.TextEdit> edits = [];
     for (str line in inbox) {
+        if (line.starts_with("c ")) {
+            List<int> numbers = [];
+            for (str word in line.substr(2, line.size()).split(" ")) {
+                numbers.push(word.parse_int().or(0));
+            }
+            peers.set(numbers[0].to_str(), numbers.slice(1, numbers.size()));
+            continue;
+        }
         for (MED_ext_buf.TextEdit edit in receive(line)) {
             edits.push(edit);
         }
@@ -264,6 +357,7 @@ Result<bool, str> Share.tick(MED_ext.Ctx context) {
     if (shown(text()) != shared[0].text()) {
         return Result<bool, str>.Err("the shared text and the buffer differ after " + count.to_str() + " edits");
     }
+    draw_peers(context);
     return Result<bool, str>.Ok(true);
 }
 

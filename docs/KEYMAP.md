@@ -52,7 +52,7 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>b` | Normal | +buffers | core | m3 |
 | `<Space>bb` | Normal | Alternate buffer | core | m3 |
 | `<Space>bd` | Normal | Delete buffer | core | m3 |
-| `<Space>br` | Normal | Reload the file from disk | core | m3 |
+| `<Space>br` | Normal | Reload every buffer from disk | core | m3 |
 | `<Space>w` | Normal | +windows | core | m3 |
 | `<Space>wd` | Normal | Close window | core | m3 |
 | `<Space>wo` | Normal | Only this window | core | m3 |

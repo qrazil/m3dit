@@ -8,6 +8,16 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Several cursors** (`engine/MED_cursors.m31`, docs/CORE-AND-PLUGINS.md D1). `<C-Down>` and `<C-Up>` add one a line down or up, `<C-n>` selects the word and then
+  adds its next match, `:Cursors all` takes every match, Visual `<A-s>` puts one on each selected line, and `<Esc>` in Normal mode or a mouse click leaves one. Every
+  command, operator, text object, insert, `.`, `p` and macro runs at each cursor as if it were the only one, each with its own registers, and is one undo
+  step. Scrolling, marks, undo, `/`, the command line and windows act once. **`<C-Up>` and `<C-Down>` no longer resize a window**: `<C-w>+` and `<C-w>-` do.
+- **Extension API 0.15.0** (docs/EXTENSIONS.md section 0.13); plugins built for 0.14 must be rebuilt. `Buf.selections()` reads the user's cursors and selections,
+  `Layer.set_cursors` shows cursors that are not the user's. The fixture plugin `mock_collab` shows its peer's.
+- `:checktime!`, on `<Space>R` in the `legacy` and `nvim` trees, reads every buffer without unsaved changes from the disk again and reports the count.
+- With `pumkeys=blink`, `<C-d>` hides and shows the documentation beside the completion popup, and `J` and `K` scroll it while it shows.
+- Lines are drawn in runs of equal cells instead of one cell at a time: a key that redraws a full 200x60 screen takes 2.8 ms instead of 3.8 ms.
+- Releases carry `SHA256SUMS` over all their assets.
 - **Fewer bytes per frame** (`ui/MED_shorten.m31`). A window that scrolls by a few lines moves in the terminal (a scroll region) and only the new rows
   are written: held `j` at 80x24 writes 199 bytes a frame instead of 1641, at 200x60 185 instead of 2710. A character typed in front of
   others is put in by the terminal ("insert character"): 142 bytes instead of 187, more on lines with colours. The finder's frames, side-by-side

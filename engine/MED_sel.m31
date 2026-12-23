@@ -1,0 +1,269 @@
+/* One of several cursors while it does not run (engine/MED_cursors.m31): everything the Vim engine keeps for a cursor, so
+ * that a command runs at it as if it were the only one, and how its places follow the edits the other cursors make.
+ *
+ * API */
+// ---
+/*   MED_sel.Cursor                          a parked cursor: position, selection, insert session, registers, `.`
+ *     cursor.follow(new_move(from, removed, text))    the text changed somewhere: every place of the cursor follows
+ *   MED_sel.Area                            a selection as the screen and the plugins need it
+ *     area.is_inside(row, col, spot)        whether the character there is selected */
+
+import engine.MED_buffer;
+import engine.MED_plugkeys;
+import engine.MED_num;
+import engine.MED_register;
+
+/// The fields have the names and the meaning they have in MED_editor.Editor; MED_cursors swaps them in and out.
+pub type Cursor {
+    pub int row = 0;
+    pub int col = 0;
+    pub int want = 0;
+    pub bool needs_stale = false;
+    pub int mode = 0;
+    pub int vkind = 0;
+    pub int vrow = 0;
+    pub int vcol = 0;
+    pub MED_register.Registers regs = MED_register.Registers();
+    pub List<int> pending = [];
+    pub bool is_char_done = false;
+    pub int last_vkind = 0;
+    pub MED_buffer.Pos last_vstart = MED_buffer.Pos(0, 0);
+    pub MED_buffer.Pos last_vend = MED_buffer.Pos(0, 0);
+    pub int last_vwant = 0;
+    pub str dot_reg = "";
+    pub int dot_count = 0;
+    pub List<int> dot_body = [];
+    pub List<int> dot_tail = [];
+    pub int dot_vkind = 0;
+    pub int dot_vlines = 0;
+    pub int dot_vcols = 0;
+    pub int dot_vwant = 0;
+    pub bool is_visible_redo = false;
+    pub bool is_select = false;
+    pub MED_plugkeys.Wait op_wait = MED_plugkeys.Wait();
+    pub int ins_cmd = 0;
+    pub int ins_count = 1;
+    pub List<int> ins_keys = [];
+    pub str ins_text = "";
+    pub MED_buffer.Pos ins_start = MED_buffer.Pos(0, 0);
+    pub int ins_textlen = 0;
+    pub MED_buffer.Pos ins_mark = MED_buffer.Pos(0, 0);
+    pub MED_buffer.Pos ins_next = MED_buffer.Pos(0, 0);
+    pub bool is_ins_next_set = false;
+    pub bool is_ins_hold = false;
+    pub bool is_ins_dirty = false;
+    pub bool is_ins_moved = false;
+    pub bool is_ins_arrow = false;
+    pub bool is_ins_at_eol = false;
+    pub bool is_ins_ctrl_o = false;
+    pub bool is_ins_restart = false;
+    pub int ins_previous = 0;
+    pub int ins_wait = 0;
+    pub bool did_space = false;
+    pub bool did_ai = false;
+    pub List<str> replaced = [];
+    pub int restart_edit = 0;
+    pub bool is_restart_skip = false;
+    pub int o_lnum = 0;
+    pub bool is_completing = false;
+    pub int dig_first = 0;
+    pub bool is_lit_reuse = false;
+    pub bool is_lit_hex = false;
+    pub bool is_lit_octal = false;
+    pub int lit_uni = 0;
+    pub int lit_cc = 0;
+    pub int lit_i = 0;
+    pub int ap_return_row = -1;
+    pub bool did_si = false;
+    pub bool can_si = false;
+    pub bool is_no_si = false;
+    pub bool can_si_back = false;
+    pub bool has_si_extra = false;
+    pub int si_hash_indent = 0;
+    pub int blk_op = 0;
+    pub int blk_top = 0;
+    pub int blk_bottom = 0;
+    pub int blk_sv = 0;
+    pub int blk_ev = 0;
+    pub bool is_blk_eol = false;
+    pub int blk_col = 0;
+    pub int blk_tail = 0;
+    pub int blk_start_col = 0;
+    pub int blk_pre_length = 0;
+    pub int blk_ind_col = 0;
+    pub int blk_ind_vcol = 0;
+    pub int blk_current_col = 0;
+    pub str sur_command = "";
+    pub int sur_stage = 0;
+    pub List<int> sur_keys = [];
+    pub str sur_kind = "";
+    pub str sur_old = "";
+    pub str sur_new = "";
+    pub str sur_input = "";
+    pub str sur_last_deleted = "";
+    pub int sur_count = 1;
+    pub int sur_lines = 0;
+    pub bool is_sur_prepared = false;
+    pub bool was_sur_startofline = false;
+    pub bool is_sur_special = false;
+    pub bool is_sur_orig_empty = true;
+    pub MED_register.Reg sur_orig = MED_register.Reg([], MED_register.CHAR);
+    pub str sur_keeper = "";
+    pub str sur_okeeper = "";
+    pub str sur_removed = "";
+    pub str sur_regtype = "";
+    pub str sur_pcmd = "";
+    pub int sur_oldlnum = 0;
+    /// The '[ and '] marks: an operator that waits for more keys (surround) keeps its range there.
+    pub MED_buffer.Pos op_start = MED_buffer.Pos(0, 0);
+    pub MED_buffer.Pos op_stop = MED_buffer.Pos(0, 0);
+    /// The first and last line with a place of it, set by `measure`; a place at 0:0 is one that was never set and does not count.
+    pub int first_row = 0;
+    pub int last_row = 0;
+    /// It is running now: its places are the editor's.
+    pub bool is_live = false;
+    /// It ran the key that is being handled.
+    pub bool did_run = false;
+    /// Another cursor deleted the text it was on before its turn came.
+    pub bool is_gone = false;
+}
+
+/// The places after the replaced text move. Places in it keep their distance to its start.
+pub void Cursor.follow(Move move) {
+    int edited = move.from.row;
+    // the usual case with many cursors: they type on other lines
+    if (last_row < edited || (move.is_in_line && first_row > edited && edited > 0)) {
+        return;
+    }
+    bool is_between = mode == 1 || mode == 2;
+    if (!did_run && !is_between && move.text == "" && move.is_deleted(MED_buffer.Pos(row, col))) {
+        is_gone = true;
+    }
+    MED_buffer.Pos now = move.place(MED_buffer.Pos(row, col));
+    row = now.row;
+    col = now.col;
+    now = move.place(MED_buffer.Pos(vrow, vcol));
+    vrow = now.row;
+    vcol = now.col;
+    last_vstart = move.place(last_vstart);
+    last_vend = move.place(last_vend);
+    op_start = move.place(op_start);
+    op_stop = move.place(op_stop);
+    ins_start = move.place(ins_start);
+    ins_mark = move.place(ins_mark);
+    ins_next = move.place(ins_next);
+    if (ap_return_row >= 0) {
+        ap_return_row = move.place(MED_buffer.Pos(ap_return_row, 0)).row;
+    }
+    measure();
+}
+
+/// Note the lines its places are on. To be called when they were set.
+pub void Cursor.measure() {
+    first_row = row;
+    last_row = MED_num.larger(row, ap_return_row);
+    if (ap_return_row >= 0) {
+        first_row = MED_num.smaller(row, ap_return_row);
+    }
+    List<MED_buffer.Pos> places = [MED_buffer.Pos(vrow, vcol), last_vstart, last_vend, op_start, op_stop, ins_start, ins_mark, ins_next];
+    for (MED_buffer.Pos place in places) {
+        if (place.row == 0 && place.col == 0) {
+            continue;
+        }
+        first_row = MED_num.smaller(first_row, place.row);
+        last_row = MED_num.larger(last_row, place.row);
+    }
+}
+
+/// `removed` at `from` became `text`, for the `follow` of every cursor.
+pub Move new_move(MED_buffer.Pos from, str removed, str text) {
+    // what is the same at both ends did not change
+    int head = 0;
+    int shorter = removed.size();
+    if (text.size() < shorter) {
+        shorter = text.size();
+    }
+    while (head < shorter && removed.byte_at(head) == text.byte_at(head)) {
+        head = head + 1;
+    }
+    while (head > 0 && (is_inside_char(removed, head) || is_inside_char(text, head))) {
+        head = head - 1;
+    }
+    int tail = 0;
+    while (tail < shorter - head && removed.byte_at(removed.size() - 1 - tail) == text.byte_at(text.size() - 1 - tail)) {
+        tail = tail + 1;
+    }
+    while (tail > 0 && (is_inside_char(removed, removed.size() - tail) || is_inside_char(text, text.size() - tail))) {
+        tail = tail - 1;
+    }
+    Move move = Move(MED_buffer.advance(from, removed.substr(0, head)), removed.substr(head, removed.size() - tail), text.substr(head, text.size() - tail));
+    move.stop = MED_buffer.advance(move.from, move.removed);
+    move.end = MED_buffer.advance(move.from, move.text);
+    move.is_in_line = move.stop.row == move.from.row && move.end.row == move.from.row;
+    return move;
+}
+
+// Whether byte `index` of `text` is not the first one of its character.
+bool is_inside_char(str text, int index) {
+    return index < text.size() && (text.byte_at(index) & 192) == 128;
+}
+
+/// One replacement, without the text that is the same before and after.
+pub type Move {
+    MED_buffer.Pos from;
+    str removed;
+    str text;
+    MED_buffer.Pos stop = MED_buffer.Pos(0, 0);
+    MED_buffer.Pos end = MED_buffer.Pos(0, 0);
+    /// No line break went or came: only places on the line of `from` move.
+    bool is_in_line = false;
+}
+
+// Whether the character at `place` was deleted. An empty line at the end of which a line break went is still there.
+bool Move.is_deleted(MED_buffer.Pos place) {
+    if (place.eq(from) && removed.starts_with("\n")) {
+        return false;
+    }
+    return place.cmp(from) >= 0 && place.cmp(stop) < 0;
+}
+
+MED_buffer.Pos Move.place(MED_buffer.Pos place) {
+    if (place.cmp(from) < 0) {
+        return place;
+    }
+    if (place.cmp(stop) >= 0) {
+        if (place.row == stop.row) {
+            return MED_buffer.Pos(end.row, end.col + place.col - stop.col);
+        }
+        return MED_buffer.Pos(place.row + end.row - stop.row, place.col);
+    }
+    if (place.row > end.row || (place.row == end.row && place.col > end.col)) {
+        return end;
+    }
+    return place;
+}
+
+/// A selection from `first` to `last`, the last character included. `kind` is 118 (v), 86 (V) or 22 (CTRL-V).
+pub type Area {
+    pub MED_buffer.Pos first;
+    pub MED_buffer.Pos last;
+    pub int kind;
+    /// The display columns of a block.
+    pub int low = 0;
+    pub int high = 0;
+}
+
+/// Whether the character at (`at_row`, `at_col`), shown from display column `spot`, is selected.
+pub bool Area.is_inside(int at_row, int at_col, int spot) {
+    if (at_row < first.row || at_row > last.row) {
+        return false;
+    }
+    if (kind == 86) {
+        return true;
+    }
+    if (kind == 22) {
+        return spot >= low && spot <= high;
+    }
+    MED_buffer.Pos here = MED_buffer.Pos(at_row, at_col);
+    return here.cmp(first) >= 0 && here.cmp(last) <= 0;
+}

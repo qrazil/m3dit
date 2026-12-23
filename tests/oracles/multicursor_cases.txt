@@ -1,0 +1,35 @@
+# TEXT <TAB> CURSORS (row,col from the top; the last is the primary) <TAB> KEYS, as in corpus/*.txt
+# oracle_multicursor.py runs the keys in nvim once for each cursor, from the last to the first, and compares the text.
+one two\nthree four\nfive six	0,0 1,0 2,0	dw
+one two\nthree four\nfive six	0,0 1,0 2,0	wcwnew<Esc>
+one two\nthree four\nfive six	0,0 1,0 2,0	A;<Esc>
+one two\nthree four\nfive six	0,0 1,0 2,0	Ifirst <Esc>
+one two\nthree four\nfive six	0,0 2,0	ofresh<Esc>
+one two\nthree four\nfive six	0,0 2,0	Oabove<Esc>
+one two\nthree four\nfive six	0,0 2,0	ywP
+one two\nthree four\nfive six	0,0 2,0	yyp
+one two three four\nfive six seven eight	0,0 1,0	dw.
+one two three four\nfive six seven eight	0,0 1,0	2dwu
+one two three four\nfive six seven eight	0,0 1,0	cwab<Esc>w.
+f(a, b) g(c)\nh(d) i(e, f)	0,2 0,10 1,2 1,8	ci(x<Esc>
+f(a, b) g(c)\nh(d) i(e, f)	0,2 0,10 1,2 1,8	da(
+"one" "two"\n"three"	0,1 0,7 1,1	ci"x<Esc>
+"one" "two"\n"three"	0,1 0,7 1,1	da"
+a-b c-d e-f\ng-h	0,0 0,4 0,8 1,0	lx
+a-b c-d e-f\ng-h	0,0 0,4 0,8 1,0	r#
+a-b c-d e-f\ng-h	0,0 0,4 0,8 1,0	~l~
+one two\nthree four\nfive six	0,0 1,0 2,0	veU
+one two\nthree four\nfive six	0,0 1,0 2,0	wviwd
+one two\nthree four\nfive six	0,0 1,0 2,0	>>
+one\ntwo\n\nthree\nfour\n\nfive	0,0 3,0	dap
+one\ntwo\n\nthree\nfour\n\nfive	0,0 3,0	gUip
+one\ntwo\nthree\nfour	0,0 2,0	J
+one\ntwo\nthree\nfour	0,0 2,0	yyjp
+x1\nx5\nx9	0,0 1,0 2,0	<C-a>
+x1\nx5\nx9	0,0 1,0 2,0	5<C-a>
+naïve été\nüber größe	0,0 1,0	wx
+naïve été\nüber größe	0,0 1,0	ea!<Esc>
+one two\nthree four	0,0 1,0	qaxq@a
+one two\nthree four	0,0 1,0	f x$p
+one two\nthree four	0,4 1,6	i<BS>-<Esc>
+one two\nthree four	0,4 1,6	i<C-w>x<Esc>

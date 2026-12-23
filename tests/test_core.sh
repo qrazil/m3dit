@@ -8,6 +8,12 @@ if [ -x "$WORK/m3" ]; then
     else
         bad "core_pty" "$(printf '%s\n' "$out" | tail -15)"
     fi
+    # several cursors, :checktime! and the documentation panel of the completion popup
+    if out=$(python3 tests/cursors_pty.py "$WORK/m3" 2>&1); then
+        note "cursors_pty: $(printf '%s\n' "$out" | tail -1)"
+    else
+        bad "cursors_pty" "$(printf '%s\n' "$out" | tail -30)"
+    fi
 fi
 
 if command -v python3 >/dev/null 2>&1; then

@@ -617,6 +617,14 @@ def scen_gn(args, root, counting=False, binary=None):
                    [("G", 0.12, "500G"), ("n", 0.12, "N")], counting, binary, rows=60, cols=200)
 
 
+def scen_mc100(args, root, counting=False, binary=None):
+    path = os.path.join(root, "mc100.py")
+    with open(path, "w") as handle:
+        handle.write("".join("value_%d = compute(%d)\n" % (i, i) for i in range(400)))
+    return _repeat(args, [path], root, "mc100%s" % ("-c" if counting else ""), ["\x1b[1;5B" * 99, "A"], [("a", 0.05, None)],
+                   counting, binary, rows=60, cols=200, reps=100)
+
+
 def scen_idle(args, root, counting=False, binary=None):
     path = os.path.join(root, "idle.txt")
     uxperf.make_source(path, 200)
@@ -635,6 +643,7 @@ SCENARIOS = collections.OrderedDict([
     ("picker", (scen_picker, "<Space>ff open at 200x60 (then <Esc>), --runs times")),
     ("vsplit", (scen_vsplit, ":vsplit at 200x60 (then :q), --runs times")),
     ("gn", (scen_gn, "G and n at 200x60 (each undone), --runs times")),
+    ("mc100", (scen_mc100, "a character typed at 100 cursors at 200x60, 100 times")),
     ("startup", (scen_startup, "spawn to the end of the first frame on 1k lines, --runs processes")),
     ("idle", (scen_idle, "an idle editor for --idle-seconds")),
 ])

@@ -2,7 +2,7 @@
 """Latency and frame-quality harness for m3 (docs/UX-PERF.md).
 
     python3 bench/uxperf.py --m3d ./m3 [--rows 60 --cols 200] [--runs 30]
-                            [--only key,hold,resize,storm,idle,wrap,pum,stream] [--json OUT]
+                            [--only key,hold,resize,storm,idle,wrap,pum,stream,mc100] [--json OUT]
                             [--env M3_NO_ANIM=1] [--check] [--no-sync-reply]
     python3 bench/uxperf.py --m3d ./m3 --check-budgets [--core ./m3-core] [--set ID=MAX] [--json OUT]
     python3 bench/uxperf.py --check-budgets --summary bench/baseline/0.32.1.json
@@ -26,6 +26,7 @@ and, for a held key (auto-repeat simulated at REPEAT_HZ), frames per second,
 bytes per frame and the key-to-frame latency distribution.
 
 Everything is printed as a markdown table; --json writes the raw numbers.
+The `mc100` scenario (off by default) types in Insert mode with 100 cursors; the limit is 8 ms for the first byte, p99.
 The `stream` scenario (off by default) needs a binary with the mock_ai fixture plugin (docs/EXTENSIONS.md 0.11): 200 keys
 typed while 50 tokens a second go into a float and into ghost text at the cursor. `echo` is key written -> the read that
 holds the typed character, which a frame of the stream cannot fake.
@@ -505,6 +506,25 @@ def run_stream(binary, args, root):
         ed.close()
 
 
+def run_mc100(binary, args, root):
+    """Typing in Insert mode with 100 cursors, one on each of 100 lines (the screen shows as many as fit)."""
+    path = os.path.join(root, "mc100.py")
+    with open(path, "w") as f:
+        f.write("".join("value_%d = compute(%d)\n" % (i, i) for i in range(400)))
+    ed = Editor(binary, root, [os.path.basename(path)], args.rows, args.cols, env=args.env, sync_reply=args.sync_reply)
+    try:
+        ed.settle(0.4, 10)
+        for _ in range(99):
+            ed.key("\x1b[1;5B", quiet=0.01)
+        ed.settle(0.3, 3)
+        if b"100 cursors" not in bytes(ed.raw):
+            raise SystemExit("mc100: <C-Down> did not make 100 cursors")
+        ed.key("A", quiet=0.2)
+        return {"100 cursors: type a character": [ed.key("abcdefgh"[turn % 8], quiet=0.05) for turn in range(max(args.runs, 100))]}
+    finally:
+        ed.close()
+
+
 def run_hold(binary, args, root):
     """Hold a key with auto-repeat: frames/s, bytes/frame, key->frame latency."""
     out = {}
@@ -802,6 +822,16 @@ def main():
                 p = percentile([s["first_frame"] for s in samples if s["first_frame"] is not None], 0.99)
                 if p == p and p > GROSS["key_first_frame_p99"]:
                     failures.append("%s: key->frame p99 %.0f ms" % (name, p * 1000))
+        if "mc100" in only:
+            res = run_mc100(binary, args, root)
+            report["mc100"] = res
+            print("### 100 cursors in Insert mode (%dx%d)\n" % (args.cols, args.rows))
+            print(table_key(res))
+            for name, samples in res.items():
+                p = percentile([s["first_byte"] for s in samples if s["first_byte"] is not None], 0.99)
+                print("\nfirst byte p99 %.1f ms" % (p * 1000))
+                if not p <= GROSS["key_first_frame_p99"]:
+                    failures.append("%s: first byte p99 %.0f ms" % (name, p * 1000))
         if "stream" in only:
             samples = run_stream(binary, args, root)
             report["stream"] = samples

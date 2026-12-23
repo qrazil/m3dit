@@ -15,8 +15,25 @@ bool is_word_byte(int byte) {
     return (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
 }
 
+// Whether two capitals stand side by side: every word of WORDS has them and most lines have not, and this runs for each line drawn.
+bool has_capitals(str line) {
+    bool is_after_one = false;
+    for (int index in 0 .. line.size()) {
+        int byte = line.byte_at(index);
+        bool is_capital = byte >= 65 && byte <= 90;
+        if (is_capital && is_after_one) {
+            return true;
+        }
+        is_after_one = is_capital;
+    }
+    return false;
+}
+
 /// Where the first TODO-style word stands in `line` (a word of its own, as a keyword), -1 for none; `found` gets its size.
 int find_word(str line, Hit found) {
+    if (!has_capitals(line)) {
+        return -1;
+    }
     for (str word in WORDS) {
         int position = line.index_of(word).or(-1);
         while (position >= 0) {

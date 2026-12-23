@@ -144,6 +144,12 @@ class Peer(Session):
         with open(self.path, "rb") as handle:
             return handle.read()
 
+    def looks(self, row, first, count):
+        """How `count` cells of screen row `row` from the text column `first` (0-based) look: background and reversed."""
+        gutter = len(self.screen.display[row]) - len(self.screen.display[row].lstrip(" 0123456789"))
+        cells = [self.screen.buffer[row][gutter + first + step] for step in range(count)]
+        return [(cell.bg, cell.reverse) for cell in cells]
+
     def cursor(self):
         """The position segment of the status line."""
         found = re.findall(r"(\d+):(\d+)\s", self.screen.display[ROWS - 2] + " ")
@@ -202,6 +208,22 @@ def mock_collab(binary, parent):
         check("collab: u undid the local edit only", both is not None and undone == both.replace(b"local", b""), repr(undone))
         left.type("\x12")
         check("collab: CTRL-R brings it back", in_step(peers) == both)
+
+        # the peer's cursor and selection show in the text
+        right.type("\x1b:3\r0w", quiet=0.6)
+        left.type(":5\r", quiet=0.6)
+        look = left.looks(2, 0, 12)
+        check("collab: the peer's cursor shows", look[4] != look[0], str(look))
+        plain = look[0]
+        right.type("ve", quiet=0.6)
+        time.sleep(0.4)
+        left.settle()
+        chosen = [cell for cell in left.looks(2, 0, 12) if cell != plain]
+        check("collab: so does its selection", len(chosen) > 2, str(chosen))
+        right.type("\x1b:1\r", quiet=0.6)
+        time.sleep(0.4)
+        left.settle()
+        check("collab: they go when it moves on", all(cell == plain for cell in left.looks(2, 0, 12)), str(left.looks(2, 0, 12)))
 
         # 50 random edits on both sides at once
         dice = random.Random(int(os.environ.get("M3_COLLAB_SEED", "20261223")))

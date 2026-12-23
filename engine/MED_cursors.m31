@@ -1,0 +1,1081 @@
+/* Several cursors in one buffer (design D1): a command is replayed at each of them. The editor itself is one cursor, the
+ * primary, which the window follows; the others are parked in `Editor.cursors` with everything the engine keeps for a cursor
+ * (engine/MED_sel.m31) and take turns in the editor. The whole Vim grammar works at each, plugins' operators, text objects
+ * and Insert-mode hooks included, and a command at all of them is one undo step.
+ *
+ * API */
+// ---
+/*   MED_cursors.feed(editor, key, drain)      one key, at every cursor or at the primary only (`turn_of` decides)
+ *   MED_cursors.add_line(editor, step)        another cursor one line down (1) or up (-1): <C-Down> <C-Up>
+ *   MED_cursors.did_add_match(editor)         the word, then its next match (`:Cursors next`)
+ *   MED_cursors.did_add_all(editor)           every match (`:Cursors all`)
+ *   MED_cursors.did_split(editor)             a cursor on each line of the Visual selection (`:Cursors split`)
+ *   MED_cursors.park(editor)                  leave a cursor here; the caller moves the primary on
+ *   MED_cursors.collapse(editor)              the primary only: <Esc> in Normal mode, `:Cursors clear`
+ *   MED_cursors.put_completion(...)           a completion taken at each cursor after the same typed text
+ *   MED_cursors.paste_plain(...)              a paste in Insert mode at each cursor
+ *   MED_cursors.areas_on(editor, row)         the selections that touch a line
+ *
+ * Commands that act on the window or the whole editor run once, at the primary: scrolling, H M L, marks, undo, windows, the
+ * command line (`:`, `/`), macro recording. Each cursor has its registers, so a yank and a put work at each on its own text.
+ * A cursor at which a command failed sits out until the primary is back in Normal mode. */
+
+import engine.MED_autofold;
+import engine.MED_buffer;
+import engine.MED_editor;
+import engine.MED_key;
+import engine.MED_parse;
+import engine.MED_plugkeys;
+import engine.MED_register;
+import engine.MED_sel;
+import engine.MED_snipops;
+import engine.MED_text;
+import engine.MED_vim;
+
+/// Runs the ex lines a key queued (MED_ex.drain, which this module cannot import).
+pub interface Drain {
+    void run(MED_editor.Editor editor);
+}
+
+/// Where a key runs.
+const int EVERY = 0;
+const int PRIMARY = 1;
+/// At the primary; what it puts in place of the text before the cursor goes in at the others too (a completion).
+const int MIRROR = 2;
+/// The command is not complete: the primary collects the keys.
+const int WAIT = 3;
+const int COLLAPSE = 4;
+// The commands (by first key) that run at every cursor.
+const List<int> EVERY_COMMAND = [120, 88, 68, 67, 115, 83, 89, 112, 80, 93, 91, 46, 105, 97, 73, 65, 111, 79, 82, 74, 126, 1, 24, 114, 118, 86, 22, 64, 81];
+// `g` and one of these too: gJ gp gP gI gv.
+const List<int> EVERY_G = [74, 112, 80, 73, 118];
+// The Visual commands that run once: : ! m and the scrolling ones.
+const List<int> ONCE_VISUAL = [58, 33, 109, 122, 5, 25, 4, 21, 6, 2];
+// The motions that run once: H M L / ? and the jump list.
+const List<int> ONCE_MOTION = [72, 77, 76, 47, 63, 9, 15, 63302];
+
+// ------------------------------------------------------------------ taking turns
+
+void save(MED_editor.Editor editor, MED_sel.Cursor into) {
+    into.op_start = editor.marks.get("[").or(MED_buffer.Pos(0, 0));
+    into.op_stop = editor.marks.get("]").or(MED_buffer.Pos(0, 0));
+    into.row = editor.row;
+    into.col = editor.col;
+    into.want = editor.want;
+    into.needs_stale = editor.needs_stale;
+    into.mode = editor.mode;
+    into.vkind = editor.vkind;
+    into.vrow = editor.vrow;
+    into.vcol = editor.vcol;
+    into.regs = editor.regs;
+    into.pending = editor.pending;
+    into.is_char_done = editor.is_char_done;
+    into.last_vkind = editor.last_vkind;
+    into.last_vstart = editor.last_vstart;
+    into.last_vend = editor.last_vend;
+    into.last_vwant = editor.last_vwant;
+    into.dot_reg = editor.dot_reg;
+    into.dot_count = editor.dot_count;
+    into.dot_body = editor.dot_body;
+    into.dot_tail = editor.dot_tail;
+    into.dot_vkind = editor.dot_vkind;
+    into.dot_vlines = editor.dot_vlines;
+    into.dot_vcols = editor.dot_vcols;
+    into.dot_vwant = editor.dot_vwant;
+    into.is_visible_redo = editor.is_visible_redo;
+    into.is_select = editor.is_select;
+    into.op_wait = editor.op_wait;
+    into.ins_cmd = editor.ins_cmd;
+    into.ins_count = editor.ins_count;
+    into.ins_keys = editor.ins_keys;
+    into.ins_text = editor.ins_text;
+    into.ins_start = editor.ins_start;
+    into.ins_textlen = editor.ins_textlen;
+    into.ins_mark = editor.ins_mark;
+    into.ins_next = editor.ins_next;
+    into.is_ins_next_set = editor.is_ins_next_set;
+    into.is_ins_hold = editor.is_ins_hold;
+    into.is_ins_dirty = editor.is_ins_dirty;
+    into.is_ins_moved = editor.is_ins_moved;
+    into.is_ins_arrow = editor.is_ins_arrow;
+    into.is_ins_at_eol = editor.is_ins_at_eol;
+    into.is_ins_ctrl_o = editor.is_ins_ctrl_o;
+    into.is_ins_restart = editor.is_ins_restart;
+    into.ins_previous = editor.ins_previous;
+    into.ins_wait = editor.ins_wait;
+    into.did_space = editor.did_space;
+    into.did_ai = editor.did_ai;
+    into.replaced = editor.replaced;
+    into.restart_edit = editor.restart_edit;
+    into.is_restart_skip = editor.is_restart_skip;
+    into.o_lnum = editor.o_lnum;
+    into.is_completing = editor.is_completing;
+    into.dig_first = editor.dig_first;
+    into.is_lit_reuse = editor.is_lit_reuse;
+    into.is_lit_hex = editor.is_lit_hex;
+    into.is_lit_octal = editor.is_lit_octal;
+    into.lit_uni = editor.lit_uni;
+    into.lit_cc = editor.lit_cc;
+    into.lit_i = editor.lit_i;
+    into.ap_return_row = editor.ap_return_row;
+    into.did_si = editor.did_si;
+    into.can_si = editor.can_si;
+    into.is_no_si = editor.is_no_si;
+    into.can_si_back = editor.can_si_back;
+    into.has_si_extra = editor.has_si_extra;
+    into.si_hash_indent = editor.si_hash_indent;
+    into.blk_op = editor.blk_op;
+    into.blk_top = editor.blk_top;
+    into.blk_bottom = editor.blk_bottom;
+    into.blk_sv = editor.blk_sv;
+    into.blk_ev = editor.blk_ev;
+    into.is_blk_eol = editor.is_blk_eol;
+    into.blk_col = editor.blk_col;
+    into.blk_tail = editor.blk_tail;
+    into.blk_start_col = editor.blk_start_col;
+    into.blk_pre_length = editor.blk_pre_length;
+    into.blk_ind_col = editor.blk_ind_col;
+    into.blk_ind_vcol = editor.blk_ind_vcol;
+    into.blk_current_col = editor.blk_current_col;
+    into.sur_command = editor.sur_command;
+    into.sur_stage = editor.sur_stage;
+    into.sur_keys = editor.sur_keys;
+    into.sur_kind = editor.sur_kind;
+    into.sur_old = editor.sur_old;
+    into.sur_new = editor.sur_new;
+    into.sur_input = editor.sur_input;
+    into.sur_last_deleted = editor.sur_last_deleted;
+    into.sur_count = editor.sur_count;
+    into.sur_lines = editor.sur_lines;
+    into.is_sur_prepared = editor.is_sur_prepared;
+    into.was_sur_startofline = editor.was_sur_startofline;
+    into.is_sur_special = editor.is_sur_special;
+    into.is_sur_orig_empty = editor.is_sur_orig_empty;
+    into.sur_orig = editor.sur_orig;
+    into.sur_keeper = editor.sur_keeper;
+    into.sur_okeeper = editor.sur_okeeper;
+    into.sur_removed = editor.sur_removed;
+    into.sur_regtype = editor.sur_regtype;
+    into.sur_pcmd = editor.sur_pcmd;
+    into.sur_oldlnum = editor.sur_oldlnum;
+    into.measure();
+}
+
+void load(MED_editor.Editor editor, MED_sel.Cursor from) {
+    editor.marks.set("[", from.op_start);
+    editor.marks.set("]", from.op_stop);
+    editor.row = from.row;
+    editor.col = from.col;
+    editor.want = from.want;
+    editor.needs_stale = from.needs_stale;
+    editor.mode = from.mode;
+    editor.vkind = from.vkind;
+    editor.vrow = from.vrow;
+    editor.vcol = from.vcol;
+    editor.regs = from.regs;
+    editor.pending = from.pending;
+    editor.is_char_done = from.is_char_done;
+    editor.last_vkind = from.last_vkind;
+    editor.last_vstart = from.last_vstart;
+    editor.last_vend = from.last_vend;
+    editor.last_vwant = from.last_vwant;
+    editor.dot_reg = from.dot_reg;
+    editor.dot_count = from.dot_count;
+    editor.dot_body = from.dot_body;
+    editor.dot_tail = from.dot_tail;
+    editor.dot_vkind = from.dot_vkind;
+    editor.dot_vlines = from.dot_vlines;
+    editor.dot_vcols = from.dot_vcols;
+    editor.dot_vwant = from.dot_vwant;
+    editor.is_visible_redo = from.is_visible_redo;
+    editor.is_select = from.is_select;
+    editor.op_wait = from.op_wait;
+    editor.ins_cmd = from.ins_cmd;
+    editor.ins_count = from.ins_count;
+    editor.ins_keys = from.ins_keys;
+    editor.ins_text = from.ins_text;
+    editor.ins_start = from.ins_start;
+    editor.ins_textlen = from.ins_textlen;
+    editor.ins_mark = from.ins_mark;
+    editor.ins_next = from.ins_next;
+    editor.is_ins_next_set = from.is_ins_next_set;
+    editor.is_ins_hold = from.is_ins_hold;
+    editor.is_ins_dirty = from.is_ins_dirty;
+    editor.is_ins_moved = from.is_ins_moved;
+    editor.is_ins_arrow = from.is_ins_arrow;
+    editor.is_ins_at_eol = from.is_ins_at_eol;
+    editor.is_ins_ctrl_o = from.is_ins_ctrl_o;
+    editor.is_ins_restart = from.is_ins_restart;
+    editor.ins_previous = from.ins_previous;
+    editor.ins_wait = from.ins_wait;
+    editor.did_space = from.did_space;
+    editor.did_ai = from.did_ai;
+    editor.replaced = from.replaced;
+    editor.restart_edit = from.restart_edit;
+    editor.is_restart_skip = from.is_restart_skip;
+    editor.o_lnum = from.o_lnum;
+    editor.is_completing = from.is_completing;
+    editor.dig_first = from.dig_first;
+    editor.is_lit_reuse = from.is_lit_reuse;
+    editor.is_lit_hex = from.is_lit_hex;
+    editor.is_lit_octal = from.is_lit_octal;
+    editor.lit_uni = from.lit_uni;
+    editor.lit_cc = from.lit_cc;
+    editor.lit_i = from.lit_i;
+    editor.ap_return_row = from.ap_return_row;
+    editor.did_si = from.did_si;
+    editor.can_si = from.can_si;
+    editor.is_no_si = from.is_no_si;
+    editor.can_si_back = from.can_si_back;
+    editor.has_si_extra = from.has_si_extra;
+    editor.si_hash_indent = from.si_hash_indent;
+    editor.blk_op = from.blk_op;
+    editor.blk_top = from.blk_top;
+    editor.blk_bottom = from.blk_bottom;
+    editor.blk_sv = from.blk_sv;
+    editor.blk_ev = from.blk_ev;
+    editor.is_blk_eol = from.is_blk_eol;
+    editor.blk_col = from.blk_col;
+    editor.blk_tail = from.blk_tail;
+    editor.blk_start_col = from.blk_start_col;
+    editor.blk_pre_length = from.blk_pre_length;
+    editor.blk_ind_col = from.blk_ind_col;
+    editor.blk_ind_vcol = from.blk_ind_vcol;
+    editor.blk_current_col = from.blk_current_col;
+    editor.sur_command = from.sur_command;
+    editor.sur_stage = from.sur_stage;
+    editor.sur_keys = from.sur_keys;
+    editor.sur_kind = from.sur_kind;
+    editor.sur_old = from.sur_old;
+    editor.sur_new = from.sur_new;
+    editor.sur_input = from.sur_input;
+    editor.sur_last_deleted = from.sur_last_deleted;
+    editor.sur_count = from.sur_count;
+    editor.sur_lines = from.sur_lines;
+    editor.is_sur_prepared = from.is_sur_prepared;
+    editor.was_sur_startofline = from.was_sur_startofline;
+    editor.is_sur_special = from.is_sur_special;
+    editor.is_sur_orig_empty = from.is_sur_orig_empty;
+    editor.sur_orig = from.sur_orig;
+    editor.sur_keeper = from.sur_keeper;
+    editor.sur_okeeper = from.sur_okeeper;
+    editor.sur_removed = from.sur_removed;
+    editor.sur_regtype = from.sur_regtype;
+    editor.sur_pcmd = from.sur_pcmd;
+    editor.sur_oldlnum = from.sur_oldlnum;
+}
+
+// Let `cursor` run in the editor; `leave` parks it again.
+void enter(MED_editor.Editor editor, MED_sel.Cursor cursor) {
+    load(editor, cursor);
+    cursor.is_live = true;
+    if (editor.row >= editor.buffer.line_count() || editor.col > 0) {
+        editor.clamp();
+    }
+}
+
+void leave(MED_editor.Editor editor, MED_sel.Cursor cursor) {
+    save(editor, cursor);
+    cursor.is_live = false;
+    cursor.did_run = true;
+}
+
+// What must be equal for two cursors to understand a key alike.
+int state_of(int mode, int sur_stage, int restart_edit, MED_plugkeys.Wait wait) {
+    int state = mode * 8;
+    if (sur_stage != 0) {
+        state = state + 1;
+    }
+    if (restart_edit != 0) {
+        state = state + 2;
+    }
+    if (wait.is_active) {
+        state = state + 4;
+    }
+    return state;
+}
+
+int editor_state(MED_editor.Editor editor) {
+    return state_of(editor.mode, editor.sur_stage, editor.restart_edit, editor.op_wait);
+}
+
+int cursor_state(MED_sel.Cursor cursor) {
+    return state_of(cursor.mode, cursor.sur_stage, cursor.restart_edit, cursor.op_wait);
+}
+
+/// What the cursors do in one turn.
+interface Work {
+    void run(MED_editor.Editor editor);
+}
+
+/* `work` at every cursor, the lowest in the text first and the primary last, as one undo step. */
+void run_round(MED_editor.Editor editor, Work work, Work last) {
+    MED_autofold.sync(editor);
+    MED_sel.Cursor home = MED_sel.Cursor();
+    save(editor, home);
+    MED_buffer.Pos before = editor.cursor();
+    bool was_open = editor.is_block_open;
+    int state = editor_state(editor);
+    str recording = editor.macro_reg;
+    str message = editor.message;
+    List<MED_sel.Cursor> turns = editor.cursors;
+    order(turns);
+    for (int turn in 0 .. turns.size()) {
+        MED_sel.Cursor one = turns[turn];
+        one.did_run = false;
+        one.is_gone = false;
+        one.regs.follow_clipboard(home.regs);
+    }
+    List<MED_sel.Cursor> parked = turns.slice(0, turns.size());
+    parked.push(home);
+    editor.cursors = parked;
+    editor.cursor_round = MED_editor.ROUND;
+    editor.block_hold = editor.block_hold + 1;
+    editor.macro_reg = "";
+    for (int turn in 0 .. turns.size()) {
+        MED_sel.Cursor one = turns[turn];
+        if (one.is_gone || cursor_state(one) != state) {
+            continue;
+        }
+        enter(editor, one);
+        editor.pending = home.pending.slice(0, home.pending.size());
+        work.run(editor);
+        leave(editor, one);
+    }
+    editor.macro_reg = recording;
+    editor.message = message;
+    editor.is_failed = false;
+    enter(editor, home);
+    if (!home.is_gone) {
+        last.run(editor);
+    }
+    home.did_run = true;
+    List<MED_sel.Cursor> kept = [];
+    for (int turn in 0 .. turns.size()) {
+        MED_sel.Cursor one = turns[turn];
+        if (!one.is_gone) {
+            kept.push(one);
+        }
+    }
+    home.is_live = false;
+    editor.cursors = kept;
+    agree(editor, home);
+    editor.block_hold = editor.block_hold - 1;
+    if (editor.is_block_open && (!was_open || editor.cursor_round == MED_editor.ROUND_CLOSED)) {
+        // undo goes back to where the primary was
+        editor.block_before = before;
+    }
+    editor.cursor_round = MED_editor.NO_ROUND;
+    if ((editor.mode == MED_editor.NORMAL || editor.mode == MED_editor.VISUAL) && !editor.op_wait.is_active) {
+        editor.end_block();
+    }
+    merge(editor);
+}
+
+/* After a turn: when the command failed at the primary and took another cursor into another mode, that one becomes the
+ * primary (the next keys are meant for it). */
+void agree(MED_editor.Editor editor, MED_sel.Cursor home) {
+    if (editor_state(editor) == 0) {
+        for (int index in 0 .. editor.cursors.size()) {
+            MED_sel.Cursor other = editor.cursors[index];
+            if (cursor_state(other) != 0) {
+                save(editor, home);
+                editor.cursors[index] = home;
+                load(editor, other);
+                editor.is_failed = false;
+                break;
+            }
+        }
+    }
+    align(editor);
+}
+
+// A cursor left in a mode the primary is not in goes back to Normal mode.
+void align(MED_editor.Editor editor) {
+    int state = editor_state(editor);
+    MED_sel.Cursor held = MED_sel.Cursor();
+    bool is_held = false;
+    for (int index in 0 .. editor.cursors.size()) {
+        MED_sel.Cursor other = editor.cursors[index];
+        if (cursor_state(other) == state || cursor_state(other) == 0) {
+            continue;
+        }
+        if (!is_held) {
+            save(editor, held);
+            is_held = true;
+        }
+        enter(editor, other);
+        int tries = 0;
+        while (editor_state(editor) != 0 && tries < 4) {
+            MED_vim.feed_one(editor, MED_key.ESC);
+            tries = tries + 1;
+        }
+        leave(editor, other);
+    }
+    if (is_held) {
+        load(editor, held);
+    }
+}
+
+// The lowest in the text first. The list is nearly in order from the turn before.
+void order(List<MED_sel.Cursor> cursors) {
+    for (int index in 1 .. cursors.size()) {
+        MED_sel.Cursor held = cursors[index];
+        int slot = index;
+        while (slot > 0 && (cursors[slot - 1].row < held.row || (cursors[slot - 1].row == held.row && cursors[slot - 1].col < held.col))) {
+            cursors[slot] = cursors[slot - 1];
+            slot = slot - 1;
+        }
+        if (slot < index) {
+            cursors[slot] = held;
+        }
+    }
+}
+
+// Two cursors that met become one, and so do selections that overlap (an operator would take their text twice).
+void merge(MED_editor.Editor editor) {
+    if (editor.cursors.size() == 0) {
+        return;
+    }
+    order(editor.cursors);
+    List<MED_sel.Cursor> kept = [];
+    for (int turn in 0 .. editor.cursors.size()) {
+        MED_sel.Cursor one = editor.cursors[turn];
+        if (one.row == editor.row && one.col == editor.col) {
+            continue;
+        }
+        if (kept.size() > 0 && kept[kept.size() - 1].row == one.row && kept[kept.size() - 1].col == one.col) {
+            continue;
+        }
+        if (one.mode == MED_editor.VISUAL && one.vkind != 22) {
+            MED_sel.Area area = area_of(editor, one);
+            if (editor.mode == MED_editor.VISUAL && did_absorb_primary(editor, area)) {
+                continue;
+            }
+            if (kept.size() > 0 && kept[kept.size() - 1].mode == MED_editor.VISUAL && did_absorb(kept[kept.size() - 1], area_of(editor, kept[kept.size() - 1]), area)) {
+                continue;
+            }
+        }
+        kept.push(one);
+    }
+    editor.cursors = kept;
+}
+
+bool is_touching(MED_sel.Area one, MED_sel.Area other) {
+    if (one.kind == 86 || other.kind == 86) {
+        return one.first.row <= other.last.row && other.first.row <= one.last.row;
+    }
+    return one.first.cmp(other.last) <= 0 && other.first.cmp(one.last) <= 0;
+}
+
+MED_sel.Area union_of(MED_sel.Area one, MED_sel.Area other) {
+    MED_sel.Area made = MED_sel.Area(one.first, one.last, one.kind);
+    if (other.first.cmp(made.first) < 0) {
+        made.first = other.first;
+    }
+    if (other.last.cmp(made.last) > 0) {
+        made.last = other.last;
+    }
+    return made;
+}
+
+// Grow the primary's selection over `area` when they overlap; the cursor stays at its end of it.
+bool did_absorb_primary(MED_editor.Editor editor, MED_sel.Area area) {
+    MED_sel.Area own = primary_area(editor);
+    if (editor.vkind == 22 || !is_touching(own, area)) {
+        return false;
+    }
+    MED_sel.Area made = union_of(own, area);
+    bool is_back = editor.cursor().cmp(MED_buffer.Pos(editor.vrow, editor.vcol)) < 0;
+    if (is_back) {
+        editor.set_cursor(made.first);
+        editor.vrow = made.last.row;
+        editor.vcol = made.last.col;
+    } else {
+        editor.set_cursor(made.last);
+        editor.vrow = made.first.row;
+        editor.vcol = made.first.col;
+    }
+    editor.want_from_cursor();
+    return true;
+}
+
+bool did_absorb(MED_sel.Cursor into, MED_sel.Area own, MED_sel.Area area) {
+    if (into.vkind == 22 || !is_touching(own, area)) {
+        return false;
+    }
+    MED_sel.Area made = union_of(own, area);
+    bool is_back = into.row < into.vrow || (into.row == into.vrow && into.col < into.vcol);
+    MED_buffer.Pos head = made.last;
+    MED_buffer.Pos anchor = made.first;
+    if (is_back) {
+        head = made.first;
+        anchor = made.last;
+    }
+    into.row = head.row;
+    into.col = head.col;
+    into.vrow = anchor.row;
+    into.vcol = anchor.col;
+    return true;
+}
+
+// ------------------------------------------------------------------ keys
+
+/// One key. With one cursor this is MED_vim.feed.
+pub void feed(MED_editor.Editor editor, int key, Drain drain) {
+    if (editor.cursor_round != MED_editor.NO_ROUND || editor.ex_depth > 0) {
+        MED_vim.feed(editor, key);
+        return;
+    }
+    if (key >= MED_key.MOD_CTRL && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.restart_edit == 0) {
+        if (key == (MED_key.MOD_CTRL | MED_key.DOWN)) {
+            add_line(editor, 1);
+            return;
+        }
+        if (key == (MED_key.MOD_CTRL | MED_key.UP_KEY)) {
+            add_line(editor, -1);
+            return;
+        }
+    }
+    if (editor.cursors.size() == 0) {
+        MED_vim.feed(editor, key);
+        return;
+    }
+    int turn = turn_of(editor, key);
+    if (turn == EVERY) {
+        run_round(editor, (MED_editor.Editor subject) => run_key(subject, key, drain), (MED_editor.Editor subject) => run_last(subject, key, drain));
+        return;
+    }
+    if (turn == COLLAPSE) {
+        collapse(editor);
+    }
+    if (turn == MIRROR) {
+        run_mirror(editor, key);
+        return;
+    }
+    MED_vim.feed(editor, key);
+    if (turn == PRIMARY) {
+        settle(editor);
+    }
+}
+
+void run_key(MED_editor.Editor editor, int key, Drain drain) {
+    MED_vim.feed_one(editor, key);
+    drain.run(editor);
+}
+
+void run_last(MED_editor.Editor editor, int key, Drain drain) {
+    MED_vim.feed(editor, key);
+    drain.run(editor);
+}
+
+// The primary ran a command alone: the others end what they waited with it (CTRL-R =, CTRL-O).
+void settle(MED_editor.Editor editor) {
+    bool is_waiting = false;
+    for (int turn in 0 .. editor.cursors.size()) {
+        MED_sel.Cursor one = editor.cursors[turn];
+        one.ins_wait = 0;
+        is_waiting = is_waiting || one.restart_edit != 0;
+    }
+    if (editor.mode == MED_editor.CMDLINE || editor.restart_edit != 0) {
+        return;
+    }
+    if (!is_waiting) {
+        // `:` typed in Visual mode ends the selections
+        align(editor);
+        return;
+    }
+    MED_sel.Cursor home = MED_sel.Cursor();
+    save(editor, home);
+    for (int turn in 0 .. editor.cursors.size()) {
+        MED_sel.Cursor one = editor.cursors[turn];
+        enter(editor, one);
+        MED_vim.try_restart(editor);
+        leave(editor, one);
+    }
+    load(editor, home);
+}
+
+// Where `key` runs.
+int turn_of(MED_editor.Editor editor, int key) {
+    if (editor.mode == MED_editor.CMDLINE) {
+        return PRIMARY;
+    }
+    if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
+        return insert_turn(editor, key);
+    }
+    if (editor.sur_stage != 0 || editor.op_wait.is_active) {
+        return EVERY;
+    }
+    if (key == MED_key.ESC && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.restart_edit == 0) {
+        return COLLAPSE;
+    }
+    if (editor.is_select) {
+        return PRIMARY;
+    }
+    List<int> keys = editor.pending.slice(0, editor.pending.size());
+    int count = keys.size();
+    if (editor.mode == MED_editor.NORMAL && count > 0 && (key == 115 || key == 83) && (keys[count - 1] == 100 || keys[count - 1] == 99) && editor.is_option_on("surround", true)) {
+        // ds cs cS: the engine takes them before the parser
+        return EVERY;
+    }
+    keys.push(key);
+    if (key == 61 && count > 0 && keys[count - 1] == 34) {
+        // `"=` asks for an expression
+        return PRIMARY;
+    }
+    MED_parse.Parsed parsed = MED_parse.parse(keys, editor.mode == MED_editor.VISUAL, editor.plugin_keys);
+    if (parsed.status == MED_parse.NEED_MORE) {
+        return WAIT;
+    }
+    if (parsed.status == MED_parse.INVALID) {
+        return PRIMARY;
+    }
+    return command_turn(editor, parsed);
+}
+
+int command_turn(MED_editor.Editor editor, MED_parse.Parsed parsed) {
+    int first = -1;
+    if (parsed.keys.size() > 0) {
+        first = parsed.keys[0];
+    }
+    if (parsed.kind == MED_parse.K_MOTION || (parsed.kind == MED_parse.K_OP && !parsed.is_doubled)) {
+        if (parsed.keys.size() == 1 && ONCE_MOTION.contains(first)) {
+            return PRIMARY;
+        }
+    }
+    if (parsed.kind == MED_parse.K_OP) {
+        if (parsed.operator == "!" || parsed.operator == "zf" || parsed.operator == "gh" || parsed.operator == "gH") {
+            return PRIMARY;
+        }
+        return EVERY;
+    }
+    if (parsed.kind != MED_parse.K_CMD) {
+        return EVERY;
+    }
+    if (editor.mode == MED_editor.VISUAL) {
+        if (ONCE_VISUAL.contains(first) || (first == 103 && parsed.keys.size() > 1 && parsed.keys[1] == 104)) {
+            return PRIMARY;
+        }
+        return EVERY;
+    }
+    if (first == 103) {
+        if (parsed.keys.size() > 1 && EVERY_G.contains(parsed.keys[1])) {
+            return EVERY;
+        }
+        return PRIMARY;
+    }
+    if ((first == 93 || first == 91) && (parsed.keys.size() < 2 || (parsed.keys[1] != 112 && parsed.keys[1] != 80))) {
+        return PRIMARY;
+    }
+    if (EVERY_COMMAND.contains(first)) {
+        return EVERY;
+    }
+    return PRIMARY;
+}
+
+int insert_turn(MED_editor.Editor editor, int key) {
+    if (editor.ins_wait == 18 && key == 61) {
+        // CTRL-R = asks for an expression
+        return PRIMARY;
+    }
+    if (editor.ins_wait == 24) {
+        return MIRROR;
+    }
+    if (editor.ins_wait == 0) {
+        if (key == 14 || key == 16 || key == 24 || (editor.is_completing && (key == 5 || key == 25))) {
+            return MIRROR;
+        }
+        if (key == MED_key.TAB || key == (MED_key.MOD_SHIFT | MED_key.TAB)) {
+            if (editor.snip.is_active || (editor.snippets.size() > 0 && MED_snipops.find_prefix(editor).size() == 2)) {
+                return PRIMARY;
+            }
+        }
+    }
+    return EVERY;
+}
+
+// A completion key at the primary; the other cursors that stand after the same text get the same text.
+void run_mirror(MED_editor.Editor editor, int key) {
+    int row = editor.row;
+    str before = editor.buffer.line(row).substr(0, editor.col);
+    MED_vim.feed(editor, key);
+    if (editor.row != row) {
+        return;
+    }
+    str after = editor.buffer.line(row).substr(0, editor.col);
+    int same = 0;
+    while (same < before.size() && same < after.size() && before.byte_at(same) == after.byte_at(same)) {
+        same = same + 1;
+    }
+    same = MED_text.snap(before, same);
+    if (same < before.size() || same < after.size()) {
+        type_elsewhere(editor, before.substr(same, before.size()), after.substr(same, after.size()));
+    }
+}
+
+/* `added` instead of `typed` before every cursor but the primary, where that is what stands there. It belongs to the undo
+ * step of the insert. */
+void type_elsewhere(MED_editor.Editor editor, str typed, str added) {
+    MED_sel.Cursor home = MED_sel.Cursor();
+    save(editor, home);
+    List<MED_sel.Cursor> others = editor.cursors;
+    List<MED_sel.Cursor> parked = others.slice(0, others.size());
+    parked.push(home);
+    editor.cursors = parked;
+    for (int turn in 0 .. others.size()) {
+        MED_sel.Cursor one = others[turn];
+        if (one.mode != MED_editor.INSERT || !editor.buffer.line(one.row).substr(0, one.col).ends_with(typed)) {
+            continue;
+        }
+        enter(editor, one);
+        MED_vim.put_completion(editor, editor.col - typed.size(), added);
+        editor.want_from_cursor();
+        leave(editor, one);
+    }
+    load(editor, home);
+    editor.cursors = others;
+}
+
+/// MED_vim.put_completion at the primary, and at each cursor after the same typed text.
+pub void put_completion(MED_editor.Editor editor, int start, str text) {
+    str typed = editor.buffer.line(editor.row).substr(start, editor.col);
+    MED_vim.put_completion(editor, start, text);
+    if (editor.cursors.size() > 0) {
+        type_elsewhere(editor, typed, text);
+    }
+}
+
+/// MED_vim.paste_plain at every cursor.
+pub void paste_plain(MED_editor.Editor editor, str body) {
+    if (editor.cursors.size() == 0) {
+        MED_vim.paste_plain(editor, body);
+        return;
+    }
+    run_round(editor, (MED_editor.Editor subject) => MED_vim.paste_plain(subject, body), (MED_editor.Editor subject) => MED_vim.paste_plain(subject, body));
+}
+
+// ------------------------------------------------------------------ making cursors
+
+/// The primary only.
+pub void collapse(MED_editor.Editor editor) {
+    if (editor.cursors.size() > 0) {
+        editor.cursors = [];
+        editor.message = "";
+    }
+}
+
+/// Leave a cursor where the primary is, which the caller then moves on.
+pub void park(MED_editor.Editor editor) {
+    MED_sel.Cursor copy = MED_sel.Cursor();
+    copy.row = editor.row;
+    copy.col = editor.col;
+    copy.want = editor.want;
+    copy.mode = editor.mode;
+    copy.vkind = editor.vkind;
+    copy.vrow = editor.vrow;
+    copy.vcol = editor.vcol;
+    copy.regs = editor.regs.copy();
+    copy.dot_reg = editor.dot_reg;
+    copy.dot_count = editor.dot_count;
+    copy.dot_body = editor.dot_body;
+    copy.dot_tail = editor.dot_tail;
+    copy.dot_vkind = editor.dot_vkind;
+    copy.dot_vlines = editor.dot_vlines;
+    copy.dot_vcols = editor.dot_vcols;
+    copy.dot_vwant = editor.dot_vwant;
+    editor.cursors.push(copy);
+}
+
+void tell(MED_editor.Editor editor) {
+    merge(editor);
+    editor.message = "";
+    if (editor.cursors.size() > 0) {
+        editor.message = (editor.cursors.size() + 1).to_str() + " cursors";
+    }
+}
+
+/** Leave a cursor here and go one line down (`step` 1) or up (-1) in the same display column. When that line has a cursor
+ * already, the one here goes and that one is the primary: the opposite key takes back what the last one added. */
+pub void add_line(MED_editor.Editor editor, int step) {
+    if (editor.needs_stale) {
+        editor.needs_stale = false;
+        editor.want_from_cursor();
+    }
+    int target = editor.row + step;
+    if (step > 0 && editor.fold_end_of(editor.row) >= 0) {
+        target = editor.fold_end_of(editor.row) + 1;
+    }
+    if (target >= 0 && editor.fold_start_of(target) >= 0) {
+        target = editor.fold_start_of(target);
+    }
+    if (target < 0 || target >= editor.buffer.line_count()) {
+        editor.is_failed = true;
+        return;
+    }
+    for (int index in 0 .. editor.cursors.size()) {
+        if (editor.cursors[index].row == target) {
+            load(editor, editor.cursors[index]);
+            editor.cursors.remove_at(index);
+            tell(editor);
+            return;
+        }
+    }
+    park(editor);
+    editor.row = target;
+    editor.col = editor.col_for_want(target, editor.want, false);
+    tell(editor);
+}
+
+MED_sel.Area ordered(MED_editor.Editor editor, MED_buffer.Pos anchor, MED_buffer.Pos head, int kind) {
+    MED_sel.Area area = MED_sel.Area(anchor, head, kind);
+    if (anchor.cmp(head) > 0) {
+        area.first = head;
+        area.last = anchor;
+    }
+    if (kind == 22) {
+        int one = MED_text.display_col(editor.buffer.line(anchor.row), anchor.col, editor.tab);
+        int other = MED_text.display_col(editor.buffer.line(head.row), head.col, editor.tab);
+        area.low = one;
+        area.high = other;
+        if (one > other) {
+            area.low = other;
+            area.high = one;
+        }
+    }
+    return area;
+}
+
+MED_sel.Area area_of(MED_editor.Editor editor, MED_sel.Cursor one) {
+    return ordered(editor, MED_buffer.Pos(one.vrow, one.vcol), MED_buffer.Pos(one.row, one.col), one.vkind);
+}
+
+MED_sel.Area primary_area(MED_editor.Editor editor) {
+    return ordered(editor, MED_buffer.Pos(editor.vrow, editor.vcol), editor.cursor(), editor.vkind);
+}
+
+/// The Visual selections that touch line `row`.
+pub List<MED_sel.Area> areas_on(MED_editor.Editor editor, int row) {
+    List<MED_sel.Area> found = [];
+    if (editor.mode == MED_editor.VISUAL) {
+        MED_sel.Area own = primary_area(editor);
+        if (row >= own.first.row && row <= own.last.row) {
+            found.push(own);
+        }
+    }
+    for (int turn in 0 .. editor.cursors.size()) {
+        MED_sel.Cursor one = editor.cursors[turn];
+        if (one.mode != MED_editor.VISUAL || (row < one.row && row < one.vrow) || (row > one.row && row > one.vrow)) {
+            continue;
+        }
+        found.push(area_of(editor, one));
+    }
+    return found;
+}
+
+bool is_word_byte(MED_editor.Editor editor, str line, int col) {
+    return col >= 0 && col < line.size() && MED_text.class_at_in(line, col, editor.buffer.keywords) >= 2;
+}
+
+/* Select the keyword under the cursor, or the next one of the line. False when there is none. */
+bool did_select_word(MED_editor.Editor editor) {
+    str line = editor.buffer.line(editor.row);
+    int from = editor.col;
+    while (from < line.size() && !is_word_byte(editor, line, from)) {
+        from = MED_text.next_col(line, from);
+    }
+    if (from >= line.size()) {
+        return false;
+    }
+    while (from > 0 && is_word_byte(editor, line, MED_text.previous_col(line, from))) {
+        from = MED_text.previous_col(line, from);
+    }
+    int last = from;
+    while (is_word_byte(editor, line, MED_text.next_col(line, last))) {
+        last = MED_text.next_col(line, last);
+    }
+    editor.mode = MED_editor.VISUAL;
+    editor.vkind = 118;
+    editor.vrow = editor.row;
+    editor.vcol = from;
+    editor.col = last;
+    editor.want_from_cursor();
+    return true;
+}
+
+/// What the next match is looked for with: the selected text, and whether only whole words count.
+type Needle {
+    str text = "";
+    bool is_word = false;
+}
+
+Needle needle_of(MED_editor.Editor editor) {
+    Needle needle = Needle();
+    MED_sel.Area area = primary_area(editor);
+    if (editor.vkind != 118 || area.first.row != area.last.row) {
+        return needle;
+    }
+    str line = editor.buffer.line(area.first.row);
+    int stop = MED_text.next_col(line, area.last.col);
+    if (area.last.col >= line.size()) {
+        return needle;
+    }
+    needle.text = line.substr(area.first.col, stop);
+    needle.is_word = is_whole_word(editor, line, area.first.col, stop);
+    return needle;
+}
+
+// Whether the bytes `from` up to `stop` are one keyword with none beside it.
+bool is_whole_word(MED_editor.Editor editor, str line, int from, int stop) {
+    int spot = from;
+    while (spot < stop) {
+        if (!is_word_byte(editor, line, spot)) {
+            return false;
+        }
+        spot = MED_text.next_col(line, spot);
+    }
+    if (from > 0 && is_word_byte(editor, line, MED_text.previous_col(line, from))) {
+        return false;
+    }
+    return !is_word_byte(editor, line, stop);
+}
+
+// The first match of `needle` in `line` from byte `from` on, or -1.
+int match_in(MED_editor.Editor editor, str line, Needle needle, int from) {
+    int start = from;
+    while (start < line.size()) {
+        int found = line.substr(start, line.size()).index_of(needle.text).or(-1);
+        if (found < 0) {
+            return -1;
+        }
+        int spot = start + found;
+        if (!needle.is_word || is_whole_word(editor, line, spot, spot + needle.text.size())) {
+            return spot;
+        }
+        start = MED_text.next_col(line, spot);
+    }
+    return -1;
+}
+
+// Select the match at (`row`, `col`); the cursor is on its last character.
+void select_match(MED_editor.Editor editor, int row, int col, Needle needle) {
+    editor.vrow = row;
+    editor.vcol = col;
+    editor.row = row;
+    editor.col = MED_text.previous_col(editor.buffer.line(row), col + needle.text.size());
+    editor.want_from_cursor();
+}
+
+bool is_taken(MED_editor.Editor editor, int row, int col) {
+    for (int turn in 0 .. editor.cursors.size()) {
+        MED_sel.Cursor one = editor.cursors[turn];
+        if (one.vrow == row && one.vcol == col) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Without a selection: select the word under the cursor. With one: leave a cursor on it and select the next match of the
+ * same text (whole words when the selection is one), past the end of the file from its start. */
+pub bool did_add_match(MED_editor.Editor editor) {
+    if (editor.mode == MED_editor.NORMAL) {
+        return did_select_word(editor);
+    }
+    Needle needle = needle_of(editor);
+    if (editor.mode != MED_editor.VISUAL || needle.text == "") {
+        return false;
+    }
+    MED_sel.Area own = primary_area(editor);
+    int count = editor.buffer.line_count();
+    for (int step in 0 .. count + 1) {
+        int row = (own.first.row + step) % count;
+        str line = editor.buffer.line(row);
+        int from = 0;
+        if (step == 0) {
+            from = own.first.col + needle.text.size();
+        }
+        while (true) {
+            int found = match_in(editor, line, needle, from);
+            if (found < 0) {
+                break;
+            }
+            from = found + needle.text.size();
+            if (is_taken(editor, row, found)) {
+                continue;
+            }
+            if (row == own.first.row && found == own.first.col) {
+                break;
+            }
+            editor.vrow = own.first.row;
+            editor.vcol = own.first.col;
+            editor.col = own.last.col;
+            park(editor);
+            select_match(editor, row, found, needle);
+            tell(editor);
+            return true;
+        }
+    }
+    tell(editor);
+    return true;
+}
+
+/// A cursor on every match of the word or the selected text; the primary stays.
+pub bool did_add_all(MED_editor.Editor editor) {
+    if (editor.mode == MED_editor.NORMAL && !did_select_word(editor)) {
+        return false;
+    }
+    Needle needle = needle_of(editor);
+    if (editor.mode != MED_editor.VISUAL || needle.text == "") {
+        return false;
+    }
+    MED_sel.Area own = primary_area(editor);
+    editor.cursors = [];
+    for (int row in 0 .. editor.buffer.line_count()) {
+        str line = editor.buffer.line(row);
+        int found = match_in(editor, line, needle, 0);
+        while (found >= 0) {
+            if (row != own.first.row || found != own.first.col) {
+                select_match(editor, row, found, needle);
+                park(editor);
+            }
+            found = match_in(editor, line, needle, found + needle.text.size());
+        }
+    }
+    select_match(editor, own.first.row, own.first.col, needle);
+    tell(editor);
+    return true;
+}
+
+/** A cursor on each line of the Visual selection, in Normal mode: where the selection starts in the line (its first
+ * non-blank for whole lines). */
+pub bool did_split(MED_editor.Editor editor) {
+    if (editor.mode != MED_editor.VISUAL) {
+        return false;
+    }
+    MED_sel.Area area = primary_area(editor);
+    int kind = editor.vkind;
+    MED_vim.feed_one(editor, MED_key.ESC);
+    editor.cursors = [];
+    for (int row in area.first.row .. area.last.row + 1) {
+        str line = editor.buffer.line(row);
+        editor.row = row;
+        editor.col = MED_text.first_nonblank(line);
+        if (kind == 118 && row == area.first.row) {
+            editor.col = area.first.col;
+        } else if (kind == 22) {
+            if (MED_text.line_width(line, editor.tab) <= area.low) {
+                // the block does not reach this line
+                continue;
+            }
+            editor.col = editor.col_for_want(row, area.low, false);
+        }
+        editor.clamp();
+        editor.want_from_cursor();
+        if (row < area.last.row) {
+            park(editor);
+        }
+    }
+    tell(editor);
+    return true;
+}

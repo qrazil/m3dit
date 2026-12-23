@@ -6455,6 +6455,13 @@ pub void feed(MED_editor.Editor editor, int key) {
     MED_view.update(editor);
 }
 
+/// One key for one of several cursors (engine/MED_cursors.m31), without what `feed` does for the window.
+pub void feed_one(MED_editor.Editor editor, int key) {
+    editor.is_restart_skip = false;
+    feed_key(editor, key);
+    try_restart(editor);
+}
+
 // ------------------------------------------------------------------------------------------------ snippets
 // engine/MED_snippet.m31 and MED_snipops.m31 hold the snippets; this is the part that needs the modes.
 
@@ -6697,7 +6704,12 @@ void stop_recording(MED_editor.Editor editor) {
         editor.macro_keys.pop();
     }
     str text = MED_key.encode(editor.macro_keys);
-    editor.regs.set_named(editor.macro_reg, MED_register.Reg(text.split("\n"), MED_register.CHAR));
+    MED_register.Reg keys = MED_register.Reg(text.split("\n"), MED_register.CHAR);
+    editor.regs.set_named(editor.macro_reg, keys);
+    // the keys were typed once, for every cursor
+    for (int turn in 0 .. editor.cursors.size()) {
+        editor.cursors[turn].regs.set_named(editor.macro_reg, keys);
+    }
     editor.last_recorded = editor.macro_reg;
     editor.macro_reg = "";
     editor.macro_keys = [];

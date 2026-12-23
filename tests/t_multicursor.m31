@@ -1,0 +1,235 @@
+/* Several cursors (engine/MED_cursors.m31): a command at all of them does what the same command does when it is run at
+ * each cursor by itself. Random paragraphs, a cursor in each; the expected text comes from an editor with one cursor that
+ * runs the command from the last place to the first. */
+
+import tests.MED_check;
+import engine.MED_buffer;
+import engine.MED_cursors;
+import engine.MED_editor;
+import engine.MED_ex;
+import engine.MED_key;
+import engine.MED_num;
+import engine.MED_register;
+
+/// A small repeatable random source.
+type Dice {
+    int state;
+}
+
+int Dice.roll(int sides) {
+    state = (state * 1103515245 + 12345) & 2147483647;
+    return (state / 65536) % sides;
+}
+
+str text_of(MED_editor.Editor editor) {
+    return editor.buffer.lines.join("\n");
+}
+
+const List<str> WORDS = ["alpha", "be", "(gamma, delta)", "\"quoted text\"", "[1, 22]", "x", "{ y z }", "naïve", "foo_bar", "7", "<b>bold</b>", "end."];
+
+str random_line(Dice dice) {
+    List<str> words = [];
+    for (int turn in 0 .. 3 + dice.roll(4)) {
+        words.push(WORDS[dice.roll(WORDS.size())]);
+    }
+    return " ".repeat(dice.roll(3) * 2) + words.join(" ");
+}
+
+/// A text of paragraphs and one place in the first line of each.
+type Sheet {
+    str text = "";
+    List<MED_buffer.Pos> places = [];
+}
+
+Sheet random_sheet(Dice dice) {
+    Sheet sheet = Sheet();
+    List<str> lines = [];
+    for (int paragraph in 0 .. 2 + dice.roll(4)) {
+        for (int row in 0 .. 4) {
+            str line = random_line(dice);
+            if (row == 0) {
+                MED_editor.Editor spot = MED_editor.new(line);
+                spot.col = dice.roll(line.size());
+                spot.clamp();
+                sheet.places.push(MED_buffer.Pos(lines.size(), spot.col));
+            }
+            lines.push(line);
+        }
+        lines.push("");
+    }
+    sheet.text = lines.join("\n") + "\n";
+    return sheet;
+}
+
+MED_editor.Editor editor_on(str text) {
+    MED_editor.Editor editor = MED_editor.new(text);
+    editor.shiftwidth = 4;
+    editor.regs.yank("", MED_register.Reg(["PUT"], MED_register.CHAR));
+    editor.regs.yank("l", MED_register.Reg(["one line"], MED_register.LINE));
+    editor.regs.yank("q", MED_register.Reg(["x~wx"], MED_register.CHAR));
+    return editor;
+}
+
+void go_to(MED_editor.Editor editor, MED_buffer.Pos place) {
+    editor.row = place.row;
+    editor.col = place.col;
+    editor.want_from_cursor();
+}
+
+// Each command as if typed; one that fails drops the rest of its own keys.
+void run(MED_editor.Editor editor, List<str> commands) {
+    for (str command in commands) {
+        for (int key in MED_key.parse(command)) {
+            editor.is_failed = false;
+            MED_ex.feed(editor, key);
+            if (editor.is_failed) {
+                break;
+            }
+        }
+    }
+}
+
+/// `commands` at every place at once and at each alone.
+void compare(MED_check.Check check, Dice dice, List<str> commands) {
+    Sheet sheet = random_sheet(dice);
+    int count = sheet.places.size();
+    str name = commands.join(" ; ");
+    MED_editor.Editor many = editor_on(sheet.text);
+    int primary = dice.roll(count);
+    for (int index in 0 .. count) {
+        if (index != primary) {
+            go_to(many, sheet.places[index]);
+            MED_cursors.park(many);
+        }
+    }
+    go_to(many, sheet.places[primary]);
+    run(many, commands);
+    str text = sheet.text;
+    List<MED_buffer.Pos> ends = [];
+    int steps = 0;
+    int index = count - 1;
+    while (index >= 0) {
+        MED_editor.Editor one = editor_on(text);
+        int lines = one.buffer.line_count();
+        go_to(one, sheet.places[index]);
+        run(one, commands);
+        steps = MED_num.larger(steps, one.nodes.size() - 1);
+        int added = one.buffer.line_count() - lines;
+        for (int later in 0 .. ends.size()) {
+            ends[later] = MED_buffer.Pos(ends[later].row + added, ends[later].col);
+        }
+        ends.push(one.cursor());
+        text = one.buffer.dump();
+        index = index - 1;
+    }
+    check.eq_str(name + " text", many.buffer.dump(), text);
+    List<str> wanted = [];
+    for (MED_buffer.Pos end in ends) {
+        wanted.push(end.to_str());
+    }
+    List<str> found = [];
+    for (MED_buffer.Pos end in ends) {
+        if (many.cursor().eq(end)) {
+            found.push(end.to_str());
+            continue;
+        }
+        for (int turn in 0 .. many.cursors.size()) {
+            if (many.cursors[turn].row == end.row && many.cursors[turn].col == end.col) {
+                found.push(end.to_str());
+            }
+        }
+    }
+    check.eq_str(name + " cursors", found.join(" "), wanted.join(" "));
+    if (commands.size() == 1) {
+        if (text != sheet.text) {
+            check.eq_int(name + " undo steps", many.nodes.size() - 1, steps);
+        }
+        for (int turn in 0 .. steps) {
+            many.did_undo();
+        }
+        check.eq_str(name + " undone", many.buffer.dump(), sheet.text);
+    }
+}
+
+MED_check.Check check = MED_check.Check();
+Dice dice = Dice(20261223);
+List<str> singles = ["x", "3x", "X", "~", "rZ", "J", "gJ", "D", "dd", "2dd", "dw", "d2w", "db", "de", "d$", "d0", "dfa", "dta", "d}", "d%", "diw", "daw", "di(", "da(", "di\"", "da\"", "dit", "di{", "dip", "yyp", "yiwP", "yiw$p", "p", "P", "gp", "\"lp", "\"lP", "3p", ">>", "2>>", ">j", "<lt><lt>", "g~w", "gUiw", "gUU", "guu", "ihey <Esc>", "ahey<Esc>", "Ihey <Esc>", "A hey<Esc>", "3iab<Esc>", "onew line<Esc>", "Onew line<Esc>", "ione<CR>two<Esc>", "iab<BS>c<Esc>", "a one two<C-w>three<Esc>", "i<Tab>x<Esc>", "cwword<Esc>", "ciwword<Esc>", "ci(args<Esc>", "ci\"text<Esc>", "ccline<Esc>", "Cend<Esc>", "sZ<Esc>", "S  all<Esc>", "Rover<Esc>", "<C-a>", "<C-x>", "viwd", "vey", "vjd", "Vd", "Vjd", "viwp", "viwU", "v$cnew<Esc>", "<C-v>jd", "<C-v>jIab<Esc>", "Vj>", "@q", "dsb", "dsq", "ysiwb", "cs\"'", "i(pair<Esc>", "a\"q<Esc>", "dvj", "dVw", "gcc", "o<C-t>deep<Esc>"];
+for (str one in singles) {
+    for (int turn in 0 .. 3) {
+        compare(check, dice, [one]);
+    }
+}
+List<List<str>> chains = [["dw", "."], ["x", "j", "."], ["ciwnew<Esc>", "j", "0", "."], ["A;<Esc>", "j", "."], ["onew<Esc>", "."], ["yiw", "j", "0", "P"], ["viwU", "j", "."], ["d2w", "j", "2."], ["w", "w", "x"], ["fa", ";", "rA"], ["dta", "j", "0", "."], ["cc<Esc>", "j", "x"], ["yy", "j", "p", "."], ["ysiwb", "j", "0", "."], ["vj", "o", "d"], [">>", ">>", "."]];
+for (List<str> chain in chains) {
+    for (int turn in 0 .. 4) {
+        compare(check, dice, chain);
+    }
+}
+// the keys that make cursors
+MED_editor.Editor editor = MED_editor.new("one two\nthree four\nfive six\nseven\n");
+editor.col = 4;
+editor.want_from_cursor();
+MED_ex.feed_keys(editor, MED_key.parse("<C-Down><C-Down>"));
+check.eq_int("CTRL-Down adds a cursor", editor.cursors.size(), 2);
+check.eq_int("and the primary goes down", editor.row, 2);
+MED_ex.feed_keys(editor, MED_key.parse("iX<Esc>"));
+check.eq_str("typed at each", text_of(editor), "one Xtwo\nthreXe four\nfiveX six\nseven");
+MED_ex.feed_keys(editor, MED_key.parse("<C-Up>"));
+check.eq_int("CTRL-Up takes the last one back", editor.cursors.size(), 1);
+MED_ex.feed_keys(editor, MED_key.parse("<Esc>"));
+check.eq_int("Esc leaves one cursor", editor.cursors.size(), 0);
+MED_ex.feed_keys(editor, MED_key.parse("u"));
+check.eq_str("one undo step", text_of(editor), "one two\nthree four\nfive six\nseven");
+editor = MED_editor.new("foo food foo\nbar foo\nfoo.\n");
+MED_ex.feed_keys(editor, MED_key.parse("<Esc>:Cursors next<CR>"));
+check.eq_int("the word is selected", editor.mode, MED_editor.VISUAL);
+MED_ex.feed_keys(editor, MED_key.parse(":<C-u>Cursors clear<CR>gg0"));
+check.ok("next", MED_cursors.did_add_match(editor) && MED_cursors.did_add_match(editor) && MED_cursors.did_add_match(editor));
+check.eq_int("two more, not `food`", editor.cursors.size(), 2);
+MED_ex.feed_keys(editor, MED_key.parse("cbaz<Esc>"));
+check.eq_str("changed", text_of(editor), "baz food baz\nbar baz\nfoo.");
+MED_ex.feed_keys(editor, MED_key.parse("<Esc>gg0u"));
+check.ok("all", MED_cursors.did_add_all(editor));
+check.eq_int("all of them", editor.cursors.size(), 3);
+MED_ex.feed_keys(editor, MED_key.parse("d<Esc>"));
+check.eq_str("deleted", text_of(editor), " food \nbar \n.");
+editor = MED_editor.new("a\n  b\nc\n");
+MED_ex.feed_keys(editor, MED_key.parse("VG"));
+check.ok("split", MED_cursors.did_split(editor));
+check.eq_int("a cursor for each line", editor.cursors.size(), 2);
+MED_ex.feed_keys(editor, MED_key.parse("i- <Esc>"));
+check.eq_str("typed on each line", text_of(editor), "- a\n  - b\n- c");
+MED_ex.feed_keys(editor, MED_key.parse("yy:s/-/+/<CR>"));
+check.eq_str("an ex line runs once", text_of(editor), "- a\n  - b\n+ c");
+// a command that fails at one cursor leaves that one out of the insert that follows
+editor = MED_editor.new("f(a)\ng(b)\nplain\n");
+editor.col = 2;
+MED_cursors.park(editor);
+editor.row = 1;
+MED_cursors.park(editor);
+editor.row = 2;
+MED_ex.feed_keys(editor, MED_key.parse("ci(x<Esc>"));
+check.eq_str("the primary failed, the others did not", text_of(editor), "f(x)\ng(x)\nplain");
+check.eq_int("no cursor was lost", editor.cursors.size(), 2);
+MED_ex.feed_keys(editor, MED_key.parse("0iy<Esc>"));
+check.eq_str("the one left out is back", text_of(editor), "yf(x)\nyg(x)\nyplain");
+// a completion and a paste reach every cursor
+editor = MED_editor.new("alphabet\nal\nal\n");
+editor.row = 1;
+editor.col = 1;
+MED_cursors.park(editor);
+editor.row = 2;
+MED_ex.feed_keys(editor, MED_key.parse("a<C-n>"));
+check.eq_str("CTRL-N", text_of(editor), "alphabet\nalphabet\nalphabet");
+MED_ex.feed_keys(editor, MED_key.parse("<Esc>a"));
+MED_cursors.paste_plain(editor, "-1\n-2");
+MED_ex.feed_keys(editor, MED_key.parse("<Esc>"));
+check.eq_str("a paste", text_of(editor), "alphabet\nalphabet-1\n-2\nalphabet-1\n-2");
+// cursors in one word: the text is taken once
+editor = MED_editor.new("word next last\n");
+MED_cursors.park(editor);
+editor.col = 2;
+MED_ex.feed_keys(editor, MED_key.parse("daw"));
+check.eq_str("daw twice in one word", text_of(editor), "next last");
+check.eq_int("they became one", editor.cursors.size(), 0);
+check.finish("t_multicursor");

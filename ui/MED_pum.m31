@@ -19,6 +19,7 @@
  *   MED_pum.draw(buffer, pum, layout, styles ...) */
 
 import encoding.json;
+import engine.MED_num;
 import ext.MED_ext_complete;
 import tui.core.TUI_buffer;
 import tui.core.TUI_geometry;
@@ -26,6 +27,7 @@ import tui.core.TUI_style;
 import tui.core.TUI_text;
 import ui.MED_lsp;
 
+const int DOC_STEP = 3;
 /// Rows of the list position most, and the width bounds of list and documentation panel.
 pub const int MAX_ROWS = 10;
 pub const int MAX_WIDTH = 60;
@@ -85,6 +87,38 @@ pub type Pum {
     pub int anchor = 0;
     pub str prefix = "";
     pub bool is_incomplete = false;
+    /// The documentation panel: switched off, on the screen now, and the first of its lines that is shown.
+    pub bool is_doc_hidden = false;
+    pub bool is_doc_shown = false;
+    pub int doc_top = 0;
+    int doc_of = -1;
+}
+
+/// The lines of the documentation panel for the selected item, from the scrolled line on; none when it is hidden.
+pub List<str> Pum.shown_doc() {
+    if (is_doc_hidden) {
+        return [];
+    }
+    if (doc_of != selected_at()) {
+        doc_of = selected_at();
+        doc_top = 0;
+    }
+    List<str> lines = doc_lines(item(), DOC_MAX - 2);
+    if (doc_top >= lines.size()) {
+        doc_top = MED_num.larger(lines.size() - 1, 0);
+    }
+    return lines.slice(doc_top, lines.size());
+}
+
+/// Scroll the documentation three lines.
+pub void Pum.scroll_doc(bool is_down) {
+    if (is_down) {
+        if (shown_doc().size() > DOC_STEP) {
+            doc_top = doc_top + DOC_STEP;
+        }
+    } else {
+        doc_top = MED_num.larger(doc_top - DOC_STEP, 0);
+    }
 }
 
 /** Narrow and rank for `typed` (the text from the anchor to the cursor). A prefix that only grew narrows the

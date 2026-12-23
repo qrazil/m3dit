@@ -28,6 +28,7 @@ import engine.MED_option;
 import engine.MED_map;
 import engine.MED_plugkeys;
 import engine.MED_regex;
+import engine.MED_sel;
 import syntax.core.SYN_highlight;
 import engine.MED_semtok;
 
@@ -36,6 +37,10 @@ pub const int INSERT = 1;
 pub const int REPLACE = 2;
 pub const int VISUAL = 3;
 pub const int CMDLINE = 4;
+/// `Editor.cursor_round`: no command is being replayed at several cursors, one is, or one that closed the undo block.
+pub const int NO_ROUND = 0;
+pub const int ROUND = 1;
+pub const int ROUND_CLOSED = 2;
 
 pub type Node {
     pub int seq;
@@ -185,6 +190,9 @@ pub type Editor {
     pub int vkind = 0;
     pub int vrow = 0;
     pub int vcol = 0;
+    /// The other cursors (engine/MED_cursors.m31); this one is the primary.
+    pub List<MED_sel.Cursor> cursors = [];
+    pub int cursor_round = NO_ROUND;
     pub MED_register.Registers regs = MED_register.Registers();
     pub List<Node> nodes = [];
     pub int current = 0;
@@ -745,6 +753,7 @@ pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, 
     }
     MED_buffer.Edit edit = buffer.splice(from, position, replacement);
     block.push(edit);
+    follow_cursors(from, edit.removed, replacement);
     if (!is_adjust_off) {
         adjust_lines(from, position, replacement);
     }
@@ -752,6 +761,20 @@ pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, 
         snip.adjust(from.row, from.col, position.row, position.col, replacement);
     }
     return edit;
+}
+
+/// The text changed: the parked cursors stay on theirs.
+pub void Editor.follow_cursors(MED_buffer.Pos from, str removed, str text) {
+    if (cursors.size() == 0) {
+        return;
+    }
+    MED_sel.Move move = MED_sel.new_move(from, removed, text);
+    for (int index in 0 .. cursors.size()) {
+        MED_sel.Cursor one = cursors[index];
+        if (!one.is_live) {
+            one.follow(move);
+        }
+    }
 }
 
 /// The first row of the outermost closed fold that holds `row`, or -1.
@@ -954,6 +977,13 @@ pub void Editor.release_macro_holds() {
 
 /// Close the open block even inside an ex line (undo and redo need that).
 pub void Editor.close_block() {
+    if (cursor_round == ROUND_CLOSED) {
+        // another cursor did, for the same key
+        return;
+    }
+    if (cursor_round == ROUND) {
+        cursor_round = ROUND_CLOSED;
+    }
     int hold = block_hold;
     block_hold = 0;
     end_block();
@@ -1004,6 +1034,7 @@ pub void Editor.take_back(int count) {
         block.pop();
         MED_buffer.Pos end = MED_buffer.advance(edit.from, edit.inserted);
         buffer.splice(edit.from, end, edit.removed);
+        follow_cursors(edit.from, edit.inserted, edit.removed);
         adjust_lines(edit.from, end, edit.removed);
     }
     if (block.size() == 0) {
@@ -1028,6 +1059,7 @@ Landing Editor.apply_edit(MED_buffer.Edit edit, bool is_forward) {
     buffer.tick = buffer.tick + 1;
     buffer.is_modified = true;
     buffer.splice(edit.from, end, to_text);
+    follow_cursors(edit.from, from_text, to_text);
     int differ = 0;
     int limit = MED_num.smaller(oldsize, newsize);
     while (differ < limit && old_lines[differ] == buffer.line(edit.from.row + differ)) {
@@ -1203,6 +1235,10 @@ void Editor.swap_named(Node node, Map<str, MED_buffer.Pos> before) {
 
 /// Undo one block. False when already at the oldest change.
 pub bool Editor.did_undo() {
+    if (cursor_round != NO_ROUND) {
+        // a macro at several cursors: undo is not one cursor's
+        return false;
+    }
     close_block();
     snip = MED_snippet.Session();
     if (current == 0) {
@@ -1226,6 +1262,9 @@ pub bool Editor.did_undo() {
 
 /// Redo along the branch last undone. False when there is nothing to redo.
 pub bool Editor.did_redo() {
+    if (cursor_round != NO_ROUND) {
+        return false;
+    }
     close_block();
     snip = MED_snippet.Session();
     int child = nodes[current].redo_child;
@@ -1445,7 +1484,7 @@ MED_buffer.Pos Editor.entry(str name) {
 /** Vim's setpcmark(): the previous-context mark becomes `position`, which is
  * also added to the jump list; does nothing in `:global`. */
 pub void Editor.set_pcmark(MED_buffer.Pos position) {
-    if (is_global_busy) {
+    if (is_global_busy || (cursor_round != NO_ROUND && !is_primary_turn())) {
         return;
     }
     marks.set("'prev", marks.get("'").or(MED_buffer.Pos(-1, 0)));
@@ -1460,6 +1499,11 @@ pub void Editor.set_pcmark(MED_buffer.Pos position) {
     marks.set(jump_name(jump_length), position);
     jump_length = jump_length + 1;
     jump_index = jump_length;
+}
+
+// Whether the cursor that runs in a round is the primary (the last of the list).
+bool Editor.is_primary_turn() {
+    return cursors.size() == 0 || cursors[cursors.size() - 1].is_live;
 }
 
 /** Vim's cleanup_jumplist(): of several entries on one line only the last

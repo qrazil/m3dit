@@ -7,6 +7,7 @@
  *     layer.set_highlights(marks)    stretches of text in a theme scope (Highlight)
  *     layer.set_texts(texts)         text after a line, between two characters or over them (VirtualText)
  *     layer.set_lines(lines)         lines above or below a line of the buffer (VirtualLine)
+ *     layer.set_cursors(cursors)     cursors that are not the user's, a peer's for one (Caret, 0.15.0)
  *     layer.clear()
  *   MED_ext_vt.Line                  what a render hook (`Registry.did_render`) gets for each line drawn
  *     line.highlight(from, stop, scope) overlay(col, text, scope) after(text, scope)
@@ -16,6 +17,7 @@
 
 import engine.MED_buffer;
 import engine.MED_decor;
+import engine.MED_num;
 import ext.MED_ext_buf;
 
 /// Text in the theme scope `scope`.
@@ -54,6 +56,13 @@ pub type VirtualText {
     pub Place place = Place.End;
     /// The order of texts at one place: the lowest comes first.
     pub int priority = 100;
+}
+
+/** A cursor to show at `place` (0.15.0): the character there, or a blank cell at the end of the line, in the theme scope `scope`.
+ * What the cursor has selected is a Highlight. */
+pub type Caret {
+    pub MED_buffer.Pos place;
+    pub str scope = "ui.cursor";
 }
 
 /// One line that is not in the buffer, above or below line `row`. The cursor passes it; the window scrolls over it.
@@ -136,7 +145,30 @@ pub void Layer.set_texts(List<VirtualText> texts) {
     match (buffer.decor()) {
         case Some(MED_decor.Decor decor): {
             MED_decor.Layer known = decor.layer(buffer.owner_name(), name);
-            known.texts = made;
+            known.texts = with_kept(made, known.texts, true);
+            decor.note(known);
+            buffer.repaint();
+        }
+        case None: {
+        }
+    }
+}
+
+/** Show `cursors`, and none of the cursors this layer had (0.15.0). They move with the text like every mark; a cursor in a line
+ * that is deleted goes. */
+pub void Layer.set_cursors(List<Caret> cursors) {
+    List<MED_decor.Text> made = [];
+    for (Caret one in cursors) {
+        if (one.place.row < 0 || one.place.row >= buffer.line_count()) {
+            continue;
+        }
+        int col = MED_num.larger(MED_num.smaller(one.place.col, buffer.line(one.place.row).size()), 0);
+        made.push(MED_decor.Text(one.place.row, col, MED_decor.CARET, [MED_decor.Chunk("", scope: one.scope)]));
+    }
+    match (buffer.decor()) {
+        case Some(MED_decor.Decor decor): {
+            MED_decor.Layer known = decor.layer(buffer.owner_name(), name);
+            known.texts = with_kept(made, known.texts, false);
             decor.note(known);
             buffer.repaint();
         }
@@ -175,6 +207,17 @@ pub void Layer.clear() {
         case None: {
         }
     }
+}
+
+// `made` and those of `known` that are cursors (`is_caret`) or are not: a layer keeps both in one list.
+List<MED_decor.Text> with_kept(List<MED_decor.Text> made, List<MED_decor.Text> known, bool is_caret) {
+    List<MED_decor.Text> all = made;
+    for (MED_decor.Text one in known) {
+        if ((one.place == MED_decor.CARET) == is_caret) {
+            all.push(one);
+        }
+    }
+    return all;
 }
 
 /// The layer `name` of the plugin `buffer` was given to (`Ctx.layer` makes it).

@@ -29,6 +29,11 @@ is a `./dev baseline` file or several runs, not one; p99s are shown, not failed)
 | idle | no animation timer; 4 ticks a second | 0.32.1: 6.7-7.0 % CPU, about 910 context switches/s, all from the m31 runtime's carriers (docs/PERF-ATTRIBUTION.md) |
 | gross-regression guard in `tests/test.sh` (`--check`) | key to frame p99 under 100 ms, a cell move under 400 bytes, held key at least 10 frames/s, idle under 30 wakeups/s, 1 MB storms survive | enforced; everything else is reported, not failed |
 
+## Several cursors
+
+`python3 bench/uxperf.py --m3d tmp/m3 --only mc100`: a character typed in Insert mode at 100 cursors, 200x60, goal first byte p99 at most 8 ms. 2026-12-23, four runs
+of 100 keys: p50 6.0 ms, p99 7.0 to 7.5 ms (24 ms before places on other lines were skipped and equal cells drawn together). `./dev profile mc100` says where the time goes.
+
 ## Terminal
 
 Since 0.32.3 the terminal plugin (float, splits, one float per project) is held to two budgets of `bench/budgets.toml`

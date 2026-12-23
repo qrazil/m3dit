@@ -21,6 +21,8 @@ else
     for seed in 1 2 3; do
         oracle_run t_regex_run tests/t_regex_run.m31 python3 tests/oracles/oracle_regex.py --fuzz --seed "$seed" --cases 2000
     done
+    # several cursors: the text of one nvim run for each cursor
+    oracle_run t_oracle_run tests/t_oracle_run.m31 python3 tests/oracles/oracle_multicursor.py
     # marker fold structure: random marker texts, with and without jump levels
     for mode in plain simple wild; do
         oracle_run t_fold_run tests/t_fold_run.m31 python3 tests/oracles/oracle_folds.py --mode "$mode" --cases 250

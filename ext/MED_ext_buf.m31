@@ -18,6 +18,7 @@
 import engine.MED_buffer;
 import engine.MED_decor;
 import engine.MED_editor;
+import engine.MED_sel;
 import engine.MED_undorebase;
 
 /// Replace the text from `from` to `stop` (the end is not included) with `text`.
@@ -234,6 +235,25 @@ pub MED_buffer.Pos Buf.cursor() {
     }
 }
 
+/** Every cursor of the user in this buffer with its selection, the primary first; none for a closed buffer (0.15.0). They are
+ * copies: an operator of a plugin runs at each cursor by itself (`Registry.did_operator`), nothing needs to loop over them. */
+pub List<Selection> Buf.selections() {
+    List<Selection> found = [];
+    match (editor()) {
+        case Some(MED_editor.Editor subject): {
+            Selection primary = selection_of(subject.mode, subject.vkind, MED_buffer.Pos(subject.vrow, subject.vcol), subject.cursor());
+            primary.is_primary = true;
+            found.push(primary);
+            for (MED_sel.Cursor one in subject.cursors) {
+                found.push(selection_of(one.mode, one.vkind, MED_buffer.Pos(one.vrow, one.vcol), MED_buffer.Pos(one.row, one.col)));
+            }
+        }
+        case None: {
+        }
+    }
+    return found;
+}
+
 /// How many times the text changed: equal numbers mean equal text.
 pub int Buf.change_count() {
     match (editor()) {
@@ -368,6 +388,65 @@ pub str Buf.data(str key) {
 /// Note `value` for this buffer under `key`, until the buffer is closed. Every plugin has its own keys.
 pub void Buf.set_data(str key, str value) {
     edits.host.data_of(number).set(owner + ":" + key, value);
+}
+
+pub enum SelectionKind {
+    /// No selection: `anchor` and `head` are the cursor.
+    None;
+    Char;
+    Line;
+    Block;
+}
+
+pub bool SelectionKind.eq(SelectionKind other) {
+    return number() == other.number();
+}
+
+int SelectionKind.number() {
+    match (this) {
+        case None: {
+            return 0;
+        }
+        case Char: {
+            return 1;
+        }
+        case Line: {
+            return 2;
+        }
+        case Block: {
+            return 3;
+        }
+    }
+}
+
+/// A cursor of the user, with the text it has selected in Visual mode: from `anchor` to `head`, both included (0.15.0).
+pub type Selection {
+    pub MED_buffer.Pos anchor;
+    /// Where the cursor is.
+    pub MED_buffer.Pos head;
+    pub SelectionKind kind = SelectionKind.None;
+    /// The cursor the window follows, the one `cursor()` gives.
+    pub bool is_primary = false;
+}
+
+SelectionKind kind_of(int mode, int vkind) {
+    if (mode != MED_editor.VISUAL) {
+        return SelectionKind.None;
+    }
+    if (vkind == 86) {
+        return SelectionKind.Line;
+    }
+    if (vkind == 22) {
+        return SelectionKind.Block;
+    }
+    return SelectionKind.Char;
+}
+
+Selection selection_of(int mode, int vkind, MED_buffer.Pos anchor, MED_buffer.Pos head) {
+    if (mode != MED_editor.VISUAL) {
+        return Selection(head, head);
+    }
+    return Selection(anchor, head, kind: kind_of(mode, vkind));
 }
 
 /// The handle of buffer `number` for the plugin `owner` (the context makes it).

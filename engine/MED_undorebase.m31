@@ -392,6 +392,7 @@ pub void apply(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos sto
     List<Step> outside = steps_of(MED_buffer.Edit(from, removed, text));
     editor.buffer.splice(from, stop, text);
     editor.adjust_lines(from, stop, text);
+    editor.follow_cursors(from, removed, text);
     if (editor.snip.is_active) {
         editor.snip.adjust(from.row, from.col, stop.row, stop.col, text);
     }

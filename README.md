@@ -240,7 +240,9 @@ keys; a `--no-plugins` build starts in it); `nvim` is the owner's Neovim keys; `
 | `<Space>g` | git: `gg gs gf` changed files, `gb` branches, `gl` log, `gL` log of this file, `gd` diff, `gn` `gR` new / rename branch, `gh` hunks (`ghs ghr ghp ghu ghb ghB`) |
 | `<Space>c` `D` `x` `u` | code (`cr ca cf cd`), diagnostics (`Dd Db Dl Ds`), lists (`xx xX xQ xL`), toggles (`uh uC uG`) |
 | `<Space>qq` / `<Space>qa` | quit, quit all |
-| `<C-s>` | write; `<C-h/j/k/l>` move between windows, `<C-arrows>` resize; `gK` signature help |
+| `<C-s>` | write; `<C-h/j/k/l>` move between windows, `<C-Left>` `<C-Right>` resize; `gK` signature help |
+| `<C-Down>` `<C-Up>` | another cursor one line down / up; the other key takes the last one back; `<Esc>` in Normal mode leaves one |
+| `<C-n>` | select the word, then add a cursor at its next match; `:Cursors all` takes every match. Visual `<A-s>` (`:Cursors split`): a cursor on each selected line |
 | Visual `<` `>` | shift and keep the selection |
 | `<C-w>` `s v n c q o w W p t b h j k l x r R H J K L = + - < > _ \| T` | window commands |
 | `gt` `gT` `:tabnew` | next / previous tab page, new tab page |

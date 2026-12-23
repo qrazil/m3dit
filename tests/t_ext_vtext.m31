@@ -2,6 +2,7 @@
  * App: what is on the screen, where the cursor is, and how the marks follow the text. The views of MED_ui at the end. */
 
 import engine.MED_buffer;
+import engine.MED_cursors;
 import engine.MED_decor;
 import engine.MED_key;
 import ext.MED_ext;
@@ -481,6 +482,35 @@ void views(MED_check.Check check, MED_app.App app) {
     check.ok("table: it scrolls", screen.row_text(2).contains("three"));
 }
 
+// The user's cursors as a plugin reads them, and cursors a plugin shows.
+void cursors(MED_check.Check check, MED_app.App app, MED_ext_vt.Layer layer) {
+    type_keys(app, "<Esc>:PluginEnable fixture<CR>:set showtabline=0<CR>:enew!<CR>ione two<CR>three<CR>four<Esc>gg0");
+    MED_ext_buf.Buf buffer = context_of(app, 0).buffer();
+    check.eq_int("one cursor", buffer.selections().size(), 1);
+    check.ok("it is the primary", buffer.selections()[0].is_primary);
+    MED_cursors.add_line(app.editor, 1);
+    type_keys(app, "vl");
+    List<MED_ext_buf.Selection> found = buffer.selections();
+    check.eq_int("two cursors", found.size(), 2);
+    check.eq_str("the primary first", found[0].anchor.to_str() + " " + found[0].head.to_str(), "1:0 1:1");
+    check.eq_str("then the other", found[1].anchor.to_str() + " " + found[1].head.to_str(), "0:0 0:1");
+    check.ok("only one is the primary", !found[1].is_primary);
+    check.ok("they select characters", found[1].kind == MED_ext_buf.SelectionKind.Char);
+    type_keys(app, "<Esc><Esc>");
+    check.eq_int("Esc leaves one", buffer.selections().size(), 1);
+    check.ok("with nothing selected", buffer.selections()[0].kind == MED_ext_buf.SelectionKind.None);
+    MED_ext_vt.Layer peers = context_of(app, 0).layer(buffer, "peers");
+    int plain = draw(app).style_at(2, 2);
+    peers.set_cursors([MED_ext_vt.Caret(MED_buffer.Pos(2, 2)), MED_ext_vt.Caret(MED_buffer.Pos(1, 5)), MED_ext_vt.Caret(MED_buffer.Pos(99, 0))]);
+    check.ok("a plugin's cursor shows", draw(app).style_at(2, 2) != plain);
+    check.ok("and at the end of a line", draw(app).style_at(5, 1) != draw(app).style_at(6, 1));
+    check.eq_str("the text is as it was", draw(app).symbol_at(2, 2), "u");
+    type_keys(app, "ggOnew<Esc>");
+    check.ok("it moves with its text", draw(app).style_at(2, 3) != plain && draw(app).style_at(2, 2) == plain);
+    peers.set_cursors([]);
+    check.ok("and goes", draw(app).style_at(2, 3) == plain);
+}
+
 Seen seen = Seen();
 match (MED_app.open("")) {
     case Ok(MED_app.App app): {
@@ -505,6 +535,7 @@ match (MED_app.open("")) {
         type_keys(app, ":PluginDisable fixture<CR>");
         check.ok("switched off, its marks are gone", app.editor.buffer.decor.is_empty());
         views(check, app);
+        cursors(check, app, layer);
     }
     case Err(str reason): {
         check.ok("open: " + reason, false);

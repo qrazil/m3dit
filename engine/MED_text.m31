@@ -23,6 +23,7 @@
  * the time, and then none of this touches the Unicode tables. */
 
 import engine.MED_charclass;
+import engine.MED_num;
 import text.unicode;
 
 /// Whether every byte of `line` is below 0x80.
@@ -421,9 +422,26 @@ pub List<int> wrap_breaks(str line, int width, int tab) {
     return breaks;
 }
 
+// Whether every byte of `line` is one cell: printable ASCII only.
+bool is_one_cell_each(str line) {
+    for (int index in 0 .. line.size()) {
+        int byte = line.byte_at(index);
+        if (byte < 32 || byte > 126) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// The display column of each offset in `offsets` (ascending), in one pass.
 pub List<int> spots_of(str line, List<int> offsets, int tab) {
     List<int> spots = [];
+    if (is_one_cell_each(line)) {
+        for (int offset in offsets) {
+            spots.push(MED_num.smaller(offset, line.size()));
+        }
+        return spots;
+    }
     int want = 0;
     int spot = 0;
     for (int offset in starts(line)) {

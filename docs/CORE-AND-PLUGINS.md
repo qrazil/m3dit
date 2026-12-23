@@ -144,9 +144,9 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | The theme engine with one default theme, transparency | CORE | done | - |
 | `:Session` (layout), `:Keys`, `:Plugins`, key help (`<Space>?`) | CORE | done | - |
 | Picker primitive (`MED_picker`, `MED_picker_view`, `MED_fuzzy`) and its API (`Ctx.pick_files`, `pick_lines`, `pick_list`) | CORE (UI kit) | done | - |
-| Extension API | CORE | 0.14.0; 0.15 and 1.0.0 planned (docs/EXTENSIONS.md section 15) | - |
+| Extension API | CORE | 0.15.0; 1.0.0 planned (docs/EXTENSIONS.md section 15) | - |
 | Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | missing | 0.33.0 MVP (C3), complete 0.39.0 (C24) |
-| Multiple cursors | CORE (D1; plugins read selections in API 0.15) | missing | 0.39.0 (C23) |
+| Multiple cursors | CORE (D1; plugins read selections in API 0.15) | done (`engine/MED_cursors.m31`) | 0.39.0 (C23) |
 | The 13 extra themes | BUNDLED PLUGIN `themes` | done, in `ui/MED_theme_data.m31` | 0.34.0 (C6) |
 | Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done, in `ui/MED_glide.m31`, `ui/MED_anim.m31` | 0.34.0 (C6) |
 | Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done, in `ui/` | 0.34.0 (C6) |
@@ -734,7 +734,7 @@ pub MED_buffer.Pos Ctx.screen_size()   // (rows, columns) of the whole editor ar
 
 **The engine owns the selection model** (N9). A plugin can read it and ask the engine to enter Visual mode over a
 range (`Win.select` goes through the same entry as `v`, `V`, `<C-v>`), but cannot build arbitrary range sets;
-multi-cursor (D1, replay) will appear as more elements of `selections()`.
+multi-cursor (D1, replay) appears as more elements of `selections()`. Shipped in API 0.15.0 as `Buf.selections()`: there is no `Win` type.
 
 ### 4.3 Events, keymaps, commands, options
 

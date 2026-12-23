@@ -19,6 +19,8 @@ pub const int LINE_END = 1000000000;
 pub const int AT_END = 0;
 pub const int INLINE = 1;
 pub const int OVERLAY = 2;
+/// A cursor: the character at its column in the scope of its one chunk (a blank cell at the end of the line).
+pub const int CARET = 3;
 
 /// Text in one theme scope.
 pub type Chunk {

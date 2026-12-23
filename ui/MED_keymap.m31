@@ -99,7 +99,7 @@ List<Binding> default_rows() {
     tree(rows, "core", "b", "+buffers", "");
     tree(rows, "core", "bb", "Alternate buffer", "ex:buffer #");
     tree(rows, "core", "bd", "Delete buffer", "ex:bdelete");
-    tree(rows, "core", "br", "Reload the file from disk", "ex:edit!");
+    tree(rows, "core", "br", "Reload every buffer from disk", "ex:checktime!");
     // w: windows
     tree(rows, "core", "w", "+windows", "");
     tree(rows, "core", "wd", "Close window", "ex:close");

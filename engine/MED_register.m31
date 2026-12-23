@@ -58,10 +58,45 @@ pub type Registers {
     /// A write went to the clipboard register that the provider has not seen.
     pub bool is_clip_dirty = false;
     str clip_seen = "";
+    /// How often another program's text came in.
+    int clip_serial = 0;
     pub str last_command = "";
     pub str last_search = "";
     pub str last_insert = "";
     pub str file_name = "";
+}
+
+/// Registers of their own with what these hold (another cursor's). A Reg is never changed in place.
+pub Registers Registers.copy() {
+    Registers made = Registers();
+    for (str name in slots.keys()) {
+        match (slots.get(name)) {
+            case Some(Reg reg): {
+                made.slots.set(name, reg);
+            }
+            case None: {
+            }
+        }
+    }
+    made.previous = previous;
+    made.has_clipboard = has_clipboard;
+    made.clip_mode = clip_mode;
+    made.clip_seen = clip_seen;
+    made.clip_serial = clip_serial;
+    made.last_command = last_command;
+    made.last_search = last_search;
+    made.last_insert = last_insert;
+    made.file_name = file_name;
+    return made;
+}
+
+/// Another program filled the clipboard since these registers were copied from `other`: take its text.
+pub void Registers.follow_clipboard(Registers other) {
+    if (clip_serial != other.clip_serial) {
+        clip_serial = other.clip_serial;
+        set_clipboard(other.clip_text());
+        clip_serial = other.clip_serial;
+    }
 }
 
 /// Content of register `name`.
@@ -120,6 +155,7 @@ pub void Registers.set_clipboard(str text) {
         return;
     }
     clip_seen = text;
+    clip_serial = clip_serial + 1;
     if (text == "") {
         slots.remove("+");
         return;
