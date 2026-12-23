@@ -8,7 +8,7 @@
 #
 # A [[budget]] fails the check when any of its items measures above `max`. A budget that is not met
 # yet carries `waived_until` (the plan milestone or release that has to meet it: a milestone id of
-# .north-star/core-1.0 such as "C12", or "m31" for a cost of the m31 runtime that the m31 plans own), `reason`
+# .north-star/core-1.0 such as "C27", or "m31" for a cost of the m31 runtime that the m31 plans own), `reason`
 # (one line: why, and what meets it) and `baseline`
 # (what it measured when the waiver was written): a missed waived budget is printed, never failed,
 # and a waived budget that is met is printed as "waiver can go". A budget whose measurement is
@@ -63,12 +63,7 @@ items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (in
 metric = "bytes_all_p50"
 max = 150
 unit = "B"
-# 0.32.2 at 80x24 (fixtures opened by relative name, so the status line's position segment is on screen): j 148, l 80, w 83,
-# a typed character 187, the same in all three runs of bench/baseline/0.32.2.json. 0.32.1 measured 145 for a typed character only
-# because a long fixture path pushed the position segment off screen
-waived_until = "C12"
-reason = "the m3-side perf fixes of plan core-1.0 (C12, the old M8: fewer bytes per typed character and per j) meet it"
-baseline = 187
+# met since C12 of plan core-1.0 (ui/MED_shorten.m31): j 148, l 80, w 83, a typed character 142 (187 in 0.32.1 to 0.32.3)
 
 [[budget]]
 id = "scroll-bytes-per-frame"
@@ -80,10 +75,8 @@ items = ["hold j"]
 metric = "bytes_per_frame"
 max = 200
 unit = "B"
-# 0.8.0 wrote 176
-waived_until = "C12"
-reason = "docs/PERF-ATTRIBUTION.md fix m3-7 (plan core-1.0 C12, the old M8) restores row-diffed scrolling"
-baseline = 1641.5
+# met since C12 of plan core-1.0 (ui/MED_shorten.m31): 198.8, with the lines before the window scrolls (148 each) in the mean.
+# 1641.5 in 0.32.1 to 0.32.3; 0.8.0 wrote 176
 
 [[budget]]
 id = "idle-wakeups"
@@ -95,7 +88,7 @@ metric = "wakeups_per_s"
 max = 30
 unit = "/s"
 waived_until = "m31"
-reason = "all from the m31 runtime's idle carriers (docs/PERF-ATTRIBUTION.md m31-6, owned by the m31 C-parity plan); re-measured on the m31 release that fixes it"
+reason = "all from the m31 runtime's idle carriers (docs/M31-REQUESTS.md m31-6, owned by the m31 C-parity plan); re-measured on the m31 release that fixes it"
 baseline = 910.2
 
 [[budget]]
@@ -110,7 +103,7 @@ unit = "s"
 # memory pressure on the shared host (50 to 70 ms for 0.32.1 and 0.32.2 alike): 86 % of start-up is kernel time,
 # the runtime zero-filling a 4 MiB green-thread table and starting its carriers
 waived_until = "m31"
-reason = "86 % of start-up is the m31 runtime's kernel time (docs/PERF-ATTRIBUTION.md m31-5, owned by the m31 C-parity plan); re-measured on the m31 release that fixes it"
+reason = "86 % of start-up is the m31 runtime's kernel time (docs/M31-REQUESTS.md m31-5, owned by the m31 C-parity plan); re-measured on the m31 release that fixes it"
 baseline = 0.0605
 
 [[budget]]

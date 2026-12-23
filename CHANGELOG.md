@@ -8,6 +8,11 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Fewer bytes per frame** (`ui/MED_shorten.m31`). A window that scrolls by a few lines moves in the terminal (a scroll region) and only the new rows
+  are written: held `j` at 80x24 writes 199 bytes a frame instead of 1641, at 200x60 185 instead of 2710. A character typed in front of
+  others is put in by the terminal ("insert character"): 142 bytes instead of 187, more on lines with colours. The finder's frames, side-by-side
+  windows and rows with characters of uncertain width in front of the change are written as before. `tests/frames_pty.py` compares the screen with a full repaint after every key. Both
+  perf budgets waived for this are now enforced; the two that wait for m31 are described in docs/M31-REQUESTS.md.
 - **Extension API 0.14.0** (docs/EXTENSIONS.md section 0.12); plugins built for 0.13 must be rebuilt. Programs a plugin talks to while they run
   (`Ctx.proc_spawn`, with restarts), JSON-RPC over them (`MED_rpc`), HTTP through `curl` (`MED_util.fetch`), services by which plugins ask
   each other (`MED_service`: icons, diagnostics, version control, snippets), buffers that are not files (`did_buffer_source`: `:e SCHEME://NAME`),

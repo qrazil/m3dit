@@ -331,12 +331,12 @@ is an estimate from the shares above, to be confirmed by a before/after column i
 | m3-4 | `MEDX_todo` badge: cache the matches per line and buffer tick instead of `find_word` over every visible line on every frame | `:vsplit`: `__memcmp_avx2_movbe` 6.7 % under `MEDX_todo.find_word`; `G`/`n`: 4.9 %; `MEDX_todo.Badge.spans` 9 % inclusive | −5 to −9 % of every frame |
 | m3-5 | `Theme.find`/`look`: cache the resolved style per scope (the theme is sealed). This removes the double `Option` box and the two map probes per span | `:vsplit`: `map_probe` 3.0 % under `MED_theme.Theme.look`; 491 `Option$TUI_style#Style` per vsplit; static: `Theme.find` boxes the same `Some` twice | −3 to −5 % of every frame |
 | m3-6 | `draw_line`: stop building per-cell `str`s; write runs with `set_str` and reuse the span lists | `G`/`n`: `str` 45.6 % and `rt_lst_val_type` 35 % of 25 360 objects per key; `malloc`/`free`/`_int_free` 10.6 % under `draw_line` | −10 % of render CPU (frames at 200x60: `:vsplit` 13 ms p50) |
-| m3-7 | Held `j` writes 1595 bytes a frame at 80x24 and 2710 at 200x60, against 176 and 141 in 0.8.0. Find why the scroll-region path no longer applies | baseline `hold.hold j.bytes_per_frame` (bench/baseline/0.32.1.json) | back under the 150-byte one-change budget; less terminal work per held key |
+| m3-7 | Held `j` writes 1595 bytes a frame at 80x24 and 2710 at 200x60, against 176 and 141 in 0.8.0. 0.14.0 had turned the scroll region off for the finder's sake. **Done (C12)**: `ui/MED_shorten.m31`, 199 and 185 bytes | baseline `hold.hold j.bytes_per_frame` (bench/baseline/0.32.1.json) | back under the 150-byte one-change budget; less terminal work per held key |
 | m3-8 | `1000 edits` (`jx` × 1000 on 100k lines) takes 0.34 s against nvim's 0.047. Profile it next: a scenario to add to `bench/profile.sh` | bench.py `1000 edits (s)` | to measure |
 
 ### m31-fixable (for the separate C-parity run; not changed here)
 
-Also recorded in the Neomem m31 project master (8d025587) for that run.
+What m3 asks for is in docs/M31-REQUESTS.md; also recorded in the Neomem m31 project master (8d025587) for that run.
 
 | # | fix | evidence | expected gain in m3 |
 |---|---|---|---|

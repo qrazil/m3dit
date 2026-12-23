@@ -100,7 +100,7 @@ the reasons, is the section "What ships where" of docs/CORE-AND-PLUGINS.md.
 | Miller columns on `<Space>E`; file icons (`:set icons`, an ASCII fallback, docs/FONTS.md); statusline extras through service slots | bundled plugins `miller`, `icons`, `statusline` | missing | 0.38.0 (C21) |
 | Extension API: buffer handle, ranged change events, remote transactions, plugin options (0.11); operator, text-object and insert hooks, key capture (0.12); virtual text, highlight namespaces, fold, indent and completion providers, toolkit widgets (0.13); process service, JSON-RPC, HTTP, service slots, write hooks, buffer sources (0.14); plugin cursors (0.15); freeze (1.0.0) | the API | 0.10.0 | 0.34.0 to 1.0.0-rc1 |
 | Every bundled plugin on the toolkit (docs/TOOLKIT-ADOPTION.md) | plugins | none ported | 0.39.0 (C26) |
-| Enforced perf budgets | `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py`, `perf.yml` | done (0.32.2); four budgets waived: one-cell bytes and held-`j` bytes until 0.35.0 (C12), idle wake-ups and start-up under memory pressure for m31 | 0.33.0 adds the plugin-cost budgets (C2) |
+| Enforced perf budgets | `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py`, `perf.yml` | done (0.32.2); two budgets waived, both for m31: idle wake-ups and start-up under memory pressure (docs/M31-REQUESTS.md) | 0.33.0 adds the plugin-cost budgets (C2) |
 
 LSP navigation (document and workspace symbols, type definition, implementation, call hierarchy; reference `archive/lsp33`) and the plugin-scope rows of docs/NVIM-GAP.md are
 work for the `lsp` and other plugins once they have moved; the plan `core-1.0` does not schedule them, and the owner decides whether they go before 1.0.
@@ -137,8 +137,8 @@ silently.
 | what | target | enforced by |
 |---|---|---|
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), 80x24 | p50 under 5 ms, p99 under 8 ms | `bench/uxperf.py --check-budgets` (0.32.2) |
-| bytes written for a one-cell change | under 150 B | same (waived until 0.35.0, C12: a typed character writes 187 B in 0.32.1 to 0.32.3) |
-| a scroll of one line (held `j`, 80x24) | under 200 B a frame (0.8.0 wrote 176) | same (waived until 0.35.0, C12: 1641 B in 0.32.1 to 0.32.3, docs/PERF-ATTRIBUTION.md fix m3-7) |
+| bytes written for a one-cell change | under 150 B | same (met since C12: `j` 148 B, a typed character 142 B; 187 B in 0.32.1 to 0.32.3) |
+| a scroll of one line (held `j`, 80x24) | under 200 B a frame (0.8.0 wrote 176) | same (met since C12: 199 B; 1641 B in 0.32.1 to 0.32.3, docs/PERF-ATTRIBUTION.md fix m3-7) |
 | start to first frame, 1k-line file | under 60 ms | `bench/bench.py`, same budgets file (ROADMAP item 29; waived for m31: 16 to 28 ms with free memory, 50 to 70 ms under memory pressure, the m31 runtime's 4 MiB table, m31-5) |
 | resident memory, 100k-line file plus 1000 edits | under 120 MB | same |
 | idle | under 30 wake-ups per second, no byte written | `bench/budgets.toml` (waived for m31: about 910 a second, all from the m31 runtime's carriers, m31-6) |
@@ -188,7 +188,7 @@ run on the default build, where the plugin is compiled in.
 | Terminal restored on SIGTERM, SIGHUP, SIGINT, kill, a trap | the m31 runtime has no signal handler and no `on_trap` | docs/M31-ON-TRAP-REQUEST.md |
 | `:w!` on a read-only file you own | the m31 stdlib `fs` has no `chmod` | `fs.chmod` (docs/CORE-STATUS.md section E) |
 | `CTRL-Z` (suspend) | needs `SIGTSTP`/`SIGCONT` handling in the m31 runtime | the same signal request |
-| Idle wake-ups and start-up under memory pressure (section 7) | both come from the m31 runtime (carriers, the 4 MiB table) | docs/PERF-ATTRIBUTION.md m31-5, m31-6 |
+| Idle wake-ups and start-up under memory pressure (section 7) | both come from the m31 runtime (carriers, the 4 MiB table) | docs/M31-REQUESTS.md m31-5, m31-6 |
 
 **Not a gate:** a full working day without nvim. It is what the dogfood protocol (section 9) aims at, and the owner says when it happened; 1.0.0 does not wait for it.
 

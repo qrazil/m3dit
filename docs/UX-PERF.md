@@ -22,8 +22,8 @@ is a `./dev baseline` file or several runs, not one; p99s are shown, not failed)
 | what | budget | status |
 |---|---|---|
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), local pty | p50 under 5 ms, p99 under 8 ms on a quiet machine | 0.32.1: p50 2.3-2.4 ms, p99 3.3-4.0 ms at 80x24 (met); p50 4.3-5.2 ms, p99 6.0-8.2 ms at 200x60 |
-| bytes written for a single-cell change | under 150 (the sync markers are 16 of them) | **not met**: 0.32.1 and 0.32.2 at 80x24 write 80 for `l`, 83 for `w`, 148 for `j`, 187 for a typed character (waived until C12 of plan core-1.0, the old M8). Measurements before 2026-12-16 (33, 36, 101, 145) opened the fixture by a long absolute path that pushed the status line's position segment off screen |
-| no full-screen repaint for a one-cell change, none for a scroll of a few lines | no row rewritten that did not change | **not met in 0.32.1**: held `j` writes 1641 bytes a frame at 80x24 and 2711 at 200x60 (1595 with the position segment off screen) (0.8.0: 176 and 141); docs/PERF-ATTRIBUTION.md fix m3-7 |
+| bytes written for a single-cell change | under 150 (the sync markers are 16 of them) | met since C12 of plan core-1.0 (`ui/MED_shorten.m31`): at 80x24 80 for `l`, 83 for `w`, 148 for `j`, 142 for a typed character (187 in 0.32.1 to 0.32.3). Measurements before 2026-12-16 (33, 36, 101, 145) opened the fixture by a long absolute path that pushed the status line's position segment off screen |
+| no full-screen repaint for a one-cell change, none for a scroll of a few lines | no row rewritten that did not change | met since C12 of plan core-1.0: held `j` writes 199 bytes a frame at 80x24 and 185 at 200x60 (1641 and 2711 in 0.32.1 to 0.32.3, 176 and 141 in 0.8.0). A window beside another one is still rewritten: only whole rows of the terminal scroll |
 | held key at 30 Hz auto-repeat | one frame per key, every frame under 16 ms | 0.32.1: 30.5 frames/s, key to frame p50 2.3 ms (80x24) and 3.9 ms (200x60), max 10.3 ms |
 | animation | settles in under about 150 ms for any distance; input handled before the next frame | `<C-d>`: 7 frames, 100-115 ms; `G` over 3000 lines: 5-9 frames, 135-145 ms |
 | idle | no animation timer; 4 ticks a second | 0.32.1: 6.7-7.0 % CPU, about 910 context switches/s, all from the m31 runtime's carriers (docs/PERF-ATTRIBUTION.md) |
@@ -96,7 +96,7 @@ Against nvim and hx (`bench/bench.py --lines 100000 --runs 5`, 200x60): see benc
 frame on 1k lines is 28.5 ms (budget 60 ms, met). Peak RSS for 100k lines plus 1000 edits is 65.2 MB (budget 120 MB, met).
 
 What moved since 0.8.0 (below): single-cell keys at 80x24 are 0.5 ms slower at p50 (1.8 to 2.4 ms), and held `j`
-writes about ten times the bytes. Both feed C12 of plan core-1.0, the old M8 (docs/PERF-ATTRIBUTION.md, "Fixes").
+writes about ten times the bytes. C12 of plan core-1.0 brought the bytes back down (docs/PERF-ATTRIBUTION.md, fix m3-7).
 
 ### 0.4.1 against 0.8.0 (the smoothness work; history)
 

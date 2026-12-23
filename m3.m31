@@ -32,8 +32,22 @@ import ui.MED_theme;
 import ui.MED_app;
 import ui.MED_clip;
 import ui.MED_sample;
+import ui.MED_shorten;
 import ui.MED_session;
 import ui.MED_state;
+
+/// What the loop draws: the application, then the shortest way to show it (ui/MED_shorten.m31).
+type Painter {
+    MED_app.App app;
+    MED_shorten.Shortener shortener;
+    TUI_app.Loop loop;
+}
+
+void Painter.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect area) {
+    app.render(buffer, area);
+    // (the finder's frames are left to the loop: 0.14.0 took the hardware scroll away from them)
+    shortener.shorten(buffer, loop, !app.has_picker);
+}
 
 /* How many colours the terminal has: truecolor when it says so (COLORTERM,
  * or a terminal program known to), 256 for a *256color TERM (Terminal.app),
@@ -305,8 +319,10 @@ match (MED_app.open_all(files)) {
         }
         app.run_startup(startup_lines);
         app.motion.loop = loop;
+        MED_shorten.Shortener shortener = MED_shorten.Shortener();
+        loop.after_frame = Option<TUI_app.AfterFrame>.Some(shortener);
         app.motion.configure(is_no_anim, is_truecolour(), !is_light_background());
-        match (loop.run_with((TUI_buffer.Buffer buffer, TUI_geometry.Rect area) => app.render(buffer, area), (term.Event event) => app.handle(event), (int elapsed_ms) => app.tick(elapsed_ms), (TUI_mouse.Routed routed) => app.handle_mouse(routed))) {
+        match (loop.run_with(Painter(app, shortener, loop), (term.Event event) => app.handle(event), (int elapsed_ms) => app.tick(elapsed_ms), (TUI_mouse.Routed routed) => app.handle_mouse(routed))) {
             case Ok(int frames): {
                 // the session plugin notes the file in front on Shutdown, even when the editor is closed within a tick
                 app.ext_stop();

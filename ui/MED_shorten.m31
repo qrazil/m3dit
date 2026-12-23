@@ -1,0 +1,361 @@
+/* Fewer bytes for a frame that is mostly the last one moved: a window scrolled by a few lines, a character typed in
+ * front of others. The terminal moves those cells itself (a scroll region, "insert character") and only what is
+ * left is written.
+ *
+ *   MED_shorten.Shortener          one for the run: it keeps the frame the terminal shows
+ *   shortener.shorten(next, loop, is_allowed)   after `next` is drawn, before the loop writes it
+ *   shortener.after_frame(...)    the `Loop.after_frame` hook: the bytes `shorten` made
+ *
+ * How it joins `TUI_app.Loop`. The loop draws into two buffers in turn and writes the difference between them; the buffer
+ * drawn last time is what the terminal shows. `shorten` moves the cells of that buffer the way it tells the terminal
+ * to, has `TUI_diff.diff` write what still differs, and then makes the old buffer equal to the new one. The loop so
+ * finds nothing to write but these bytes, between its own cursor and synchronized-output sequences. A frame with nothing to move is
+ * left to the loop, buffer and all, so its bytes are what they always were. A frame the loop writes in full (the first, a
+ * resize, a repaint, the one after a failed write) reads no old buffer, and the hook adds nothing to it.
+ *
+ * The move is only a guess at what is cheap: whatever it gets wrong is a difference `TUI_diff.diff` then writes. So the picture
+ * is right whether or not the guess was. */
+
+import engine.MED_num;
+import tui.app.TUI_app;
+import tui.app.TUI_diff;
+import tui.core.TUI_buffer;
+import tui.core.TUI_geometry;
+import tui.core.TUI_style;
+
+/** How many more cells have to be right after a move than before it. A cell is at least a byte, and a move costs about
+ * ten (its cursor position and the control). */
+const int MIN_GAIN = 16;
+/// How many rows, spread over the screen, are looked at to see a scroll, and how many have to have moved alike.
+const int SAMPLES = 7;
+const int MIN_MATCHED = 3;
+/// Up to this many rows the shorter way to write them is looked for.
+const int MAX_OWN_ROWS = 4;
+/// A scroll by more than this part of the screen leaves too much to write to be worth looking for.
+const int MAX_SCROLLED_PART = 6;
+/// How many rows have to move for a scroll.
+const int MIN_MOVED = 4;
+/// From this many blanks at the end of a row on they are erased, not written.
+const int MIN_ERASED = 8;
+/// The most columns one keystroke puts in: a pair of brackets.
+const int MAX_TYPED_COLUMNS = 2;
+
+pub type Shortener {
+    /// The buffer drawn last: what the terminal shows, until the next frame.
+    TUI_buffer.Buffer shown = TUI_buffer.Buffer.sized(1, 1);
+    /// The bytes for the frame being written; empty when the loop writes it.
+    bytes body = [];
+}
+
+/** `next` has been drawn and the loop is about to write it: work out a shorter way. `is_allowed` false leaves the
+ * frame to the loop. */
+pub void Shortener.shorten(TUI_buffer.Buffer next, TUI_app.Loop loop, bool is_allowed) {
+    TUI_buffer.Buffer previous = shown;
+    shown = next;
+    body = [];
+    if (!is_allowed || !previous.area().eq(next.area())) {
+        return;
+    }
+    bytes moves = [];
+    push_scroll(moves, previous, next);
+    if (moves.size() == 0 && loop.cursor.x >= 0 && next.area().has_point(loop.cursor.x, loop.cursor.y)) {
+        // (the terminal's own cursor shows in Insert mode, on the row being typed)
+        push_insert(moves, previous, next, loop.cursor.y);
+    }
+    if (moves.size() == 0) {
+        return;
+    }
+    List<int> changed = changed_rows(previous, next);
+    moves.extend(rest(previous, next, changed, loop.depth));
+    body = moves;
+    for (int y in changed) {
+        copy_row(previous, next, y);
+        if (!next.is_same_row(previous, y)) {
+            // the loop would write the rest of this row before the moves: write everything instead
+            loop.should_repaint = true;
+        }
+    }
+}
+
+/// `TUI_app.AfterFrame`.
+pub bytes Shortener.after_frame(TUI_buffer.Buffer frame, bool is_full) {
+    if (is_full) {
+        return [];
+    }
+    return body;
+}
+
+List<int> changed_rows(TUI_buffer.Buffer previous, TUI_buffer.Buffer next) {
+    List<int> changed = [];
+    for (int y in next.area().y .. next.area().bottom()) {
+        if (!next.is_same_row(previous, y)) {
+            changed.push(y);
+        }
+    }
+    return changed;
+}
+
+// Put blanks into row `y` of the terminal and of `previous` where `next` has new characters in front of the old ones.
+void push_insert(bytes out, TUI_buffer.Buffer previous, TUI_buffer.Buffer next, int y) {
+    int right = next.area().right();
+    int first = next.next_change(previous, y, next.area().x, right);
+    if (right - first <= MIN_GAIN || !is_simple(previous, y, first) || !is_simple(next, y, first)) {
+        return;
+    }
+    // (from `stop` on both rows are blank and stay so)
+    int stop = MED_num.smaller(right, MED_num.larger(previous.tail_start(y), next.tail_start(y)) + MAX_TYPED_COLUMNS);
+    int best = 0;
+    int best_gain = MIN_GAIN - 1;
+    for (int columns in 1 .. MAX_TYPED_COLUMNS + 1) {
+        int gain = 0;
+        for (int x in first + columns .. stop) {
+            if (is_like(next, x, y, previous, x - columns, y)) {
+                gain = gain + 1;
+            }
+            if (is_like(next, x, y, previous, x, y)) {
+                gain = gain - 1;
+            }
+        }
+        if (gain > best_gain) {
+            best = columns;
+            best_gain = gain;
+        }
+    }
+    if (best == 0) {
+        return;
+    }
+    move_to(out, first, y);
+    TUI_style.push_csi(out);
+    if (best > 1) {
+        TUI_style.push_int(out, best);
+    }
+    out.push('@');
+    int x = stop - 1;
+    while (x >= first) {
+        if (x - best >= first) {
+            previous.set(x, y, previous.get(x - best, y));
+        } else {
+            previous.set(x, y, TUI_buffer.Cell.blank);
+        }
+        x = x - 1;
+    }
+}
+
+/* Is every cell of row `y` from `first` on one column wide on every terminal, and is there no link in the row? Half of a
+ * wide character must not be moved, and a cluster of uncertain width leaves the columns after it uncertain. */
+bool is_simple(TUI_buffer.Buffer buffer, int y, int first) {
+    if (buffer.row_may_link(y) || buffer.first_unsure(y) < buffer.area().right()) {
+        return false;
+    }
+    for (int x in first .. buffer.tail_start(y)) {
+        if (buffer.width_at(x, y) != 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool is_like(TUI_buffer.Buffer one, int x, int y, TUI_buffer.Buffer other, int other_x, int other_y) {
+    return one.style_at(x, y) == other.style_at(other_x, other_y) && one.symbol_at(x, y) == other.symbol_at(other_x, other_y);
+}
+
+/* Scroll rows of the terminal and of `previous` where that brings them in place. `TUI_diff.find_scroll` compares every
+ * row; here a few samples are enough, as a row that did not move along is only written again, and it takes the row the
+ * cursor was on too, which differs in its line number and the cursor. A side-by-side split has no whole rows that moved. */
+void push_scroll(bytes out, TUI_buffer.Buffer previous, TUI_buffer.Buffer next) {
+    int rows = shift_of(previous, next);
+    if (rows == 0) {
+        return;
+    }
+    TUI_diff.Scroll scroll = TUI_diff.Scroll(top: next.area().y, bottom: next.area().bottom() - 1, rows: rows);
+    int reach = rows;
+    if (rows < 0) {
+        reach = -rows;
+    }
+    // rows that are better off where they are (the tab line, the status line) are left out at both ends
+    while (scroll.bottom - scroll.top - reach >= MIN_MOVED && !is_moved(previous, next, scroll.top + MED_num.larger(rows, 0), rows)) {
+        scroll.top = scroll.top + 1;
+    }
+    while (scroll.bottom - scroll.top - reach >= MIN_MOVED && !is_moved(previous, next, scroll.bottom + MED_num.smaller(rows, 0), rows)) {
+        scroll.bottom = scroll.bottom - 1;
+    }
+    if (scroll.bottom - scroll.top - reach < MIN_MOVED) {
+        return;
+    }
+    push_region(out, scroll);
+    previous.scroll_rows(scroll.top, scroll.bottom, scroll.rows);
+}
+
+/** How many rows up (down when negative) most samples of the changed rows moved, 0 for no such number. A frame in which only
+ * a few rows changed costs `SAMPLES` comparisons. */
+int shift_of(TUI_buffer.Buffer previous, TUI_buffer.Buffer next) {
+    int top = next.area().y;
+    int height = next.area().height;
+    List<int> samples = [];
+    for (int part in 1 .. SAMPLES + 1) {
+        int y = top + height * part / (SAMPLES + 1);
+        if (!samples.contains(y) && !next.is_same_row(previous, y) && !next.is_blank_row(y)) {
+            samples.push(y);
+        }
+    }
+    if (samples.size() < MIN_MATCHED) {
+        return 0;
+    }
+    int wanted = MED_num.larger(MIN_MATCHED, samples.size() / 2 + 1);
+    for (int distance in 1 .. height / MAX_SCROLLED_PART + 1) {
+        List<int> both_ways = [distance, -distance];
+        for (int rows in both_ways) {
+            int matched = 0;
+            for (int y in samples) {
+                if (y + rows >= top && y + rows < top + height && next.is_row_like(previous, y, y + rows)) {
+                    matched = matched + 1;
+                }
+            }
+            if (matched >= wanted) {
+                return rows;
+            }
+        }
+    }
+    return 0;
+}
+
+/// Does old row `y` have more in common with the new row `rows` above it than with the new row `y`?
+bool is_moved(TUI_buffer.Buffer previous, TUI_buffer.Buffer next, int y, int rows) {
+    int gain = 0;
+    // (blanks after the end of all three are the same either way)
+    int stop = MED_num.larger(previous.tail_start(y), MED_num.larger(next.tail_start(y), next.tail_start(y - rows)));
+    for (int x in next.area().x .. stop) {
+        if (is_like(next, x, y - rows, previous, x, y)) {
+            gain = gain + 1;
+        }
+        if (is_like(next, x, y, previous, x, y)) {
+            gain = gain - 1;
+        }
+    }
+    return gain > 0;
+}
+
+/* `TUI_diff.push_scroll` without its reset of the pen, which is plain at the start of a frame. A line feed on the last row
+ * of the region scrolls it up, a reverse index on its first row scrolls it down. */
+void push_region(bytes out, TUI_diff.Scroll scroll) {
+    TUI_style.push_csi(out);
+    TUI_style.push_int(out, scroll.top + 1);
+    out.push(';');
+    TUI_style.push_int(out, scroll.bottom + 1);
+    out.push('r');
+    if (scroll.rows > 0) {
+        move_to(out, 0, scroll.bottom);
+        for (int count in 0 .. scroll.rows) {
+            out.push(10);
+        }
+    } else {
+        move_to(out, 0, scroll.top);
+        for (int count in 0 .. -scroll.rows) {
+            out.push(27);
+            out.push('M');
+        }
+    }
+    TUI_style.push_csi(out);
+    out.push('r');
+}
+
+/* What still differs after the moves. The pen goes on from one row to the next, and the rows are written from the top or
+ * from the bottom, whichever is shorter: the status line has the colour of the line number above it, so from the bottom
+ * that colour is often said once. Rows that are not `is_simple` need the care of `TUI_diff.diff`, and many rows its speed. */
+bytes rest(TUI_buffer.Buffer previous, TUI_buffer.Buffer next, List<int> changed, TUI_style.Depth depth) {
+    if (changed.size() > MAX_OWN_ROWS) {
+        return TUI_diff.diff(previous, next, depth);
+    }
+    List<int> upwards = [];
+    for (int y in changed) {
+        if (!is_simple(previous, y, next.area().x) || !is_simple(next, y, next.area().x)) {
+            return TUI_diff.diff(previous, next, depth);
+        }
+        upwards.insert(0, y);
+    }
+    bytes from_top = rows_of(previous, next, changed, depth);
+    bytes from_bottom = rows_of(previous, next, upwards, depth);
+    if (from_bottom.size() < from_top.size()) {
+        return from_bottom;
+    }
+    return from_top;
+}
+
+/// The bytes that write the changed cells of `rows`, in that order. The pen is plain before and after.
+bytes rows_of(TUI_buffer.Buffer previous, TUI_buffer.Buffer next, List<int> rows, TUI_style.Depth depth) {
+    bytes out = [];
+    int right = next.area().right();
+    int pen = TUI_style.RESET_STYLE;
+    for (int y in rows) {
+        int tail = next.tail_start(y);
+        int pen_x = -1;
+        int x = next.next_change(previous, y, next.area().x, right);
+        while (x < right) {
+            if (pen_x < 0) {
+                move_to(out, x, y);
+            } else if (pen_x < x) {
+                TUI_style.push_csi(out);
+                TUI_style.push_int(out, x - pen_x);
+                out.push('C');
+            }
+            if (x >= tail && right - x >= MIN_ERASED) {
+                TUI_style.sgr(out, pen, TUI_style.RESET_STYLE, depth);
+                pen = TUI_style.RESET_STYLE;
+                TUI_diff.erase_line(out);
+                break;
+            }
+            TUI_style.sgr(out, pen, next.style_at(x, y), depth);
+            pen = next.style_at(x, y);
+            next.append_symbol(out, x, y);
+            pen_x = x + 1;
+            x = next.next_change(previous, y, pen_x, right);
+            // a short way over cells in the pen's style is written again: a jump is four bytes
+            if (x < right && x - pen_x < 4) {
+                bool is_same_pen = true;
+                for (int between in pen_x .. x) {
+                    is_same_pen = is_same_pen && next.style_at(between, y) == pen && next.symbol_size_at(between, y) == 1;
+                }
+                if (is_same_pen) {
+                    x = pen_x;
+                }
+            }
+        }
+    }
+    if (pen != TUI_style.RESET_STYLE) {
+        TUI_style.push_reset(out);
+    }
+    return out;
+}
+
+/// `TUI_diff.move_to`, two bytes shorter for the first column, which a terminal takes for granted.
+void move_to(bytes out, int x, int y) {
+    if (x > 0) {
+        TUI_diff.move_to(out, x, y);
+        return;
+    }
+    TUI_style.push_csi(out);
+    TUI_style.push_int(out, y + 1);
+    out.push('H');
+}
+
+/// Make row `y` of `target` that of `source`. Characters of one byte in one style go as one string: a cell alone is dear.
+void copy_row(TUI_buffer.Buffer target, TUI_buffer.Buffer source, int y) {
+    int right = source.area().right();
+    int x = source.next_change(target, y, source.area().x, right);
+    while (x < right) {
+        int style = source.style_at(x, y);
+        int end = x;
+        while (end < right && source.symbol_size_at(end, y) == 1 && source.style_at(end, y) == style) {
+            end = end + 1;
+        }
+        if (end > x) {
+            bytes run = [];
+            source.append_run(run, y, x, end);
+            target.set_str(x, y, run.utf8().or(""), TUI_style.Style.unpack(style));
+        } else if (source.width_at(x, y) > 0) {
+            // (the right half of a wide character comes with its left half)
+            target.set(x, y, source.get(x, y));
+        }
+        x = source.next_change(target, y, MED_num.larger(end, x + 1), right);
+    }
+}
