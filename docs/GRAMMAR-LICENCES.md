@@ -1,6 +1,7 @@
 # Grammar and query licences
 
-Status: **audit done 2026-12-17 (milestone M5), nothing vendored yet.** Every grammar and query file proposed for
+Status: **audit done 2026-12-17 (milestone M5); c, lua and json are vendored** (`plugins/treesitter/grammars/`, 0.37.0, without the
+injections and locals queries), and `:TSInstall` fetches groovy and java at the commits below. Every grammar and query file proposed for
 m3's tree-sitter support is listed below with its source repository, the exact commit and its licence, read from the
 licence file at that commit (not from memory). Vendoring, and tagging and pinning grove, may start only when this table
 is complete and every licence is MIT, Apache-2.0 or MPL-2.0 (docs/TREE-SITTER.md section 7). It is: **133 files, 13 MIT,

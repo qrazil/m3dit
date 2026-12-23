@@ -27,7 +27,7 @@
  *   api.did_command(name, summary, CommandFn)       an ex command `:Name arguments` (uppercase first letter)
  *   api.did_map(MapSpec)                            a key mapping, any mode, running a command or a function
  *   api.did_group(prefix, label)                    a label for a key prefix (`<Space>g` = "git")
- *   api.did_job(job, JobFn)                         the handler of a background job's result
+ *   api.did_job(job, JobFn)                         the handler of a background job's result (or a thread of the plugin and `Ctx.poll`)
  *   api.did_complete(name, CompleteFn)              what Tab offers after a command of the plugin
  *   api.did_operator(spec, run)                     an operator: a motion, text object or selection, then its own input keys
  *   api.did_text_object(spec, find)                 a text object, `i{key}` and `a{key}`
@@ -745,6 +745,17 @@ type SchemeEntry {
     BufferSource run;
 }
 
+/** Looks whether work that goes on beside the editor (a thread the plugin started) has a result (0.15.0, `Ctx.poll`): true to be
+ * called again. It must not wait. */
+pub interface PollFn {
+    bool is_waiting(Ctx context);
+}
+
+type PollEntry {
+    int owner;
+    PollFn run;
+}
+
 type ProcEntry {
     int owner;
     MED_ext_proc.Process process;
@@ -1407,6 +1418,8 @@ pub type Registry {
     List<ServiceEntry> services = [];
     List<SchemeEntry> schemes = [];
     List<ProcEntry> procs = [];
+    /// Who waits for work of their own (0.15.0).
+    List<PollEntry> polls = [];
     int next_proc = 1;
     /// Until when the handler that runs may wait (monotonic; 0: it is no write hook and no buffer source).
     int deadline_ns = 0;
@@ -2896,12 +2909,46 @@ pub Result<bool, str> Registry.source_write(Ctx context, str name, str text) {
 
 /// Whether any program runs or has something to report (the host then ticks often enough).
 pub bool Registry.has_procs() {
-    return procs.size() > 0;
+    return procs.size() > 0 || polls.size() > 0;
+}
+
+/// Whether a plugin waits for work of its own (the host then ticks at the rate of frames).
+pub bool Registry.has_polls() {
+    return polls.size() > 0;
+}
+
+// Ask those that wait for work of their own, and keep the ones that go on.
+void Registry.ask_polls(Ctx context) {
+    List<PollEntry> asked = polls;
+    polls = [];
+    for (PollEntry entry in asked) {
+        if (extensions[entry.owner].is_off) {
+            continue;
+        }
+        context.owner = entry.owner;
+        if (entry.run.is_waiting(context)) {
+            add_poll(entry.owner, entry.run);
+        }
+        context.close_edits();
+    }
+}
+
+void Registry.add_poll(int owner, PollFn run) {
+    for (PollEntry known in polls) {
+        if (known.owner == owner) {
+            return;
+        }
+    }
+    polls.push(PollEntry(owner, run));
 }
 
 /// Read what the programs wrote and call their handlers. True when one ran.
 pub bool Registry.did_poll_procs(Ctx context) {
     bool did_run = false;
+    if (polls.size() > 0) {
+        ask_polls(context);
+        did_run = true;
+    }
     // a handler may start another program: that one's turn is the next tick
     List<ProcEntry> polled = procs.slice(0, procs.size());
     for (ProcEntry entry in polled) {
@@ -3990,6 +4037,12 @@ pub MED_ext_proc.Process Ctx.proc_spawn(MED_ext_proc.ProcSpec spec, ProcFn run) 
     MED_ext_proc.Process process = MED_ext_proc.Process(spec);
     proc_start(process, run);
     return process;
+}
+
+/** Have `run` called on every tick, about every 16 ms, until it answers false (0.15.0): for a plugin that computes on a thread of
+ * its own (`spawn`) and fetches the result. One for each plugin; while it runs another call changes nothing. */
+pub void Ctx.poll(PollFn run) {
+    registry.add_poll(owner, run);
 }
 
 /// Start `process`, a new one or one that ended (0.14.0). Nothing happens when it runs.

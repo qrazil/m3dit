@@ -170,6 +170,8 @@ SCENARIOS = [
     ("indent_guides_on", ["indent.txt"], ROWS, COLS, False, [":set shiftwidth=4 indentguides\r", "3j"]),
     ("statusline_full", ["main.py"], ROWS, COLS, True, [LSP]),
     ("terminal_split", ["main.py"], ROWS, COLS, False, [":Term bottom echo golden_split\r"]),
+    ("ts_highlight_c", ["ts.c"], ROWS, COLS, False, [(WAIT, 0.6)]),
+    ("ts_fold_c", ["ts.c"], ROWS, COLS, False, [":set foldmethod=expr\r", (WAIT, 0.6), "zM", "9G"]),
 ]
 MOCK = [
     ("vtext_eol", ["main.py"], ROWS, COLS, False, [":AiShow eol\r"]),
@@ -182,6 +184,10 @@ APP_PY = ("def greet(name, greeting):\n    return greeting + name\n\n\n"
           "value = greet(\"you\", \"hello\")  # BUG: wrong order\n")
 EXTRA_FILES = {name: {"app.py": APP_PY}
                for name in ("lsp_diagnostics", "lsp_hover", "lsp_completion_popup", "lsp_signature", "snippet_expand")}
+TS_C = ("#include <stdio.h>\n\n/* one item */\nstruct item {\n    int size;\n    const char *name;\n};\n\n"
+        "int total(struct item *it, int extra)\n{\n    int sum = it->size;\n    if (extra > 0) {\n        sum += extra;\n    }\n"
+        "    printf(\"%s\\n\", it->name);\n    return sum;\n}\n")
+EXTRA_FILES.update({name: {"ts.c": TS_C} for name in ("ts_highlight_c", "ts_fold_c")})
 # Environment a scenario adds: the terminal runs its command with a known shell.
 EXTRA_ENV = {"terminal_split": {"SHELL": "/bin/sh", "PS1": "$ "}}
 GOLDEN_LSP = os.path.join(HERE, "fixtures", "lsp", "golden_lsp.py")
@@ -324,10 +330,10 @@ def is_loose(name):
 # The file tree asks git for its letters in the background: under load the cursor and the frame boundaries move while the
 # text and styles do not.
 TIMING_SENSITIVE = ("git_tree_letters",)
-# A language server or a child process answers in its own time: where its answer falls among the editor's frames moves
+# A language server, a child process or the parser's thread answers in its own time: where its answer falls among the editor's frames moves
 # the byte count and the byte stream, never the settled screen (text, styles, cursor), which is compared exactly.
 ASYNC_FRAMES = ("lsp_diagnostics", "lsp_hover", "lsp_completion_popup", "lsp_signature", "snippet_expand",
-                "statusline_full", "terminal_split")
+                "statusline_full", "terminal_split", "ts_highlight_c", "ts_fold_c")
 
 
 def diff_text(old, new):

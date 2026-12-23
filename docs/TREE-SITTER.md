@@ -266,20 +266,28 @@ second asset. This replaces the design-B decision of section 8; the spike's numb
   a frame or start-up: the tables are decoded in the background job when the first file of a language opens, never at
   start-up (the plugin-cost start-up budget of `bench/budgets.toml` covers it). The measured first tree-sitter frame is
   recorded as the `ts-first-highlight` budget and compared with the 50 ms figure in the commit that lands it.
-- **Core grammars.** c, lua, json, python, javascript, typescript and tsx, embedded as grove tables. Gate C (at most 15 MB
-  more binary) is the budget; the spike estimated about 13.5 MB for the core six, so 0.37.0 measures the seven, and a
-  grammar that does not fit moves to the run-time set. python, javascript and typescript need grove's external scanners,
-  which exist only as uncommitted work in the grove checkout (section 8, "What grove needs", point 3): grove is tagged and
-  pinned with them, after the licence table, before the plugin lands.
-- **Run-time grammars.** Grammar tables are data that grove reads, not code, so a run-time grammar needs no shared object
-  and no `dlopen`: `:TSInstall <lang>` fetches the grammar and its queries at the pinned commit of docs/GRAMMAR-LICENCES.md
-  into `~/.local/share/m3/grammars/` and builds the table there, `:TSInstall --rollback` restores the previous set, and
-  nothing is downloaded without the user asking. The exact steps are settled in C18 and written into this section when it
-  ships.
+- **Core grammars.** Planned: c, lua, json, python, javascript, typescript and tsx, embedded as grove tables. **Shipped: c, lua and json**, packed to
+  0.55 MB of text in the binary (grove's own table text of c alone is 4 MB). python, javascript, typescript and tsx need grove's external
+  scanners, which exist only as uncommitted work in the grove checkout (section 8, "What grove needs", point 3). When they are released: move the
+  grove pin in `deps`, put the files of docs/GRAMMAR-LICENCES.md under `plugins/treesitter/grammars/`, add the names to `LANGUAGES` in
+  `scripts/gen_treesitter.py` and run it. Until then these languages keep the lexical colours.
+- **Run-time grammars.** Grammar tables are data that grove reads, not code, so a run-time grammar needs no shared object and no `dlopen`.
+  `:TSInstall NAME...` (groovy and java; the other rows of the licence table need a scanner grove lacks, or are for files m3 has no language for):
+  1. each file is fetched with `curl` (`MED_util.fetch`) at the commit of docs/GRAMMAR-LICENCES.md into `~/.local/share/m3/grammars/.new/NAME/`
+     (`$XDG_DATA_HOME` in place of `~/.local/share` when set; `treesitter_source` names a mirror);
+  2. a thread builds the tables and writes them beside it as `table.txt`, with a hash of the grammar;
+  3. when all names are built, each `NAME/` moves to `.before/NAME/` and the new one takes its place; `.last` lists the names;
+  4. open buffers of the language are parsed. An error in 1 or 2 removes `.new/` and changes nothing else.
+
+  `:TSInstall --rollback` swaps `NAME/` and `.before/NAME/` for the names in `.last`; a second one swaps them back. `:TSUpdate` is `:TSInstall` for every
+  installed name, at the commits the running m3 knows. Nothing is downloaded without the user asking.
+- **As built.** The seam is `plugins/treesitter/MEDX_treesitter_engine.m31`. One engine holds all trees and moves to a short-lived thread with a batch of
+  work and back with the answers (`MEDX_treesitter_work.m31`); the plugin looks for it with `Ctx.poll` (API 0.15). While it is at home a text object, `=` or
+  `an` asks it directly. Marks are made for the rows on the screen and 60 more on each side.
 - **Fallback.** The lexical `syntax` library: the first frame, a language without a grammar, a file above
   `treesitter_maxfile` / `treesitter_maxline`, and a grammar whose tables fail to load (reported once).
 - **Licences.** Unchanged: grammar and query files are vendored, and grove is tagged and pinned, only after
   docs/GRAMMAR-LICENCES.md lists every file with a permissive licence (MIT, Apache-2.0 or MPL-2.0) and its commit;
   `python3 scripts/grammar_licences.py --check docs/GRAMMAR-LICENCES.md` exits 0.
 - **The 1.0 bar.** Row 7 of docs/NORTH-STAR.md section 8: `bash plugins/treesitter/tests/test.sh`, the goldens
-  `ts_highlight_c` and `ts_fold_python`, the lexical first frame (`ts_fallback`), and the licence table.
+  `ts_highlight_c` and `ts_fold_python` (`ts_fold_c` until python is built in), the lexical first frame (`ts_fallback`), and the licence table.

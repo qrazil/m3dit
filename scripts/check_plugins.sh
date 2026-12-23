@@ -5,7 +5,7 @@
 #
 # DIR holds plugin directories (DIR/NAME/MEDX_NAME*.m31). R2: a plugin imports only `ext.*`, the value types
 # `engine.MED_buffer` and `engine.MED_key`, the m31 standard library except `proc`, `os` and `term`, the
-# m31git library, and its own modules (`plugins.NAME.*`; the module itself is found by its directory). R3: no
+# m31git library, grove (the parser of `treesitter`), and its own modules (`plugins.NAME.*`; the module itself is found by its directory). R3: no
 # `context.editor` (or any `.editor` access) and no `MED_app` / `App`: a plugin never reaches the editor's
 # internals. Files under NAME/tests/ are not plugin code and are not checked. bash 3.2 and BSD tools only.
 set -euo pipefail
@@ -35,6 +35,7 @@ for root in "${dirs[@]}"; do
                     ext.*|engine.MED_buffer|engine.MED_key) ;;
                     plugins."$name".*) ;;
                     m31git|m31git.*) ;;
+                    grove.*) ;;
                     proc|proc.*|os|os.*|term|term.*) complain "$file: imports $module (the process, environment and terminal modules are core's)" ;;
                     engine.*|ui.*|tui.*|syntax.*|tests.*) complain "$file: imports $module (a plugin imports only ext.*, engine.MED_buffer and engine.MED_key)" ;;
                     plugins.*) complain "$file: imports $module (a plugin never imports another plugin; use a service slot)" ;;

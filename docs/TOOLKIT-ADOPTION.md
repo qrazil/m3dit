@@ -29,7 +29,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `finder` | moves in 0.35.0 | its preview and list on the kit widgets of API 0.13; the picker primitive stays core | the host-side preview drawing | open |
 | `lsp` | moves in 0.36.0 | hover, signature and code actions as kit floats and `MED_ui.select`; the completion popup stays core and `lsp` adds a source | the host-drawn hover and signature floats | open |
 | `snippets` | moves in 0.36.0 | nothing to adopt | no windows of its own | open |
-| `treesitter` | new in 0.37.0 | written on the kit from the start | nothing | open |
+| `treesitter` | new in 0.37.0 | `:TSInfo` is a `MED_ui.popup`, `:TSInstall` fetches with `MED_util.fetch` | nothing | done |
 | `search` | new in 0.38.0 | its review list on the kit | nothing | open |
 | `diff` | new in 0.38.0 | written on the kit from the start | nothing | open |
 | `miller` | new in 0.38.0 | its three columns on the API 0.13 widgets | nothing | open |

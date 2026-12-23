@@ -934,10 +934,10 @@
     98,
     true
    ],
-   "raw": "d12d9ff79042ae3de1b61bce4d3f897f896f174d",
+   "raw": "9a15facfb8363f2bf1abdd8560865ac670ff2e8d",
    "style": "9b479b723f41f563a0e6ec94519f7014eeb3126c",
    "text": [
-    "  ╭ Keymap 296/296 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Keymap 302/302 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > <Space>?  All keys                                                                         │",
@@ -1588,17 +1588,16 @@
    ]
   },
   "plugins_list": {
-   "bytes": 4530,
+   "bytes": 4677,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "da9ec0643974d8fb096ea35ca4f3685cc9dd60fe",
-   "style": "a22ee6f042b61d94086b085ba3018ea69210b004",
+   "raw": "9de9da4279a23d3c25e2dd5d2e82dfcf60d4542c",
+   "style": "fbb57d54e2efb27cbaba8ff255e3f3aa5bdd1d76",
    "text": [
     "  1",
-    "~",
     "~",
     "~",
     "~",
@@ -1624,6 +1623,7 @@
     "  on   lsp  language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13)",
     "Compiled plugins (api 0.15.0):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
+    "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",
     ""
@@ -2163,6 +2163,90 @@
     "~",
     " NORMAL  main.py                                                                    python  1:1  8%",
     "theme: tokyonight"
+   ]
+  },
+  "ts_fold_c": {
+   "bytes": 4675,
+   "cursor": [
+    28,
+    98,
+    true
+   ],
+   "raw": "e50c9c875b544879f71c62eb88fa49ceed663d0b",
+   "style": "894a31b15ba12e48d31d62057b97335683c7ac69",
+   "text": [
+    "  1 #include <stdio.h>",
+    "  2",
+    "  3 /* one item */",
+    "    +--  4 lines: struct item {·····································································",
+    "  8",
+    "    +--  9 lines: int total(struct item *it, int extra)·············································",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    " NORMAL  ts.c                                                                           c  9:1  52%",
+    ""
+   ]
+  },
+  "ts_highlight_c": {
+   "bytes": 2526,
+   "cursor": [
+    14,
+    27,
+    true
+   ],
+   "raw": "f9ab55a6a3c480fb2d4087903da0f403f14d7283",
+   "style": "33483b6bf6aaba5a459b9d0548555de327c66ebc",
+   "text": [
+    "  1 #include <stdio.h>",
+    "  2",
+    "  3 /* one item */",
+    "  4 struct item {",
+    "  5 │   int size;",
+    "  6 │   const char *name;",
+    "  7 };",
+    "  8",
+    "  9 int total(struct item *it, int extra)",
+    " 10 {",
+    " 11 │   int sum = it->size;",
+    " 12 │   if (extra > 0) {",
+    " 13 │       sum += extra;",
+    " 14 │   }",
+    " 15 │   printf(\"%s\\n\", it->name);",
+    " 16 │   return sum;",
+    " 17 }",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    " NORMAL  ts.c                                                                            c  1:1  5%",
+    "\"ts.c\" 17L, 250B"
    ]
   },
   "visual_block": {

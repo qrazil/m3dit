@@ -23,3 +23,4 @@ session	session	-	-	-	-	-
 git	git	git_gutter_status,git_hunk_jump,git_branches	diff:git_gutter_status;diff:git_hunk_jump;cmd:Git;cmd:Hunk	ui/MED_git.m31,ui/MED_gitcmd.m31,ui/MED_gitlib.m31,ui/MED_gitstatus.m31	MED_git[A-Za-z0-9_]*	-
 explorer	explorer	file_tree,git_tree_letters	diff:file_tree;cmd:Neotree	ui/MED_tree.m31	MED_tree[A-Za-z0-9_]*	-
 terminal	terminal	terminal_split	diff:terminal_split;cmd:Term;cmd:terminal	ui/MED_vt.m31	MED_vt[A-Za-z0-9_]*	-
+treesitter	treesitter	ts_highlight_c,ts_fold_c	diff:ts_highlight_c;diff:ts_fold_c;cmd:TSInfo	-	[A-Za-z0-9_]*[Tt]ree_?[Ss]itter[A-Za-z0-9_]*	-

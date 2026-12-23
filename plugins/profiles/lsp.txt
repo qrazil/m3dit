@@ -1,6 +1,7 @@
 # The starter `lsp`: what one works with beside a language server: its counts in the status line, its messages as toasts, `]d`
-# and its relatives. The client itself is still in the core; it, snippets and tree-sitter join this list when their
-# directories (plugins/lsp, plugins/snippets, plugins/treesitter) exist.
+# and its relatives. The client itself is still in the core; it and snippets join this list when their
+# directories (plugins/lsp, plugins/snippets) exist.
 statusline
 notify
 bracketed
+treesitter

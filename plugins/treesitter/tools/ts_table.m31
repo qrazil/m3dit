@@ -1,0 +1,46 @@
+/* Build the LR tables of a tree-sitter grammar with grove and write them as grove's table text, for
+ * scripts/gen_treesitter.py (which packs them into plugins/treesitter/MEDX_treesitter_data.m31).
+ *
+ *   ts_table GRAMMAR.json OUT          takes seconds for a grammar like C */
+
+import grove.core.GRV_cache;
+import grove.core.GRV_grammar;
+import grove.core.GRV_lang;
+import grove.core.GRV_lr;
+import io;
+import os;
+
+void fail(str reason) {
+    io.eprint("ts_table: " + reason + "\n");
+    os.exit(1);
+}
+
+List<str> argv = os.arguments();
+if (argv.size() != 3) {
+    fail("usage: ts_table GRAMMAR.json OUT");
+}
+match (io.read(argv[1])) {
+    case Err(_): {
+        fail("cannot read " + argv[1]);
+    }
+    case Ok(str text): {
+        match (GRV_grammar.load(text)) {
+            case Err(str reason): {
+                fail(reason);
+            }
+            case Ok(GRV_grammar.Grammar grammar): {
+                GRV_lr.Table table = GRV_lr.build(GRV_lang.build(grammar));
+                if (table.is_failed) {
+                    fail(table.error_text);
+                }
+                match (io.write(argv[2], GRV_cache.encode(table, GRV_cache.grammar_hash(text)))) {
+                    case Ok: {
+                    }
+                    case Err(_): {
+                        fail("cannot write " + argv[2]);
+                    }
+                }
+            }
+        }
+    }
+}

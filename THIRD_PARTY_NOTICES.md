@@ -22,3 +22,18 @@ author comments.
 Licence names above are the ones the upstream projects publish; they were
 not re-audited file by file. If you redistribute m3 in a context that needs
 the full licence texts, add them from the upstream repositories.
+
+## Tree-sitter grammars and queries
+
+`plugins/treesitter/grammars/` (and its packed copy in `plugins/treesitter/MEDX_treesitter_data.m31`, with parse tables derived from the
+grammars) holds unchanged files of these projects. The commits are in `plugins/treesitter/grammars/NOTICE.md`, the licence texts beside the files.
+
+| Files | Project | Licence |
+|---|---|---|
+| `c/grammar.json` | tree-sitter-c, <https://github.com/tree-sitter/tree-sitter-c> | MIT |
+| `lua/grammar.json` | tree-sitter-lua, <https://github.com/MunifTanjim/tree-sitter-lua> | MIT |
+| `json/grammar.json` | tree-sitter-json, <https://github.com/tree-sitter/tree-sitter-json> | MIT |
+| `highlights.scm`, `folds.scm`, `indents.scm` | nvim-treesitter, <https://github.com/nvim-treesitter/nvim-treesitter> | Apache-2.0 |
+| `textobjects.scm` | nvim-treesitter-textobjects, <https://github.com/nvim-treesitter/nvim-treesitter-textobjects> | Apache-2.0 |
+
+The parser is grove, <https://github.com/qrazil/grove>, MIT.

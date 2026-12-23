@@ -1,0 +1,301 @@
+/* The grammars that are not built in: `:TSInstall NAME...`, `:TSUpdate`, `:TSInstall --rollback`. A grammar is data (its
+ * grammar.json, query files and the tables grove makes of them), so nothing is compiled or loaded as code. Each comes from its
+ * own repository at the commit in docs/GRAMMAR-LICENCES.md, and only when the user asks.
+ *
+ *   ~/.local/share/m3/grammars/NAME/         what is used ($XDG_DATA_HOME, when it is set, in place of ~/.local/share)
+ *   ~/.local/share/m3/grammars/.new/NAME/    what is being fetched and built
+ *   ~/.local/share/m3/grammars/.before/NAME/ what the last `:TSInstall` or `:TSUpdate` replaced
+ *   ~/.local/share/m3/grammars/.last         the names it changed, for `--rollback` */
+
+import ext.MED_ext;
+import ext.MED_util;
+import fs;
+import io;
+import plugins.treesitter.MEDX_treesitter_data;
+import plugins.treesitter.MEDX_treesitter_engine;
+import plugins.treesitter.MEDX_treesitter_work;
+
+const str GITHUB = "https://raw.githubusercontent.com";
+const str QUERY_SOURCE = "nvim-treesitter/nvim-treesitter/cf12346a3414fa1b06af75c79faebe7f76df080a";
+const str OBJECT_SOURCE = "nvim-treesitter/nvim-treesitter-textobjects/5ca4aaa6efdcc59be46b95a3e876300cfead05ef";
+/** What can be installed: "NAME repository/commit query files". Of docs/GRAMMAR-LICENCES.md, the grammars that need no external scanner
+ * which grove lacks and whose files m3 knows by a language of that name. */
+const List<str> CATALOGUE = ["groovy murtaza64/tree-sitter-groovy/86911590a8e46d71301c66468e5620d9faa5b6af highlights folds indents", "java tree-sitter/tree-sitter-java/a7db5227ec40fcfe94489559d8c9bc7c8181e25a highlights folds indents textobjects"];
+
+pub List<str> catalogue_names() {
+    List<str> names = [];
+    for (str row in CATALOGUE) {
+        names.push(row.split(" ")[0]);
+    }
+    return names;
+}
+
+/// Where installed grammars are; "" without a home directory.
+pub str directory_of(MED_ext.Ctx context) {
+    str base = context.environment("XDG_DATA_HOME");
+    if (base == "") {
+        base = context.environment("HOME");
+        if (base == "") {
+            return "";
+        }
+        base = fs.join(fs.join(base, ".local"), "share");
+    }
+    return fs.join(fs.join(base, "m3"), "grammars");
+}
+
+/// The languages that are installed, in order.
+pub List<str> installed(str directory) {
+    List<str> names = [];
+    if (directory == "") {
+        return names;
+    }
+    for (str name in catalogue_names()) {
+        if (fs.is_file(fs.join(fs.join(directory, name), MEDX_treesitter_engine.TABLE_FILE))) {
+            names.push(name);
+        }
+    }
+    return names;
+}
+
+/// Told what became of a command.
+pub interface Report {
+    void did_change(MED_ext.Ctx context, List<str> names, str text);
+}
+
+/// One file to fetch: where from, and its name in the folder of its language.
+type Wanted {
+    str name;
+    str url;
+    str file;
+}
+
+pub type Installer {
+    str directory;
+    Report report;
+    pub bool is_busy = false;
+    List<str> names = [];
+    List<Wanted> wanted = [];
+    List<str> to_build = [];
+    MEDX_treesitter_work.Builder builder = MEDX_treesitter_work.Builder();
+}
+
+str Installer.folder(str part, str name) {
+    if (part == "") {
+        return fs.join(directory, name);
+    }
+    return fs.join(fs.join(directory, part), name);
+}
+
+/// `:TSInstall NAME...`; `source` replaces the address the files are fetched from ("" for GitHub).
+pub Result<bool, str> Installer.start(MED_ext.Ctx context, List<str> asked, str source) {
+    if (is_busy) {
+        return Result<bool, str>.Err("an installation is under way");
+    }
+    if (directory == "") {
+        return Result<bool, str>.Err("there is no home directory to install to");
+    }
+    str base = source;
+    if (base == "") {
+        base = GITHUB;
+    }
+    List<Wanted> files = [];
+    for (str name in asked) {
+        if (MEDX_treesitter_data.NAMES.contains(name)) {
+            return Result<bool, str>.Err(name + " is built in");
+        }
+        List<str> parts = [];
+        for (str row in CATALOGUE) {
+            if (row.starts_with(name + " ")) {
+                parts = row.split(" ");
+            }
+        }
+        if (parts.size() == 0) {
+            return Result<bool, str>.Err("no grammar for " + name + "; there are: " + catalogue_names().join(" "));
+        }
+        files.push(Wanted(name, base + "/" + parts[1] + "/src/grammar.json", "grammar.json"));
+        for (int index in 2 .. parts.size()) {
+            str from = QUERY_SOURCE;
+            if (parts[index] == "textobjects") {
+                from = OBJECT_SOURCE;
+            }
+            files.push(Wanted(name, base + "/" + from + "/queries/" + name + "/" + parts[index] + ".scm", parts[index] + ".scm"));
+        }
+        if (!did_remove(folder(".new", name), directory)) {
+            return Result<bool, str>.Err("cannot remove " + folder(".new", name));
+        }
+        match (fs.makedirs(folder(".new", name))) {
+            case Ok: {
+            }
+            case Err(io.Error problem): {
+                return Result<bool, str>.Err(folder(".new", name) + ": " + problem.to_str());
+            }
+        }
+    }
+    is_busy = true;
+    names = asked;
+    wanted = files;
+    to_build = asked.slice(0, asked.size());
+    context.say("treesitter: fetching " + asked.join(" "));
+    next(context);
+    return Result<bool, str>.Ok(true);
+}
+
+void Installer.give_up(MED_ext.Ctx context, str reason) {
+    is_busy = false;
+    did_remove(fs.join(directory, ".new"), directory);
+    report.did_change(context, [], "treesitter: nothing is installed: " + reason);
+}
+
+// The next file, then the next table, then all of it is put in place.
+void Installer.next(MED_ext.Ctx context) {
+    if (wanted.size() > 0) {
+        Wanted one = wanted.remove_at(0);
+        MED_util.fetch(context, MED_util.HttpRequest(one.url, output: fs.join(folder(".new", one.name), one.file)), (MED_ext.Ctx later, MED_util.HttpAnswer answer) => fetched(later, one, answer));
+    } else if (to_build.size() > 0) {
+        builder.start(folder(".new", to_build[0]));
+    } else {
+        finish(context);
+    }
+}
+
+Result<bool, str> Installer.fetched(MED_ext.Ctx context, Wanted one, MED_util.HttpAnswer answer) {
+    if (!is_busy) {
+        return Result<bool, str>.Ok(true);
+    }
+    if (answer.is_ok()) {
+        next(context);
+    } else if (answer.problem != "") {
+        give_up(context, one.url + ": " + answer.problem);
+    } else {
+        give_up(context, one.url + ": status " + answer.status.to_str());
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// Whether tables are being built; looked at from the plugin's poll.
+pub bool Installer.is_building(MED_ext.Ctx context) {
+    if (!is_busy || wanted.size() > 0 || to_build.size() == 0) {
+        return is_busy;
+    }
+    match (builder.result()) {
+        case None: {
+            return true;
+        }
+        case Some(str problem): {
+            if (problem != "") {
+                give_up(context, to_build[0] + ": " + problem);
+                return false;
+            }
+            to_build.remove_at(0);
+            next(context);
+            return is_busy;
+        }
+    }
+}
+
+void Installer.finish(MED_ext.Ctx context) {
+    is_busy = false;
+    did_remove(fs.join(directory, ".before"), directory);
+    match (fs.makedirs(fs.join(directory, ".before"))) {
+        case Ok: {
+        }
+        case Err(io.Error problem): {
+            give_up(context, problem.to_str());
+            return;
+        }
+    }
+    for (str name in names) {
+        match (did_move(folder("", name), folder(".before", name), directory)) {
+            case Ok: {
+            }
+            case Err(str problem): {
+                give_up(context, problem);
+                return;
+            }
+        }
+        match (did_move(folder(".new", name), folder("", name), directory)) {
+            case Ok: {
+            }
+            case Err(str problem): {
+                give_up(context, problem);
+                return;
+            }
+        }
+    }
+    did_remove(fs.join(directory, ".new"), directory);
+    match (io.write(fs.join(directory, ".last"), names.join("\n") + "\n")) {
+        case Ok: {
+        }
+        case Err(io.Error problem): {
+            context.notify(1, "treesitter: --rollback will not work: " + problem.to_str());
+        }
+    }
+    report.did_change(context, names, "treesitter: installed " + names.join(" "));
+}
+
+/// `:TSInstall --rollback`: what the last installation changed is as it was before; a second time takes that back.
+pub Result<bool, str> Installer.rollback(MED_ext.Ctx context) {
+    if (is_busy) {
+        return Result<bool, str>.Err("an installation is under way");
+    }
+    List<str> changed = [];
+    match (io.read(fs.join(directory, ".last"))) {
+        case Ok(str text): {
+            for (str name in text.split("\n")) {
+                if (catalogue_names().contains(name)) {
+                    changed.push(name);
+                }
+            }
+        }
+        case Err(_): {
+        }
+    }
+    if (changed.size() == 0) {
+        return Result<bool, str>.Err("no installation to take back");
+    }
+    str aside = fs.join(directory, ".swap");
+    for (str name in changed) {
+        List<str> steps = [folder("", name), aside, folder(".before", name), folder("", name), aside, folder(".before", name)];
+        for (int step in 0 .. 3) {
+            match (did_move(steps[step * 2], steps[step * 2 + 1], directory)) {
+                case Ok: {
+                }
+                case Err(str problem): {
+                    return Result<bool, str>.Err(problem);
+                }
+            }
+        }
+    }
+    report.did_change(context, changed, "treesitter: took back the installation of " + changed.join(" "));
+    return Result<bool, str>.Ok(true);
+}
+
+/// The installer of the grammars in `directory`; `report` hears what became of each command.
+pub Installer new_installer(str directory, Report report) {
+    return Installer(directory, report);
+}
+
+bool did_remove(str path, str within) {
+    if (!fs.is_directory(path)) {
+        return true;
+    }
+    return fs.rmtree(path, within).is_ok();
+}
+
+// Move a folder over another one. A missing `from` leaves no `target`.
+Result<bool, str> did_move(str from, str target, str within) {
+    if (!did_remove(target, within)) {
+        return Result<bool, str>.Err("cannot remove " + target);
+    }
+    if (!fs.is_directory(from)) {
+        return Result<bool, str>.Ok(false);
+    }
+    match (fs.rename(from, target)) {
+        case Ok: {
+            return Result<bool, str>.Ok(true);
+        }
+        case Err(io.Error problem): {
+            return Result<bool, str>.Err(target + ": " + problem.to_str());
+        }
+    }
+}
