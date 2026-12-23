@@ -1,0 +1,87 @@
+/* Fixture plugin: files of another host in small, the proof that API 0.14 carries them (docs/EXTENSIONS.md 0.12). It is built only
+ * with `--plugin-dir tests/fixtures/plugins --plugins mock_remote`.
+ *
+ *   :e mock://HOST/PATH    the file PATH in the directory HOST of `mock_remote_root`, which plays the network
+ *   :Remotes               the open remote buffers, in the finder
+ *   :set mock_remote_slow  a write hook that would take 2 seconds: it is cut off after half of one
+ *
+ * Every access runs a program and waits for it, as `ssh HOST cat PATH` would be run.
+ *
+ * What it uses of the API: did_buffer_source, run and run_in with the time a source has, hook_with, Ctx.buffers, pick_files. */
+
+import ext.MED_ext;
+import ext.MED_ext_buf;
+
+const str SCHEME = "mock";
+
+type Remote {
+}
+
+Result<str, str> Remote.read(MED_ext.Ctx context, str name) {
+    MED_ext.Ran done = context.run(["cat", "--", file_of(context, name)?], 5000);
+    if (done.code != 0) {
+        return Result<str, str>.Err(done.errors.trim());
+    }
+    return Result<str, str>.Ok(done.text);
+}
+
+Result<bool, str> Remote.write(MED_ext.Ctx context, str name, str text) {
+    MED_ext.Ran done = context.run_in(["sh", "-c", "cat > \"$1\"", "sh", file_of(context, name)?], "/", text, 5000);
+    if (done.code != 0) {
+        return Result<bool, str>.Err(done.errors.trim());
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+Result<Option<MED_ext.SourceStat>, str> Remote.stat(MED_ext.Ctx context, str name) {
+    str file = file_of(context, name)?;
+    if (context.run(["test", "-e", file], 5000).code != 0) {
+        return Result<Option<MED_ext.SourceStat>, str>.Ok(Option<MED_ext.SourceStat>.None);
+    }
+    return Result<Option<MED_ext.SourceStat>, str>.Ok(Option<MED_ext.SourceStat>.Some(MED_ext.SourceStat(context.run(["cksum", file], 5000).text)));
+}
+
+Result<bool, str> Remote.activate(MED_ext.Registry api) {
+    api.did_buffer_source(SCHEME, Remote());
+    api.did_command("Remotes", "the open remote buffers", (MED_ext.Ctx context, str arguments, bool is_bang) => list_open(context));
+    api.did_hook(MED_ext.Event.BufferWritePre, (MED_ext.Ctx context, MED_ext.Info info) => dawdle(context));
+    return Result<bool, str>.Ok(true);
+}
+
+/// The file behind `mock://HOST/PATH`.
+Result<str, str> file_of(MED_ext.Ctx context, str name) {
+    str root = context.option("mock_remote_root");
+    str rest = name.substr(SCHEME.size() + 3, name.size());
+    if (root.size() == 0) {
+        return Result<str, str>.Err("set mock_remote_root first");
+    }
+    if ((rest + "/").contains("../") || !rest.contains("/")) {
+        return Result<str, str>.Err("not a remote name");
+    }
+    return Result<str, str>.Ok(root + "/" + rest);
+}
+
+Result<bool, str> list_open(MED_ext.Ctx context) {
+    List<str> names = [];
+    for (MED_ext_buf.Buf buffer in context.buffers()) {
+        if (MED_ext.scheme_of(buffer.name()) == SCHEME) {
+            names.push(buffer.name());
+        }
+    }
+    context.pick_files("Remotes", names, names);
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> dawdle(MED_ext.Ctx context) {
+    if (context.is_option_on("mock_remote_slow")) {
+        context.run(["sleep", "2"], 5000);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("mock_remote", summary: "fixture: buffers of another host, and a slow write hook");
+    spec.options.push(MED_ext.new_option("mock_remote_root", "str", "", "the directory that holds the hosts"));
+    spec.options.push(MED_ext.new_option("mock_remote_slow", "bool", "false", "take 2 seconds before each write"));
+    api.did_plugin(spec, Remote());
+}

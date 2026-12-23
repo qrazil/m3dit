@@ -1,0 +1,2 @@
+name: mock_remote
+summary: fixture: buffers of another host, and a slow write hook

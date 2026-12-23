@@ -7,8 +7,8 @@
   LAZY_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins hello`
   EAGER_BINARY    built with `--plugin-dir tests/fixtures/plugins --plugins greeter` (requires hello)
   DEFAULT_BINARY  the plain build, which must know nothing of either
-  MOCK_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins mock_collab,opfixture,mock_ai` (the plugins
-                  that prove the API); without --mocks it is tmp/m3-mocks, built with ./dev build when missing or older than the sources
+  MOCK_BINARY     built with `--plugin-dir tests/fixtures/plugins --plugins mock_collab,opfixture,mock_ai,mock_dap,mock_remote`
+                  (the plugins that prove the API); without --mocks it is tmp/m3-mocks, built with ./dev build when missing or older than the sources
 
 mock_collab: two editors on one file, joined by tests/fixtures/fake_relay.py. 50 random edits typed into both without
 waiting for each other end in byte-equal files; a remote edit leaves the cursor on its text; one `u` takes back the local
@@ -20,6 +20,13 @@ a text object, pairs in Insert mode (and none in a paste), and a label jump with
 mock_ai: tests/fixtures/fake_stream.py prints 2,000 tokens at 50 a second into a float and into ghost text at the cursor while
 200 keys are typed: every key is there, every token arrived, <Tab> takes the ghost's line, and `@` opens the popup with the
 plugin's own rows. The time a key takes is printed, not judged (bench/uxperf.py --only stream measures it).
+
+mock_dap: a debugger on tests/fixtures/fake_dap.py: signs of breakpoints, the line where the program stopped, the frames in a panel; the
+adapter crashes once and is started again. Then an adapter that takes 2 s for each answer while 100 keys are typed: every key shows
+within the 8 ms of bench/budgets.toml (p99, judged at 5 times that, since other work may run beside the test).
+
+mock_remote: `mock://host/a.txt` is read, written, read again in a second session with its undo history, and listed in the finder; a
+write hook that takes 2 s holds `:w` up for half a second and no longer.
 
 Checked: `:Plugins` lists the compiled plugins with their state (lazy, then active after the first `:Hello`); the
 lazy plugin's command, key and write hook work and wake it; `:PluginDisable` unmaps its key and silences the
@@ -73,10 +80,10 @@ def check(name, condition, detail=""):
 
 
 class Session:
-    def __init__(self, binary, root):
+    def __init__(self, binary, root, files=("a.txt",), keymap="NONE"):
         env = {"PWD": root, "GIT_CEILING_DIRECTORIES": os.path.dirname(root), "M3_NO_ANIM": "1",
                "TUI_WIDTH_PROBE": "off"}
-        self.ed = uxperf.Editor(binary, root, ["a.txt"], ROWS, COLS, env=env)
+        self.ed = uxperf.Editor(binary, root, list(files), ROWS, COLS, env=env, keymap=keymap)
         self.screen = pyte.Screen(COLS, ROWS)
         self.stream = pyte.ByteStream(self.screen)
         self.fed = 0
@@ -107,7 +114,7 @@ def project(parent, name):
 
 
 REPO = os.path.dirname(HERE)
-MOCKS = ["mock_collab", "opfixture", "mock_ai"]
+MOCKS = ["mock_collab", "opfixture", "mock_ai", "mock_dap", "mock_remote"]
 
 
 def mock_binary():
@@ -313,6 +320,109 @@ def mock_ai(binary, parent):
         with open(path) as handle:
             saved = handle.read()
         check("ai: the row's text", saved == "alpha\n@ada@example\nbeta\n", repr(saved))
+    finally:
+        term.close()
+
+
+def mock_dap(binary, parent):
+    root = project(parent, "dap")
+    path = os.path.join(root, "a.txt")
+    with open(path, "w") as handle:
+        handle.write("".join("line %d\n" % number for number in range(1, 9)))
+    adapter = [sys.executable, os.path.join(HERE, "fixtures", "fake_dap.py")]
+
+    def option(*arguments):
+        return ":set mock_dap_command=%s\r" % "\\ ".join(adapter + list(arguments))
+
+    term = Session(binary, root)
+    try:
+        term.type(option("--crash-once", os.path.join(root, "crashed")))
+        term.type(":3\r:DapBreak\r:6\r:DapBreak\r:5\r:DapBreak\r:DapBreak\r")
+        rows = term.screen.display
+        check("dap: signs of the breakpoints", [index for index in range(8) if re.match(r"\s*B", rows[index])] == [2, 5], term.text())
+        term.type(":Dap\r", quiet=0.8)
+        rows = term.screen.display
+        check("dap: stopped at the first breakpoint", "line 3 <- breakpoint" in rows[2], term.text())
+        check("dap: the panel lists the frames", "STACK" in term.text() and "inner:3" in term.text() and "outer:1" in term.text(), term.text())
+        term.type(":DapNext\r", quiet=1.5)
+        check("dap: after a crash it runs again", "adapter ended with 9: fake_dap: crashed on purpose" in term.text() and "line 3 <- breakpoint" in term.text(), term.text())
+        term.type(":DapNext\r", quiet=0.6)
+        check("dap: a step moves the mark", "line 4 <- step" in term.text() and "line 3 <-" not in term.text() and "inner:4" in term.text(), term.text())
+        term.type(":DapContinue\r", quiet=0.6)
+        check("dap: on to the next breakpoint", "line 6 <- breakpoint" in term.text(), term.text())
+        term.type(":DapContinue\r", quiet=0.6)
+        check("dap: the end", "the program ended" in term.text() and "STACK" not in term.text() and "<-" not in term.text(), term.text())
+
+        term.type(option("--delay", "2"))
+        term.ed.send(":Dap\rGo")
+        term.ed.settle(0.3, 1.0)
+        typed = "THE KEYS QX " * 8 + "DONE"
+        samples = uxperf.type_through(term.ed, typed, 0.08)
+        first = [sample[0] for sample in samples if sample[0] is not None]
+        slow = uxperf.percentile(first, 0.99) * 1000
+        print("mock_dap: key to first byte while the adapter sleeps: p50 %.1f ms, p99 %.1f ms (%d of %d keys)" % (
+            uxperf.percentile(first, 0.5) * 1000, slow, len(first), len(typed)))
+        check("dap: a slow adapter does not hold up the keys", len(first) > 90 and slow < 40, "%.1f ms" % slow)
+        term.type("\x1b")
+        check("dap: the keys are there", "QX DONE" in term.text(), term.text())
+    finally:
+        term.close()
+    time.sleep(0.5)
+    left = subprocess.run(["pgrep", "-f", adapter[1]], stdout=subprocess.PIPE).stdout.split()
+    check("dap: no adapter is left", not left, repr(left))
+
+
+def mock_remote(binary, parent):
+    root = project(parent, "remote")
+    network = os.path.join(root, "net")
+    remote = os.path.join(network, "host", "a.txt")
+    os.makedirs(os.path.dirname(remote))
+    with open(remote, "w") as handle:
+        handle.write("far away\nsecond\n")
+
+    def saved():
+        with open(remote) as handle:
+            return handle.read()
+
+    # with a keymap file m3 keeps state files, the undo files among them (in the project's .state)
+    keymap = os.path.join(root, "keys.vim")
+    with open(keymap, "w") as handle:
+        handle.write("set undofile mock_remote_root=%s\n" % network)
+    term = Session(binary, root, keymap=keymap)
+    try:
+        term.type(":e mock://host/a.txt\r")
+        check("remote: it is read", term.screen.display[0].strip().endswith("far away") and '"mock://host/a.txt" 2L, 16B' in term.text(), term.text())
+        term.type("xAX\x1b:w\r")
+        check("remote: it is written", saved() == "ar awayX\nsecond\n" and "written" in term.text(), repr(saved()) + term.text())
+        term.type(":Remotes\r")
+        check("remote: the finder lists it", "Remotes" in term.text() and "mock://host/a.txt" in term.text(), term.text())
+        term.type("\x1b\x1b:e a.txt\r")
+        term.type(":Remotes\r")
+        term.type("\r")
+        check("remote: the finder opens it", "ar awayX" in term.text(), term.text())
+        term.type(":set mock_remote_slow\rx")
+        began = time.monotonic()
+        term.ed.send(":w\r")
+        while saved() != "r awayX\nsecond\n" and time.monotonic() < began + 5:
+            time.sleep(0.01)
+        took = time.monotonic() - began
+        check("remote: a slow hook holds the write up for 500 ms", 0.4 < took < 0.6, "%.2f s" % took)
+        print("mock_remote: :w with a hook of 2 s took %.0f ms" % (took * 1000))
+        term.settle()
+        check("remote: the message names the plugin", "mock_remote: took longer than 500 ms" in term.text(), term.text())
+    finally:
+        term.type(":qa!\r")
+        term.close()
+    # the second session has the name on its command line
+    term = Session(binary, root, files=["mock://host/a.txt"], keymap=keymap)
+    try:
+        check("remote: the same text again", term.screen.display[0].strip().endswith("r awayX"), term.text())
+        term.type("u")
+        check("remote: u goes on from the undo file", term.screen.display[0].strip().endswith("ar awayX"), term.text())
+        term.type("uu")
+        check("remote: back to the first text", "far away" in term.text(), term.text())
+        term.type(":e mock://nowhere/x.txt\rihi\x1b:w\r")
+        check("remote: a failure is told", "E212" in term.text(), term.text())
     finally:
         term.close()
 

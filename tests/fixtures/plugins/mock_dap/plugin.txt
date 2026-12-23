@@ -1,0 +1,2 @@
+name: mock_dap
+summary: fixture: a debugger over a debug adapter
