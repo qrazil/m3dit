@@ -12,11 +12,14 @@
  *     buffers.saved_after(id, node)  the saved undo node of the active buffer after handlers ran
  *     buffers.wanted(ext, ...)       what Tab completes after the plugin command being typed
  *     buffers.look(id, editor)       this is the active buffer's state: not a change to report
+ *     buffers.wants(...) did_operate(...) area_of(...) typed_for(...)
+ *                                    MED_editor's KeyHost: the engine calls a plugin's operator, text object or Insert hook
  *     buffers.watch(ext, ...)        fire ModeChanged, TextChanged and CursorMoved for what happened since */
 
 import engine.MED_buffer;
 import engine.MED_complete;
 import engine.MED_editor;
+import engine.MED_plugkeys;
 import engine.MED_text;
 import ext.MED_ext;
 import syntax.core.SYN_detect;
@@ -57,6 +60,8 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.autocmd_group = from.autocmd_group;
     into.user_defs = from.user_defs;
     into.plugin_options = from.plugin_options;
+    into.plugin_keys = from.plugin_keys;
+    into.key_host = from.key_host;
     into.message_logged = from.message_logged;
     into.notice_logged = from.notice_logged;
     into.search_pattern = from.search_pattern;
@@ -121,6 +126,10 @@ pub type Buffers {
     int seen_col = 0;
     /// Buffers a remote transaction changed since `saved_after` was asked.
     List<int> remote_ids = [];
+    /// The plugins, for the operators, text objects and hooks the engine calls while it handles a key.
+    pub MED_ext.Registry ext = MED_ext.Registry();
+    /// The contexts of those calls; `watch` hands them to the App.
+    List<MED_ext.Ctx> key_contexts = [];
 }
 
 int Buffers.index_of(int id) {
@@ -207,11 +216,91 @@ pub void Buffers.look(int id, MED_editor.Editor editor) {
     seen_col = editor.col;
 }
 
+// The context of a call from the engine; what the plugin asks for in it is carried out after the key (`watch`).
+MED_ext.Ctx Buffers.key_context(MED_editor.Editor editor) {
+    MED_ext.Ctx context = MED_ext.context(ext, editor, name_of(editor.number));
+    context.buffer_id = editor.number;
+    key_contexts.push(context);
+    return context;
+}
+
+MED_ext.Area area_to(MED_plugkeys.Area area) {
+    return MED_ext.Area(area.from, area.stop, is_linewise: area.is_linewise);
+}
+
+MED_ext.Operation operation_of(MED_plugkeys.Call call) {
+    List<MED_ext.Area> parts = [];
+    for (MED_plugkeys.Area part in call.parts) {
+        parts.push(area_to(part));
+    }
+    return MED_ext.Operation(area_to(call.area), parts: parts, is_block: call.is_block, is_visual: call.is_visual, is_doubled: call.is_doubled, count: call.count, register: call.reg, input: call.input, repeat: call.repeat);
+}
+
+pub int Buffers.wants(MED_editor.Editor editor, MED_plugkeys.Call call) {
+    bool is_nested = ext.edits.is_busy();
+    MED_ext.Ctx context = key_context(editor);
+    MED_ext.Operation operation = operation_of(call);
+    MED_ext.Want want = ext.operator_wants(call.operator, context, operation);
+    call.repeat = operation.repeat;
+    if (!is_nested) {
+        context.close_edits();
+    }
+    match (want) {
+        case Ready: {
+            return MED_plugkeys.READY;
+        }
+        case Key: {
+            return MED_plugkeys.KEY;
+        }
+        case Text: {
+            return MED_plugkeys.TEXT;
+        }
+        case Cancel: {
+            return MED_plugkeys.CANCEL;
+        }
+    }
+}
+
+pub bool Buffers.did_operate(MED_editor.Editor editor, MED_plugkeys.Call call) {
+    bool is_nested = ext.edits.is_busy();
+    MED_ext.Ctx context = key_context(editor);
+    MED_ext.Operation operation = operation_of(call);
+    bool did_run = ext.did_run_operator(call.operator, context, operation);
+    call.repeat = operation.repeat;
+    if (!is_nested) {
+        context.close_edits();
+    }
+    return did_run;
+}
+
+pub Option<MED_plugkeys.Area> Buffers.area_of(MED_editor.Editor editor, int position, MED_plugkeys.Query query) {
+    MED_ext.ObjectQuery asked = MED_ext.ObjectQuery(query.position, query.is_around, query.count, area_to(query.selected), is_visual: query.is_visual);
+    match (ext.text_object(position, key_context(editor), asked)) {
+        case Some(MED_ext.Area area): {
+            return Option<MED_plugkeys.Area>.Some(MED_plugkeys.Area(area.from, area.stop, is_linewise: area.is_linewise));
+        }
+        case None: {
+            return Option<MED_plugkeys.Area>.None;
+        }
+    }
+}
+
+pub Option<List<int>> Buffers.typed_for(MED_editor.Editor editor, int key) {
+    bool is_nested = ext.edits.is_busy();
+    MED_ext.Ctx context = key_context(editor);
+    Option<List<int>> answer = ext.typed_for(context, key);
+    if (!is_nested) {
+        context.close_edits();
+    }
+    return answer;
+}
+
 /** After an event is handled: ModeChanged and CursorMoved for the active buffer, each at most once, and between them
  * TextChanged for each changed stretch of any buffer. Changes the handlers make are not reported back to them. Gives the
  * contexts of the handlers that ran: the App carries out what they asked for. */
 pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, int id, MED_editor.Editor editor, str path) {
-    List<MED_ext.Ctx> ran = [];
+    List<MED_ext.Ctx> ran = key_contexts;
+    key_contexts = [];
     int position = index_of(id);
     if (position >= 0) {
         // the App keeps the active buffer's file name itself (`:file NAME`)

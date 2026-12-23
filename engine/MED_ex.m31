@@ -2786,6 +2786,9 @@ bool did_run_normal(MED_editor.Editor editor, List<int> keys) {
     } else if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE || editor.pending.size() > 0) {
         MED_vim.feed(editor, 27);
     }
+    if (editor.op_wait.is_active) {
+        MED_vim.cancel_plugin_operator(editor);
+    }
     editor.pending = [];
     editor.is_replaying = is_saved_replaying;
     editor.restart_edit = saved_restart;
@@ -2795,6 +2798,44 @@ bool did_run_normal(MED_editor.Editor editor, List<int> keys) {
     editor.is_failed = false;
     // an error message (not just a beep) makes the calling command fail
     return !(editor.message.size() > 3 && editor.message.byte_at(0) == 69 && is_digit(editor.message.byte_at(1)));
+}
+
+/** Type `keys` as Normal mode commands for a plugin (`Ctx.did_type`), as `:normal!` does, with a queue and pending keys of
+ * their own. In Insert mode the session goes on after them, where they left the cursor. The caller holds the undo block. */
+pub bool did_type_commands(MED_editor.Editor editor, List<int> keys) {
+    List<str> saved_queue = editor.ex_queue;
+    List<MED_editor.Resume> saved_resume = editor.resume;
+    List<int> saved_pending = editor.pending;
+    int saved_macro_holds = editor.macro_holds;
+    int saved_mode = editor.mode;
+    str saved_message = editor.message;
+    editor.ex_queue = [];
+    editor.resume = [];
+    editor.pending = [];
+    editor.macro_holds = 0;
+    editor.ex_depth = editor.ex_depth + 1;
+    editor.block_hold = editor.block_hold + 1;
+    bool is_inserting = saved_mode == MED_editor.INSERT || saved_mode == MED_editor.REPLACE;
+    if (is_inserting) {
+        editor.mode = MED_editor.NORMAL;
+    }
+    bool was_hook_off = editor.is_hook_off;
+    editor.is_hook_off = true;
+    bool is_ok = did_run_normal(editor, keys);
+    editor.is_hook_off = was_hook_off;
+    if (is_inserting) {
+        editor.mode = saved_mode;
+    }
+    if (is_ok) {
+        editor.message = saved_message;
+    }
+    editor.block_hold = editor.block_hold - 1;
+    editor.ex_depth = editor.ex_depth - 1;
+    editor.macro_holds = saved_macro_holds;
+    editor.ex_queue = saved_queue;
+    editor.resume = saved_resume;
+    editor.pending = saved_pending;
+    return is_ok;
 }
 
 // Display width of a line up to its last non-blank, and whether the text has a tab.

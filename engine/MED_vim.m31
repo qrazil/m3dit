@@ -18,6 +18,7 @@ import engine.MED_editor;
 import engine.MED_motion;
 import engine.MED_num;
 import engine.MED_parse;
+import engine.MED_plugkeys;
 import engine.MED_register;
 import engine.MED_text;
 import engine.MED_textobj;
@@ -1343,6 +1344,10 @@ type Oap {
     /// The cursor before the motion ran (Vim's cursor_start); -1 when not recorded.
     int cursor_row = -1;
     int cursor_col = 0;
+    /// A plugin's operator: its position in the table, the count typed and whether it was doubled.
+    int plugin = -1;
+    int count = 0;
+    bool is_doubled = false;
 }
 
 MED_buffer.Pos copy_position(MED_buffer.Pos position) {
@@ -2554,6 +2559,22 @@ Range object_range(MED_editor.Editor editor, List<int> keys, int count) {
         return range;
     }
     MED_buffer.Pos cursor = MED_buffer.Pos(editor.row, editor.col);
+    int plugin = editor.plugin_keys.object_at(keys[1]);
+    if (plugin >= 0) {
+        MED_plugkeys.Query query = MED_plugkeys.Query(cursor, keys[0] == 97, count, MED_plugkeys.Area(cursor, cursor));
+        match (plugin_area(editor, plugin, query)) {
+            case Some(MED_plugkeys.Area area): {
+                range.start = area.from;
+                range.end = area.stop;
+                range.is_linewise = area.is_linewise;
+                range.is_no_adj = true;
+            }
+            case None: {
+                range.is_ok = false;
+            }
+        }
+        return range;
+    }
     MED_textobj.Sel sel = MED_textobj.select(editor.buffer, cursor, false, cursor, 0, keys[1], keys[0] == 97, count, hunks: editor.hunk_spans);
     if (!sel.is_ok) {
         if (sel.is_moved) {
@@ -2578,8 +2599,11 @@ Range object_range(MED_editor.Editor editor, List<int> keys, int count) {
 
 /* Vim's do_pending_operator for a normal-mode operator: find the range,
  * then run the operator on it. Returns false when the command failed. */
-bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, List<int> keys, bool is_doubled, int force) {
+bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, List<int> keys, bool is_doubled, int force, int plugin = -1) {
     Oap oap = Oap();
+    oap.plugin = plugin;
+    oap.count = count;
+    oap.is_doubled = is_doubled;
     oap.operator = operator;
     oap.reg = reg;
     oap.force = force;
@@ -2618,6 +2642,7 @@ bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, Lis
         end = range.end;
         is_linewise = range.is_linewise;
         is_inclusive = range.is_inclusive;
+        is_no_adj = range.is_no_adj;
         oap.is_object = true;
     } else if (is_gn_keys(keys)) {
         MED_search.Area area = MED_search.current_search(editor, count1(count), keys[1] == 110, false, 0, 0);
@@ -2692,6 +2717,10 @@ bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, Lis
         Oap block = block_oap(editor, oap);
         editor.row = block.start.row;
         editor.col = block.start.col;
+        if (plugin >= 0) {
+            begin_plugin_operator(editor, block);
+            return true;
+        }
         return did_block_operator(editor, block);
     }
     if (force == 118) {
@@ -2761,6 +2790,10 @@ bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, Lis
     }
     editor.row = start.row;
     editor.col = start.col;
+    if (plugin >= 0) {
+        begin_plugin_operator(editor, oap);
+        return true;
+    }
     return did_run_op(editor, oap);
 }
 
@@ -2995,6 +3028,242 @@ bool did_run_op(MED_editor.Editor editor, Oap oap) {
     }
     editor.clamp();
     return true;
+}
+
+// -------------------------------------------------- operators and text objects of plugins (MED_plugkeys)
+
+MED_plugkeys.Dot dot_of(MED_editor.Editor editor) {
+    return MED_plugkeys.Dot(reg: editor.dot_reg, count: editor.dot_count, body: editor.dot_body, tail: editor.dot_tail, vkind: editor.dot_vkind, vlines: editor.dot_vlines, vcols: editor.dot_vcols);
+}
+
+void set_dot(MED_editor.Editor editor, MED_plugkeys.Dot dot) {
+    editor.dot_reg = dot.reg;
+    editor.dot_count = dot.count;
+    editor.dot_body = dot.body;
+    editor.dot_tail = dot.tail;
+    editor.dot_vkind = dot.vkind;
+    editor.dot_vlines = dot.vlines;
+    editor.dot_vcols = dot.vcols;
+}
+
+/* Around a call into a plugin: the undo block is its to edit in and stays open, and the commands it runs do not become
+ * what `.` repeats. */
+type Guard {
+    MED_plugkeys.Dot dot;
+    bool was_plugin_block;
+}
+
+Guard enter_plugin(MED_editor.Editor editor) {
+    Guard guard = Guard(dot_of(editor), editor.is_plugin_block);
+    editor.is_plugin_block = true;
+    editor.block_hold = editor.block_hold + 1;
+    return guard;
+}
+
+void leave_plugin(MED_editor.Editor editor, Guard guard) {
+    editor.block_hold = editor.block_hold - 1;
+    editor.is_plugin_block = guard.was_plugin_block;
+    set_dot(editor, guard.dot);
+}
+
+/// Whether `area` lies in the text, `from` not after `stop`.
+bool is_area_inside(MED_editor.Editor editor, MED_plugkeys.Area area) {
+    int rows = editor.buffer.line_count();
+    if (area.from.row < 0 || area.stop.row >= rows || area.from.col < 0 || area.stop.col < 0 || is_position_before(area.stop, area.from)) {
+        return false;
+    }
+    return area.from.col <= editor.buffer.line_size(area.from.row) && area.stop.col <= editor.buffer.line_size(area.stop.row);
+}
+
+// The text a plugin's object names here, checked.
+Option<MED_plugkeys.Area> plugin_area(MED_editor.Editor editor, int plugin, MED_plugkeys.Query query) {
+    match (editor.key_host.area_of(editor, plugin, query)) {
+        case Some(MED_plugkeys.Area area): {
+            if (is_area_inside(editor, area)) {
+                return Option<MED_plugkeys.Area>.Some(area);
+            }
+        }
+        case None: {
+        }
+    }
+    return Option<MED_plugkeys.Area>.None;
+}
+
+/* The target of an operator as the plugin gets it: positions in the text, the end not included. Nothing here depends on
+ * the cursor, so that the same call can be made for each of several selections. */
+MED_plugkeys.Call call_of(MED_editor.Editor editor, Oap oap) {
+    MED_plugkeys.Area area = MED_plugkeys.Area(copy_position(oap.start), exclusive_end(editor, oap));
+    List<MED_plugkeys.Area> parts = [];
+    if (oap.is_block) {
+        for (int row in oap.start.row .. oap.end.row + 1) {
+            BlockCut cut = block_cut(editor, editor.buffer.line(row), oap.left_vcol, oap.right_vcol, oap.is_eol);
+            parts.push(MED_plugkeys.Area(MED_buffer.Pos(row, cut.from), MED_buffer.Pos(row, cut.target_position)));
+        }
+        area = MED_plugkeys.Area(parts[0].from, parts[parts.size() - 1].stop);
+    } else if (oap.is_linewise) {
+        area = MED_plugkeys.Area(MED_buffer.Pos(oap.start.row, 0), MED_buffer.Pos(oap.end.row, editor.buffer.line_size(oap.end.row)), is_linewise: true);
+        parts.push(area);
+    } else {
+        parts.push(area);
+    }
+    return MED_plugkeys.Call(oap.plugin, area, parts: parts, is_block: oap.is_block, is_visual: oap.is_visual, is_doubled: oap.is_doubled, count: oap.count, reg: oap.reg);
+}
+
+// The range is known: collect the keys the operator still wants, then run it.
+void begin_plugin_operator(MED_editor.Editor editor, Oap oap) {
+    MED_plugkeys.Wait wait = MED_plugkeys.Wait(is_active: true, dot: editor.op_wait.dot);
+    wait.call = Option<MED_plugkeys.Call>.Some(call_of(editor, oap));
+    editor.op_wait = wait;
+    advance_plugin_operator(editor);
+}
+
+void advance_plugin_operator(MED_editor.Editor editor) {
+    MED_plugkeys.Wait wait = editor.op_wait;
+    match (wait.call) {
+        case Some(MED_plugkeys.Call call): {
+            Guard guard = enter_plugin(editor);
+            int want = editor.key_host.wants(editor, call);
+            leave_plugin(editor, guard);
+            if (!wait.is_held && editor.is_block_open && want != MED_plugkeys.READY) {
+                wait.is_held = true;
+                editor.block_hold = editor.block_hold + 1;
+            }
+            if (want == MED_plugkeys.READY) {
+                run_plugin_operator(editor, call);
+            } else if (want == MED_plugkeys.CANCEL) {
+                cancel_plugin_operator(editor);
+            } else {
+                wait.want = want;
+            }
+        }
+        case None: {
+            cancel_plugin_operator(editor);
+        }
+    }
+}
+
+// The command is over, run or given up: nothing waits, and its undo step is closed.
+void end_plugin_operator(MED_editor.Editor editor, bool was_held) {
+    if (was_held) {
+        editor.block_hold = editor.block_hold - 1;
+    }
+    if (editor.mode == MED_editor.NORMAL) {
+        editor.clamp();
+        editor.want_from_cursor();
+        editor.end_block();
+    }
+}
+
+/// Give up the operator that waits for its input; `.` is what it was before.
+pub void cancel_plugin_operator(MED_editor.Editor editor) {
+    MED_plugkeys.Wait wait = editor.op_wait;
+    editor.op_wait = MED_plugkeys.Wait();
+    if (!editor.is_in_dot) {
+        set_dot(editor, wait.dot);
+    }
+    end_plugin_operator(editor, wait.is_held);
+    editor.is_failed = true;
+}
+
+void run_plugin_operator(MED_editor.Editor editor, MED_plugkeys.Call call) {
+    bool was_held = editor.op_wait.is_held;
+    editor.op_wait = MED_plugkeys.Wait();
+    if (!editor.is_in_dot) {
+        editor.dot_tail = call.input;
+        if (call.repeat.size() > 0) {
+            editor.dot_body = call.repeat;
+        }
+    }
+    Guard guard = enter_plugin(editor);
+    bool did_run = editor.key_host.did_operate(editor, call);
+    if (!editor.is_in_dot && call.repeat.size() > 0) {
+        guard.dot.body = call.repeat;
+    }
+    leave_plugin(editor, guard);
+    editor.is_failed = !did_run;
+    end_plugin_operator(editor, was_held);
+}
+
+// One key for the operator that waits.
+void plugin_operator_key(MED_editor.Editor editor, int key) {
+    MED_plugkeys.Wait wait = editor.op_wait;
+    bool is_escape = key == 27 || key == 3;
+    if (is_escape && wait.want == MED_plugkeys.KEY) {
+        cancel_plugin_operator(editor);
+        return;
+    }
+    match (wait.call) {
+        case Some(MED_plugkeys.Call call): {
+            call.input.push(key);
+            advance_plugin_operator(editor);
+            if (is_escape && editor.op_wait.is_active) {
+                // the user always gets out
+                cancel_plugin_operator(editor);
+            }
+        }
+        case None: {
+            cancel_plugin_operator(editor);
+        }
+    }
+}
+
+// A plugin's command that is complete without a motion: at the cursor, or on the Visual selection.
+void run_plugin_command(MED_editor.Editor editor, MED_parse.Parsed parsed) {
+    editor.op_wait.dot = dot_of(editor);
+    if (editor.mode == MED_editor.VISUAL) {
+        Oap area = visual_oap(editor, "plugin", parsed.reg);
+        editor.is_visible_redo = false;
+        record_visual_dot(editor, area, editor.vkind, parsed.count, parsed.body);
+        leave_visual(editor);
+        area.plugin = parsed.plugin;
+        area.count = parsed.count;
+        editor.row = area.start.row;
+        editor.col = area.start.col;
+        begin_plugin_operator(editor, area);
+        return;
+    }
+    record_dot(editor, parsed);
+    Oap oap = Oap();
+    oap.plugin = parsed.plugin;
+    oap.count = parsed.count;
+    oap.reg = parsed.reg;
+    oap.start = MED_buffer.Pos(editor.row, editor.col);
+    oap.end = MED_buffer.Pos(editor.row, editor.col);
+    begin_plugin_operator(editor, oap);
+}
+
+/* `i{key}` / `a{key}` of a plugin in Visual mode: the area becomes the selection. The object gets the present selection
+ * too, so that typing it again can grow it. */
+void visual_plugin_object(MED_editor.Editor editor, int plugin, MED_parse.Parsed parsed) {
+    MED_buffer.Pos cursor = MED_buffer.Pos(editor.row, editor.col);
+    Oap now = visual_oap(editor, "plugin", "");
+    MED_plugkeys.Query query = MED_plugkeys.Query(cursor, parsed.keys[0] == 97, parsed.count, call_of(editor, now).area, is_visual: true);
+    match (plugin_area(editor, plugin, query)) {
+        case Some(MED_plugkeys.Area area): {
+            MED_buffer.Pos last = copy_position(area.stop);
+            if (area.is_linewise) {
+                editor.vkind = 86;
+            } else if (area.from.eq(area.stop)) {
+                // there is nothing to select
+                editor.is_failed = true;
+                return;
+            } else {
+                last = dec_position(editor, area.stop);
+                if (editor.vkind == 86) {
+                    editor.vkind = 118;
+                }
+            }
+            editor.vrow = area.from.row;
+            editor.vcol = area.from.col;
+            editor.row = last.row;
+            editor.col = last.col;
+            editor.clamp();
+            editor.want_from_cursor();
+        }
+        case None: {
+            editor.is_failed = true;
+        }
+    }
 }
 
 // ----------------------------------------------------------------- surround
@@ -4692,6 +4961,53 @@ bool did_autopair_key(MED_editor.Editor editor, int key) {
     return true;
 }
 
+/* A plugin's Insert-mode hook for `key`; true when it took the key over: the keys it gave are typed instead, through no hook.
+ * Not in a paste (`is_hook_off`) and not while `.` repeats an insert (the keys typed are in it already); in a macro the hooks
+ * run, because the macro holds only what the user typed. */
+bool did_insert_hook(MED_editor.Editor editor, int key) {
+    if (editor.plugin_keys.inserts.size() == 0 || editor.mode != MED_editor.INSERT || editor.is_hook_off || editor.is_in_dot || editor.ins_wait != 0 || editor.is_completing) {
+        return false;
+    }
+    if (!editor.plugin_keys.is_insert_key(key)) {
+        return false;
+    }
+    int row = editor.row;
+    int col = editor.col;
+    int tick = editor.buffer.tick;
+    Guard guard = enter_plugin(editor);
+    Option<List<int>> answer = editor.key_host.typed_for(editor, key);
+    leave_plugin(editor, guard);
+    if (editor.is_ins_arrow && (editor.row != row || editor.col != col || editor.buffer.tick != tick)) {
+        // the hook began a new insert, where the cursor was
+        MED_buffer.Pos now = MED_buffer.Pos(editor.row, editor.col);
+        editor.row = row;
+        editor.col = col;
+        stop_arrow(editor);
+        editor.row = now.row;
+        editor.col = now.col;
+    }
+    match (answer) {
+        case Some(List<int> keys): {
+            bool was_typing = editor.is_hook_typing;
+            editor.is_hook_off = true;
+            editor.is_hook_typing = true;
+            for (int code in keys) {
+                if (editor.mode == MED_editor.INSERT) {
+                    insert_key(editor, code);
+                } else {
+                    feed(editor, code);
+                }
+            }
+            editor.is_hook_off = false;
+            editor.is_hook_typing = was_typing;
+            return true;
+        }
+        case None: {
+            return false;
+        }
+    }
+}
+
 // After <CR>: a pair that was split in two lines opens the line between.
 bool did_autopair_return(MED_editor.Editor editor) {
     if (editor.mode != MED_editor.INSERT || editor.is_autopair_busy || editor.is_in_dot || !editor.is_option_on("autopairs", true)) {
@@ -5112,7 +5428,7 @@ void insert_key(MED_editor.Editor editor, int key) {
         }
         return;
     }
-    if (did_autopair_key(editor, key)) {
+    if (did_insert_hook(editor, key) || did_autopair_key(editor, key)) {
         return;
     }
     if (key == 5 || key == 25) {
@@ -5983,7 +6299,7 @@ bool did_run_g(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> type
  * the key after `g` or `z`, a text-object kind, CTRL-V in Insert...), which
  * Vim never maps. */
 pub str map_mode(MED_editor.Editor editor) {
-    if (editor.sub_run.is_active) {
+    if (editor.sub_run.is_active || editor.op_wait.is_active) {
         return "";
     }
     if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
@@ -6025,7 +6341,7 @@ pub str map_mode(MED_editor.Editor editor) {
     if (has_selection) {
         return "";
     }
-    MED_parse.OpAt found = MED_parse.op_at(keys, index);
+    MED_parse.OpAt found = MED_parse.op_at(keys, index, editor.plugin_keys);
     if (found.length <= 0) {
         return "";
     }
@@ -6217,7 +6533,7 @@ bool did_handle_select_key(MED_editor.Editor editor, int key) {
 /* Back to Insert mode after the Normal command that CTRL-O allowed (Vim's
  * edit() with restart_edit). */
 pub void try_restart(MED_editor.Editor editor) {
-    if (editor.restart_edit == 0 || editor.is_restart_skip || editor.mode != MED_editor.NORMAL || editor.pending.size() > 0) {
+    if (editor.restart_edit == 0 || editor.is_restart_skip || editor.mode != MED_editor.NORMAL || editor.pending.size() > 0 || editor.op_wait.is_active) {
         return;
     }
     if (editor.ex_queue.size() > 0 || editor.resume.size() > 0) {
@@ -6263,7 +6579,14 @@ void feed_key(MED_editor.Editor editor, int key) {
         sur_feed(editor, key);
         return;
     }
-    if (editor.macro_reg != "" && !editor.is_replaying) {
+    if (editor.op_wait.is_active) {
+        if (editor.macro_reg != "" && !editor.is_replaying) {
+            editor.macro_keys.push(key);
+        }
+        plugin_operator_key(editor, key);
+        return;
+    }
+    if (editor.macro_reg != "" && !editor.is_replaying && !editor.is_hook_typing) {
         bool is_stop = key == 113 && editor.pending.size() == 0 && (editor.mode == MED_editor.NORMAL || editor.mode == MED_editor.VISUAL);
         if (editor.is_char_done && !is_stop) {
             // nvim records K_IGNORE after the character of f, t, r ... once more keys follow
@@ -6331,7 +6654,7 @@ void feed_pending(MED_editor.Editor editor) {
         editor.mode = MED_editor.CMDLINE;
         return;
     }
-    MED_parse.Parsed parsed = MED_parse.parse(editor.pending, editor.mode == MED_editor.VISUAL);
+    MED_parse.Parsed parsed = MED_parse.parse(editor.pending, editor.mode == MED_editor.VISUAL, editor.plugin_keys);
     if (parsed.status == MED_parse.NEED_MORE) {
         return;
     }
@@ -6410,6 +6733,10 @@ void execute_inner(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> 
     if (!editor.is_replaying) {
         editor.is_failed = false;
     }
+    if (parsed.kind == MED_parse.K_PLUGIN) {
+        run_plugin_command(editor, parsed);
+        return;
+    }
     if (editor.mode == MED_editor.VISUAL) {
         execute_visual(editor, parsed, typed);
         return;
@@ -6445,6 +6772,9 @@ void execute_inner(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> 
         List<int> s_body = editor.dot_body;
         List<int> s_tail = editor.dot_tail;
         int s_vkind = editor.dot_vkind;
+        if (parsed.plugin >= 0) {
+            editor.op_wait.dot = dot_of(editor);
+        }
         if (parsed.operator != "y" && parsed.operator != "zf") {
             record_dot(editor, parsed);
         }
@@ -6469,7 +6799,7 @@ void execute_inner(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> 
             }
             editor.dot_body = repeat_body;
         }
-        bool is_ok = did_operate(editor, parsed.operator, parsed.reg, parsed.count, operate_keys, is_operate_doubled, parsed.force);
+        bool is_ok = did_operate(editor, parsed.operator, parsed.reg, parsed.count, operate_keys, is_operate_doubled, parsed.force, plugin: parsed.plugin);
         if (!is_ok) {
             editor.is_failed = true;
             if (!editor.is_in_dot) {
@@ -7609,6 +7939,11 @@ const List<int> BLOCK_OBJECTS = [98, 40, 41, 66, 123, 125, 91, 93, 60, 62, 116];
 
 void visual_object(MED_editor.Editor editor, MED_parse.Parsed parsed) {
     List<int> keys = parsed.keys;
+    int plugin = editor.plugin_keys.object_at(keys[1]);
+    if (plugin >= 0) {
+        visual_plugin_object(editor, plugin, parsed);
+        return;
+    }
     MED_buffer.Pos cursor = MED_buffer.Pos(editor.row, editor.col);
     MED_buffer.Pos anchor = MED_buffer.Pos(editor.vrow, editor.vcol);
     MED_textobj.Sel sel = MED_textobj.select(editor.buffer, cursor, true, anchor, editor.vkind, keys[1], keys[0] == 97, parsed.count, hunks: editor.hunk_spans);

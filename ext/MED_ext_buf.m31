@@ -104,6 +104,11 @@ pub bool Edits.did_open(MED_editor.Editor editor) {
     return true;
 }
 
+/// Whether a handler is in the middle of its edits (a command it runs may call another handler).
+pub bool Edits.is_busy() {
+    return open.size() > 0;
+}
+
 /// Close what the handler that just ran changed, as one undo step for each buffer. True when any text changed.
 pub bool Edits.did_close() {
     bool did_change = is_changed || open.size() > 0;

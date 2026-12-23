@@ -419,6 +419,29 @@ bool has_group_member(MED_ext.Registry registry, str prefix) {
     return false;
 }
 
+/// The operators and text objects of the plugins that are on, as rows (their `desc` is the label; one without is left out).
+pub List<Binding> operator_rows(MED_ext.Registry registry) {
+    List<Binding> rows = [];
+    for (MED_ext.OperatorEntry entry in registry.operators) {
+        if (!registry.extensions[entry.owner].is_off && entry.spec.desc.size() > 0) {
+            rows.push(Binding(entry.spec.keys, entry.spec.desc, "", plugin: registry.owner_name(entry.owner), mode: MED_ext.mode_letter(entry.spec.mode), source: "m3", is_full: true));
+        }
+    }
+    for (MED_ext.ObjectEntry entry in registry.text_objects) {
+        if (registry.extensions[entry.owner].is_off) {
+            continue;
+        }
+        str name = registry.owner_name(entry.owner);
+        if (entry.spec.desc_inner.size() > 0) {
+            rows.push(Binding("i" + entry.spec.key, entry.spec.desc_inner, "", plugin: name, mode: "o", source: "m3", is_full: true));
+        }
+        if (entry.spec.desc_around.size() > 0) {
+            rows.push(Binding("a" + entry.spec.key, entry.spec.desc_around, "", plugin: name, mode: "o", source: "m3", is_full: true));
+        }
+    }
+    return rows;
+}
+
 /** The keys of the compiled plugins as rows, from their `MapSpec`s and group labels (so `:Keys`, the command palette
  * and docs/KEYMAP.md list them like the core's own). A leader key (`<Space>ha`) is relative to `<Space>` as the core's
  * rows are; the others are whole sequences. A plugin that is off leaves its rows out. */
@@ -452,6 +475,9 @@ pub List<Binding> plugin_rows(MED_ext.Registry registry) {
         } else {
             rows.push(Binding(keys, entry.spec.desc, action, plugin: name, mode: mode, source: "m3", is_full: true));
         }
+    }
+    for (Binding row in operator_rows(registry)) {
+        rows.push(row);
     }
     return rows;
 }

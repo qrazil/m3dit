@@ -25,6 +25,7 @@ import engine.MED_cmdtab;
 import engine.MED_complete;
 import engine.MED_option;
 import engine.MED_map;
+import engine.MED_plugkeys;
 import engine.MED_regex;
 import syntax.core.SYN_highlight;
 import engine.MED_semtok;
@@ -115,8 +116,46 @@ pub type SubRun {
     pub bool is_have_first = false;
 }
 
+/** The code behind the keys in `Editor.plugin_keys`: the front end calls the plugins (ui/MED_host.m31). The engine holds the
+ * undo block open around each call, so that what the plugin changes belongs to the command or the insert session. */
+pub interface KeyHost {
+    /// Whether the operator wants another key: MED_plugkeys.READY, KEY, TEXT or CANCEL.
+    int wants(Editor editor, MED_plugkeys.Call call);
+    /// Run the operator; false when it failed.
+    bool did_operate(Editor editor, MED_plugkeys.Call call);
+    /// The text the object at `position` of the table names, None when there is none here.
+    Option<MED_plugkeys.Area> area_of(Editor editor, int position, MED_plugkeys.Query query);
+    /// The keys to type instead of `key` in Insert mode; None to type it as usual.
+    Option<List<int>> typed_for(Editor editor, int key);
+}
+
+type NoKeyHost {
+}
+
+int NoKeyHost.wants(Editor editor, MED_plugkeys.Call call) {
+    return MED_plugkeys.CANCEL;
+}
+
+bool NoKeyHost.did_operate(Editor editor, MED_plugkeys.Call call) {
+    return false;
+}
+
+Option<MED_plugkeys.Area> NoKeyHost.area_of(Editor editor, int position, MED_plugkeys.Query query) {
+    return Option<MED_plugkeys.Area>.None;
+}
+
+Option<List<int>> NoKeyHost.typed_for(Editor editor, int key) {
+    return Option<List<int>>.None;
+}
+
+KeyHost no_key_host() {
+    return NoKeyHost();
+}
+
 pub type Editor {
     pub MED_buffer.Buffer buffer;
+    /// The buffer number (`:ls`), 0 without a front end.
+    pub int number = 0;
     pub int row = 0;
     pub int col = 0;
     /// Desired display column for vertical moves; -1 is "end of line".
@@ -321,6 +360,14 @@ pub type Editor {
     pub List<str> user_commands = [];
     /// The options plugins declared (`Spec.options`); their values are in `opts` like the others.
     pub List<MED_option.Spec> plugin_options = [];
+    /// The operators, text objects and Insert-mode hooks of plugins, who runs them, and the operator that waits for its input.
+    pub MED_plugkeys.Table plugin_keys = MED_plugkeys.Table();
+    pub KeyHost key_host = no_key_host();
+    pub MED_plugkeys.Wait op_wait = MED_plugkeys.Wait();
+    /// Insert-mode hooks do not run: a paste, or the keys a hook typed.
+    pub bool is_hook_off = false;
+    /// The keys being fed were typed by a hook (a macro records only the user's).
+    pub bool is_hook_typing = false;
     /// What Tab completes in the argument of the plugin command being typed (the front end asks the plugin).
     pub MED_complete.Wanted wanted = MED_complete.Wanted();
     /// `:autocmd` records (MED_autocmd) and the group a `:augroup` block is in ("" outside one).

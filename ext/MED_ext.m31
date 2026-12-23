@@ -29,6 +29,9 @@
  *   api.did_group(prefix, label)                    a label for a key prefix (`<Space>g` = "git")
  *   api.did_job(job, JobFn)                         the handler of a background job's result
  *   api.did_complete(name, CompleteFn)              what Tab offers after a command of the plugin
+ *   api.did_operator(spec, run)                     an operator: a motion, text object or selection, then its own input keys
+ *   api.did_text_object(spec, find)                 a text object, `i{key}` and `a{key}`
+ *   api.did_insert_hook(keys, run)                  keys the plugin may answer in Insert mode
  * What a handler gets, a `Ctx` (the parameter is called `context`):
  *   read     context.line_count() line(row) text() cursor() mode() option(name) is_option_on(name)
  *            register(name) directory(), and the field context.file
@@ -37,6 +40,7 @@
  *            commands use, and everything one handler changed is one undo step
  *   buffers  context.buffer() buffers() buffer_of(id) (ext/MED_ext_buf.m31: a handle on any buffer) and
  *            context.transaction(buffer, edits, options)
+ *   keys     context.did_type(keys) capture_keys(capture) release_keys() set_labels(labels) set_key_menu(title, items)
  *   show     context.say(text) pick(title, entries) set_segment(name, text)
  *   process  context.run(argv, timeout_ms) (blocks the editor: at most MAX_BLOCKING_MS) and
  *            context.background(job, argv) (does not block; the result goes to the did_job handler)
@@ -56,9 +60,12 @@ import engine.MED_buffer;
 import engine.MED_complete;
 import engine.MED_editor;
 import engine.MED_ex;
+import engine.MED_key;
 import engine.MED_option;
+import engine.MED_plugkeys;
 import engine.MED_register;
 import engine.MED_shell;
+import engine.MED_text;
 import ext.MED_ext_buf;
 import fs;
 import io;
@@ -75,9 +82,9 @@ import ui.MED_theme;
 /** The API version: major.minor.patch. While the major is 0 a plugin built for 0.M.p runs on a host 0.M.q with
  * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
 pub const int API_MAJOR = 0;
-pub const int API_MINOR = 11;
+pub const int API_MINOR = 12;
 pub const int API_PATCH = 0;
-pub const str API_VERSION = "0.11.0";
+pub const str API_VERSION = "0.12.0";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 /// The longest `context.run` may block the editor.
@@ -394,6 +401,169 @@ CompleteFn no_words() {
 /// A key function: what a mapping runs when it is not an ex command.
 pub interface KeyFn {
     Result<bool, str> run(Ctx context);
+}
+
+// ------------------------------------------------------------------ operators, text objects, Insert mode, key capture (0.12.0)
+
+/** A stretch of text: from `from` up to `stop` (not included). With `is_linewise` it is the whole lines from `from.row` to
+ * `stop.row`, both included. */
+pub type Area {
+    pub MED_buffer.Pos from;
+    pub MED_buffer.Pos stop;
+    pub bool is_linewise = false;
+}
+
+/// An operator's answer to "do you have all you need?" (`OperatorSpec.input`).
+pub enum Want {
+    /// Run now.
+    Ready;
+    /// One more key; <Esc> and CTRL-C give the command up.
+    Key;
+    /// One more key of a text the user types: <Esc> and CTRL-C come too, and must end it.
+    Text;
+    /// Give the command up: `.` stays what it was.
+    Cancel;
+}
+
+/** One run of an operator (0.12.0). It names its text by position and says nothing about the cursor: work on `area` or
+ * `parts` and not on `Ctx.cursor`, because the same operator is run once for each selection when there are several. */
+pub type Operation {
+    /// The text of the motion, the text object, the current line (`is_doubled`) or the Visual selection.
+    pub Area area;
+    /// The same text in pieces: `[area]`, or for a block selection one stretch per line.
+    pub List<Area> parts = [];
+    pub bool is_block = false;
+    pub bool is_visual = false;
+    /// The operator was doubled, as in `dd`.
+    pub bool is_doubled = false;
+    /// The count typed (0: none). A motion has used it already.
+    pub int count = 0;
+    /// The register named with `"` ("" for none).
+    pub str register = "";
+    /// The keys typed after the range, as far as `input` wanted them.
+    pub List<int> input = [];
+    /** What `.` types in place of the operator and its motion (then `input` again); empty: the same keys. Set it when the
+     * text was reached in a way that should not be repeated. */
+    pub List<int> repeat = [];
+}
+
+/** Whether an operator needs more keys (0.12.0): called when the range is known, and again after each key, with all of them in
+ * `operation.input`. It may change the text; that is part of the command's undo step. `.` replays the keys through it. */
+pub interface InputFn {
+    Want next(Ctx context, Operation operation);
+}
+
+type NoInput {
+}
+
+Want NoInput.next(Ctx context, Operation operation) {
+    return Want.Ready;
+}
+
+InputFn no_input() {
+    return NoInput();
+}
+
+/// What an operator does (0.12.0). Everything it changes is one undo step; Ok(false) and Err are a failed command.
+pub interface OperatorFn {
+    Result<bool, str> run(Ctx context, Operation operation);
+}
+
+/** An operator (0.12.0). In Normal mode it waits for a motion, a text object or one of `line_keys`; without `has_motion` it runs
+ * at once with an empty `area` at the cursor. In Visual mode it takes the selection. */
+pub type OperatorSpec {
+    /// Vim notation: "ys", "gz".
+    pub str keys;
+    /// Normal or Visual. For both, register it twice.
+    pub MapMode mode = MapMode.Normal;
+    pub bool has_motion = true;
+    /// The keys that mean the current line after the operator ("s" in `yss`); "" for the operator's own last key.
+    pub str line_keys = "";
+    pub InputFn input = no_input();
+    /// The label in `:Keys` and which-key.
+    pub str desc = "";
+}
+
+/// What a text object is asked for (0.12.0).
+pub type ObjectQuery {
+    /// Where to look from.
+    pub MED_buffer.Pos position;
+    /// `a{key}`; false for `i{key}`.
+    pub bool is_around;
+    /// The count typed (0: none).
+    pub int count;
+    pub bool is_visual = false;
+    /// The selection in Visual mode, so that typing the object again can grow it; empty, at `position`, otherwise.
+    pub Area selected;
+}
+
+/// Finds a text object (0.12.0); None when there is none here. It changes nothing.
+pub interface ObjectFn {
+    Option<Area> find(Ctx context, ObjectQuery query);
+}
+
+/// A text object `i{key}` and `a{key}` (0.12.0), for operators and Visual mode.
+pub type TextObjectSpec {
+    /// One key, in Vim notation.
+    pub str key;
+    /// The labels in `:Keys`.
+    pub str desc_inner = "";
+    pub str desc_around = "";
+}
+
+/** A hook on typed keys in Insert mode (0.12.0). None: not mine, the key is typed as usual. Some(keys): these keys are typed
+ * instead ([]: nothing), and no hook sees them. The hook may also edit (`did_replace`, `did_type`) and move the cursor. All of
+ * it belongs to the insert: one undo step, and `.` repeats it. */
+pub interface InsertFn {
+    Option<List<int>> typed(Ctx context, int key);
+}
+
+/** Takes every key while it is captured (0.12.0, `Ctx.capture_keys`): true to go on, false when it is done. <Esc> and CTRL-C end
+ * the capture without a call. */
+pub interface KeyCapture {
+    bool did_key(Ctx context, int key);
+}
+
+type NoCapture {
+}
+
+bool NoCapture.did_key(Ctx context, int key) {
+    return false;
+}
+
+KeyCapture no_capture() {
+    return NoCapture();
+}
+
+/// A text drawn over the active window's text at row `row`, byte `col` (0.12.0, `Ctx.set_labels`), in the theme scope `scope`.
+pub type Label {
+    pub int row;
+    pub int col;
+    pub str text;
+    pub str scope = "search.current";
+}
+
+/// One row of a key menu (0.12.0, `Ctx.set_key_menu`): the key and what it does.
+pub type MenuItem {
+    pub str key;
+    pub str label;
+}
+
+pub type OperatorEntry {
+    pub int owner;
+    pub OperatorSpec spec;
+    OperatorFn run;
+}
+
+pub type ObjectEntry {
+    pub int owner;
+    pub TextObjectSpec spec;
+    ObjectFn run;
+}
+
+type InsertEntry {
+    int owner;
+    InsertFn run;
 }
 
 /// The result of a job started with `context.background`: the lines the child wrote to standard output.
@@ -744,7 +914,7 @@ pub type Spec {
     pub str name;
     pub str summary = "";
     pub int api_major = 0;
-    pub int api_minor = 11;
+    pub int api_minor = 12;
     pub int api_patch = 0;
     /// Not registered unless every one of these is built in and on.
     pub List<str> requires = [];
@@ -951,6 +1121,8 @@ Result<bool, str> KeyCommand.run(Ctx context, str arguments, bool is_bang) {
 
 /// What `CommandSpec.complete` may say.
 const List<str> COMPLETE_KINDS = ["file", "dir", "buffer", "option", "words"];
+/// What `Ctx.did_set_register_as` takes.
+const List<str> SHAPES = ["char", "line", "block"];
 /// Hidden commands of function mappings start with this; they are not listed or completed.
 const str HIDDEN_PREFIX = "Xkey";
 
@@ -1022,6 +1194,17 @@ pub type Registry {
     int panel_owner = -1;
     pub bool is_panel_focused = false;
     List<PreviewEntry> previewers = [];
+    /// The operators, text objects and Insert-mode hooks (0.12.0): what the engine looks up, and at the same positions their code.
+    pub MED_plugkeys.Table keys = MED_plugkeys.Table();
+    pub List<OperatorEntry> operators = [];
+    pub List<ObjectEntry> text_objects = [];
+    List<InsertEntry> insert_hooks = [];
+    /// Who has the keys (`Ctx.capture_keys`), and what is drawn meanwhile.
+    KeyCapture capture = no_capture();
+    int capture_owner = -1;
+    pub List<Label> labels = [];
+    pub str menu_title = "";
+    pub List<MenuItem> menu_items = [];
 }
 
 /// Whether the registry holds anything at all (the App skips every hook when not).
@@ -1364,6 +1547,7 @@ pub bool Registry.did_activate(int owner) {
         int dependency = find_plugin(need);
         if (dependency < 0 || !did_activate(dependency)) {
             subject.is_off = true;
+            keys.set_owner(owner, false);
             problem("plugin " + subject.name + ": " + need + " did not activate");
             return false;
         }
@@ -1385,6 +1569,7 @@ pub bool Registry.did_activate(int owner) {
         }
         case Err(str text): {
             subject.is_off = true;
+            keys.set_owner(owner, false);
             subject.last_error = text;
             problem("plugin " + subject.name + ": activation failed: " + text);
             return false;
@@ -1463,7 +1648,11 @@ pub void Registry.set_off(int owner, bool is_off) {
     }
     Extension known = extensions[owner];
     known.is_off = is_off;
+    keys.set_owner(owner, !is_off);
     if (is_off) {
+        if (capture_owner == owner) {
+            end_capture();
+        }
         for (str key in sign_sets.keys()) {
             if (sign_sets.get(key).or(SignSet(-1)).owner == owner) {
                 sign_sets.remove(key);
@@ -1954,6 +2143,153 @@ pub bool Registry.did_job(str job, JobFn run) {
     return true;
 }
 
+/** Add an operator (0.12.0). It works once the plugin is active, so a plugin with operators, text objects or Insert hooks has no
+ * triggers. It goes before one of the editor's with the same keys; keys another plugin has are refused. */
+pub bool Registry.did_operator(OperatorSpec spec, OperatorFn run) {
+    if (current < 0) {
+        problem("api.did_operator called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    List<int> codes = MED_key.parse(spec.keys);
+    str mode = mode_letter(spec.mode);
+    if (codes.size() == 0 || codes[0] == 34 || (codes[0] >= 48 && codes[0] <= 57) || codes[0] == 27) {
+        problem(extensions[current].name + ": operator keys '" + spec.keys + "' are empty or begin with a digit, a \" or <Esc>");
+        return false;
+    }
+    if (mode != "n" && mode != "x") {
+        problem(extensions[current].name + ": operator " + spec.keys + ": the mode is Normal or Visual");
+        return false;
+    }
+    for (int position in 0 .. operators.size()) {
+        if (mode_letter(operators[position].spec.mode) == mode && MED_key.show(keys.operators[position].keys) == MED_key.show(codes)) {
+            problem(extensions[current].name + ": operator " + spec.keys + " is already defined by " + owner_name(operators[position].owner));
+            return false;
+        }
+    }
+    List<int> line_codes = MED_key.parse(spec.line_keys);
+    if (line_codes.size() == 0) {
+        line_codes = [codes[codes.size() - 1]];
+    }
+    operators.push(OperatorEntry(current, spec, run));
+    keys.operators.push(MED_plugkeys.Operator(current, codes, is_visual: mode == "x", has_motion: spec.has_motion, line_keys: line_codes));
+    return true;
+}
+
+/// Add the text object `i{key}` and `a{key}` (0.12.0). It goes before one of the editor's; another plugin's is refused.
+pub bool Registry.did_text_object(TextObjectSpec spec, ObjectFn run) {
+    if (current < 0) {
+        problem("api.did_text_object called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    List<int> codes = MED_key.parse(spec.key);
+    if (codes.size() != 1 || codes[0] == 27) {
+        problem(extensions[current].name + ": a text object is one key, not '" + spec.key + "'");
+        return false;
+    }
+    for (int position in 0 .. text_objects.size()) {
+        if (keys.objects[position].key == codes[0]) {
+            problem(extensions[current].name + ": text object " + spec.key + " is already defined by " + owner_name(text_objects[position].owner));
+            return false;
+        }
+    }
+    text_objects.push(ObjectEntry(current, spec, run));
+    keys.objects.push(MED_plugkeys.Object(current, codes[0]));
+    return true;
+}
+
+/** Ask `run` about `wanted` keys typed in Insert mode (0.12.0; Vim notation, `"(<BS><CR><Space>"`; "" for every printable
+ * character). The first hook that answers has the key. Hooks run in macros; not in a paste, not in Replace mode, and not
+ * while `.` repeats an insert. */
+pub bool Registry.did_insert_hook(str wanted, InsertFn run) {
+    if (current < 0) {
+        problem("api.did_insert_hook called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    insert_hooks.push(InsertEntry(current, run));
+    keys.inserts.push(MED_plugkeys.InsertHook(current, MED_key.parse(wanted)));
+    return true;
+}
+
+/// Ask operator `position` whether it wants another key (the host calls it).
+pub Want Registry.operator_wants(int position, Ctx context, Operation operation) {
+    OperatorEntry entry = operators[position];
+    if (extensions[entry.owner].is_off) {
+        return Want.Cancel;
+    }
+    context.owner = entry.owner;
+    return entry.spec.input.next(context, operation);
+}
+
+/// Run operator `position` (the host calls it). False when it failed.
+pub bool Registry.did_run_operator(int position, Ctx context, Operation operation) {
+    OperatorEntry entry = operators[position];
+    if (extensions[entry.owner].is_off) {
+        return false;
+    }
+    context.owner = entry.owner;
+    Result<bool, str> outcome = entry.run.run(context, operation);
+    did_finish(entry.owner, outcome);
+    match (outcome) {
+        case Ok(bool did_run): {
+            return did_run;
+        }
+        case Err(str text): {
+            return false;
+        }
+    }
+}
+
+/// Ask text object `position` (the host calls it).
+pub Option<Area> Registry.text_object(int position, Ctx context, ObjectQuery query) {
+    context.owner = text_objects[position].owner;
+    return text_objects[position].run.find(context, query);
+}
+
+/// Ask the Insert-mode hooks that want `key`, in order, until one answers (the host calls it).
+pub Option<List<int>> Registry.typed_for(Ctx context, int key) {
+    for (int position in 0 .. insert_hooks.size()) {
+        if (!keys.inserts[position].is_wanted(key)) {
+            continue;
+        }
+        context.owner = insert_hooks[position].owner;
+        match (insert_hooks[position].run.typed(context, key)) {
+            case Some(List<int> answer): {
+                return Option<List<int>>.Some(answer);
+            }
+            case None: {
+            }
+        }
+    }
+    return Option<List<int>>.None;
+}
+
+/// Whether a plugin has the keys (`Ctx.capture_keys`).
+pub bool Registry.is_capturing() {
+    return capture_owner >= 0;
+}
+
+/// Give the captured `key` to the plugin (the host calls it).
+pub void Registry.feed_capture(Ctx context, int key) {
+    if (key == 27 || key == 3 || extensions[capture_owner].is_off) {
+        end_capture();
+        return;
+    }
+    context.owner = capture_owner;
+    if (!capture.did_key(context, key)) {
+        end_capture();
+    }
+    context.close_edits();
+}
+
+/// The keys go to the editor again, and the labels and the menu go away.
+pub void Registry.end_capture() {
+    capture = no_capture();
+    capture_owner = -1;
+    labels = [];
+    menu_items = [];
+    is_screen_dirty = true;
+}
+
 /// Whether any handler listens to `event`, or a lazy plugin waits for it.
 pub bool Registry.has_handler(Event event) {
     int index = event_index(event);
@@ -1979,6 +2315,7 @@ bool Registry.did_finish(int owner, Result<bool, str> outcome) {
             problem("ext " + broken.name + ": " + text);
             if (broken.failures >= FAILURE_LIMIT) {
                 broken.is_off = true;
+                keys.set_owner(owner, false);
                 problem("ext " + broken.name + ": switched off after " + FAILURE_LIMIT.to_str() + " failures in a row");
             }
             return false;
@@ -2571,7 +2908,8 @@ pub str Ctx.option(str name) {
                     return one.default;
                 }
             }
-            return "";
+            // 'shiftwidth', 'expandtab' and the like, which the editor keeps by themselves
+            return MED_ex.option_text(editor, MED_option.Spec(name: name, kind: "", default: ""));
         }
     }
 }
@@ -2648,6 +2986,108 @@ pub bool Ctx.did_set_register(str name, str text) {
     }
     editor.regs.yank(name, MED_register.Reg(text.split("\n"), MED_register.CHAR));
     return true;
+}
+
+/// What kind of text register `name` holds (0.12.0): "char", "line" or "block"; "" when it is empty.
+pub str Ctx.register_shape(str name) {
+    match (editor.regs.get(name)) {
+        case Some(MED_register.Reg found): {
+            if (found.kind == MED_register.LINE) {
+                return "line";
+            }
+            if (found.kind == MED_register.BLOCK) {
+                return "block";
+            }
+            return "char";
+        }
+        case None: {
+            return "";
+        }
+    }
+}
+
+/** Put `text` in register `name` as "char", "line" or "block" (0.12.0), as setreg() does: a last "\n" ends the last line of
+ * the last two and is no line of its own. */
+pub bool Ctx.did_set_register_as(str name, str text, str shape) {
+    if (!MED_register.is_valid(name) || !SHAPES.contains(shape)) {
+        return false;
+    }
+    List<str> lines = text.split("\n");
+    if (shape != "char" && lines.size() > 1 && lines[lines.size() - 1] == "") {
+        lines.pop();
+    }
+    MED_register.Reg made = MED_register.Reg(lines, MED_register.CHAR);
+    if (shape == "line") {
+        made = MED_register.Reg(lines, MED_register.LINE);
+    } else if (shape == "block") {
+        int width = 0;
+        for (str line in lines) {
+            int size = MED_text.line_width(line, 8);
+            if (size > width) {
+                width = size;
+            }
+        }
+        made = MED_register.Reg(lines, MED_register.BLOCK, width: width);
+    }
+    if (name == "\"") {
+        editor.regs.set_unnamed(made);
+    } else {
+        editor.regs.yank(name, made);
+    }
+    return true;
+}
+
+/// Where mark `name` is (0.12.0): "a", "[", "]", "<", ">" ...; None when it is not set in this buffer.
+pub Option<MED_buffer.Pos> Ctx.mark(str name) {
+    return editor.marks.get(name);
+}
+
+/// The first and last row (0-based) the active window shows (0.12.0).
+pub List<int> Ctx.shown_rows() {
+    int last = editor.view_top + editor.view_height - 1;
+    if (last >= editor.buffer.line_count()) {
+        last = editor.buffer.line_count() - 1;
+    }
+    return [editor.view_top, last];
+}
+
+/** Type `keys` as Normal mode commands, as `:normal!` does (0.12.0): no mapping, no Insert hook, not recorded and not what `.`
+ * repeats when an operator or a hook runs it. Key codes: `MED_key.parse("<Esc>")`, `"ggdd".chars()`. In an Insert-mode hook the
+ * insert goes on after them. Same rule as `did_replace` about open undo blocks. */
+pub bool Ctx.did_type(List<int> keys) {
+    if (!registry.edits.did_open(editor)) {
+        return false;
+    }
+    edits = edits + 1;
+    return MED_ex.did_type_commands(editor, keys);
+}
+
+/** Give every key to `capture` until it answers false, the user types <Esc> or CTRL-C, or `release_keys` (0.12.0). The labels and
+ * the key menu go away with it. */
+pub void Ctx.capture_keys(KeyCapture capture) {
+    registry.end_capture();
+    registry.capture = capture;
+    registry.capture_owner = owner;
+}
+
+/// End the capture this plugin began (0.12.0).
+pub void Ctx.release_keys() {
+    if (registry.capture_owner == owner) {
+        registry.end_capture();
+    }
+}
+
+/// Draw `labels` over the text of the active window, in place of the ones before (0.12.0); [] takes them away.
+pub void Ctx.set_labels(List<Label> labels) {
+    registry.labels = labels;
+    registry.is_screen_dirty = true;
+}
+
+/// Show a menu of keys at the bottom, in which-key's look (0.12.0); [] takes it away. It only shows: `capture_keys` gets the keys.
+pub void Ctx.set_key_menu(str title, List<MenuItem> items) {
+    registry.menu_title = title;
+    registry.menu_items = items;
+    registry.is_screen_dirty = true;
 }
 
 /// Run an ex line (`set tabstop=2`, `normal! gg`) as if typed. Same rule as `replace` about open undo blocks.

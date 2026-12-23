@@ -2939,6 +2939,10 @@ void App.load_commands(bool is_help) {
         for (MED_keymap.Binding row in MED_keymap.enabled(MED_keymap.prefixes(), disabled_plugins)) {
             entries.push(MED_picker.Entry(MED_keymap.entry_text(row, true)));
         }
+        // a plugin's operators and text objects are typed, not run from the list
+        for (MED_keymap.Binding row in MED_keymap.operator_rows(ext)) {
+            entries.push(MED_picker.Entry(MED_keymap.entry_text(row, true)));
+        }
         for (MED_keymap.Binding row in MED_keymap.enabled(MED_keymap.notes(), disabled_plugins)) {
             entries.push(MED_picker.Entry(MED_keymap.entry_text(row, true)));
         }
@@ -3420,6 +3424,11 @@ str App.prefix_typed() {
 /// The rows which-key looks the pending prefix `typed` up in.
 List<MED_keymap.Binding> App.prefix_table(str typed) {
     List<MED_keymap.Binding> table = MED_keymap.enabled(MED_keymap.prefixes(), disabled_plugins);
+    for (MED_keymap.Binding row in MED_keymap.operator_rows(ext)) {
+        if (row.mode == "n") {
+            table.push(row);
+        }
+    }
     // the user's own maps that continue the typed prefix
     List<MED_keymap.Binding> from_plugins = [];
     for (MED_map.Mapping one in editor.maps.table_with(editor.local_maps, "n")) {
@@ -3696,6 +3705,18 @@ bool App.should_quit_after(int key) {
     if (!is_window_key && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && ext.is_panes_live() && pane_of(current_id).size() > 0 && did_pane_key(key)) {
         return false;
     }
+    if (ext.is_capturing()) {
+        MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        context.buffer_id = current_id;
+        ext.feed_capture(context, key);
+        ext_finish(context);
+        return did_finish();
+    }
+    if (editor.op_wait.is_active) {
+        // a plugin's operator waits for its own keys: none of them means anything else
+        MED_ex.feed(editor, key);
+        return did_finish();
+    }
     if (jump_stage > 0) {
         handle_jump_key(key);
         return false;
@@ -3959,6 +3980,7 @@ bool App.did_quit_after_paste(List<int> keys) {
     MED_map.Maps was_local = editor.local_maps;
     editor.is_autoindent = false;
     editor.opts.set("autopairs", "false");
+    editor.is_hook_off = true;
     editor.maps = MED_map.Maps();
     editor.local_maps = MED_map.Maps();
     if (editor.mode == MED_editor.INSERT && editor.textwidth == 0 && keys.size() > 64) {
@@ -3973,6 +3995,7 @@ bool App.did_quit_after_paste(List<int> keys) {
             MED_ex.feed(editor, key);
         }
     }
+    editor.is_hook_off = false;
     editor.is_autoindent = was_autoindent;
     editor.maps = was_maps;
     editor.local_maps = was_local;
@@ -4171,6 +4194,12 @@ pub TUI_app.Action App.handle_mouse(TUI_mouse.Routed routed) {
     }
     if (is_leader) {
         cancel_leader();
+    }
+    if (ext.is_capturing()) {
+        ext.end_capture();
+    }
+    if (editor.op_wait.is_active) {
+        MED_vim.cancel_plugin_operator(editor);
     }
     if (editor.mode == MED_editor.CMDLINE || editor.mode == MED_editor.REPLACE) {
         return TUI_app.Action.Continue;
@@ -4719,6 +4748,21 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
     if (stop_at < line.size() && subject.is_option_on("wrap", true) && MED_text.cp_at(line, stop_at) >= 128 && spot - left == text_width - 1 && MED_text.cell_width(line, stop_at, spot, subject.tab) == 2) {
         // a double-width character that does not fit in the last cell goes to the next row, a '>' marks the gap
         buffer.set_str(x_start + text_width - 1, y, ">", theme.look("ui.virtual.whitespace"));
+    }
+    if (is_active && ext.labels.size() > 0) {
+        for (MED_ext.Label label in ext.labels) {
+            if (label.row != row || label.col < from || label.col > line.size() || (label.col >= stop_at && stop_at < line.size())) {
+                continue;
+            }
+            int label_spot = MED_text.display_col(line, label.col, subject.tab);
+            if (is_laid) {
+                label_spot = laid.vcol_at(label.col);
+            }
+            int room = left + text_width - label_spot;
+            if (label_spot >= left && room > 0) {
+                buffer.set_str(x_start + label_spot - left, y, label.text, theme.look(label.scope), max: room);
+            }
+        }
     }
     if (is_list && list_chars.eol.size() > 0 && stop_at >= line.size()) {
         int end_spot = line_end_spot;
@@ -5311,7 +5355,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
     }
     draw_pum(buffer, area, rows);
     int popup_kind = 0;
-    if ((is_leader && is_which_key) || jump_stage == 2 || (is_prefix_help && !is_leader)) {
+    if ((is_leader && is_which_key) || jump_stage == 2 || ext.menu_items.size() > 0 || (is_prefix_help && !is_leader)) {
         popup_kind = 1;
     }
     if (has_picker) {
@@ -5331,6 +5375,13 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
             items.push(TUI_menu.Item(jump_label(index), (jump_rows[index] + 1).to_str() + ":" + (jump_columns[index] + 1).to_str() + "  " + line_text));
         }
         TUI_menu.WhichKey menu = TUI_menu.WhichKey("jump", items, style: theme.look("ui.which-key"), title_style: theme.over("ui.which-key", "ui.which-key.title"));
+        menu.render(buffer, TUI_geometry.Rect(area.x, area.y, area.width, rows));
+    } else if (ext.menu_items.size() > 0) {
+        List<TUI_menu.Item> items = [];
+        for (MED_ext.MenuItem one in ext.menu_items) {
+            items.push(TUI_menu.Item(one.key, one.label));
+        }
+        TUI_menu.WhichKey menu = TUI_menu.WhichKey(ext.menu_title, items, style: theme.look("ui.which-key"), title_style: theme.over("ui.which-key", "ui.which-key.title"));
         menu.render(buffer, TUI_geometry.Rect(area.x, area.y, area.width, rows));
     } else if (is_prefix_help && !is_leader) {
         str typed = prefix_typed();
@@ -8847,9 +8898,14 @@ pub void App.ext_install() {
     for (int position in 0 .. slots.size()) {
         slots[position].editor.user_commands = ext_commands;
         slots[position].editor.plugin_options = ext.options;
+        slots[position].editor.plugin_keys = ext.keys;
+        slots[position].editor.key_host = buffers;
     }
     editor.user_commands = ext_commands;
     editor.plugin_options = ext.options;
+    buffers.ext = ext;
+    editor.plugin_keys = ext.keys;
+    editor.key_host = buffers;
     for (str line in ext.map_lines()) {
         MED_ex.did_run_line(editor, line);
     }
@@ -9355,6 +9411,7 @@ MED_host.Slot listing_slot(int id, str directory, str focus, bool is_hidden_show
     loaded.row = row;
     loaded.clamp();
     loaded.want_from_cursor();
+    loaded.number = id;
     return MED_host.Slot(id, loaded, directory, is_listing: true);
 }
 
@@ -9401,6 +9458,7 @@ Result<MED_host.Slot, str> read_slot(int id, str name) {
     loaded.buffer.is_bomb = is_bomb;
     loaded.buffer.path = name;
     loaded.commentstring = comment_for(name);
+    loaded.number = id;
     MED_host.Slot made = MED_host.Slot(id, loaded, name);
     made.stamp = MED_persist.disk_stamp(name);
     return Result<MED_host.Slot, str>.Ok(made);

@@ -1,0 +1,194 @@
+/* The keys plugins own in the Vim layer (docs/EXTENSIONS.md 0.10): operators, text objects and Insert-mode hooks, as data
+ * the parser can look up. The plugin code behind them is reached through `MED_editor.KeyHost`; the registry of ext/
+ * fills the table and every buffer shares it.
+ *
+ * API */
+// ---
+/*   table.operator_at(keys, index, is_visual)   the operator whose keys start at keys[index]: its position, or -1
+ *   table.is_prefix(keys, index, is_visual)     the rest of `keys` begins a longer operator
+ *   table.object_at(key)                        the text object `i{key}` / `a{key}`: its position, or -1
+ *   table.is_insert_key(key)                    whether a hook wants the key in Insert mode
+ *   table.set_owner(owner, is_on)               switch what one plugin registered off or on
+ *   Area, Call, Query                           what the host is given and gives */
+
+import engine.MED_buffer;
+
+/// Text from `from` up to `stop` (not included); with `is_linewise` the whole lines from.row to stop.row.
+pub type Area {
+    pub MED_buffer.Pos from;
+    pub MED_buffer.Pos stop;
+    pub bool is_linewise = false;
+}
+
+/// One run of a plugin's operator.
+pub type Call {
+    /// The operator: its position in `Table.operators`.
+    pub int operator;
+    pub Area area;
+    /// The text piece by piece: `area` itself, or for a block one stretch per line.
+    pub List<Area> parts = [];
+    pub bool is_block = false;
+    pub bool is_visual = false;
+    pub bool is_doubled = false;
+    pub int count = 0;
+    pub str reg = "";
+    /// The keys typed after the range.
+    pub List<int> input = [];
+    /// What `.` types in place of the operator and its motion; empty for the same keys again.
+    pub List<int> repeat = [];
+}
+
+/// What a text object is asked for.
+pub type Query {
+    pub MED_buffer.Pos position;
+    pub bool is_around;
+    pub int count;
+    pub bool is_visual = false;
+    /// The Visual selection; empty, at the cursor, without one.
+    pub Area selected;
+}
+
+/// What the host answers when asked whether an operator wants another key.
+pub const int READY = 0;
+pub const int KEY = 1;
+pub const int TEXT = 2;
+pub const int CANCEL = 3;
+
+/// The change `.` repeats, to put it back after commands that must not become it.
+pub type Dot {
+    pub str reg = "";
+    pub int count = 0;
+    pub List<int> body = [];
+    pub List<int> tail = [];
+    pub int vkind = 0;
+    pub int vlines = 0;
+    pub int vcols = 0;
+}
+
+/// An operator that waits for its input keys.
+pub type Wait {
+    pub bool is_active = false;
+    /// KEY or TEXT.
+    pub int want = KEY;
+    /// It changed text already: the undo block is held open for the rest.
+    pub bool is_held = false;
+    pub Option<Call> call = Option<Call>.None;
+    /// What `.` repeated before this command.
+    pub Dot dot = Dot();
+}
+
+pub type Operator {
+    pub int owner;
+    pub List<int> keys;
+    pub bool is_visual = false;
+    /// It takes a motion or a text object (else it runs where the cursor is).
+    pub bool has_motion = true;
+    /// The keys that, typed after the operator, mean the current line.
+    pub List<int> line_keys = [];
+    pub bool is_on = true;
+}
+
+pub type Object {
+    pub int owner;
+    pub int key;
+    pub bool is_on = true;
+}
+
+pub type InsertHook {
+    pub int owner;
+    /// Empty: every printable character.
+    pub List<int> keys;
+    pub bool is_on = true;
+}
+
+pub type Table {
+    pub List<Operator> operators = [];
+    pub List<Object> objects = [];
+    pub List<InsertHook> inserts = [];
+}
+
+// Whether `wanted` stands in `keys` from `index` on, as far as `keys` goes.
+bool is_match(List<int> wanted, List<int> keys, int index) {
+    for (int offset in 0 .. wanted.size()) {
+        if (index + offset >= keys.size()) {
+            return true;
+        }
+        if (keys[index + offset] != wanted[offset]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub int Table.operator_at(List<int> keys, int index, bool is_visual) {
+    int best = -1;
+    for (int position in 0 .. operators.size()) {
+        Operator one = operators[position];
+        if (!one.is_on || one.is_visual != is_visual || index + one.keys.size() > keys.size() || !is_match(one.keys, keys, index)) {
+            continue;
+        }
+        if (best < 0 || one.keys.size() > operators[best].keys.size()) {
+            best = position;
+        }
+    }
+    return best;
+}
+
+pub bool Table.is_prefix(List<int> keys, int index, bool is_visual) {
+    if (index >= keys.size()) {
+        return false;
+    }
+    for (Operator one in operators) {
+        if (one.is_on && one.is_visual == is_visual && index + one.keys.size() > keys.size() && is_match(one.keys, keys, index)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub int Table.object_at(int key) {
+    for (int position in 0 .. objects.size()) {
+        if (objects[position].is_on && objects[position].key == key) {
+            return position;
+        }
+    }
+    return -1;
+}
+
+/// Whether the hook wants `key`.
+pub bool InsertHook.is_wanted(int key) {
+    if (!is_on) {
+        return false;
+    }
+    if (keys.size() == 0) {
+        return key >= 32 && key < 63232 && key != 127;
+    }
+    return keys.contains(key);
+}
+
+pub bool Table.is_insert_key(int key) {
+    for (InsertHook one in inserts) {
+        if (one.is_wanted(key)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub void Table.set_owner(int owner, bool is_on) {
+    for (int position in 0 .. operators.size()) {
+        if (operators[position].owner == owner) {
+            operators[position].is_on = is_on;
+        }
+    }
+    for (int position in 0 .. objects.size()) {
+        if (objects[position].owner == owner) {
+            objects[position].is_on = is_on;
+        }
+    }
+    for (int position in 0 .. inserts.size()) {
+        if (inserts[position].owner == owner) {
+            inserts[position].is_on = is_on;
+        }
+    }
+}

@@ -2,7 +2,7 @@
  *
  * API */
 // ---
-/*   MED_parse.parse(keys, visual)  -> Parsed
+/*   MED_parse.parse(keys, visual, table)  -> Parsed
  *
  * `keys` is everything typed since the last completed command. The result's
  * `status` is COMPLETE (run it), NEED_MORE (wait for another key) or INVALID
@@ -11,9 +11,11 @@
  *   ["x] [count] ( operator [count] ( motion | text-object | same-key ) | motion | command )
  *
  * so `d3w`, `3dw`, `"a2d2w` and `dd` / `g~~` all parse here, with the two
- * counts multiplied as Vim does. */
+ * counts multiplied as Vim does. `table` holds the operators and text objects of plugins (MED_plugkeys); they are
+ * looked up first. */
 
 import engine.MED_key;
+import engine.MED_plugkeys;
 
 pub const int INVALID = 0;
 pub const int NEED_MORE = 1;
@@ -23,6 +25,8 @@ pub const int K_MOTION = 1;
 pub const int K_OP = 2;
 pub const int K_CMD = 3;
 pub const int K_OBJECT = 4;
+/// A plugin's command that is complete without a motion (`Parsed.plugin`).
+pub const int K_PLUGIN = 5;
 
 pub type Parsed {
     pub int status = NEED_MORE;
@@ -33,6 +37,8 @@ pub type Parsed {
     pub int count = 0;
     /// The operator name ("d", "g~" ...) for K_OP.
     pub str operator = "";
+    /// A plugin's operator (K_OP, K_PLUGIN): its position in the table; -1 for one of the editor's.
+    pub int plugin = -1;
     /// The motion / object / command keys (without count and register).
     pub List<int> keys = [];
     /// The operator was doubled (`dd`, `g~~`): a line-wise operation.
@@ -81,7 +87,7 @@ pub bool is_valid_register(int key) {
 
 /* Length of the motion at keys[j], 0 when more keys are needed, -1 if the
  * keys are not a motion. */
-int motion_length(List<int> keys, int other_index, bool is_with_objects) {
+int motion_length(List<int> keys, int other_index, bool is_with_objects, MED_plugkeys.Table table) {
     int count = keys.size();
     if (other_index >= count) {
         return 0;
@@ -124,6 +130,9 @@ int motion_length(List<int> keys, int other_index, bool is_with_objects) {
             return 0;
         }
         int second = keys[other_index + 1];
+        if (table.object_at(second) >= 0) {
+            return 2;
+        }
         if (second < 128 && OBJECT_CHARS.index_of(str.from_chars([second])).is_some()) {
             return 2;
         }
@@ -140,14 +149,24 @@ int motion_length(List<int> keys, int other_index, bool is_with_objects) {
 pub type OpAt {
     pub str name = "";
     pub int length = -1;
+    pub int plugin = -1;
 }
 
-pub OpAt op_at(List<int> keys, int other_index) {
+pub OpAt op_at(List<int> keys, int other_index, MED_plugkeys.Table table) {
     OpAt op_at_value = OpAt();
     int count = keys.size();
     if (other_index >= count) {
         op_at_value.length = 0;
         return op_at_value;
+    }
+    if (table.operators.size() > 0) {
+        int found = table.operator_at(keys, other_index, false);
+        if (found >= 0) {
+            op_at_value.name = "plugin";
+            op_at_value.length = table.operators[found].keys.size();
+            op_at_value.plugin = found;
+            return op_at_value;
+        }
     }
     int key = keys[other_index];
     if (key == 121 && other_index + 1 < count && (keys[other_index + 1] == 115 || keys[other_index + 1] == 83)) {
@@ -225,9 +244,21 @@ int cmd_length(List<int> keys, int other_index) {
     return 1;
 }
 
+// A plugin's command that needs no motion: `length` keys from `index`.
+Parsed plugin_command(Parsed result, List<int> keys, int index, int count, int plugin, int length) {
+    result.status = COMPLETE;
+    result.kind = K_PLUGIN;
+    result.plugin = plugin;
+    result.count = count;
+    result.keys = keys.slice(index, index + length);
+    result.body = result.keys;
+    result.consumed = index + length;
+    return result;
+}
+
 /** Parse `keys`. `is_visual` is true while a Visual selection is active (then
  * operators apply at once and `index` / `a` start text objects). */
-pub Parsed parse(List<int> keys, bool is_visual) {
+pub Parsed parse(List<int> keys, bool is_visual, MED_plugkeys.Table table) {
     int amount = keys.size();
     int index = 0;
     int count = 0;
@@ -262,7 +293,16 @@ pub Parsed parse(List<int> keys, bool is_visual) {
     }
     int key = keys[index];
     if (is_visual) {
-        int length = motion_length(keys, index, true);
+        if (table.operators.size() > 0) {
+            int found = table.operator_at(keys, index, true);
+            if (found >= 0) {
+                return plugin_command(result, keys, index, count, found, table.operators[found].keys.size());
+            }
+            if (table.is_prefix(keys, index, true)) {
+                return outcome(NEED_MORE);
+            }
+        }
+        int length = motion_length(keys, index, true, table);
         if (length == 0) {
             return outcome(NEED_MORE);
         }
@@ -291,7 +331,13 @@ pub Parsed parse(List<int> keys, bool is_visual) {
         result.consumed = index + clen;
         return result;
     }
-    OpAt op_at_value = op_at(keys, index);
+    OpAt op_at_value = op_at(keys, index, table);
+    if (op_at_value.plugin >= 0 && !table.operators[op_at_value.plugin].has_motion) {
+        return plugin_command(result, keys, index, count, op_at_value.plugin, op_at_value.length);
+    }
+    if (op_at_value.length < 0 && table.operators.size() > 0 && table.is_prefix(keys, index, false)) {
+        return outcome(NEED_MORE);
+    }
     if (op_at_value.length == 0) {
         return outcome(NEED_MORE);
     }
@@ -332,9 +378,15 @@ pub Parsed parse(List<int> keys, bool is_visual) {
         result.count = total;
         result.kind = K_OP;
         result.operator = op_at_value.name;
+        result.plugin = op_at_value.plugin;
         int marker = keys[other_index];
         bool is_doubled = false;
-        if (op_at_value.length == 1 && marker == keys[index]) {
+        if (op_at_value.plugin >= 0) {
+            if (table.operators[op_at_value.plugin].line_keys.contains(marker)) {
+                is_doubled = true;
+                other_index = other_index + 1;
+            }
+        } else if (op_at_value.length == 1 && marker == keys[index]) {
             is_doubled = true;
             other_index = other_index + 1;
         } else if (op_at_value.length == 2) {
@@ -364,7 +416,7 @@ pub Parsed parse(List<int> keys, bool is_visual) {
             }
             return result;
         }
-        int length = motion_length(keys, other_index, true);
+        int length = motion_length(keys, other_index, true, table);
         if (length == 0) {
             return outcome(NEED_MORE);
         }
@@ -383,7 +435,7 @@ pub Parsed parse(List<int> keys, bool is_visual) {
         }
         return result;
     }
-    int length = motion_length(keys, index, false);
+    int length = motion_length(keys, index, false, table);
     if (length == 0) {
         return outcome(NEED_MORE);
     }
