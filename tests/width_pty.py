@@ -5,7 +5,7 @@
 
 The terminal is `pyte` made to answer cursor position reports (`CSI 6 n`) as a real one does: every byte m3 writes is
 fed to the emulator and the reports it produces go back to m3 at once (tui's `tests/width_pty.m31` plays the terminal the
-same way for a bare loop). The width model is swapped as in `finder_variants_pty.py`. Each case opens the fuzzy finder
+same way for a bare loop). The width model is swapped as in `plugins/finder/tests/finder_variants_pty.py`. Each case opens the fuzzy finder
 (Space f f), whose box is the screen's one border. Checked:
 
   * an answering terminal that agrees with the library: the probe is asked (`CSI 6 n`), the finder keeps its line-drawing box;

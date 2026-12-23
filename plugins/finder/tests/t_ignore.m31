@@ -1,17 +1,17 @@
-// Unit checks for MED_ignore: gitignore rules.
+// Unit checks for MEDX_finder_ignore: gitignore rules.
 
 import tests.MED_check;
-import ui.MED_ignore;
+import plugins.finder.MEDX_finder_ignore;
 
 MED_check.Check check = MED_check.Check();
 
-MED_ignore.Ignore rules_of(str text) {
-    MED_ignore.Ignore ignore = MED_ignore.Ignore();
+MEDX_finder_ignore.Ignore rules_of(str text) {
+    MEDX_finder_ignore.Ignore ignore = MEDX_finder_ignore.Ignore();
     ignore.add_text("", text);
     return ignore;
 }
 
-MED_ignore.Ignore root = rules_of("# comment\n\n*.log\n/build\ntarget/\n!keep.log\ndocs/*.tmp\n**/cache\nout/**\n*.[oa]\nfoo?.txt\n");
+MEDX_finder_ignore.Ignore root = rules_of("# comment\n\n*.log\n/build\ntarget/\n!keep.log\ndocs/*.tmp\n**/cache\nout/**\n*.[oa]\nfoo?.txt\n");
 check.ok("glob star", root.is_ignored("a.log", false));
 check.ok("glob star deep", root.is_ignored("x/y/a.log", false));
 check.ok("negation re-includes", !root.is_ignored("keep.log", false));
@@ -34,7 +34,7 @@ check.ok("set, other", !root.is_ignored("x.c", false));
 check.ok("question mark", root.is_ignored("foo1.txt", false));
 check.ok("question mark, none", !root.is_ignored("foo.txt", false));
 check.ok("unrelated", !root.is_ignored("src/main.m31", false));
-MED_ignore.Ignore nested = MED_ignore.Ignore();
+MEDX_finder_ignore.Ignore nested = MEDX_finder_ignore.Ignore();
 nested.add_text("", "*.tmp\n");
 nested.add_text("sub/", "!keep.tmp\n/only\n");
 check.ok("nested rule applies below its dir", !nested.is_ignored("sub/keep.tmp", false));

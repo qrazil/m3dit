@@ -143,7 +143,13 @@ void draw_list(TUI_buffer.Buffer buffer, TUI_geometry.Rect rect, MED_picker.Pick
         if (picker.is_filter()) {
             matched = query.positions(entry.text);
         }
-        draw_matched(buffer, rect.x + 2, y, entry.text, matched, style, hot, text_width);
+        int indent = 0;
+        if (row < picker.marks.size() && picker.marks[row].text.size() > 0) {
+            MED_picker.Mark mark = picker.marks[row];
+            buffer.set_str(rect.x + 2, y, mark.text, style.merged(theme.style(mark.scope)), max: text_width);
+            indent = TUI_text.width(mark.text) + 1;
+        }
+        draw_matched(buffer, rect.x + 2 + indent, y, entry.text, matched, style, hot, text_width - indent);
         if (is_scored) {
             TUI_style.Style score_style = faint;
             if (rank == picker.selected) {

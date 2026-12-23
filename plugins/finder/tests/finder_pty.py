@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The fuzzy finder never leaves a stale or broken cell (docs/FINDER.md).
 
-    python3 tests/finder_pty.py ./m3 [--quick]
+    python3 plugins/finder/tests/finder_pty.py ./m3 [--quick]
 
 Opens the finder (<Space>ff) over a tree of adversarial names (longer than the box, wide CJK and
 emoji, combining marks, tabs, control bytes, ESC sequences, names that differ only in width) and
@@ -23,7 +23,7 @@ except ImportError:
     sys.exit(0)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bench"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "bench"))
 import uxperf  # noqa: E402
 
 ROWS, COLS = 30, 120

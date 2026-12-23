@@ -5,3 +5,4 @@ statusline
 notify
 bracketed
 treesitter
+finder

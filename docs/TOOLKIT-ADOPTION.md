@@ -26,7 +26,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `autopairs` | moves in 0.34.0 | nothing to adopt (insert hooks) | no windows of its own | open |
 | `surround` | moves in 0.34.0 | nothing to adopt (operator registry) | no windows of its own | open |
 | `guides` | moves in 0.35.0 | virtual text of API 0.13 | the renderer's guide drawing | open |
-| `finder` | moves in 0.35.0 | its preview and list on the kit widgets of API 0.13; the picker primitive stays core | the host-side preview drawing | open |
+| `finder` | shipped | its lists are `Registry.did_picker` rows, its programs run through `Ctx.proc_spawn`, its icons come from the `icon` service; the picker primitive with its preview is core and is itself the widget | the host's sources, streaming and frecency code | done |
 | `lsp` | moves in 0.36.0 | hover, signature and code actions as kit floats and `MED_ui.select`; the completion popup stays core and `lsp` adds a source | the host-drawn hover and signature floats | open |
 | `snippets` | moves in 0.36.0 | nothing to adopt | no windows of its own | open |
 | `treesitter` | new in 0.37.0 | `:TSInfo` is a `MED_ui.popup`, `:TSInstall` fetches with `MED_util.fetch` | nothing | done |

@@ -16,6 +16,7 @@ import plugins.git.MEDX_git;
 import plugins.explorer.MEDX_explorer;
 import plugins.terminal.MEDX_terminal;
 import plugins.treesitter.MEDX_treesitter;
+import plugins.finder.MEDX_finder;
 import plugins.bracketed.MEDX_bracketed;
 
 pub void install(MED_ext.Registry api) {
@@ -29,10 +30,11 @@ pub void install(MED_ext.Registry api) {
     MEDX_explorer.register(api);
     MEDX_terminal.register(api);
     MEDX_treesitter.register(api);
+    MEDX_finder.register(api);
     MEDX_bracketed.register(api);
 }
 
 /// What this m3 was made from, for the plugin manager (MED_pkgcfg.bundle_of).
 pub List<str> bundle() {
-    return ["m31 v0.15.0", "plugins bracketed,explorer,git,harpoon,move,notify,session,statusline,terminal,todo,treesitter", "starter:default move,harpoon,todo,notify,statusline,session,git,explorer,terminal,treesitter,bracketed", "starter:full move,harpoon,todo,notify,statusline,session,git,explorer,terminal,treesitter,bracketed", "starter:git git,explorer,statusline", "starter:lsp statusline,notify,bracketed,treesitter", "starter:minimal ", "starter:ui statusline,notify,explorer,todo,bracketed"];
+    return ["m31 v0.15.0", "plugins bracketed,explorer,finder,git,harpoon,move,notify,session,statusline,terminal,todo,treesitter", "starter:default move,harpoon,todo,notify,statusline,session,git,explorer,terminal,treesitter,finder,bracketed", "starter:full move,harpoon,todo,notify,statusline,session,git,explorer,terminal,treesitter,finder,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp statusline,notify,bracketed,treesitter,finder", "starter:minimal ", "starter:ui statusline,notify,explorer,todo,finder,bracketed"];
 }

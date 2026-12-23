@@ -1,85 +1,8 @@
-/* What the pickers list: the command lines that produce it and the parsers of
- * what those commands print. No terminal and no editor state here, so the
- * parsers have unit tests (tests/t_sources.m31).
- *
- * A source is an external command when one is installed (`rg`, `fd`, `git`),
- * run through MED_shell as a stream so a large tree does not block typing;
- * when none is, the front end falls back to the built-in walker (MED_files)
- * and searcher (MED_grep). */
+/* Rows of the core's own pickers: the parsers of what git prints (branches, commits, changed files) and a file's symbols by
+ * simple line patterns. No terminal and no editor state here, so they have unit tests (tests/t_sources.m31). The files, grep,
+ * buffers, recent, lines and commands lists are the `finder` plugin's. */
 
 import ui.MED_picker;
-import engine.MED_shell;
-
-/** The command that lists the files below the current directory, one relative
- * path a line; empty when no tool is installed (use the built-in walker). */
-pub List<str> files_command(bool is_hidden_shown, bool is_ignore_used, bool is_git_repository) {
-    if (MED_shell.which("rg").is_some()) {
-        List<str> argv = ["rg", "--files", "--color", "never", "--glob", "!.git"];
-        if (is_hidden_shown) {
-            argv.push("--hidden");
-        }
-        if (!is_ignore_used) {
-            argv.push("--no-ignore");
-        }
-        return argv;
-    }
-    if (MED_shell.which("fd").is_some()) {
-        List<str> argv = ["fd", "--type", "f", "--color", "never", "--exclude", ".git"];
-        if (is_hidden_shown) {
-            argv.push("--hidden");
-        }
-        if (!is_ignore_used) {
-            argv.push("--no-ignore");
-        }
-        return argv;
-    }
-    if (is_git_repository && MED_shell.which("git").is_some() && is_ignore_used && !is_hidden_shown) {
-        return ["git", "ls-files", "--cached", "--others", "--exclude-standard"];
-    }
-    return [];
-}
-
-/** The command that searches the files below the current directory for
- * `query` (smart case); output lines are `path:line:column:text`. Empty when
- * `rg` is not installed. */
-pub List<str> grep_command(str query, bool is_fixed, bool is_hidden_shown, bool is_ignore_used) {
-    if (MED_shell.which("rg").is_none()) {
-        return [];
-    }
-    List<str> argv = ["rg", "--line-number", "--column", "--no-heading", "--color", "never", "--smart-case", "--max-columns", "300", "--max-count", "200", "--glob", "!.git"];
-    if (is_fixed) {
-        argv.push("--fixed-strings");
-    }
-    if (is_hidden_shown) {
-        argv.push("--hidden");
-    }
-    if (!is_ignore_used) {
-        argv.push("--no-ignore");
-    }
-    argv.push("-e");
-    argv.push(query);
-    argv.push("--");
-    argv.push(".");
-    return argv;
-}
-
-/** One `path:line:column:text` line of `rg --column`; the entry's `path` is
- * relative to the search directory, `line` and `column` are 0-based. */
-pub MED_picker.Entry parse_grep_line(str line) {
-    List<str> parts = line.split(":");
-    if (parts.size() < 4) {
-        return MED_picker.Entry("", path: "");
-    }
-    str path = parts[0];
-    if (path.starts_with("./")) {
-        path = path.substr(2, path.size());
-    }
-    int number = parts[1].parse_int().or(1) - 1;
-    int column = parts[2].parse_int().or(1) - 1;
-    str text = parts.slice(3, parts.size()).join(":").trim().split("\t").join(" ");
-    MED_picker.Entry entry = MED_picker.Entry(path + ":" + (number + 1).to_str() + ": " + text, path: path, line: number, column: column);
-    return entry;
-}
 
 /** `git branch --format=%(HEAD)%(refname:short)` lines as entries; the current
  * branch is marked and its action is empty. */
@@ -145,66 +68,6 @@ pub List<MED_picker.Entry> parse_status(str text, str root) {
             index = index + 1;
         }
         out.push(MED_picker.Entry(code + " " + path, path: root + "/" + path));
-    }
-    return out;
-}
-
-/// Lines of a buffer as entries: `LINE  text`.
-pub List<MED_picker.Entry> line_entries(List<str> lines, str path) {
-    List<MED_picker.Entry> out = [];
-    for (int row in 0 .. lines.size()) {
-        if (lines[row].trim().size() == 0) {
-            continue;
-        }
-        out.push(MED_picker.Entry((row + 1).to_str() + "  " + lines[row].trim().split("\t").join(" "), path: path, line: row, column: 0));
-    }
-    return out;
-}
-
-/// Comment markers a TODO may follow.
-const List<str> TODO_WORDS = ["TODO", "FIXME", "HACK", "XXX", "NOTE", "WARN", "PERF", "BUG"];
-
-/** The first TODO-style word of `line` that stands as a word (an upper-case
- * keyword followed by `:` or `(` or a blank or the end), with its byte offset;
- * the word is "" when there is none. */
-pub MED_picker.Entry todo_in(str whole_line) {
-    /* the drawing code asks for every line it paints on every frame: a minified one-line file must not be
-     * searched to its end each time (a TODO that far out is not on the screen anyway) */
-    str line = whole_line;
-    if (line.size() > 4096) {
-        line = line.substr(0, 4096);
-    }
-    for (str word in TODO_WORDS) {
-        int position = line.index_of(word).or(-1);
-        while (position >= 0) {
-            bool is_start = position == 0 || !is_word_byte(line.byte_at(position - 1));
-            int after = position + word.size();
-            bool is_end = after >= line.size() || !is_word_byte(line.byte_at(after));
-            if (is_start && is_end) {
-                return MED_picker.Entry(word, column: position);
-            }
-            int next = line.substr(position + 1, line.size()).index_of(word).or(-1);
-            if (next < 0) {
-                break;
-            }
-            position = position + 1 + next;
-        }
-    }
-    return MED_picker.Entry("");
-}
-
-bool is_word_byte(int byte) {
-    return (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
-}
-
-/// The TODO-style comments of `lines` as entries.
-pub List<MED_picker.Entry> todo_entries(List<str> lines, str path) {
-    List<MED_picker.Entry> out = [];
-    for (int row in 0 .. lines.size()) {
-        MED_picker.Entry found = todo_in(lines[row]);
-        if (found.text.size() > 0) {
-            out.push(MED_picker.Entry((row + 1).to_str() + "  " + lines[row].trim().split("\t").join(" "), path: path, line: row, column: found.column));
-        }
     }
     return out;
 }

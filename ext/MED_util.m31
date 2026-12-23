@@ -1,4 +1,4 @@
-/* Timers and HTTP for plugins.
+/* Timers, HTTP and text search for plugins.
  *
  * Small timing helpers (API 0.9.0): the debounce, throttle and once-guard that every plugin with a timer wrote for itself.
  * They count the milliseconds a plugin's Tick or `did_tick` hands it, so they need no clock of their own.
@@ -9,10 +9,17 @@
  *
  *   MED_util.fetch(context, request, run)   an HTTP request through the program curl (API 0.14.0); `run` gets the HttpAnswer
  *
+ *   MED_util.matcher(query, is_fixed)       a smart-case search for lines, without a program (API 0.15.0)
+ *   matcher.find_in(text, limit)            the lines of `text` it matches, as LineHit(row, column, text)
+ *   MED_util.searchable(path)               the text of a file worth searching: not binary, not too big
+ *
  * Generic path, process and time helpers are the standard library's business, not m3's (docs/EXTENSIONS.md lists what was asked of m31). */
 
+import engine.MED_case;
 import ext.MED_ext;
 import ext.MED_ext_proc;
+import io;
+import text.regex;
 
 pub type Debounce {
     pub int delay_ms;
@@ -196,4 +203,167 @@ pub MED_ext_proc.Process fetch(MED_ext.Ctx context, HttpRequest request, HttpFn 
 str quoted(str text) {
     str out = text.split("\\").join("\\\\").split("\"").join("\\\"");
     return "\"" + out.split("\n").join("\\n").split("\r").join("\\r").split("\t").join("\\t") + "\"";
+}
+
+// ------------------------------------------------------------------ text search (0.15.0)
+
+/// Files bigger than this are not searched.
+const int MAX_SEARCHED_BYTES = 1000000;
+const int NUL_CHECK_BYTES = 8192;
+
+/// A line that matches: its row and the byte column of the match, from 0, and the whole line.
+pub type LineHit {
+    pub int row;
+    pub int column;
+    pub str text;
+}
+
+/** A search for lines, as `rg --smart-case` does it: the case is ignored unless the query has a capital letter; a query
+ * without a regex metacharacter, or a fixed one, is a plain substring; else it is a regex of the standard library (`^` and
+ * `$` are the ends of the line), and one that does not compile is a substring again. */
+pub type Matcher {
+    str needle;
+    bool is_folded;
+    /// The compiled regex; empty for a substring.
+    List<regex.Regex> patterns = [];
+}
+
+/// The lines of `text` that match, from the top, at most `limit`; none for an empty query.
+pub List<LineHit> Matcher.find_in(str text, int limit) {
+    List<LineHit> hits = [];
+    if (needle.size() == 0) {
+        return hits;
+    }
+    str folded = text;
+    if (is_folded) {
+        folded = lowered(text);
+    }
+    if (patterns.size() == 0 && !folded.contains(needle)) {
+        return hits;
+    }
+    List<str> lines = text.split("\n");
+    List<str> compared = lines;
+    if (is_folded) {
+        compared = folded.split("\n");
+    }
+    for (int row in 0 .. lines.size()) {
+        if (hits.size() >= limit) {
+            break;
+        }
+        int column = -1;
+        if (patterns.size() > 0) {
+            match (patterns[0].find(compared[row])) {
+                case Some(regex.Match found): {
+                    column = byte_offset(compared[row], found.whole.start);
+                }
+                case None: {
+                }
+            }
+        } else {
+            column = compared[row].index_of(needle).or(-1);
+        }
+        if (column >= 0) {
+            hits.push(LineHit(row, column, lines[row]));
+        }
+    }
+    return hits;
+}
+
+pub Matcher matcher(str query, bool is_fixed) {
+    bool is_folded = !has_capital(query);
+    str needle = query;
+    if (is_folded) {
+        needle = lowered(query);
+    }
+    Matcher built = Matcher(needle, is_folded);
+    if (!is_fixed && has_metachar(query)) {
+        str source = query;
+        if (is_folded) {
+            source = lowered_pattern(query);
+        }
+        match (regex.compile(source)) {
+            case Ok(regex.Regex compiled): {
+                built.patterns.push(compiled);
+            }
+            case Err(regex.CompileError error): {
+            }
+        }
+    }
+    return built;
+}
+
+/// The text of the file `path`; None when it cannot be read, is over 1 MB, or is not text (a NUL byte near its start, not UTF-8).
+pub Option<str> searchable(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            if (text.size() <= MAX_SEARCHED_BYTES && !has_nul(text)) {
+                return Option<str>.Some(text);
+            }
+        }
+        case Err(io.Error error): {
+        }
+    }
+    return Option<str>.None;
+}
+
+bool has_nul(str text) {
+    int stop = text.size();
+    if (stop > NUL_CHECK_BYTES) {
+        stop = NUL_CHECK_BYTES;
+    }
+    for (int spot in 0 .. stop) {
+        if (text.byte_at(spot) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+str lowered(str text) {
+    List<int> out = [];
+    for (int code_point in text.chars()) {
+        out.push(MED_case.lower_cp(code_point));
+    }
+    return str.from_chars(out);
+}
+
+/// The pattern lower-cased except what follows a backslash (`\D` stays).
+str lowered_pattern(str pattern) {
+    List<int> out = [];
+    bool is_escaped = false;
+    for (int code_point in pattern.chars()) {
+        if (is_escaped) {
+            out.push(code_point);
+            is_escaped = false;
+        } else if (code_point == 92) {
+            out.push(code_point);
+            is_escaped = true;
+        } else {
+            out.push(MED_case.lower_cp(code_point));
+        }
+    }
+    return str.from_chars(out);
+}
+
+bool has_capital(str text) {
+    for (int code_point in text.chars()) {
+        if (MED_case.lower_cp(code_point) != code_point) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool has_metachar(str query) {
+    for (int code_point in query.chars()) {
+        if (".*+?()[]{}|^$\\".contains(str.from_chars([code_point]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The byte offset of code point index `index` in `text`.
+int byte_offset(str text, int index) {
+    return str.from_chars(text.chars().slice(0, index)).size();
 }

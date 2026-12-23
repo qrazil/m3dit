@@ -77,7 +77,7 @@ Probe second = Probe();
 check.ok("on_event", api.did_hook(MED_ext.Event.BufferWritePre, (MED_ext.Ctx context, MED_ext.Info info) => hit(first, info)));
 check.ok("command", api.did_command("Hello", "say hello", (MED_ext.Ctx context, str arguments, bool is_bang) => hello(context, arguments)));
 check.ok("command twice by one owner refused", !api.did_command("Hello", "again", (MED_ext.Ctx context, str arguments, bool is_bang) => hello(context, arguments)));
-check.ok("built-in name refused", !api.did_command("Files", "x", (MED_ext.Ctx context, str arguments, bool is_bang) => hello(context, arguments)));
+check.ok("built-in name refused", !api.did_command("Registers", "x", (MED_ext.Ctx context, str arguments, bool is_bang) => hello(context, arguments)));
 check.ok("lowercase command refused", !api.did_command("hello2", "x", (MED_ext.Ctx context, str arguments, bool is_bang) => hello(context, arguments)));
 check.ok("map", api.did_map(MED_ext.map(MED_ext.MapMode.Normal, "<leader>zh", "Hello", "hello")));
 check.ok("map mode i", api.did_map(MED_ext.map(MED_ext.MapMode.Insert, "jj", "Hello", "x")));

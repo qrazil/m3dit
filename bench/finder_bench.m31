@@ -7,8 +7,8 @@
 
 import io;
 import os;
+import plugins.finder.MEDX_finder_frecency;
 import timer;
-import ui.MED_frecency;
 import ui.MED_fuzzy;
 import ui.MED_picker;
 
@@ -129,7 +129,7 @@ int started_old = timer.monotonic_ns();
 List<MED_fuzzy.Ranked> old = MED_fuzzy.rank(MED_fuzzy.parse("pom"), paths, 5000);
 print("  old generic scorer, 'pom': " + ms_since(started_old).to_str() + " ms, " + old.size().to_str() + " matches");
 // opening the finder with a state file of 2,000 visited files: the heat of every entry
-MED_frecency.Store store = MED_frecency.Store();
+MEDX_finder_frecency.Store store = MEDX_finder_frecency.Store();
 for (int index in 0 .. 2000) {
     store.visit("/proj/" + paths[index * 40], 1700000000 + index);
 }

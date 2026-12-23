@@ -1,6 +1,8 @@
-# sourced by tests/test.sh: the file finder.
+# sourced by tests/test.sh when the finder plugin is in the default profile.
 #
-#   t_frecency, t_fuzzy, t_picker   unit checks (decay and state files, path ranking, the picker, hints)
+#   t_finder                        the plugin through the App: its lists, commands, visits, and what is left when it is off
+#   t_finder_sources, t_frecency,   unit checks: command lines and rows, decay and state lines, the search and the walk without a
+#   t_grep, t_ignore                program (tests/t_fuzzy.m31 and t_picker.m31, the core's picker, are in tests/test_units.sh)
 #   finder_pty.py                   the pty property: over a tree of hostile names and files (wide, combining,
 #                                   tabs, control bytes, ESC sequences, CRLF, binary, huge lines) the screen
 #                                   the diff renderer produced equals a from-scratch redraw after every key,
@@ -13,11 +15,12 @@
 #                                   position reports: borders in ASCII where box drawing is wide, TUI_WIDTH_PROBE, TUI_BORDERS
 #   bench/finder_bench.m31          the scorer on 100,000 paths; here only that it runs and that narrowing from
 #                                   the previous matches finds what a full rescore finds
+for name in t_finder t_finder_sources t_frecency t_grep t_ignore; do unit "$name" "plugins/finder/tests/$name.m31"; done
 if [ ! -x "$WORK/m3" ]; then
     build m3 m3.m31
 fi
 if [ -x "$WORK/m3" ]; then
-    if out=$(python3 tests/finder_variants_pty.py "$WORK/m3" 2>&1); then
+    if out=$(python3 plugins/finder/tests/finder_variants_pty.py "$WORK/m3" 2>&1); then
         note "finder_variants_pty: $(printf '%s\n' "$out" | tail -1)"
     else
         bad "finder_variants_pty" "$(printf '%s\n' "$out" | tail -25)"
@@ -27,7 +30,7 @@ if [ -x "$WORK/m3" ]; then
     else
         bad "width_pty" "$(printf '%s\n' "$out" | tail -25)"
     fi
-    if out=$(python3 tests/finder_pty.py "$WORK/m3" 2>&1); then
+    if out=$(python3 plugins/finder/tests/finder_pty.py "$WORK/m3" 2>&1); then
         note "finder_pty: $(printf '%s\n' "$out" | tail -1)"
     else
         bad "finder_pty" "$(printf '%s\n' "$out" | tail -25)"

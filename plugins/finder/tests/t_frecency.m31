@@ -1,0 +1,52 @@
+// Unit checks for MEDX_finder_frecency: decay, visits, bounded state.
+
+import tests.MED_check;
+import plugins.finder.MEDX_finder_frecency;
+
+MED_check.Check check = MED_check.Check();
+
+const int DAY = 86400;
+const int EPOCH_START = 1700000000;
+
+MEDX_finder_frecency.Store store = MEDX_finder_frecency.Store();
+check.eq_int("a file never opened is cold", store.heat("/a", EPOCH_START), 0);
+store.visit("/a", EPOCH_START);
+check.eq_int("a visit is worth one", store.heat("/a", EPOCH_START), 1000);
+check.eq_int("half a life later it is half", store.heat("/a", EPOCH_START + 14 * DAY), 500);
+check.eq_int("two half lives later it is a quarter", store.heat("/a", EPOCH_START + 28 * DAY), 250);
+store.visit("/a", EPOCH_START + 14 * DAY);
+check.eq_int("a visit adds one to what is left", store.heat("/a", EPOCH_START + 14 * DAY), 1500);
+check.eq_int("the last visit is remembered", store.last("/a"), EPOCH_START + 14 * DAY);
+// frequency and recency
+MEDX_finder_frecency.Store both = MEDX_finder_frecency.Store();
+for (int visit in 0 .. 10) {
+    both.visit("/often", EPOCH_START + visit * 60);
+}
+both.visit("/once", EPOCH_START + 3600);
+check.ok("ten visits outweigh one a little later", both.heat("/often", EPOCH_START + 7200) > both.heat("/once", EPOCH_START + 7200));
+MEDX_finder_frecency.Store lately = MEDX_finder_frecency.Store();
+lately.visit("/old", EPOCH_START);
+lately.visit("/new", EPOCH_START + 60 * DAY);
+check.ok("one recent visit outweighs one long ago", lately.heat("/new", EPOCH_START + 60 * DAY) > 10 * lately.heat("/old", EPOCH_START + 60 * DAY));
+check.ok("an old visit fades", lately.heat("/old", EPOCH_START + 365 * DAY) < 10);
+MEDX_finder_frecency.Store slow = MEDX_finder_frecency.Store(half_life_days: 28);
+slow.visit("/a", EPOCH_START);
+check.eq_int("the half life is a setting", slow.heat("/a", EPOCH_START + 28 * DAY), 500);
+// the file: text round trip, bounded, deterministic
+MEDX_finder_frecency.Store many = MEDX_finder_frecency.Store();
+for (int index in 0 .. 2500) {
+    many.visit("/file/" + index.to_str(), EPOCH_START + index);
+}
+List<str> lines = many.to_lines(EPOCH_START + 3000);
+check.eq_int("at most MAX_ENTRIES lines", lines.size(), MEDX_finder_frecency.MAX_ENTRIES);
+check.ok("the most recent of equally hot files come first", lines[0].ends_with("/file/2499"));
+check.eq_str("the same state writes the same lines", lines.join("|"), many.to_lines(EPOCH_START + 3000).join("|"));
+MEDX_finder_frecency.Store back = MEDX_finder_frecency.parse(lines, 14);
+check.eq_int("parsing gives the entries back", back.items.size(), MEDX_finder_frecency.MAX_ENTRIES);
+check.eq_int("with their heat", back.heat("/file/2499", EPOCH_START + 3000), many.heat("/file/2499", EPOCH_START + 3000));
+check.eq_int("garbage lines are skipped", MEDX_finder_frecency.parse(["x", "a\tb\tc", "-5\t1\t/neg", "1000\t5\t/ok", ""], 14).items.size(), 1);
+check.eq_int("a path with a tab survives", MEDX_finder_frecency.parse(["1000\t5\t/a\tb"], 14).heat("/a\tb", 5), 1000);
+MEDX_finder_frecency.Store cold = MEDX_finder_frecency.Store();
+cold.visit("/gone", EPOCH_START);
+check.eq_int("a file cold for years is forgotten on write", cold.to_lines(EPOCH_START + 5000 * DAY).size(), 0);
+check.finish("t_frecency");

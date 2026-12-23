@@ -156,7 +156,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done, in `engine/MED_autopair.m31` | 0.34.0 (C8) |
 | Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing), in `engine/MED_surround.m31` | 0.34.0 (C8) |
 | Indent guides | BUNDLED PLUGIN `guides` (virtual text and render hook, API 0.13) | done, in the renderer | 0.35.0 (C11) |
-| Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done, in `ui/MED_files`, `MED_grep`, `MED_frecency`, `MED_sources` | 0.35.0 (C11) |
+| Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 0.35.0 (C11) |
 | LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done, in `ui/MED_lsp.m31`, `engine/MED_semtok.m31` | 0.36.0 (C15) |
 | Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `engine/MED_snippet.m31`, `MED_snipops.m31` | 0.36.0 (C15) |
 | `:LspInstall` (user-local servers) | part of the `lsp` plugin | missing | 0.36.0 (C16) |
@@ -1251,7 +1251,7 @@ the process and service half of D is 0.14.
 | S7 `statusline` | done (0.18.0); the extras move onto service slots | C14 (API 0.14), C21 (0.38.0) |
 | S8 `jump` | open: needs key capture with a label overlay | C7 (API 0.12), C8 (0.34.0) |
 | S9 `whichkey` | was a plugin in 0.18.0, folded back into the core in 0.22.0; the popup moves out again, the pending-key state stays core | C6 (0.34.0) |
-| S10 `finder` | open: the sources, commands, palette and frecency move; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (0.35.0) |
+| S10 `finder` | done: the sources, commands, palette and frecency moved; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (0.35.0) |
 | S11 `git` | done (0.21.0); the branch, commit and changed-file pickers join it, and the leaky git calls become service slots | C11, C14 |
 | S13 `explorer` | done (0.24.0); `:Explore`, `:Sexplore`, `:Vexplore` join it | C6 (0.34.0) |
 | S14 `terminal` | done (0.29.0, 0.32.3) | - |

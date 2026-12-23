@@ -36,9 +36,7 @@ import syntax.core.SYN_class;
 import syntax.core.SYN_detect;
 import syntax.core.SYN_structure;
 import ui.MED_clip;
-import ui.MED_frecency;
 import ui.MED_files;
-import ui.MED_grep;
 import engine.MED_key;
 import engine.MED_listing;
 import engine.MED_hl;
@@ -60,7 +58,6 @@ import ui.MED_plugin;
 import ui.MED_pluginmgr;
 import engine.MED_shell;
 import ui.MED_sources;
-import ui.MED_state;
 import ui.MED_persist;
 import ui.MED_session;
 import engine.MED_projconf;
@@ -77,7 +74,9 @@ import engine.MED_wrapmap;
 import ext.MED_ext;
 import ext.MED_ext_complete;
 import ext.MED_ext_enabled;
+import ext.MED_ext_vt;
 import ext.MED_service;
+import ext.MED_util;
 import engine.MED_cursors;
 import engine.MED_decor;
 import engine.MED_sel;
@@ -89,6 +88,10 @@ const int FOOTER_ROWS = 2;
 const int WHEEL_LINES = 3;
 /// Quiet time (ms) after typing in the grep prompt before the search runs.
 const int GREP_DEBOUNCE_MS = 120;
+/// The rows `:vimgrep` finds at most.
+const int MAX_VIMGREP_HITS = 2000;
+/// How often (ms) a picker with a prompt is ranked again while rows come in.
+const int RANK_MS = 150;
 /// How long (ms) a typed prefix of a longer mapping waits ('timeoutlen').
 const int MAP_TIMEOUT_MS = 1000;
 /// How often (ms) the active buffer's file is checked for an outside change.
@@ -96,6 +99,8 @@ const int WATCH_MS = 1000;
 /// Quiet time before the recovery files are brought up to date.
 const int RECOVER_MS = 1500;
 const int PREVIEW_LINES = 3000;
+/// A bigger file is not previewed.
+const int PREVIEW_BYTES = 1000000;
 /// A preview line is kept this many columns long (the pane is never wider).
 const int PREVIEW_COLUMNS = 400;
 /// Milliseconds a pending key waits before the which-key popup shows.
@@ -139,7 +144,6 @@ pub type App {
     pub bool has_picker = false;
     /// The project root the file and grep pickers walk.
     pub str root = ".";
-    pub MED_grep.Corpus corpus = MED_grep.Corpus();
     pub bool is_grep_due = false;
     pub int idle_ms = 0;
     pub MED_picker_view.Preview preview = MED_picker_view.Preview();
@@ -217,10 +221,12 @@ pub type App {
     str hints_for = "";
     /// Rows with a diagnostic in the window being drawn (severity, 0 none).
     List<int> diagnostic_rows = [];
-    /// The running child that fills the open picker (rg, fd, git).
-    pub MED_shell.Stream source = MED_shell.Stream();
-    pub str source_kind = "";
-    pub int source_ms = 0;
+    /** The plugin's list the open picker shows ("" for the core's own), what it was opened with, the last question put to
+     * its source, and the time since its rows were last ranked. */
+    str picker_source = "";
+    str picker_argument = "";
+    int picker_serial = 0;
+    int source_ms = 0;
     /** Extensions built in (docs/EXTENSIONS.md): empty unless the build named some, their command names, and what they
      * see of the buffers (MED_host). */
     pub MED_ext.Registry ext = MED_ext.Registry();
@@ -245,11 +251,6 @@ pub type App {
     pub List<str> tag_match_dirs = [];
     /// Where recent files, positions and harpoon lists are kept ("" none).
     pub str state_directory = "";
-    pub List<str> recent = [];
-    /** How often and how lately files were opened (the finder's frecency); read from the
-     * state directory on first use, never with a clean run (`-u NONE`). */
-    pub MED_frecency.Store frecency = MED_frecency.Store();
-    pub bool is_frecency_loaded = false;
     /// Buffers read `.editorconfig` and `.m3.toml` (off for `-u NONE`, so test runs stay hermetic).
     pub bool is_project_conf = false;
     /// Time since the last disk check ('autoread') and since the last key ('autosave').
@@ -1417,8 +1418,6 @@ void App.run_request(str request) {
         source_file(arg.trim());
     } else if (name == "Registers") {
         open_picker("registers", arg);
-    } else if (name == "Recent") {
-        open_picker("recent", arg);
     } else if (name == "Symbols") {
         open_picker("symbols", arg);
     } else if (name == "Branches") {
@@ -1427,14 +1426,6 @@ void App.run_request(str request) {
         open_picker("commits", arg);
     } else if (name == "Changed") {
         open_picker("changed", arg);
-    } else if (name == "Files") {
-        open_picker("files", arg);
-    } else if (name == "Buffers") {
-        open_picker("buffers", arg);
-    } else if (name == "Grep") {
-        open_picker("grep", arg);
-    } else if (name == "Commands") {
-        open_picker("commands", arg);
     } else if (name == "help") {
         open_picker("help", arg);
     } else if (name == "Lsp") {
@@ -2930,8 +2921,8 @@ void App.draw_panel(TUI_buffer.Buffer buffer, TUI_geometry.Rect area) {
     }
 }
 
-/** Open the picker `name` (files, buffers, grep, commands, help, explore);
- * `arg` is the starting query of grep or the directory of the explorer. */
+/** Open the picker `name`: one of the core's lists (help, marks, explore, `did_open_list_picker`) or one a plugin fills
+ * (`Registry.did_picker`). `arg` is the directory of the explorer, the name of a list, or what the plugin makes of it. */
 pub void App.open_picker(str name, str arg) {
     overlay = [];
     is_leader = false;
@@ -2939,25 +2930,10 @@ pub void App.open_picker(str name, str arg) {
     preview_path = "";
     is_grep_due = false;
     end_theme_picker(true);
-    stop_source();
-    if (name == "files") {
-        picker = MED_picker.make(MED_picker.KIND_FILES, "Files");
-        root = MED_files.project_root();
-        load_files();
-    } else if (name == "buffers") {
-        picker = MED_picker.make(MED_picker.KIND_BUFFERS, "Buffers");
-        load_buffers();
-    } else if (name == "grep") {
-        picker = MED_picker.make(MED_picker.KIND_GREP, "Grep");
-        root = MED_files.project_root();
-        picker.query = arg.trim();
-        run_grep();
-    } else if (name == "commands") {
-        picker = MED_picker.make(MED_picker.KIND_COMMANDS, "Commands");
-        load_commands(false);
-    } else if (name == "help") {
+    close_source();
+    if (name == "help") {
         picker = MED_picker.make(MED_picker.KIND_HELP, "Keymap");
-        load_commands(true);
+        picker.set_entries(key_entries(true));
     } else if (name == "marks") {
         picker = MED_picker.make(MED_picker.KIND_MARKS, "Marks");
         load_marks();
@@ -2968,77 +2944,16 @@ pub void App.open_picker(str name, str arg) {
             picker.directory = arg.trim();
         }
         load_directory();
+    } else if (ext.has_picker(name)) {
+        if (!did_open_source(name, arg.trim())) {
+            return;
+        }
     } else if (!did_open_list_picker(name, arg)) {
         return;
     }
     has_picker = true;
     picker.is_deferred = true;
     update_preview();
-}
-
-/// The frecency store, read on first use.
-void App.load_frecency() {
-    int days = editor.option_number("finderhalflife", MED_frecency.DEFAULT_HALF_LIFE_DAYS);
-    if (days < 1) {
-        days = 1;
-    }
-    if (!is_frecency_loaded) {
-        frecency = MED_frecency.load(state_directory, days);
-        is_frecency_loaded = true;
-    }
-    frecency.half_life_days = days;
-}
-
-/// Give the path picker the heat and last visit of its files (nothing without a state directory).
-void App.apply_frecency() {
-    if (state_directory.size() == 0 || !picker.is_path) {
-        return;
-    }
-    load_frecency();
-    if (frecency.items.size() == 0) {
-        return;
-    }
-    int now = date.now();
-    str prefix = "";
-    if (picker.kind == MED_picker.KIND_FILES) {
-        prefix = absolute_of(root) + "/";
-    }
-    List<int> heat = [];
-    List<int> stamps = [];
-    for (MED_picker.Entry entry in picker.entries) {
-        str key = prefix + entry.text;
-        if (picker.kind != MED_picker.KIND_FILES) {
-            key = absolute_of(entry.path);
-        }
-        heat.push(frecency.heat(key, now));
-        stamps.push(frecency.last(key));
-    }
-    picker.set_frecency(heat, stamps);
-}
-
-/// Count a visit of `file` (an absolute path) for the finder and write the state.
-void App.note_visit(str file) {
-    if (state_directory.size() == 0) {
-        return;
-    }
-    load_frecency();
-    int now = date.now();
-    frecency.visit(file, now);
-    frecency.save(state_directory, now);
-}
-
-void App.load_files() {
-    List<str> argv = MED_sources.files_command(picker.is_hidden_shown, picker.is_ignore_used, fs.is_present(fs.join(root, ".git")));
-    if (argv.size() > 0 && is_plugin_on("finder")) {
-        start_source("files", argv);
-        return;
-    }
-    List<MED_picker.Entry> entries = [];
-    for (str relative in MED_files.list_files(root, picker.is_hidden_shown, picker.is_ignore_used)) {
-        entries.push(MED_picker.Entry(relative, path: MED_files.path_of(root, relative)));
-    }
-    picker.set_entries(entries);
-    apply_frecency();
 }
 
 void App.load_marks() {
@@ -3059,23 +2974,8 @@ void App.load_marks() {
     picker.set_entries(entries);
 }
 
-void App.load_buffers() {
-    save_active();
-    List<MED_picker.Entry> entries = [];
-    for (MED_host.Slot slot in slots) {
-        str text = slot.id.to_str() + "  " + slot_name(slot);
-        if (is_slot_modified(slot)) {
-            text = text + " [+]";
-        }
-        if (slot.id == current_id) {
-            text = text + "  (current)";
-        }
-        entries.push(MED_picker.Entry(text, id: slot.id));
-    }
-    picker.set_entries(entries);
-}
-
-void App.load_commands(bool is_help) {
+/// The keys and commands as rows: all of them for the help, else the ones a palette runs.
+List<MED_picker.Entry> App.key_entries(bool is_help) {
     List<MED_picker.Entry> entries = [];
     List<str> seen = [];
     List<MED_keymap.Binding> rows = [];
@@ -3112,7 +3012,7 @@ void App.load_commands(bool is_help) {
             entries.push(MED_picker.Entry(MED_keymap.entry_text(row, true)));
         }
     }
-    picker.set_entries(entries);
+    return entries;
 }
 
 void App.load_directory() {
@@ -3130,48 +3030,10 @@ void App.load_directory() {
     picker.set_entries(entries);
 }
 
-/// Read the files grep searches (again after a toggle).
-void App.load_corpus() {
-    corpus = MED_grep.load(root, MED_files.list_files(root, picker.is_hidden_shown, picker.is_ignore_used));
-}
-
-void App.run_grep() {
-    is_grep_due = false;
-    List<str> argv = [];
-    if (picker.query.size() > 0) {
-        argv = MED_sources.grep_command(picker.query, picker.is_fixed, picker.is_hidden_shown, picker.is_ignore_used);
-    }
-    if (argv.size() > 0) {
-        picker.set_entries([]);
-        start_source("grep", argv);
-        return;
-    }
-    if (MED_shell.which("rg").is_some()) {
-        // an empty prompt lists nothing
-        stop_source();
-        picker.set_entries([]);
-        return;
-    }
-    if (corpus.paths.size() == 0) {
-        load_corpus();
-    }
-    List<MED_picker.Entry> entries = [];
-    for (MED_grep.Hit hit in MED_grep.search(corpus, picker.query, picker.is_fixed)) {
-        str text = hit.text.trim().split("\t").join(" ");
-        entries.push(MED_picker.Entry(hit.path + ":" + (hit.line + 1).to_str() + ": " + text, path: MED_files.path_of(root, hit.path), line: hit.line, column: hit.column));
-    }
-    picker.set_entries(entries);
-}
-
 /// A toggle changed what the picker lists.
 void App.reload_picker() {
-    if (picker.kind == MED_picker.KIND_FILES) {
-        load_files();
-    } else if (picker.kind == MED_picker.KIND_GREP) {
-        if (MED_shell.which("rg").is_none()) {
-            load_corpus();
-        }
-        run_grep();
+    if (picker.kind == MED_picker.KIND_FILES || picker.kind == MED_picker.KIND_GREP) {
+        did_ask_source();
     } else if (picker.kind == MED_picker.KIND_EXPLORE) {
         load_directory();
     }
@@ -3636,7 +3498,7 @@ List<MED_keymap.Binding> App.prefix_table(str typed) {
 pub TUI_app.Action App.tick(int elapsed_ms) {
     stream_quiet_ms = stream_quiet_ms + elapsed_ms;
     motion.is_streaming = (ext.is_pane_busy && stream_quiet_ms < MED_glide.STREAM_KEEP_MS) || ext.has_polls();
-    motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || servers.size() > 0 || is_lsp_wanted() || panel_columns(screen_rect().width) > 0 || is_grep_due || !source.is_done || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
+    motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || servers.size() > 0 || is_lsp_wanted() || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
     bool is_frame_due = motion.did_tick(elapsed_ms);
     if (did_autoscroll(elapsed_ms)) {
         is_frame_due = true;
@@ -3838,11 +3700,14 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
     } else if (pum_resolve_wait >= 0) {
         pum_tick(elapsed_ms);
     }
-    if (!has_picker && !source.is_done) {
-        stop_source();
-    }
-    if (has_picker && (!source.is_done || picker.is_dirty)) {
-        if (did_poll_source(elapsed_ms)) {
+    if (!has_picker) {
+        close_source();
+    } else if (picker.is_dirty) {
+        // rows are still coming in: rank them now and then, not with each batch
+        source_ms = source_ms + elapsed_ms;
+        if (source_ms >= RANK_MS) {
+            source_ms = 0;
+            picker.refilter();
             update_preview();
             return TUI_app.Action.Redraw;
         }
@@ -3883,7 +3748,8 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
     if (has_picker && is_grep_due) {
         idle_ms = idle_ms + elapsed_ms;
         if (idle_ms >= GREP_DEBOUNCE_MS) {
-            run_grep();
+            is_grep_due = false;
+            did_ask_source();
             update_preview();
             return TUI_app.Action.Redraw;
         }
@@ -4044,7 +3910,7 @@ bool App.should_quit_after(int key) {
         // jk: take back the j and leave Insert mode
         MED_ex.feed(editor, MED_key.BACKSPACE);
         sent = MED_key.ESC;
-    } else if (editor.mode == MED_editor.CMDLINE && editor.cmd_type == 58 && editor.cmdline.size() == 0 && key == MED_key.CARRIAGE_RETURN) {
+    } else if (editor.mode == MED_editor.CMDLINE && editor.cmd_type == 58 && editor.cmdline.size() == 0 && key == MED_key.CARRIAGE_RETURN && ext.has_picker("commands")) {
         // Enter on an empty `:` opens the palette
         MED_ex.feed(editor, MED_key.ESC);
         open_picker("commands", "");
@@ -4272,7 +4138,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         if (editor.mode == MED_editor.CMDLINE && (editor.cmdline.starts_with("theme ") || editor.cmdline.starts_with("colo"))) {
             editor.theme_names = MED_theme.available(theme_directory);
         }
-        editor.extra_commands = ["theme", "Files", "Buffers", "Grep", "Commands", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Recent", "Registers", "Symbols", "Branches", "Commits", "Changed", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
+        editor.extra_commands = ["theme", "Explore", "Sexplore", "Vexplore", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Registers", "Symbols", "Branches", "Commits", "Changed", "Rename", "Delete", "Create", "Mkdir", "Session", "checktime", "recover"];
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }
@@ -5727,6 +5593,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
                 preview.first = 0;
             }
         }
+        mark_rows(MED_picker_view.list_rows(area));
         MED_picker_view.render(buffer, area, picker, preview, theme);
     }
     motion.after_popup(buffer, editor);
@@ -5991,65 +5858,98 @@ bool App.is_in_preview(int row, int offset, int size) {
     return true;
 }
 
-/// Stop the child that fills the picker.
-void App.stop_source() {
-    source.stop();
-    source_kind = "";
+/// The picker is closed or another one opens: the plugin that filled it stops looking.
+void App.close_source() {
+    if (picker_source.size() == 0) {
+        return;
+    }
+    str name = picker_source;
+    picker_source = "";
+    picker_serial = picker_serial + 1;
     picker.is_loading = false;
+    ext.close_picker(name, picker_context());
 }
 
-/// Start `argv` (in the project root) as the source of the open picker.
-void App.start_source(str kind, List<str> argv) {
-    source.stop();
-    picker.set_entries([]);
-    source = MED_shell.start(argv, root);
-    source_kind = kind;
+MED_ext.Ctx App.picker_context() {
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    context.buffer_id = current_id;
+    return context;
+}
+
+/// Open the list `name` that a plugin fills. False when it has nothing to list (it said why, or opened another one).
+bool App.did_open_source(str name, str argument) {
+    root = MED_files.project_root();
+    match (ext.picker_spec(name)) {
+        case Some(MED_ext.PickerSpec spec): {
+            int kind = picker_kind(spec.kind);
+            picker = MED_picker.make(kind, spec.title);
+            picker.is_path = picker.is_path || spec.is_path;
+            if (kind == MED_picker.KIND_GREP) {
+                picker.query = argument;
+            }
+        }
+        case None: {
+            return false;
+        }
+    }
+    picker_source = name;
+    picker_argument = argument;
+    return did_ask_source();
+}
+
+/// Ask the plugin for the rows of the open list, as its prompt and toggles are now.
+bool App.did_ask_source() {
+    picker_serial = picker_serial + 1;
     source_ms = 0;
-    picker.is_loading = !source.is_done;
+    picker.set_entries([]);
+    picker.is_loading = true;
+    MED_ext.PickerQuery query = MED_ext.PickerQuery(picker_serial, text: picker_argument, has_hidden: picker.is_hidden_shown, has_ignored: !picker.is_ignore_used, is_fixed: picker.is_fixed);
+    if (picker.kind == MED_picker.KIND_GREP) {
+        query.text = picker.query;
+    }
+    MED_ext.Ctx context = picker_context();
+    bool is_open = ext.did_ask_picker(picker_source, context, query);
+    ext_finish(context);
+    return is_open;
 }
 
-/// Take what the running source has delivered. True when the list changed.
-bool App.did_poll_source(int elapsed_ms) {
-    bool is_changed = false;
-    source_ms = source_ms + elapsed_ms;
-    if (!source.is_done) {
-        List<str> got = source.poll(20000);
-        List<MED_picker.Entry> batch = [];
-        for (str line in got) {
-            if (line.size() == 0) {
-                continue;
-            }
-            if (source_kind == "files") {
-                str relative = line;
-                if (relative.starts_with("./")) {
-                    relative = relative.substr(2, relative.size());
-                }
-                batch.push(MED_picker.Entry(relative, path: MED_files.path_of(root, relative)));
-            } else {
-                MED_picker.Entry parsed = MED_sources.parse_grep_line(line);
-                if (parsed.path.size() > 0) {
-                    batch.push(MED_picker.Entry(parsed.text, path: MED_files.path_of(root, parsed.path), line: parsed.line, column: parsed.column));
-                }
-            }
+/// Rows a plugin found for the open picker.
+void App.take_picker_rows(MED_ext.PickerRows found) {
+    if (picker_source.size() == 0 || found.serial != picker_serial) {
+        return;
+    }
+    List<MED_picker.Entry> batch = [];
+    for (MED_ext.PickEntry one in found.entries) {
+        batch.push(entry_from(one));
+    }
+    picker.append(batch);
+    if (found.is_done) {
+        picker.is_loading = false;
+        picker.apply_heat();
+        if (picker.is_dirty) {
+            picker.refilter();
         }
-        if (batch.size() > 0) {
-            picker.append(batch);
-            is_changed = true;
-        }
-        if (source.is_done) {
-            picker.is_loading = false;
-            is_changed = true;
-            if (source_kind == "files") {
-                apply_frecency();
+    }
+}
+
+/// Ask for the symbols in front of the rows that are about to be drawn.
+void App.mark_rows(int rows) {
+    picker.marks = [];
+    if (picker_source.size() == 0) {
+        return;
+    }
+    MED_ext.Ctx context = picker_context();
+    for (int rank in picker.top .. MED_num.smaller(picker.top + rows, picker.shown.size())) {
+        MED_picker.Entry entry = picker.entries[picker.shown[rank]];
+        match (ext.picker_mark(picker_source, context, pick_entry(entry))) {
+            case Some(MED_ext_vt.Chunk symbol): {
+                picker.marks.push(MED_picker.Mark(text: symbol.text, scope: symbol.scope));
+            }
+            case None: {
+                picker.marks.push(MED_picker.Mark());
             }
         }
     }
-    if (picker.is_dirty && (source.is_done || source_ms >= 150)) {
-        picker.refilter();
-        source_ms = 0;
-        is_changed = true;
-    }
-    return is_changed;
 }
 
 /// Open buffer `file` at a 0-based line and byte column.
@@ -6121,13 +6021,7 @@ bool App.did_open_list_picker(str name, str arg) {
     str title = "";
     root = MED_files.project_root();
     str lang = server_language_of(path, editor.buffer.line(0));
-    if (name == "recent") {
-        title = "Recent";
-        entries = recent_entries();
-    } else if (name == "lines") {
-        title = "Lines";
-        entries = MED_sources.line_entries(editor.buffer.lines, path);
-    } else if (name == "quickfix" || name == "list") {
+    if (name == "quickfix" || name == "list") {
         str which = MED_lists.named(arg);
         title = list_title(which);
         for (MED_picker.Entry one in lists.items(which)) {
@@ -6140,23 +6034,6 @@ bool App.did_open_list_picker(str name, str arg) {
     } else if (name == "symbols") {
         title = "Symbols";
         entries = MED_sources.symbol_entries(editor.buffer.lines, path, lang);
-    } else if (name == "todos") {
-        title = "TODO";
-        List<str> argv = MED_sources.grep_command("\\b(TODO|FIXME|HACK|XXX|NOTE|WARN|PERF|BUG)\\b", false, false, true);
-        picker = MED_picker.make(MED_picker.KIND_LIST, title);
-        if (argv.size() > 0) {
-            start_source("grep", argv);
-            return true;
-        }
-        entries = MED_sources.todo_entries(editor.buffer.lines, path);
-    } else if (name == "word") {
-        str word = word_under_cursor();
-        if (word.size() == 0) {
-            notice = "No word under the cursor";
-            return false;
-        }
-        open_picker("grep", word);
-        return false;
     } else if (name == "registers") {
         title = "Registers";
         List<str> shown_registers = MED_listing.registers(editor, "");
@@ -6270,10 +6147,8 @@ bool App.did_open_list_picker(str name, str arg) {
         return false;
     }
     picker = MED_picker.make(MED_picker.KIND_LIST, title);
-    picker.is_path = name == "recent";
     picker.set_entries(entries);
     picker.is_deferred = true;
-    apply_frecency();
     if (is_theme_picker) {
         picker.is_side = true;
         for (int rank in 0 .. picker.shown.size()) {
@@ -6298,7 +6173,6 @@ void App.send_to_list() {
         return;
     }
     lists.replace(MED_lists.DEFAULT_NAME, kept);
-    stop_source();
     open_picker("list", "");
     notice = kept.size().to_str() + " entries in the list";
 }
@@ -6307,7 +6181,7 @@ void App.send_to_list() {
 void App.apply_list_op(MED_ext.ListOp operation) {
     List<MED_picker.Entry> rows = [];
     for (MED_ext.PickEntry one in operation.entries) {
-        rows.push(MED_picker.Entry(one.text, path: one.path, line: one.line, column: one.column, detail: one.detail, action: one.action));
+        rows.push(entry_from(one));
     }
     if (operation.kind == "set") {
         lists.replace(operation.name, rows);
@@ -6368,21 +6242,6 @@ void App.go_list_number(str name, str arg) {
 void App.clear_list(str name) {
     lists.wipe(name);
     notice = "The list " + MED_lists.named(name) + " is cleared";
-}
-
-/// Recent files below the project root, newest first.
-List<MED_picker.Entry> App.recent_entries() {
-    List<MED_picker.Entry> out = [];
-    recent = MED_state.read_lines(state_directory, "recent");
-    str base = absolute_root();
-    for (str file in recent) {
-        if (!file.starts_with(base + "/") || !fs.is_file(file)) {
-            continue;
-        }
-        str relative = file.substr(base.size() + 1, file.size());
-        out.push(MED_picker.Entry(relative, path: MED_files.path_of(root, relative)));
-    }
-    return out;
 }
 
 /// Load the saved undo history of the active buffer ('undofile'), when its text is the one it was saved for.
@@ -6584,10 +6443,12 @@ void App.run_vimgrep(str arg, bool is_forced) {
         return;
     }
     MED_shell.Ran listed = MED_shell.run(["sh", "-c", "for f in " + files.join(" ") + "; do [ -f \"$f\" ] && echo \"$(cd \"$(dirname \"$f\")\" && pwd)/$(basename \"$f\")\"; done"], root, "", timeout_ms: 20000);
-    MED_grep.Corpus searched = MED_grep.load(".", MED_shell.split_lines(listed.text));
+    MED_util.Matcher matcher = MED_util.matcher(pattern, false);
     List<MED_errfmt.Place> places = [];
-    for (MED_grep.Hit hit in MED_grep.search(searched, pattern, false)) {
-        places.push(MED_errfmt.Place(file: hit.path, line: hit.line + 1, column: hit.column + 1, text: hit.text));
+    for (str file in MED_shell.split_lines(listed.text)) {
+        for (MED_util.LineHit hit in matcher.find_in(MED_util.searchable(file).or(""), MAX_VIMGREP_HITS - places.size())) {
+            places.push(MED_errfmt.Place(file: file, line: hit.row + 1, column: hit.column + 1, text: hit.text));
+        }
     }
     fill_list(places, is_forced, "vimgrep");
 }
@@ -9198,13 +9059,6 @@ void App.ext_finish(MED_ext.Ctx context) {
         notice = problem;
         write_problem = problem;
     }
-    if (context.visits.size() > 0) {
-        List<str> visited = context.visits;
-        context.visits = [];
-        for (str one in visited) {
-            note_visit(one);
-        }
-    }
     if (context.note_texts.size() > 0) {
         List<str> texts = context.note_texts;
         List<int> levels = context.note_levels;
@@ -9255,11 +9109,22 @@ void App.ext_finish(MED_ext.Ctx context) {
             apply_list_op(one);
         }
     }
+    if (context.picker_rows.size() > 0) {
+        List<MED_ext.PickerRows> arrived = context.picker_rows;
+        context.picker_rows = [];
+        for (MED_ext.PickerRows one in arrived) {
+            take_picker_rows(one);
+        }
+        if (has_picker) {
+            update_preview();
+        }
+    }
     if (context.has_pick_list) {
         context.has_pick_list = false;
+        close_source();
         List<MED_picker.Entry> listed = [];
         for (MED_ext.PickEntry one in context.pick_list_entries) {
-            listed.push(MED_picker.Entry(one.text, path: one.path, line: one.line, column: one.column, detail: one.detail, action: one.action));
+            listed.push(entry_from(one));
         }
         picker = MED_picker.make(MED_picker.KIND_LIST, context.pick_list_title);
         picker.set_entries(listed);
@@ -9287,7 +9152,7 @@ void App.ext_finish(MED_ext.Ctx context) {
         preview_path = "";
         is_grep_due = false;
         end_theme_picker(true);
-        stop_source();
+        close_source();
         picker = MED_picker.make(MED_picker.KIND_LIST, context.pick_title);
         picker.set_entries(context.pick_entries);
         picker.is_deferred = true;
@@ -9631,7 +9496,7 @@ bool App.did_tick_procs() {
     if (!ext.did_poll_procs(context)) {
         return false;
     }
-    bool is_changed = ext.is_screen_dirty || context.notice.size() > 0 || context.has_pick || context.has_pick_list || context.note_texts.size() > 0 || context.picker_name.size() > 0 || ext.problems.size() > 0;
+    bool is_changed = ext.is_screen_dirty || context.notice.size() > 0 || context.has_pick || context.has_pick_list || context.picker_rows.size() > 0 || context.note_texts.size() > 0 || context.picker_name.size() > 0 || ext.problems.size() > 0;
     ext.is_screen_dirty = false;
     ext_finish(context);
     ext_watch();
@@ -9703,13 +9568,59 @@ pub type TagFrame {
     pub str name = "";
 }
 
-/// The host side of `Ctx.status`.
+/// A plugin's finder row as the picker has it, and back.
+MED_picker.Entry entry_from(MED_ext.PickEntry one) {
+    return MED_picker.Entry(one.text, path: one.path, line: one.line, column: one.column, id: one.buffer_id, action: one.action, detail: one.detail, heat: one.heat, stamp: one.stamp);
+}
+
+MED_ext.PickEntry pick_entry(MED_picker.Entry one) {
+    return MED_ext.PickEntry(one.text, path: one.path, line: one.line, column: one.column, detail: one.detail, action: one.action, buffer_id: one.id, heat: one.heat, stamp: one.stamp);
+}
+
+int picker_kind(MED_ext.PickerKind kind) {
+    match (kind) {
+        case List: {
+            return MED_picker.KIND_LIST;
+        }
+        case Files: {
+            return MED_picker.KIND_FILES;
+        }
+        case Buffers: {
+            return MED_picker.KIND_BUFFERS;
+        }
+        case Search: {
+            return MED_picker.KIND_GREP;
+        }
+        case Commands: {
+            return MED_picker.KIND_COMMANDS;
+        }
+    }
+}
+
+/// The host side of `Ctx.status`, `Ctx.buffer_list` and `Ctx.palette`.
 type StatusReader {
     App app;
 }
 
 MED_ext.Status StatusReader.status() {
     return app.status_now();
+}
+
+List<MED_ext.BufferInfo> StatusReader.buffer_list() {
+    app.save_active();
+    List<MED_ext.BufferInfo> infos = [];
+    for (MED_host.Slot slot in app.slots) {
+        infos.push(MED_ext.BufferInfo(slot.id, slot_name(slot), is_modified: is_slot_modified(slot), is_current: slot.id == app.current_id));
+    }
+    return infos;
+}
+
+List<MED_ext.PickEntry> StatusReader.palette() {
+    List<MED_ext.PickEntry> rows = [];
+    for (MED_picker.Entry one in app.key_entries(false)) {
+        rows.push(pick_entry(one));
+    }
+    return rows;
 }
 
 /// The text of `slot` as `:w` would write it.
@@ -10439,7 +10350,7 @@ List<str> read_preview(str file) {
     }
     match (io.read(file)) {
         case Ok(str text): {
-            if (text.size() > MED_grep.MAX_BYTES) {
+            if (text.size() > PREVIEW_BYTES) {
                 return ["(file too large to preview)"];
             }
             for (int spot in 0 .. 512) {

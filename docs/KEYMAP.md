@@ -32,22 +32,22 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>j` | Normal | Jump to a label | jump | m3 |
 | `<Space>e` | Normal | File tree (the current file revealed) | explorer | m3 |
 | `<Space>n` | Normal | Notification history | notify | m3 |
-| `<Space>f` | Normal | +files | finder | m3 |
+| `<Space>f` | Normal | +files | core | m3 |
 | `<Space>ff` | Normal | Find files | finder | m3 |
 | `<Space>fr` | Normal | Recent files | finder | m3 |
 | `<Space>fb` | Normal | Buffers | finder | m3 |
 | `<Space>fg` | Normal | Live grep (this buffer) | finder | m3 |
-| `<Space>fe` | Normal | File explorer (picker) | finder | m3 |
+| `<Space>fe` | Normal | File explorer (picker) | core | m3 |
 | `<Space>fn` | Normal | New file | core | m3 |
-| `<Space>s` | Normal | +search | finder | m3 |
+| `<Space>s` | Normal | +search | core | m3 |
 | `<Space>sg` | Normal | Live grep (project) | finder | m3 |
 | `<Space>sw` | Normal | Grep the word under the cursor | finder | m3 |
-| `<Space>so` | Normal | Options | finder | m3 |
-| `<Space>sm` | Normal | Marks | finder | m3 |
+| `<Space>so` | Normal | Options | core | m3 |
+| `<Space>sm` | Normal | Marks | core | m3 |
 | `<Space>ss` | Normal | Symbols in this file | finder | m3 |
-| `<Space>sq` | Normal | Generic list | finder | m3 |
+| `<Space>sq` | Normal | Generic list | core | m3 |
 | `<Space>sC` | Normal | Commands | finder | m3 |
-| `<Space>sp` | Normal | Plugins | finder | m3 |
+| `<Space>sp` | Normal | Plugins | core | m3 |
 | `<Space>sn` | Normal | Clear search highlight | core | m3 |
 | `<Space>b` | Normal | +buffers | core | m3 |
 | `<Space>bb` | Normal | Alternate buffer | core | m3 |
@@ -78,7 +78,7 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>T` | Normal | Send this line to the terminal | terminal | m3 |
 | `<Space>u` | Normal | +ui toggles | core | m3 |
 | `<Space>uh` | Normal | Toggle inlay hints | lsp | m3 |
-| `<Space>uC` | Normal | Colour schemes (themes) | finder | m3 |
+| `<Space>uC` | Normal | Colour schemes (themes) | core | m3 |
 | `<Space>q` | Normal | +quit | core | m3 |
 | `<Space>qq` | Normal | Quit | core | m3 |
 | `<Space>qa` | Normal | Quit all | core | m3 |
@@ -167,23 +167,23 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>ps` | Normal | Plugin manager: sync, update, roll back | core | config |
 | `<Space>e` | Normal | File tree | explorer | config |
 | `<Space>E` | Normal | Reveal file in the tree | explorer | m3 |
-| `<Space>f` | Normal | +find | finder | config |
+| `<Space>f` | Normal | +find | core | config |
 | `<Space>ff` | Normal | Find files | finder | config |
 | `<Space>fg` | Normal | Live grep | finder | config |
 | `<Space>fr` | Normal | Recent files | finder | config |
 | `<Space>fb` | Normal | Buffers | finder | config |
-| `<Space>fe` | Normal | File explorer (picker) | finder | config |
-| `<Space>fq` | Normal | Generic list | finder | config |
+| `<Space>fe` | Normal | File explorer (picker) | core | config |
+| `<Space>fq` | Normal | Generic list | core | config |
 | `<Space>fd` | Normal | Lines of this buffer | finder | config |
 | `<Space>fw` | Normal | Grep the word under the cursor | finder | m3 |
-| `<Space>fh` | Normal | Help: all keys | finder | m3 |
+| `<Space>fh` | Normal | Help: all keys | core | m3 |
 | `<Space>fc` | Normal | Commands | finder | m3 |
-| `<Space>fo` | Normal | Options | finder | m3 |
-| `<Space>fm` | Normal | Marks | finder | m3 |
+| `<Space>fo` | Normal | Options | core | m3 |
+| `<Space>fm` | Normal | Marks | core | m3 |
 | `<Space>fx` | Normal | Diagnostics | finder | m3 |
 | `<Space>fs` | Normal | Symbols in this file | finder | m3 |
-| `<Space>fl` | Normal | Plugins | finder | m3 |
-| `<Space>fC` | Normal | Colour schemes (themes) | finder | m3 |
+| `<Space>fl` | Normal | Plugins | core | m3 |
+| `<Space>fC` | Normal | Colour schemes (themes) | core | m3 |
 | `<Space><Space>` | Normal | Find files | finder | m3 |
 | `<Space>,` | Normal | Switch buffer | finder | m3 |
 | `<Space>/` | Normal | Live grep | finder | m3 |
@@ -203,8 +203,8 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>x` | Normal | +trouble | lsp | config |
 | `<Space>xx` | Normal | Diagnostics | lsp | config |
 | `<Space>xX` | Normal | Diagnostics of this buffer | lsp | config |
-| `<Space>xQ` | Normal | Generic list | finder | config |
-| `<Space>xL` | Normal | Generic list | finder | config |
+| `<Space>xQ` | Normal | Generic list | core | config |
+| `<Space>xL` | Normal | Generic list | core | config |
 | `<Space>cs` | Normal | Symbols | finder | config |
 | `<Space>c` | Normal | +code | lsp | m3 |
 | `<Space>cr` | Normal | Rename symbol | lsp | m3 |

@@ -2,9 +2,9 @@
 
 `<Space>ff` (and `:Files`, the recent-files picker) lists files and filters them as you type. This page is the
 design of what it puts first and why, how a row is drawn, and what is stored. Code: `ui/MED_fuzzy.m31` (the
-scorer), `ui/MED_frecency.m31` (frequency and recency), `ui/MED_picker.m31` (the list and the pool),
-`ui/MED_picker_view.m31` (drawing). Tests: `tests/t_fuzzy.m31`, `t_frecency.m31`, `t_picker.m31`,
-`tests/finder_pty.py`. Numbers: `bench/finder_bench.m31`.
+scorer), `ui/MED_picker.m31` (the list and the pool), `ui/MED_picker_view.m31` (drawing). What the lists hold, and
+the frecency, are the `finder` plugin's (`plugins/finder/`, its README names the modules). Tests: `tests/t_fuzzy.m31`,
+`t_picker.m31`, `plugins/finder/tests/`. Numbers: `bench/finder_bench.m31`.
 
 ## 1. What comes first: name before path, then a tidy match
 
@@ -65,7 +65,7 @@ hides the whole column (and gives the list its width back).
 
 ## 3. Frecency
 
-`MED_frecency` keeps, per file, a heat that goes up by one for each visit and halves every `finderhalflife`
+The `finder` plugin (`MEDX_finder_frecency`) keeps, per file, a heat that goes up by one for each visit and halves every `finderhalflife`
 days (default 14):
 
     heat_now  = heat_then * 2 ^ (-(now - then) / half_life)  [+ 1 on a visit]
@@ -79,7 +79,7 @@ of 45 (a visit within about the last two weeks, or several older ones).
 * **With a query:** ranked by `score + boost`.
 * **With an empty prompt:** the visited files first, hottest then most recent; then every other file in the order
   the source (`fd`, `rg --files` or the built-in walk) lists it.
-* **What counts as a visit:** a file becoming the current buffer (counted once per switch, on the state tick,
+* **What counts as a visit** (the `session` plugin tells): a file becoming the current buffer (counted once per switch, on the state tick,
   and once more when the editor closes, so a quick open and quit still counts), not a cursor move.
 
 Files and where they live:
@@ -157,7 +157,7 @@ Two defects made the box and the preview corrupt themselves; both are fixed in t
 * The finder drew a name one code point at a time, which drops every combining mark and joiner and splits a flag
   into two cells; it now draws one grapheme cluster at a time.
 
-`tests/finder_pty.py` is the property that keeps this true: it opens the finder over a tree of hostile names and
+`plugins/finder/tests/finder_pty.py` is the property that keeps this true: it opens the finder over a tree of hostile names and
 files (long, wide, combining, tabs, control bytes, ESC, CRLF, Latin-1, binary, one 200,000 character line), and
 after every key, every query, every resize and CTRL-N / CTRL-P it compares the screen the diff renderer made with
 a from-scratch redraw of the same state (a resize away and back is always a full frame) and checks the frame of
@@ -183,7 +183,8 @@ has none.
 | `TIGHT_SPAN`, `COMPACT_SPAN` | `ui/MED_fuzzy.m31` | 2, 4 |
 | `TIER_STEP`, the tier numbers | `ui/MED_fuzzy.m31` | 100000, 1 to 7 |
 | `MATCH_SCORE` and the bonuses | `ui/MED_fuzzy.m31` | 16, 4, 8, 7, 7, 8, 3, 1 |
-| `BOOST_CAP`, `MARK_FROM`, `MAX_ENTRIES` | `ui/MED_frecency.m31` | 150, 45, 2000 |
+| `BOOST_CAP`, `MARK_FROM` | `ui/MED_picker.m31` | 150, 45 |
+| `MAX_ENTRIES` | `plugins/finder/MEDX_finder_frecency.m31` | 2000 |
 | `BOOST_PERCENT` | `ui/MED_fuzzy.m31` | 5 |
 | `MAX_SHOWN` | `ui/MED_picker.m31` | 5000 rows ranked and kept |
 

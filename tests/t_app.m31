@@ -418,7 +418,7 @@ match (MED_app.open_all([tab_a])) {
 }
 remove_file(tab_a);
 remove_file(tab_b);
-// leader keys, which-key, jk, the palette, pickers
+// leader keys, which-key, jk, pickers
 str lead_path = "/tmp/m3_t_app_lead.txt";
 write_file(lead_path, "one\ntwo\n");
 match (MED_app.open_all([lead_path])) {
@@ -461,21 +461,6 @@ match (MED_app.open_all([lead_path])) {
         type_text(app, "ixjk");
         check.eq_int("jk leaves insert mode", app.editor.mode, MED_editor.NORMAL);
         check.eq_str("jk leaves the x only", app.editor.buffer.line(0), "xone");
-        type_text(app, ":\n");
-        check.ok("enter on an empty colon opens the palette", app.has_picker);
-        type_text(app, "\x1b");
-        type_text(app, " sC");
-        check.ok("space s C opens the palette", app.has_picker);
-        type_text(app, "\x1b");
-        type_text(app, "u");
-        type_text(app, ":Grep two\n");
-        check.ok(":Grep opens the grep picker", app.has_picker);
-        app.tick(300);
-        screen = TUI_buffer.Buffer.sized(80, 24);
-        app.render(screen, screen.area());
-        check.ok("grep finds the line after the debounce", screen.to_str().contains("two"));
-        type_text(app, "\x1b");
-        check.ok("the picker is closed again", !app.has_picker);
     }
 }
 remove_file(lead_path);
@@ -722,15 +707,6 @@ match (MED_app.open_all([plug_path])) {
         check.eq_str("the user's <Space>w runs", app.editor.buffer.line(0), "two");
         check.ok("and the file was not written", app.is_modified());
         // plugins
-        type_text(app, ":PluginDisable finder\n");
-        check.ok("finder is off", !app.is_plugin_on("finder"));
-        type_text(app, " ff");
-        check.ok("<Space>ff no longer opens a picker", !app.has_picker);
-        type_text(app, "\x1b\x1b");
-        type_text(app, ":PluginEnable finder\n");
-        type_text(app, " ff");
-        check.ok("<Space>ff opens it again", app.has_picker);
-        app.has_picker = false;
         type_text(app, ":PluginDisable core\n");
         check.ok("core cannot be disabled", app.is_plugin_on("core"));
         type_text(app, ":PluginDisable nope\n");

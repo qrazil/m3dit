@@ -15,3 +15,4 @@ git
 explorer
 terminal
 treesitter
+finder

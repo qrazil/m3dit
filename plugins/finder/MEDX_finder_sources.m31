@@ -1,0 +1,104 @@
+/* What the finder lists, without a terminal or an editor: the command lines that produce it, the parser of what they print, and
+ * the rows made from text at hand (tests/t_finder_sources.m31). */
+
+import ext.MED_ext;
+
+/** The command that lists the files below the current directory, one relative path a line, with the first of `programs` that
+ * can; empty when none can (use the built-in walk). */
+pub List<str> files_command(List<str> programs, bool has_hidden, bool has_ignored, bool is_git_repository) {
+    if (programs.contains("rg")) {
+        return with_flags(["rg", "--files", "--color", "never", "--glob", "!.git"], has_hidden, has_ignored);
+    }
+    if (programs.contains("fd")) {
+        return with_flags(["fd", "--type", "f", "--color", "never", "--exclude", ".git"], has_hidden, has_ignored);
+    }
+    if (is_git_repository && programs.contains("git") && !has_ignored && !has_hidden) {
+        return ["git", "ls-files", "--cached", "--others", "--exclude-standard"];
+    }
+    return [];
+}
+
+/// The `rg` command that searches the files below the current directory for `query` (smart case): `path:line:column:text` lines.
+pub List<str> grep_command(str query, bool is_fixed, bool has_hidden, bool has_ignored) {
+    List<str> argv = ["rg", "--line-number", "--column", "--no-heading", "--color", "never", "--smart-case", "--max-columns", "300", "--max-count", "200", "--glob", "!.git"];
+    if (is_fixed) {
+        argv.push("--fixed-strings");
+    }
+    argv = with_flags(argv, has_hidden, has_ignored);
+    argv.push("-e");
+    argv.push(query);
+    argv.push("--");
+    argv.push(".");
+    return argv;
+}
+
+/// `rg` and `fd` spell these alike.
+List<str> with_flags(List<str> argv, bool has_hidden, bool has_ignored) {
+    if (has_hidden) {
+        argv.push("--hidden");
+    }
+    if (has_ignored) {
+        argv.push("--no-ignore");
+    }
+    return argv;
+}
+
+/// `path` without a leading `./`.
+pub str plain_path(str path) {
+    if (path.starts_with("./")) {
+        return path.substr(2, path.size());
+    }
+    return path;
+}
+
+/** One `path:line:column:text` line of `rg --column`; the row's `path` is relative to the search directory, `line` and `column`
+ * are 0-based. The text is "" for a line that is something else. */
+pub MED_ext.PickEntry parse_grep_line(str line) {
+    List<str> parts = line.split(":");
+    if (parts.size() < 4) {
+        return MED_ext.PickEntry("");
+    }
+    int row = parts[1].parse_int().or(1) - 1;
+    int column = parts[2].parse_int().or(1) - 1;
+    return hit_row(plain_path(parts[0]), row, column, parts.slice(3, parts.size()).join(":"));
+}
+
+/// The row of a place that a search found.
+pub MED_ext.PickEntry hit_row(str path, int row, int column, str text) {
+    return MED_ext.PickEntry(path + ":" + (row + 1).to_str() + ": " + one_line(text), path: path, line: row, column: column);
+}
+
+/// Lines of a buffer as rows: `LINE  text`, without the blank ones.
+pub List<MED_ext.PickEntry> line_rows(List<str> lines, str path) {
+    List<MED_ext.PickEntry> out = [];
+    for (int row in 0 .. lines.size()) {
+        if (lines[row].trim().size() > 0) {
+            out.push(MED_ext.PickEntry((row + 1).to_str() + "  " + one_line(lines[row]), path: path, line: row));
+        }
+    }
+    return out;
+}
+
+/// The word of letters, digits and `_` at byte `column` of `line`; "" when there is none.
+pub str word_at(str line, int column) {
+    int from = column;
+    while (from > 0 && from <= line.size() && is_word_byte(line.byte_at(from - 1))) {
+        from = from - 1;
+    }
+    int stop = column;
+    while (stop < line.size() && is_word_byte(line.byte_at(stop))) {
+        stop = stop + 1;
+    }
+    if (column >= line.size()) {
+        return "";
+    }
+    return line.substr(from, stop);
+}
+
+bool is_word_byte(int byte) {
+    return (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
+}
+
+str one_line(str text) {
+    return text.trim().split("\t").join(" ");
+}

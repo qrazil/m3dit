@@ -13,7 +13,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | need | state | where | notes |
 |---|---|---|---|
 | Modal editing, ex subset, registers, macros, marks, folds, undo files | core | engine | checked against `nvim --headless` on about 42,000 cases; every divergence is listed with its reason (docs/CORE-STATUS.md) |
-| Fuzzy find files, live grep, recent files, buffers, lines of the buffer, the list, commands, keys, options, marks, themes | core | finder (picker primitive and its sources) | `<Space>ff fg fr fb ...`; async, ripgrep/fd when present, built-in walker and grep otherwise; frecency |
+| Fuzzy find files, live grep, recent files, buffers, lines of the buffer, the list, commands, keys, options, marks, themes | core + plugin | the picker with the list, keys, options, marks and themes is core; `finder` has files, grep, recent, buffers, lines, commands | `<Space>ff fg fr fb ...`; async, ripgrep/fd when present, built-in walker and grep otherwise; frecency |
 | Symbols (this file), diagnostics list, TODO list, word under cursor | core + plugin | finder sources; `todo` for the TODO list | symbols are a lexical outline; LSP document and workspace symbols come in 0.33.0 |
 | File tree | plugin `explorer` (0.24.0) | `:Neotree`, `<Space>e` | git letters; miller columns on `<Space>E` come in 0.38.0 |
 | Buffers: next, previous, alternate, delete, list, buffer line | core + plugin | core commands; `bracketed` keys; `statusline` buffer line | |

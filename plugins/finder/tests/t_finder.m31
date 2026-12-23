@@ -1,0 +1,186 @@
+/* The `finder` plugin through the App: each list opens and has its rows, grep asks again when the prompt changes, rows for an old
+ * prompt are dropped, visits order the files, an icon provider is asked for the rows, and :PluginDisable takes the lists away.
+ * Runs in the repository's root; state is kept in a scratch directory (M3_TEST_TMP). */
+
+import ext.MED_ext;
+import ext.MED_service;
+import fs;
+import io;
+import os;
+import term;
+import tests.MED_check;
+import timer;
+import tui.core.TUI_buffer;
+import ui.MED_app;
+import ui.MED_picker;
+import ui.MED_state;
+
+term.Event press(int code_point) {
+    return term.Event.Key(term.Key(term.Code.Char(code_point), 0));
+}
+
+void type_text(MED_app.App app, str text) {
+    for (int index in 0 .. text.size()) {
+        if (text.byte_at(index) == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else {
+            app.handle(press(text.byte_at(index)));
+        }
+    }
+}
+
+/// Tick until the list has all its rows (5 s at most).
+void wait_for_rows(MED_app.App app) {
+    int started = timer.monotonic_ns();
+    app.tick(150);
+    while (app.has_picker && app.picker.is_loading && timer.monotonic_ns() - started < 5000000000) {
+        app.tick(50);
+    }
+}
+
+bool has_row(MED_app.App app, str path) {
+    for (MED_picker.Entry entry in app.picker.entries) {
+        if (entry.path == path) {
+            return true;
+        }
+    }
+    return false;
+}
+
+str drawn(MED_app.App app) {
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(100, 24);
+    app.render(screen, screen.area());
+    return screen.to_str();
+}
+
+/// Icons for `.m31` files.
+type Icons {
+}
+
+Option<MED_service.Icon> Icons.find(MED_ext.Ctx context, str name, str kind) {
+    if (name.ends_with(".m31")) {
+        return Option<MED_service.Icon>.Some(MED_service.Icon("@", scope: "keyword"));
+    }
+    return Option<MED_service.Icon>.None;
+}
+
+Result<bool, str> Icons.activate(MED_ext.Registry api) {
+    MED_service.did_provide_icons(api, this);
+    return Result<bool, str>.Ok(true);
+}
+
+MED_check.Check check = MED_check.Check();
+str base = os.env("M3_TEST_TMP").or("/tmp") + "/finder-plugin";
+match (fs.makedirs(base)) {
+    case Ok(bool did_make): {
+    }
+    case Err(io.Error error): {
+    }
+}
+MED_state.write_lines(base, "frecency", []);
+MED_state.write_lines(base, "recent", []);
+match (MED_app.open_all(["m3.m31", "deps"])) {
+    case Ok(MED_app.App app): {
+        app.state_directory = base;
+        app.ext.did_plugin(MED_ext.Spec("testicons", summary: "icons for the test"), Icons());
+        app.ext_install();
+        app.ext_started();
+        // files
+        type_text(app, " ff");
+        check.ok("<Space>ff opens Files", app.has_picker && app.picker.title == "Files");
+        wait_for_rows(app);
+        check.ok("with the files below the root", has_row(app, "ui/MED_fuzzy.m31") && !has_row(app, ".gitignore"));
+        type_text(app, "medfuzzy");
+        check.eq_str("the prompt ranks them", app.picker.current().or(MED_picker.Entry("")).path, "ui/MED_fuzzy.m31");
+        check.ok("a row has its icon", drawn(app).contains("@ ui/MED_fuzzy.m31"));
+        type_text(app, "\x08");
+        wait_for_rows(app);
+        check.ok("CTRL-H lists hidden files too", has_row(app, ".gitignore"));
+        type_text(app, "\x1b");
+        check.ok("Escape closes it", !app.has_picker);
+        // grep
+        type_text(app, ":Grep pub type Picker\r");
+        check.eq_str(":Grep takes the first prompt", app.picker.query, "pub type Picker");
+        wait_for_rows(app);
+        check.ok("and finds it", has_row(app, "ui/MED_picker.m31"));
+        check.ok("not in another file", !has_row(app, "ui/MED_fuzzy.m31"));
+        type_text(app, "\x15pub type Ranking");
+        app.tick(150);
+        wait_for_rows(app);
+        check.ok("a new prompt searches again", has_row(app, "ui/MED_fuzzy.m31") && !has_row(app, "ui/MED_picker.m31"));
+        type_text(app, "\r");
+        check.eq_str("Enter goes to the file", app.path, "ui/MED_fuzzy.m31");
+        check.ok("and the line", app.editor.buffer.line(app.editor.row).contains("pub type Ranking"));
+        app.tick(50);
+        app.tick(50);
+        check.ok("no program is left", !app.ext.has_procs());
+        // the word under the cursor
+        app.editor.col = app.editor.buffer.line(app.editor.row).index_of("Ranking").or(0);
+        app.open_picker("word", "");
+        check.ok("the word opens Grep on it", app.has_picker && app.picker.title == "Grep" && app.picker.query == "Ranking");
+        type_text(app, "\x1b:enew\r");
+        app.open_picker("word", "");
+        check.ok("no word opens nothing", !app.has_picker);
+        check.eq_str("and says so", app.notice, "No word under the cursor");
+        // buffers
+        type_text(app, ":Buffers\r");
+        check.eq_int("Buffers lists them", app.picker.entries.size(), app.slots.size());
+        check.ok("as :ls names them", app.picker.entries[0].text.contains("m3.m31"));
+        type_text(app, "deps\r");
+        check.eq_str("Enter switches", app.path, "deps");
+        // lines
+        type_text(app, " fg");
+        check.ok("<Space>fg lists the lines of the buffer", app.picker.title == "Lines" && app.picker.entries.size() > 1);
+        type_text(app, "\x1b");
+        // the palette
+        type_text(app, ":\r");
+        check.ok("Enter on an empty colon opens the palette", app.has_picker && app.picker.title == "Commands");
+        type_text(app, "colour scheme");
+        check.eq_str("which runs keys", app.picker.current().or(MED_picker.Entry("")).action, "picker:themes");
+        type_text(app, "\x1b sC");
+        check.ok("<Space>sC opens it too", app.has_picker && app.picker.title == "Commands");
+        type_text(app, "\x1b");
+        // todos, for :Todo
+        type_text(app, ":Todo\r");
+        check.ok(":Todo opens its list", app.has_picker && app.picker.title == "TODO");
+        type_text(app, "\x1b");
+        // recent files and frecency
+        str root = app.ext.abs_root;
+        MED_state.write_lines(base, "recent", [root + "/deps", root + "/gone.txt", root + "/m3.m31", "/elsewhere/x"]);
+        type_text(app, ":Recent\r");
+        check.eq_int("Recent lists the files that are there", app.picker.entries.size(), 2);
+        type_text(app, "\x1b");
+        MED_ext.Ctx context = MED_ext.context(app.ext, app.editor, app.path);
+        context.note_visit(root + "/ui/MED_window.m31");
+        context.note_visit(root + "/ui/MED_window.m31");
+        context.note_visit(root + "/ui/MED_window.m31");
+        check.ok("a visit is written", MED_state.read_lines(base, "frecency").join("|").contains("/ui/MED_window.m31"));
+        type_text(app, " ff");
+        wait_for_rows(app);
+        check.eq_str("and the visited file comes first", app.picker.current().or(MED_picker.Entry("")).path, "ui/MED_window.m31");
+        type_text(app, "\x1b");
+        // rows that come too late
+        type_text(app, ":Grep the\r\x1b:Buffers\r");
+        int count = app.picker.entries.size();
+        app.tick(300);
+        check.eq_int("the rows of a closed list do not come into the next", app.picker.entries.size(), count);
+        type_text(app, "\x1b");
+        // off
+        type_text(app, ":PluginDisable finder\r");
+        type_text(app, " ff");
+        check.ok("off: <Space>ff is no key", !app.has_picker);
+        type_text(app, "\x1b\x1b:\r");
+        check.ok("off: Enter on an empty colon opens nothing", !app.has_picker);
+        type_text(app, "\x1b:Todo\r");
+        check.ok("off: :Todo lists the buffer", app.has_picker);
+        type_text(app, "\x1b:PluginEnable finder\r");
+        type_text(app, " ff");
+        check.ok("on again", app.has_picker);
+        type_text(app, "\x1b");
+        app.ext_stop();
+    }
+    case Err(str message): {
+        check.ok("open: " + message, false);
+    }
+}
+check.finish("t_finder");

@@ -10,6 +10,7 @@
  *   VCS                   did_provide_vcs(api, describe)             vcs(context, subject)                Option<Vcs>
  *   HUNKS                 did_provide_hunks(api, list)               hunks(context, buffer_id)            List<Hunk>
  *   SNIPPET               did_provide_snippets(api, expand)          did_expand_snippet(context, body, from, stop)
+ *   VISITED               did_count_visits(api, count)               context.note_visit(absolute)
  *
  * With no provider built in and on, a consumer gets None, an empty list or false, and does without.
  * `of_buffer(id)` and `of_path(absolute)` say what a Subject is. */
@@ -24,6 +25,7 @@ pub const str DIAGNOSTICS = "diagnostics.summary";
 pub const str VCS = "vcs.summary";
 pub const str HUNKS = "vcs.hunks";
 pub const str SNIPPET = "snippet.expand";
+pub const str VISITED = "file.visited";
 
 /// What a summary is about: a buffer, or else a file or directory by its absolute path.
 pub type Subject {
@@ -239,4 +241,20 @@ Option<json.Value> snippet_answer(SnippetFn run, MED_ext.Ctx context, json.Value
 pub bool did_expand_snippet(MED_ext.Ctx context, str body, MED_buffer.Pos from, MED_buffer.Pos stop) {
     json.Value request = MED_rpc.object(["body", "row", "col", "stop_row", "stop_col"], [MED_rpc.text(body), MED_rpc.number(from.row), MED_rpc.number(from.col), MED_rpc.number(stop.row), MED_rpc.number(stop.col)]);
     return MED_rpc.is_true(context.service(SNIPPET, request).or(json.Value.Null));
+}
+
+// ------------------------------------------------------------------ file.visited
+
+/// Hears of each file the user goes to, by its absolute path (`Ctx.note_visit`; 0.15.0).
+pub interface VisitFn {
+    void visit(MED_ext.Ctx context, str absolute);
+}
+
+pub bool did_count_visits(MED_ext.Registry api, VisitFn run) {
+    return api.did_service(VISITED, (MED_ext.Ctx context, json.Value request) => visit_answer(run, context, request));
+}
+
+Option<json.Value> visit_answer(VisitFn run, MED_ext.Ctx context, json.Value request) {
+    run.visit(context, MED_rpc.text_of(request));
+    return Option<json.Value>.None;
 }

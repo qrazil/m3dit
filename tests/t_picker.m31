@@ -215,4 +215,17 @@ check.eq_str("a long label is not cut", MED_picker_view.pad_left("100%", 3), "10
 check.eq_str("the label of the first row", MED_picker_view.score_label(finder, 0), "  " + MED_picker_view.pad_left(finder.percents[0].to_str() + "%", 3));
 check.ok("a frecent file is starred", MED_picker_view.score_label(hot, 0).starts_with("*"));
 check.ok("a plain one is not", !MED_picker_view.score_label(finder, 0).starts_with("*"));
+// heat to boost
+check.eq_int("no heat, no boost", MED_picker.boost_of(0), 0);
+check.eq_int("one visit is half the cap", MED_picker.boost_of(1000), 75);
+check.ok("the boost grows with the heat", MED_picker.boost_of(5000) > MED_picker.boost_of(1000));
+check.ok("and never reaches the cap", MED_picker.boost_of(1000000) < MED_picker.BOOST_CAP + 1);
+check.ok("a cap far below one ranking tier", MED_picker.BOOST_CAP * 100 < 100000);
+check.ok("one fresh visit shows the marker", MED_picker.boost_of(1000) >= MED_picker.MARK_FROM);
+check.ok("a faded visit does not", MED_picker.boost_of(300) < MED_picker.MARK_FROM);
+MED_picker.Picker warm = MED_picker.make(MED_picker.KIND_FILES, "Files");
+warm.set_entries([MED_picker.Entry("a.txt"), MED_picker.Entry("b.txt", heat: 1000, stamp: 5)]);
+warm.apply_heat();
+check.eq_int("the heat of the entries orders the empty prompt", warm.shown[0], 1);
+check.ok("and marks the hot one", warm.is_frecent(1) && !warm.is_frecent(0));
 check.finish("t_picker");

@@ -394,9 +394,8 @@ ui/MED_keymap.m31  leader table (rows: keys, label, action), prefix/leaf lookup,
 MED_command.m31    command registry and dispatch
 engine/MED_editor.m31  modes, pending keys, dot, macros, jumplist
 ui/MED_fuzzy.m31  scorer: smart-case, fzf-style DP, extended syntax (^ $ ' !), highlight positions; tests/t_fuzzy.m31
-ui/MED_ignore.m31  .gitignore / .git/info/exclude matcher; tests/t_ignore.m31
-ui/MED_files.m31  project root, file walk with ignore and hidden toggles, directory listing
-ui/MED_grep.m31  corpus + search (literal fast path, regex, smart-case); tests/t_grep.m31
+ui/MED_files.m31  project root, directory listing
+plugins/finder/  what the finder lists (files, grep, buffers, recent, lines, commands, todos): command lines and parsers, file walk with .gitignore, search without rg, frecency
 ui/MED_picker.m31  picker state machine (prompt, ranking, selection, keys); tests/t_picker.m31
 ui/MED_picker_view.m31  picker drawing: list, highlights, preview pane
 ui/MED_window.m31  window layout tree with nvim's frame sizes (win_split_ins, win_equal, frame_setheight / width, frame_new_height / width, win_exchange / win_rotate / win_totop), placement into screen rectangles, directional neighbours, the tab page record; tests/t_window.m31, tests/oracles/oracle_windows.py

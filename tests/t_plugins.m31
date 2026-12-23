@@ -278,7 +278,7 @@ check.eq_str("with a problem", lost.take_problems().join("|"), "ext forgetful: :
 // a spec command may not take a built-in name or another plugin's
 MED_ext.Registry clash = MED_ext.Registry();
 MED_ext.Spec takes_files = spec("takes");
-takes_files.commands.push(MED_ext.command("Files", "x"));
+takes_files.commands.push(MED_ext.command("Registers", "x"));
 takes_files.commands.push(MED_ext.command("Mine", "x"));
 clash.did_plugin(takes_files, fake(Log(), "takes"));
 MED_ext.Spec takes_mine = spec("rival");
