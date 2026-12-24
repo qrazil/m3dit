@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The 1.0 bar: every row of docs/NORTH-STAR.md section 8, in its order, on the commit that is checked out.
+# The 1.0 bar: every row of docs/NORTH-STAR.md section 8, in its order (row 3, the suite, runs first), on the commit that is checked out.
 #
 #   bash scripts/check_1_0.sh                 every local row; hours, on a quiet machine
 #   bash scripts/check_1_0.sh --released      also the rows that need the tag, its CI and the installed m3 (5 and 16)
@@ -81,12 +81,16 @@ project_state() {
 }
 row_5() { grep -q SHA256SUMS .github/workflows/release.yml && ./dev ci-status HEAD; }
 row_6() {
-    default_binary && ./dev budgets || return 1
+    local status=0
+    default_binary || return 1
+    ./dev budgets || status=1
+    # the check itself, whatever the budgets said: a limit nothing can meet has to fail
     if ./dev budgets --set key-first-byte-p50=0.1 > "$logs/tight.log" 2>&1; then
         echo "the budgets passed with a p50 of 0.1 ms"
         return 1
     fi
-    grep -q 'key-first-byte-p50' "$logs/tight.log"
+    grep -q '^| key-first-byte-p50 .* MISSED' "$logs/tight.log" || { echo "a p50 of 0.1 ms was not reported as missed"; return 1; }
+    return "$status"
 }
 row_7() {
     local one
@@ -146,13 +150,16 @@ row_18() { part_of_suite core_tests; }
 core_tests() { toolchain && in_scratch bash tests/core_only.sh "$logs/core"; }
 row_19() { part_of_suite screens; }
 row_20() {
-    # the measurement of row 6 has the plugin-cost budgets
-    if [ -z "$only" ]; then [ "$row6" = PASS ] || { echo "row 6 failed"; return 1; }; else default_binary && ./dev budgets || return 1; fi
+    # the measurement of row 6 has the plugin-cost budgets; a budget it missed does not hide the comparison
+    local status=0
+    default_binary || return 1
+    if [ -z "$only" ]; then [ "$row6" = PASS ] || { echo "row 6 failed"; status=1; }; else ./dev budgets || status=1; fi
     # 0.32.3 was released without stored numbers: the version before it stands in
     local base=bench/baseline/0.32.3.json
     [ -f "$base" ] || base=bench/baseline/0.32.2.json
     echo "compared with $base"
-    ./dev baseline "$logs/now.json" && ./dev compare "$base" "$logs/now.json"
+    ./dev baseline "$logs/now.json" && ./dev compare "$base" "$logs/now.json" || status=1
+    return "$status"
 }
 row_21() { bash scripts/check_plugins.sh && part_of_suite big_plugins; }
 big_plugins() {
@@ -190,7 +197,8 @@ passed=0
 later=0
 row3="not run"
 row6="not run"
-for ((row = 1; row <= LAST; row++)); do
+# row 3 first: the rows that are a part of the suite (from row 2 on) stand on its result
+for row in 3 $(seq 1 "$LAST" | grep -vx 3); do
     is_wanted "$row" || continue
     if [ "$is_released" = 0 ] && { [ "$row" = 5 ] || [ "$row" = 16 ]; }; then
         printf 'LATER   %2d  %s (needs the release: --released)\n' "$row" "$(title "$row")"

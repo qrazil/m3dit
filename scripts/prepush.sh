@@ -10,7 +10,7 @@
 #   4. clones HEAD into a temporary directory and runs the whole tests/test.sh there, so that what was tested is
 #      exactly what is committed (no local files, no stale generated files)
 #
-# --quick stops after step 3 (a minute instead of about an hour); a hand-back is never done on --quick.
+# --quick stops after step 3 (a minute instead of about two hours); a hand-back is never done on --quick.
 # Needs python3 and git; tests/test.sh needs pyte and nvim for the pty and oracle parts (it says what it skips).
 set -euo pipefail
 cd "$(dirname "$0")/.."

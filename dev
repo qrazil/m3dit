@@ -54,7 +54,7 @@ usage: ./dev <verb> [args] [--yes]
   start      n/a (an editor, not a service)
   stop       n/a
   status     branch, HEAD, SDK, tmp/ size, the heavy-job slot
-  test       tests/test.sh in this tree (heavy 1G), log in tmp/test.log, then the skip check
+  test       tests/test.sh in this tree (heavy 2G; about 2 hours), log in tmp/test.log, then the skip check
   unit A[,B] only these unit programs of tests/ (t_buffer, t_ext ...; heavy 1G)
   logs       tail of the last tmp/test.log or tmp/gate/m3-prepush.log
   clean      empty tmp/ except tmp/sdk (never build outputs elsewhere or live binaries)
@@ -106,7 +106,7 @@ case "$verb" in
     toolchain
     log=$TMPDIR/test.log
     status=0
-    heavy --mem 1G -- bash tests/test.sh > "$log" 2>&1 || status=$?
+    heavy --mem 2G -- bash tests/test.sh > "$log" 2>&1 || status=$?
     tail -3 "$log"
     bash scripts/check_skips.sh "$log" || status=1
     exit "$status"
