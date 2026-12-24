@@ -41,6 +41,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import bench  # noqa: E402  (the 100k-line file of bench.py)
 import uxperf  # noqa: E402  (the pty Editor and the fixtures)
 
 BUCKETS = ["m3 code", "rt_alloc+free", "enum boxing", "rc_inc+dec", "rt_stack_check",
@@ -625,6 +626,44 @@ def scen_mc100(args, root, counting=False, binary=None):
                    counting, binary, rows=60, cols=200, reps=100)
 
 
+def _big_c(root, lines=100000):
+    path = os.path.join(root, "big.c")
+    if not os.path.exists(path):
+        bench.make_source(path, lines)
+    return path
+
+
+def scen_typing(args, root, counting=False, binary=None):
+    return _repeat(args, [_big_c(root)], root, "typing%s" % ("-c" if counting else ""), ["i"], [("x" * 2000, 0.15, None)],
+                   counting, binary, rows=24, cols=80, reps=min(args.runs, 3))
+
+
+def scen_edits(args, root, counting=False, binary=None):
+    return _repeat(args, [_big_c(root)], root, "edits%s" % ("-c" if counting else ""), [], [("jx" * 1000, 0.15, None)],
+                   counting, binary, rows=24, cols=80, reps=1)
+
+
+def scen_searchn(args, root, counting=False, binary=None):
+    return _repeat(args, [_big_c(root)], root, "searchn%s" % ("-c" if counting else ""), ["/needle_rare\r"], [("n" * 20, 0.15, None)],
+                   counting, binary, rows=24, cols=80)
+
+
+def scen_ctype(args, root, counting=False, binary=None):
+    path = os.path.join(root, "functions.c")
+    with open(path, "w") as handle:
+        handle.write("".join("int f%d(int a) {\n    return a + %d;\n}\n\n" % (i, i) for i in range(2500)))
+    return _repeat(args, [path], root, "ctype%s" % ("-c" if counting else ""), ["5000Gi"], [("a", 0.05, None)],
+                   counting, binary, rows=24, cols=80, reps=300)
+
+
+def scen_wide(args, root, counting=False, binary=None):
+    path = os.path.join(root, "wide.txt")
+    with open(path, "w") as handle:
+        handle.write("\u6f22\U0001f642x" * 3000 + "\n")
+    return _repeat(args, [path], root, "wide%s" % ("-c" if counting else ""), [], [("l", 0.05, None)],
+                   counting, binary, rows=24, cols=80)
+
+
 def scen_idle(args, root, counting=False, binary=None):
     path = os.path.join(root, "idle.txt")
     uxperf.make_source(path, 200)
@@ -644,6 +683,11 @@ SCENARIOS = collections.OrderedDict([
     ("vsplit", (scen_vsplit, ":vsplit at 200x60 (then :q), --runs times")),
     ("gn", (scen_gn, "G and n at 200x60 (each undone), --runs times")),
     ("mc100", (scen_mc100, "a character typed at 100 cursors at 200x60, 100 times")),
+    ("typing", (scen_typing, "2000 characters typed at the top of a 100k-line C file (bench.py's), up to 3 times")),
+    ("edits", (scen_edits, "`jx` 1000 times in a 100k-line C file (bench.py's memory case)")),
+    ("searchn", (scen_searchn, "`n` 20 times in a 100k-line C file, --runs times")),
+    ("ctype", (scen_ctype, "300 characters typed 50 ms apart in a 10k-line C file (tree-sitter)")),
+    ("wide", (scen_wide, "`l` on a line of 9000 characters, mostly wide ones, --runs times")),
     ("startup", (scen_startup, "spawn to the end of the first frame on 1k lines, --runs processes")),
     ("idle", (scen_idle, "an idle editor for --idle-seconds")),
 ])
