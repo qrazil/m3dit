@@ -8,6 +8,7 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- The option `todohl` belongs to the plugin `todo` now, with the same name and default; a build without the plugin does not know it.
 - **Indent guides are a plugin** (`plugins/guides`), on by default, with the look and `:set noindentguides` as before; a build without plugins draws none.
 - **`.editorconfig` files are read by a plugin** (`plugins/editorconfig`), on by default, with the same properties and the same order: keymap file, `.editorconfig`,
   `.m3.toml`. `:PluginDisable editorconfig` turns it off; a build without plugins reads `.m3.toml` only. API 0.15.0: `Registry.did_file_settings`.

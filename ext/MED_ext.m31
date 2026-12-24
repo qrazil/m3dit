@@ -1591,7 +1591,7 @@ pub type GroupEntry {
 
 type DecorEntry {
     int owner;
-    /// The boolean option (default on) that switches the decoration: "todohl".
+    /// The boolean option (default on) that switches the decoration.
     str option;
     Decorator run;
 }

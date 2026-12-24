@@ -8,9 +8,11 @@ TODO FIXME HACK XXX NOTE WARN PERF BUG in a comment are drawn as a badge, listed
 | `:Todo` / `<Space>st` (`ft` in the `nvim` and `legacy` profiles) | the TODO comments of the project (the `todos` list of the `finder` plugin; without that plugin, those of the buffer) |
 | `:Todo next` `:Todo prev` | the next, previous TODO line of the buffer, wrapping, as a jump (`<C-o>` returns); `]t` `[t` of `bracketed` |
 
-API used (0.3.0): `Registry.did_decorate` (the badge is a `Decorator` that the renderer asks for each drawn line, only
+Option: `todohl` (bool, on), the plugin's own since API 0.15.2 under the name it always had; a build without the plugin does not know it.
+
+API used (0.3.0, `MED_ext.new_kept_option` 0.15.2): `Registry.did_decorate` (the badge is a `Decorator` that the renderer asks for each drawn line, only
 while the plugin is on and `todohl` is), `Ctx.has_picker` and `Ctx.open_picker("todos", ...)` (the list is the `finder` plugin's),
-`Ctx.pick_list` without it, `Ctx.set_jump_mark`. It activates at start-up (one registered decorator and one command). The list of words
+`Ctx.pick_list` without it, `Ctx.set_jump_mark`. The list stays in the finder: it is as long as the project has comments, and `MED_ui.select` is for short menus. It activates at start-up (one registered decorator and one command). The list of words
 exists twice (here and in the `finder` plugin, which may not import this one); it is not an option.
 
 Turn it off: `:PluginDisable todo`, `--without todo`, `--no-plugins` (then `:Todo` and `<Space>st` (`ft` in the `nvim` and `legacy` profiles) do not exist, the

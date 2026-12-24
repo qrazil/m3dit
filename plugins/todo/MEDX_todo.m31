@@ -2,7 +2,8 @@
  * `:Todo` lists them across the project (the `todos` list of the `finder` plugin; without it, those of the buffer),
  * `:Todo next` and `:Todo prev` (`]t`, `[t` of `bracketed`) jump between them in the buffer, `<Space>ft` lists them.
  * It was a branch in `App.draw_line`, `:Todo` in the core's command table and a row of the finder keys. The highlight
- * is a `Decorator` (API 0.3.0); the option `todohl` still switches it off (`:set notodohl`). */
+ * is a `Decorator` (API 0.3.0); the option `todohl` still switches it off (`:set notodohl`)
+ * and is declared here since API 0.15.2 (`new_kept_option`: users have the name in their files). */
 
 import engine.MED_buffer;
 import ext.MED_ext;
@@ -146,5 +147,6 @@ pub void register(MED_ext.Registry api) {
     spec.commands.push(MED_ext.command("Todo", "TODO comments of the project; next and prev move in the buffer"));
     spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>ft", "Todo", "TODO comments", "nvim legacy"));
     spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>st", "Todo", "TODO comments", "default"));
+    spec.options.push(MED_ext.new_kept_option("todohl", "bool", "true", "highlight TODO words in comments"));
     api.did_plugin(spec, Todo());
 }

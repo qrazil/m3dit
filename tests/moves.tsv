@@ -17,7 +17,7 @@
 move	move	move_line	diff:move_line	-	-	-
 bracketed	bracketed	git_hunk_jump	keys:main.py notes.md|]b|first paragraph with the word needle	-	-	-
 harpoon	harpoon	harpoon_pin	diff:harpoon_pin;cmd:HarpoonAdd;cmd:Harpoon	-	[A-Za-z0-9_]*[Hh]arpoon[A-Za-z0-9_]*	harpoon,HarpoonPrev
-todo	todo	open_python	diff:open_python;cmd:Todo	-	-	-
+todo	todo	open_python	diff:open_python;cmd:Todo	-	todohl	-
 notify	notify	notify_toast	diff:notify_toast;cmd:Notify;cmd:Notifications	-	-	-
 statusline	statusline	bufferline,statusline_full,statusline_extras	diff:bufferline;diff:statusline_full;diff:statusline_extras	-	-	-
 session	session	-	-	-	-	-
