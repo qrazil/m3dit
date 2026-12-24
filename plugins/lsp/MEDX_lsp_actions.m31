@@ -59,6 +59,8 @@ void start_here(MEDX_lsp_client.State state, MED_ext.Ctx context) {
     state.missing = {};
     if (language.size() == 0) {
         context.say("LSP: no language for this buffer");
+    } else if (state.doc_here(context).is_large) {
+        context.say("LSP: the file is larger than lsp_maxfile");
     } else if (state.server_of(language).is_some()) {
         context.say("LSP: already running");
     } else if (state.did_start(context, language)) {
@@ -108,7 +110,11 @@ pub Option<MEDX_lsp_server.Server> server_for(MEDX_lsp_client.State state, MED_e
             return Option<MEDX_lsp_server.Server>.Some(server);
         }
         case None: {
-            context.say("LSP: no language server for this buffer (:Lsp info)");
+            if (state.doc_here(context).is_large) {
+                context.say("LSP: the file is larger than lsp_maxfile");
+            } else {
+                context.say("LSP: no language server for this buffer (:Lsp info)");
+            }
             return Option<MEDX_lsp_server.Server>.None;
         }
     }

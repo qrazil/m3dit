@@ -193,6 +193,7 @@ Declared by the plugin (`Spec.options`), known to `:set` while the plugin is bui
 | `lsp` | bool | `true` | start language servers |
 | `lspcomplete` | str | `manual` | auto: the completion popup follows the typing; manual: CTRL-Space opens a finder |
 | `lspformat` | bool | `false` | the language server formats a buffer before it is written |
+| `lsp_maxfile` | num | `1572864` | no language server for a file with more bytes; 0: no limit |
 | `lsp_registry` | str | `(empty)` | a servers.toml to use for :LspInstall in place of the built-in one |
 | `semantictokens` | bool | `true` | the language server's highlighting on top of the editor's |
 

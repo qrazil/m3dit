@@ -19,6 +19,7 @@ Default plugin: the language server client. It was in the core until 0.36.0; key
 | `lsp` | on | start servers |
 | `lspcomplete` | `manual` | `auto`: the completion popup follows the typing; `manual`: CTRL-Space opens a finder |
 | `lspformat` | off | the server formats a buffer before it is written, when no `:Formatter` did |
+| `lsp_maxfile` | 1572864 | no server for a file with more bytes (0: no limit) |
 | `lsp_registry` | | another `servers.toml` for `:LspInstall` |
 
 `semantictokens` (bool, on) is this plugin's; `formatonsave` is the editor's and is honoured.

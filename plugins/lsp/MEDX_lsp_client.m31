@@ -34,6 +34,8 @@ pub type Doc {
     pub str name = "";
     pub str key = "";
     pub str language = "";
+    /// The file has more bytes than `lsp_maxfile`: it has no key.
+    pub bool is_large = false;
     /// The change count the server has.
     int sent = -1;
     // what was last shown on it: the signs, and the change count of the tokens and of the hints
@@ -56,6 +58,8 @@ pub type State {
     int diagnostics_version = 0;
     // what the status line was told last
     str busy_shown = "";
+    // the option lsp_maxfile
+    int max_file = 0;
     pub Map<int, Doc> docs = {};
     pub bool is_hints_on = false;
     int tokens_wait = 0;
@@ -81,7 +85,7 @@ pub Doc State.doc_of(MED_ext_buf.Buf buffer) {
     str name = buffer.name();
     match (docs.get(id)) {
         case Some(Doc known): {
-            if (known.name == name && known.key.size() > 0) {
+            if (known.name == name && (known.key.size() > 0 || known.is_large)) {
                 known.language = served_language(buffer.filetype(), name);
                 return known;
             }
@@ -91,7 +95,10 @@ pub Doc State.doc_of(MED_ext_buf.Buf buffer) {
     }
     Doc fresh = Doc(id, name: name);
     if (name.size() > 0 && MED_ext.scheme_of(name).size() == 0 && !fs.is_directory(name)) {
-        fresh.key = absolute_of(name);
+        fresh.is_large = max_file > 0 && size_of(name) > max_file;
+        if (!fresh.is_large) {
+            fresh.key = absolute_of(name);
+        }
         fresh.language = served_language(buffer.filetype(), name);
     }
     docs.set(id, fresh);
@@ -221,6 +228,11 @@ pub void State.stop_all(MED_ext.Ctx context) {
 
 /// Every tick of the plugins: start what the buffer in front wants, bring the servers' documents up to date, ask for tokens and hints.
 pub Result<bool, str> State.ticked(MED_ext.Ctx context, MED_ext.Info info) {
+    int limit = context.option_number("lsp_maxfile");
+    if (limit != max_file) {
+        max_file = limit;
+        docs = {};
+    }
     Doc doc = doc_here(context);
     if (doc.key.size() > 0 && doc.language.size() > 0 && !missing.contains(doc.language) && context.is_option_on("lsp") && !has_server_for(doc.language)) {
         did_start(context, doc.language);
@@ -700,6 +712,18 @@ str State.rename_step(MED_ext.Ctx context, MEDX_lsp_proto.FileOp step) {
         context.rename_buffer(open_as, step.target);
     }
     return "";
+}
+
+// The size of the file `name` in bytes; 0 when it does not exist yet.
+int size_of(str name) {
+    match (fs.stat(name)) {
+        case Ok(fs.Stat info): {
+            return info.size;
+        }
+        case Err(io.Error problem): {
+            return 0;
+        }
+    }
 }
 
 pub Result<bool, str> done() {

@@ -168,6 +168,7 @@ pub void register(MED_ext.Registry api) {
     spec.options.push(MED_ext.new_option("lsp", "bool", "true", "start language servers"));
     spec.options.push(MED_ext.new_option("lspcomplete", "str", "manual", "auto: the completion popup follows the typing; manual: CTRL-Space opens a finder"));
     spec.options.push(MED_ext.new_option("lspformat", "bool", "false", "the language server formats a buffer before it is written"));
+    spec.options.push(MED_ext.new_option("lsp_maxfile", "num", "1572864", "no language server for a file with more bytes; 0: no limit"));
     spec.options.push(MED_ext.new_option("lsp_registry", "str", "", "a servers.toml to use for :LspInstall in place of the built-in one"));
     spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>cm", "LspInstall", "Install a language server", "default"));
     spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>ms", "LspInstall", "Install a language server", "nvim"));
