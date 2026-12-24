@@ -30,6 +30,7 @@ by the build; nothing is loaded at run time. What 0.2.0 adds to the extension fo
   `Action.Call(KeyFn)` or `Action.Keys("...")` (typed keys, a `:noremap` right-hand side: use it where the ex line needs the
   Visual marks). Every mode works (`Normal Visual Insert OperatorPending Command`, from the `<Cmd>` mappings of step S1);
   `Ctx.did_map` sets buffer-local maps for the buffer a handler runs for.
+  A map under `<Space>` goes before the core's row with the same keys (`miller` takes `<Space>e` in the `nvim` profile), which is back when the plugin is off.
 * **Run time.** `:PluginDisable NAME` and `:PluginEnable NAME` switch a compiled plugin off and on (its hooks, commands
   and keys go inactive; owner decision Q3); `:Plugins` lists compiled plugins with their state (`active`, `lazy`,
   `pending`, `off`, `refused: requires x`). `m3 --version` prints `m3 0.19.0 (api 0.4.0; plugins: ...)` and
@@ -184,6 +185,7 @@ once helpers, so that a plugin which wants a float opens one in a few lines. The
 
 A focused float gets every key (so `:` does not open the command line while a prompt is up); `Escape` closes it unless the content took the key; a plugin that is switched off
 (`:PluginDisable`) takes its floats off the screen. Floats do not take the mouse yet.
+A file that a float's key opens (`Ctx.open_path`, `Ctx.open_file`) is there at once, whether or not the float closes (since 0.36.0; used by miller).
 
 **A floating plugin in 20 lines.** `:Notes` opens a popup:
 

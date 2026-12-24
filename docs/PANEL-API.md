@@ -52,10 +52,10 @@ The plugin also needs, and the API has or gains additively: `Ctx.did_run_ex` (th
 * The panel's rectangle is the area minus the tab line and the last row; its first row is the header and its last row the label ("TREE" / "TREE *").
 * The separator is the column right of the panel, drawn by the host in `ui.window`.
 
-## Miller columns (planned)
+## Miller columns
 
-A second implementation of `Panel` (or a view mode of the same one) draws three columns; the API does not change except that `columns` may ask for
-more than a third of the screen. `<Space>E` is its key.
+They are not a panel: the plugin `miller` (`<Space>E`) draws its three columns in one float, with the views of `ext/MED_ui.m31`, so the windows keep
+their place.
 
 ## Tests that guard it
 

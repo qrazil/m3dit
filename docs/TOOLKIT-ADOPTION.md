@@ -32,7 +32,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `treesitter` | new in 0.37.0 | `:TSInfo` is a `MED_ui.popup`, `:TSInstall` fetches with `MED_util.fetch` | nothing | done |
 | `search` | shipped | its prompts are `MED_ui.prompt`, the review is a float with a `MED_ui.ListView`, the results are the generic list | nothing | done |
 | `diff` | new in 0.38.0 | written on the kit from the start | nothing | open |
-| `miller` | new in 0.38.0 | its three columns on the API 0.13 widgets | nothing | open |
+| `miller` | shipped | one float with three `MED_ui.ListView`s in the parts of its canvas (`MED_ui.divide`); its help is a `MED_ui.popup` | nothing | done |
 | `icons` | new in 0.38.0 | nothing to adopt (a service slot) | nothing | open |
 
 The completion popup (the pum widget) and the picker primitive are core by the owner's decision of 2026-12-21 (Q1 = A); they are part of the UI kit that plugins use, not

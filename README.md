@@ -103,11 +103,13 @@ On Alpine (musl) the installer picks the `-musl` Linux asset built by `scripts/c
   commands, option names (long and short), file and directory names and buffers.
 - Folds: manual (`zf` `zF` `:fold`, `zd zD zE`) and `:set foldmethod=indent|marker` (marker levels such as `{{{3` and `}}}2` as nvim builds them); `zo zO zc zC za zA zv zR zM zm zr zx zX zn zN zi zj zk [z ]z`, `foldlevel`, `foldlevelstart`.
 - Persistence and project settings: undo files, `.editorconfig` and `.m3.toml`, outside-change reload, `autowriteall`, `autosave`, `:Session` (the buffers, their cursors, the tab pages and the window layout: sizes are shared out equally again).
-- File tree sidebar (neo-tree style): `<Space>e` toggles it, `<Space>E` reveals the
-  current file, `:Neotree [toggle|show|focus|close|reveal|refresh|DIR]`. Rows are
+- File tree sidebar (neo-tree style): `<Space>e` toggles it with the
+  current file revealed, `:Neotree [toggle|show|focus|close|reveal|refresh|DIR]`. Rows are
   folders first, git status letters (M A D R ? !) sit at the right and folders
   carry the worst status of what is inside; the tree follows the buffer.
   `:Explore` and `:e DIR` still open the netrw-style listing in a window.
+- Miller columns (mini.files style): `<Space>E` or `:Miller [DIR]` shows the folder above, this folder and a preview side by side;
+  `h` and `l` walk, `<CR>` opens, `gs` sorts by time, `g?` lists the keys (plugin `miller`).
 - Abbreviations: `:abbreviate` (Insert and command line), `:iabbrev`, `:cabbrev` (and the `nore` forms),
   `:unabbreviate` `:iunabbrev` `:cunabbrev`, `:abclear` `:iabclear` `:cabclear`, listed as nvim does. Full-id,
   end-id and non-id forms; expansion on a non-keyword character, `<Esc>`, `<CR>` or `CTRL-]`, repeated by `.` and counts
@@ -237,6 +239,7 @@ keys; a `--no-plugins` build starts in it); `nvim` is the owner's Neovim keys; `
 | `<Space>,` / `<Space>/` / `<Space>:` / `<Space>?` | buffers, live grep, command palette, keymap help |
 | `<Space>s` | search group: `sg` grep, `sw` word, `sb` lines, `sh` keys, `sk` keymaps, `sC` commands, `so` options, `sm` marks, `sd` diagnostics, `ss` symbols, `sq` the list, `sp` plugins, `st` TODOs |
 | `<Space>e` / `<Space>fe` | file tree (the current file revealed) / explorer picker |
+| `<Space>E` | miller columns at the file |
 | `<Space>b` | buffers: `bb` alternate, `bn` `bp`, `bd` delete, `bl` list, `br` reload |
 | `<Space>w` | windows: `ws` split below, `wv` split right, `wd` close, `wo` only, `w=` equalise (also `<Space>-` and `<Space>\|`) |
 | `<Space>g` | git: `gg gs gf` changed files, `gb` branches, `gl` log, `gL` log of this file, `gd` diff, `gn` `gR` new / rename branch, `gh` hunks (`ghs ghr ghp ghu ghb ghB`) |

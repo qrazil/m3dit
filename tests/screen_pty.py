@@ -132,6 +132,8 @@ SCENARIOS = [
     ("which_key_ctrl_w", ["main.py"], ROWS, COLS, False, ["\x17", (WAIT, 0.9)]),
     ("keys_browser", [], ROWS, COLS, False, [":Keys\r"]),
     ("file_tree", ["main.py"], ROWS, COLS, False, [LEADER + "e"]),
+    ("miller_root", ["src/alpha.c"], ROWS, COLS, False, [LEADER + "E"]),
+    ("miller_narrow_60", ["src/alpha.c"], 24, 60, False, [LEADER + "E"]),
     ("plugins_list", [], ROWS, COLS, False, [":Plugins\r"]),
     ("plugin_disable", ["main.py"], ROWS, COLS, False, [":PluginDisable statusline\r"]),
     ("harpoon_pin", ["main.py"], ROWS, COLS, False, [LEADER + "ha", ":e notes.md\r", LEADER + "ha", LEADER + "1"]),

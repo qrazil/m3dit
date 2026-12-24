@@ -92,7 +92,7 @@ are `add-plugin` with the plugin's name, whatever the owner's review of 2026-12-
 | `spec:mini-colors.lua` `lock:mini.colors` | `<leader>kk` interactive colour-scheme tweak | themes, `<Space>fC` theme picker | declined: themes are files to edit; an interactive tweaker is not worth a key | - | accepted (owner 2026-12-15) |
 | `spec:mini-diff.lua` | diff overlay (`enabled = false`; no lock entry) | `git` gutter | declined: disabled in his config | - | accepted (owner 2026-12-15) |
 | `spec:mini-extras.lua` `lock:mini.extra` | extra pickers (diagnostics, symbols, ...) | finder sources | have | - | accepted (owner 2026-12-15) |
-| `spec:mini-files.lua` `lock:mini.files` | `<leader>e` column explorer, `R` refresh, `gs` sort by time | tree on `<Space>e`; miller columns on `<Space>E` come in 0.38.0, and `e` opens them in `nvim` | add-plugin: miller columns with the mini.files panel keys plus his `R` and `gs` | 0.38.0 | accepted (K4) |
+| `spec:mini-files.lua` `lock:mini.files` | `<leader>e` column explorer, `R` refresh, `gs` sort by time | the plugin `miller`: columns on `<Space>E`, in the `nvim` profile also on `<Space>e` | have, with his `R` and `gs`; files are edited in the tree (`:Neotree`), not in the columns | - | accepted (K4) |
 | `spec:mini-indentscope.lua` `lock:mini.indentscope` | scope line, `ii ai [i ]i` | `guides` (all levels, no current scope) | add-plugin: current-scope highlight in `guides`; `ii ai [i ]i` through the text-object registry | 0.35.0 | accepted (owner 2026-12-15) |
 | `spec:mini-jump2d.lua` `lock:mini.jump2d` | label jump (`enabled = false`) | `<Space>j` | declined: disabled in his config | - | accepted (owner 2026-12-15) |
 | `spec:mini-move.lua` `lock:mini.move` | `H J K L` move / shift, Visual `<C-h/j/k/l>` | the same keys in `nvim`; `<A-hjkl>` in `default` | have | - | accepted (owner 2026-12-15) |
@@ -146,7 +146,7 @@ The rows of section 3 name the plugin; this table names the keys. Its rows have 
 | gitsigns `<leader>tb ta` | inline blame, all toggles | `ghb` (blame in the message line) | add-plugin: inline blame on virtual text | 0.37.0 | accepted (owner 2026-12-15) |
 | gitsigns `-` `_` in Visual | stage / reset the selected lines | the whole hunk | add-plugin: pass the range (Visual `ghs ghr` do it already) | 0.40.x | accepted (owner 2026-12-15) |
 | trouble `<leader>cl` | LSP panel | none | add-plugin `lsp`: with LSP navigation | 0.33.0 | accepted (owner 2026-12-15) |
-| mini.files `R`, `gs` | refresh, sort by time | none | add-plugin: miller panel keys | 0.38.0 | accepted (K4) |
+| mini.files `R`, `gs` | refresh, sort by time | the same keys in the columns of `miller` | have | - | accepted (K4) |
 | mini.surround `<leader>sf sF` | find surrounding right / left | none | add-plugin `surround` | 0.40.x | accepted (owner 2026-12-15) |
 | git-conflict `o t 0 b n p` | resolve a conflict | none | add-plugin: `conflict` | 0.40.x | accepted (owner 2026-12-15) |
 | blink `<C-d>`, `<S-j>/<S-k>` | completion docs | none | add-core, done: `tests/cursors_pty.py` (documentation) | 0.40.x | accepted (owner 2026-12-15) |

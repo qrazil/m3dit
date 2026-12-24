@@ -1,0 +1,289 @@
+/* The model of the miller columns: the folder in the middle, the one above it, and what the selected entry holds. It reads the
+ * disk when the place or the selection changes, never while drawing.
+ *
+ *   Columns.did_enter(directory, focus)   show `directory` with the cursor on the entry `focus`
+ *   Columns.did_reload()                  read the disk again (also after a change of `is_by_time` or `is_hidden_shown`)
+ *   Columns.did_go_out()                  the folder above, the cursor on the folder left
+ *   Columns.show_selected()               read what the selected entry holds, after the cursor moved
+ *
+ * Every path is absolute. */
+
+import ext.MED_ui;
+import ext.MED_util;
+import fs;
+import io;
+
+/// A larger file is not previewed.
+const int PREVIEW_BYTES = 1048576;
+/// Lines and entries of a preview: more than a screen shows.
+const int PREVIEW_ROWS = 200;
+
+/// One entry of a folder.
+pub type Entry {
+    pub str name;
+    pub bool is_directory;
+    pub int changed_ns;
+}
+
+/// Gives a row its icon; the plugin asks the service `icon`.
+pub interface Decorate {
+    void run(MED_ui.Row row, Entry entry);
+}
+
+pub type Columns {
+    pub Decorate decorate;
+    pub str directory = "/";
+    pub bool is_hidden_shown = false;
+    /// Newest first, folders and files mixed; else folders first, by name.
+    pub bool is_by_time = false;
+    pub List<Entry> entries = [];
+    pub MED_ui.ListView above = new_view();
+    pub MED_ui.ListView here = new_view();
+    pub MED_ui.ListView inside = new_view();
+    /// The entry the cursor was on in the folders seen, by path.
+    Map<str, str> places = {};
+}
+
+/// The entries of `directory`, in the order and with the dotfiles asked for; `.git` never shows. None: it cannot be read.
+Option<List<Entry>> Columns.read(str directory) {
+    List<Entry> folders = [];
+    List<Entry> files = [];
+    match (fs.listdir(directory)) {
+        case Ok(List<str> names): {
+            for (str name in names) {
+                if (name == ".git" || (!is_hidden_shown && name.starts_with("."))) {
+                    continue;
+                }
+                Entry one = Entry(name, false, 0);
+                match (fs.stat(fs.join(directory, name))) {
+                    case Ok(fs.Stat info): {
+                        one.is_directory = info.is_directory();
+                        one.changed_ns = info.mtime_ns;
+                    }
+                    case Err(io.Error error): {
+                        // a link to nothing: listed as a file
+                    }
+                }
+                if (one.is_directory) {
+                    folders.push(one);
+                } else {
+                    files.push(one);
+                }
+            }
+        }
+        case Err(io.Error error): {
+            return Option<List<Entry>>.None;
+        }
+    }
+    for (Entry one in files) {
+        folders.push(one);
+    }
+    if (is_by_time) {
+        folders = newest_first(folders);
+    }
+    return Option<List<Entry>>.Some(folders);
+}
+
+List<MED_ui.Row> Columns.rows_of(List<Entry> list) {
+    List<MED_ui.Row> rows = [];
+    for (Entry one in list) {
+        MED_ui.Row row = MED_ui.Row(one.name);
+        if (one.is_directory) {
+            row.text = one.name + "/";
+            row.scope = "ui.tree.directory";
+        } else if (one.name.starts_with(".")) {
+            row.scope = "ui.tree.hidden";
+        }
+        decorate.run(row, one);
+        rows.push(row);
+    }
+    return rows;
+}
+
+/// The entry under the cursor; None in an empty folder.
+pub Option<Entry> Columns.current() {
+    if (here.selected < entries.size()) {
+        return Option<Entry>.Some(entries[here.selected]);
+    }
+    return Option<Entry>.None;
+}
+
+pub str Columns.path_of(Entry entry) {
+    return fs.join(directory, entry.name);
+}
+
+/// Show `target`, the cursor on `focus`, else where it was there before. False when the folder cannot be read; then nothing changed.
+pub bool Columns.did_enter(str target, str focus) {
+    match (read(target)) {
+        case Some(List<Entry> found): {
+            keep_place();
+            directory = target;
+            entries = found;
+            here.rows = rows_of(found);
+            str wanted = focus;
+            if (wanted.size() == 0) {
+                wanted = places.get(target).or("");
+            }
+            here.first = 0;
+            here.selected = row_of(found, wanted);
+        }
+        case None: {
+            return false;
+        }
+    }
+    above.rows = [];
+    above.first = 0;
+    if (directory != "/") {
+        List<Entry> beside = read(parent_of(directory)).or([]);
+        above.rows = rows_of(beside);
+        above.selected = row_of(beside, name_of(directory));
+    }
+    show_selected();
+    return true;
+}
+
+void Columns.keep_place() {
+    match (current()) {
+        case Some(Entry one): {
+            places.set(directory, one.name);
+        }
+        case None: {
+        }
+    }
+}
+
+/// Read the disk again; the cursor stays on its entry. False when the folder is gone.
+pub bool Columns.did_reload() {
+    return did_enter(directory, "");
+}
+
+/// The folder above; the cursor on the one left.
+pub bool Columns.did_go_out() {
+    return directory != "/" && did_enter(parent_of(directory), name_of(directory));
+}
+
+/// Fill the last column with what the selected entry holds.
+pub void Columns.show_selected() {
+    inside.rows = [];
+    inside.first = 0;
+    inside.selected = 0;
+    match (current()) {
+        case Some(Entry one): {
+            str path = path_of(one);
+            if (one.is_directory) {
+                match (read(path)) {
+                    case Some(List<Entry> found): {
+                        inside.rows = rows_of(found.slice(0, smaller(found.size(), PREVIEW_ROWS)));
+                        if (found.size() == 0) {
+                            inside.rows = note("(empty)");
+                        }
+                    }
+                    case None: {
+                        inside.rows = note("(cannot be read)");
+                    }
+                }
+            } else {
+                inside.rows = preview(path);
+            }
+        }
+        case None: {
+        }
+    }
+}
+
+MED_ui.ListView new_view() {
+    return MED_ui.ListView([], scope: "ui.text");
+}
+
+/// The folder that holds `path`; "/" holds itself.
+pub str parent_of(str path) {
+    int name = path.size() - name_of(path).size();
+    if (name <= 1) {
+        return "/";
+    }
+    return path.substr(0, name - 1);
+}
+
+/// The last part of `path`.
+pub str name_of(str path) {
+    List<str> parts = path.split("/");
+    return parts[parts.size() - 1];
+}
+
+bool is_newer(Entry one, Entry other) {
+    return one.changed_ns > other.changed_ns;
+}
+
+List<Entry> merged(List<Entry> left, List<Entry> right) {
+    List<Entry> out = [];
+    int taken = 0;
+    for (Entry one in left) {
+        while (taken < right.size() && is_newer(right[taken], one)) {
+            out.push(right[taken]);
+            taken = taken + 1;
+        }
+        out.push(one);
+    }
+    for (int index in taken .. right.size()) {
+        out.push(right[index]);
+    }
+    return out;
+}
+
+/// Newest first; entries of one time keep their order.
+pub List<Entry> newest_first(List<Entry> entries) {
+    if (entries.size() < 2) {
+        return entries;
+    }
+    int middle = entries.size() / 2;
+    return merged(newest_first(entries.slice(0, middle)), newest_first(entries.slice(middle, entries.size())));
+}
+
+int row_of(List<Entry> list, str name) {
+    for (int index in 0 .. list.size()) {
+        if (list[index].name == name) {
+            return index;
+        }
+    }
+    return 0;
+}
+
+int smaller(int one, int other) {
+    if (one < other) {
+        return one;
+    }
+    return other;
+}
+
+List<MED_ui.Row> note(str text) {
+    return [MED_ui.Row(text, scope: "ui.text.inactive")];
+}
+
+List<MED_ui.Row> preview(str path) {
+    match (fs.stat(path)) {
+        case Ok(fs.Stat info): {
+            if (!info.is_file()) {
+                return note("(not a file)");
+            }
+            if (info.size > PREVIEW_BYTES) {
+                return note("(large file)");
+            }
+        }
+        case Err(io.Error error): {
+            return note("(cannot be read)");
+        }
+    }
+    match (MED_util.searchable(path)) {
+        case Some(str text): {
+            List<str> lines = text.split("\n");
+            lines = lines.slice(0, smaller(lines.size(), PREVIEW_ROWS));
+            for (int index in 0 .. lines.size()) {
+                lines[index] = lines[index].split("\r").join("").split("\t").join("    ");
+            }
+            return MED_ui.plain_rows(lines);
+        }
+        case None: {
+            return note("(not text)");
+        }
+    }
+}

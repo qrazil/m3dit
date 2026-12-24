@@ -28,6 +28,7 @@ import plugins.whichkey.MEDX_whichkey;
 import plugins.guides.MEDX_guides;
 import plugins.editorconfig.MEDX_editorconfig;
 import plugins.search.MEDX_search;
+import plugins.miller.MEDX_miller;
 import plugins.bracketed.MEDX_bracketed;
 
 pub void install(MED_ext.Registry api) {
@@ -53,10 +54,11 @@ pub void install(MED_ext.Registry api) {
     MEDX_guides.register(api);
     MEDX_editorconfig.register(api);
     MEDX_search.register(api);
+    MEDX_miller.register(api);
     MEDX_bracketed.register(api);
 }
 
 /// What this m3 was made from, for the plugin manager (MED_pkgcfg.bundle_of).
 pub List<str> bundle() {
-    return ["m31 v0.15.0", "plugins autopairs,bracketed,editorconfig,explorer,finder,git,guides,harpoon,jump,lsp,move,notify,search,session,smooth,snippets,statusline,surround,terminal,themes,todo,treesitter,whichkey", "starter:default move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,smooth,treesitter,finder,autopairs,jump,surround,snippets,themes,whichkey,guides,editorconfig,search,bracketed", "starter:full move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,smooth,treesitter,finder,autopairs,jump,surround,snippets,themes,whichkey,guides,editorconfig,search,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp lsp,statusline,notify,bracketed,treesitter,finder,snippets", "starter:minimal ", "starter:ui statusline,notify,explorer,smooth,todo,finder,jump,themes,whichkey,guides,bracketed"];
+    return ["m31 v0.15.0", "plugins autopairs,bracketed,editorconfig,explorer,finder,git,guides,harpoon,jump,lsp,miller,move,notify,search,session,smooth,snippets,statusline,surround,terminal,themes,todo,treesitter,whichkey", "starter:default move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,smooth,treesitter,finder,autopairs,jump,surround,snippets,themes,whichkey,guides,editorconfig,search,miller,bracketed", "starter:full move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,smooth,treesitter,finder,autopairs,jump,surround,snippets,themes,whichkey,guides,editorconfig,search,miller,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp lsp,statusline,notify,bracketed,treesitter,finder,snippets", "starter:minimal ", "starter:ui statusline,notify,explorer,smooth,todo,finder,jump,themes,whichkey,guides,bracketed"];
 }

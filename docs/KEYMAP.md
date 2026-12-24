@@ -106,6 +106,7 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>gp` | Normal | Pull | git | m3 |
 | `<Space>gP` | Normal | Push | git | m3 |
 | `<Space>sr` | Normal | Search and replace (project) | search | m3 |
+| `<Space>E` | Normal | Miller columns at the file | miller | m3 |
 
 ## Other keys of the default plugins, `default` profile (from their `MapSpec`s)
 
