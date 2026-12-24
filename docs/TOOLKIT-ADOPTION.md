@@ -18,7 +18,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `move` | shipped | nothing to adopt | no windows of its own | open |
 | `bracketed` | shipped | nothing to adopt | no windows of its own | open |
 | `statusline` | shipped | nothing to adopt (the extras read service slots from 0.38.0) | no windows of its own | open |
-| `themes` | moves in 0.34.0 | nothing to adopt (data) | nothing | open |
+| `themes` | shipped | nothing to adopt: it is data | no windows of its own | done |
 | `smooth` | moves in 0.34.0 | the timing helpers (`MED_util`) for the glide | its own timers | open |
 | `whichkey` | moves in 0.34.0 | the popup as a kit float over the core's pending-key state | the host-drawn popup | open |
 | `editorconfig` | moves in 0.34.0 | nothing to adopt | no windows of its own | open |

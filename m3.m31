@@ -223,7 +223,7 @@ if (is_dump) {
     str themes_directory = MED_theme.default_user_directory();
     List<str> wanted = [theme_name];
     if (theme_name == "") {
-        wanted = MED_theme.available(themes_directory);
+        wanted = MED_theme.available(themes_directory, shelf: compiled.themes());
     }
     for (str one in wanted) {
         say(MED_sample.screens_in(one, themes_directory, depth, dump_transparent));
@@ -292,10 +292,8 @@ match (MED_app.open_all(files)) {
         if (is_light_background()) {
             app.editor.opts.set("background", "light");
         }
-        // themes: user files first, the 16-colour twin of the default at 16 colours
         app.theme_directory = MED_theme.default_user_directory();
         app.is_sixteen_colours = is_sixteen(colour_depth());
-        app.did_use_theme(MED_theme.DARK);
         app.clipboard = MED_clip.detect();
         // without a clipboard tool the `+` register still works: its text goes to the terminal as OSC 52
         app.editor.regs.has_clipboard = true;
@@ -307,6 +305,8 @@ match (MED_app.open_all(files)) {
         if (keymap != "") {
             app.load_plugin_config();
         }
+        // the plugins' themes are known now: at 16 colours the default is its 16-colour twin
+        app.did_use_theme(MED_theme.DARK);
         str profile_name = given.value("profile").or("");
         if (profile_name != "") {
             if (MED_profile.is_known(profile_name)) {

@@ -625,10 +625,11 @@ Additive; plugins for `0.15` build and load unchanged (`Spec.api_patch: 1` asks 
 | `Ctx.load_buffer(absolute)` | the `Buf` of a file, read into a buffer no window shows when there is none: to edit a file the user has not opened | lsp (rename over files) |
 | `Ctx.jump_to(absolute, position)` | go to a position in a file, with a jump mark | lsp (definition) |
 | `Ctx.pick_list_for(title, entries, query)` | `pick_list` with a query typed already | lsp (completions in the finder) |
+| `Spec.themes` with `MED_ext.theme(name, text)` | colour themes as data: `text(name)` gives the lines of the file (the format of `~/.config/m3/themes/NAME.toml`) when the theme is chosen. `:theme`, `--theme`, the keymap file, the theme picker and `inherits` know them while the plugin is on, before it has activated. The core's `default` and the user's files win over a plugin's theme of the same name | themes |
 | `Spec.lines` with `ProfileLine(profiles, line)` | ex lines that run when a keymap profile comes into force, after the maps: options and the plugin's own commands | lsp (the formatters of `nvim`) |
 
 `Ctx.rename_buffer` works for several buffers in one handler and for hidden ones. An option a plugin declares may be named like the plugin (`lsp`) or begin
-with its name (`lspcomplete`, `lsp_registry`). The host's side: `Registry.sign_at`, `source_wait`, `profile_lines`, `StatusFeed.load_buffer`, `rename_buffer`.
+with its name (`lspcomplete`, `lsp_registry`). The host's side: `Registry.sign_at`, `source_wait`, `profile_lines`, `themes`, `StatusFeed.load_buffer`, `rename_buffer`.
 
 ## 1. What an extension is
 

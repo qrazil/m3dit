@@ -1,7 +1,7 @@
 # Third-party notices
 
-The files in `themes/` (and their embedded copy in `ui/MED_theme_data.m31`)
-are, apart from `default`, `default-light`, `term16-dark` and `term16-light`
+The files in `plugins/themes/toml/` (and their embedded copy in `plugins/themes/MEDX_themes_data.m31`)
+are, apart from `default-light`, `term16-dark` and `term16-light`
 (written for m3), ports of colour schemes taken unchanged from the Helix
 editor's `runtime/themes` (version 25.01), <https://github.com/helix-editor/helix>,
 which is distributed under the Mozilla Public License 2.0. The source of

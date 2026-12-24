@@ -1588,17 +1588,16 @@
    ]
   },
   "plugins_list": {
-   "bytes": 4677,
+   "bytes": 4824,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "c367618f49746258215034ff80c71df4d1c6aecb",
-   "style": "fbb57d54e2efb27cbaba8ff255e3f3aa5bdd1d76",
+   "raw": "5b380b4616586533d7b50ff550654705d32a635b",
+   "style": "c263cbca4df284fde1913e557764e467037be1b3",
    "text": [
     "  1",
-    "~",
     "~",
     "~",
     "~",
@@ -1624,6 +1623,7 @@
     "Compiled plugins (api 0.15.1):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
+    "  active  themes  13 colour themes besides default",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",
     ""

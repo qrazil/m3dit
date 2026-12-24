@@ -147,7 +147,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Extension API | CORE | 0.15.0; 1.0.0 planned (docs/EXTENSIONS.md section 15) | - |
 | Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | done (docs/PLUGIN-MANAGER.md) | 0.33.0 MVP (C3), complete 0.39.0 (C24) |
 | Multiple cursors | CORE (D1; plugins read selections in API 0.15) | done (`engine/MED_cursors.m31`) | 0.39.0 (C23) |
-| The 13 extra themes | BUNDLED PLUGIN `themes` | done, in `ui/MED_theme_data.m31` | 0.34.0 (C6) |
+| The 13 extra themes | BUNDLED PLUGIN `themes` | done (`plugins/themes`, `Spec.themes`) | - |
 | Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done, in `ui/MED_glide.m31`, `ui/MED_anim.m31` | 0.34.0 (C6) |
 | Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done, in `ui/` | 0.34.0 (C6) |
 | `.editorconfig` | BUNDLED PLUGIN `editorconfig` | done, in `engine/MED_projconf.m31` | 0.34.0 (C6) |
@@ -1246,7 +1246,7 @@ the process and service half of D is 0.14.
 | step | state on 2026-12-21 | finished by |
 |---|---|---|
 | S0 foundation, S1 `<Cmd>`/`<buffer>` maps, S2 `move` | done (0.16.0) | - |
-| S3 `themes` (the 13 extra themes; the 2026-10-24 "all themes in core" is superseded) | open | C6 (0.34.0) |
+| S3 `themes` (the 13 extra themes; the 2026-10-24 "all themes in core" is superseded) | done (`plugins/themes`, `Spec.themes`) | - |
 | S4 `bracketed`, S5 `harpoon`, S6 decorations and `todo`, S12 `notify` | done (0.18.0) | - |
 | S7 `statusline` | done (0.18.0); the extras move onto service slots | C14 (API 0.14), C21 (0.38.0) |
 | S8 `jump` | open: needs key capture with a label overlay | C7 (API 0.12), C8 (0.34.0) |

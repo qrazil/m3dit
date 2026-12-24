@@ -17,3 +17,4 @@ explorer
 terminal
 treesitter
 finder
+themes

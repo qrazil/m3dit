@@ -29,7 +29,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | Statusline extras, buffer line | plugin `statusline` | | branch, hunk counts, E/W, server activity |
 | Move lines, label jump, indent guides | plugin `move`; core `jump`, `guides` | | |
 | Project settings | core | `.editorconfig`, `.m3.toml` | tabstop, formatting, per-project options |
-| Themes, transparent terminals, truecolor with fallbacks | core | theme engine (14 themes) | |
+| Themes, transparent terminals, truecolor with fallbacks | core + plugin `themes` | theme engine with `default`; 13 themes in the plugin | |
 | Clipboard, mouse, bracketed paste | core | | the system clipboard is the default register; OSC 52 / wl-copy / xclip / pbcopy detected |
 | The generic list, `:grep`, `:vimgrep`, `:make` | core (0.20.0, the list since 0.25.0) | `:l`, `:lnext`, `[l ]l`, docs/LIST.md, docs/VI-CORE.md | the finder's `<C-q>`, LSP references and hunks fill it too; `:make` output is parsed as `file:line:col: text`, `file:line: text` or `file(line,col): text`; `'errorformat'` is not read |
 | Multi-buffer / project search and replace | core (0.19.0), partial | `:ldo` `:lfdo` `:bufdo` `:windo` `:argdo` `:tabdo` | send the hits to the list (`<C-q>` or `:grep`), then `:ldo s/old/new/ \| update`; the first failing line ends the run. A reviewable project-wide replace comes in 0.36.0 |

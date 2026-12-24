@@ -3,7 +3,7 @@
  * built-in ones, one after the other) without opening an editor, and to see the
  * colours at 16, 256 or 24 bits as `tui` would write them:
  *
- *     m3 --theme tokyonight --dump-sample
+ *     m3 --theme default --dump-sample
  *     m3 --dump-sample --colors 256 | less -R
  *
  * Seven screens: Rust, Python, C, Markdown, JSON and shell code (the Rust one
@@ -107,7 +107,8 @@ pub str screens(str name, str themes_directory, TUI_style.Depth depth) {
 /// `screens` with the `transparent` option set to `transparent` ("" leaves it alone).
 pub str screens_in(str name, str themes_directory, TUI_style.Depth depth, str transparent) {
     str out = "== theme " + name + " ==\n";
-    match (MED_theme.load(name, themes_directory)) {
+    MED_app.App first = app_for(samples()[0], MED_theme.DARK, themes_directory, depth, transparent);
+    match (MED_theme.load(name, themes_directory, shelf: first.ext.themes())) {
         case Ok(MED_theme.Theme loaded): {
         }
         case Err(str message): {
