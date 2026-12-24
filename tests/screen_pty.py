@@ -171,6 +171,7 @@ SCENARIOS = [
     ("completion_ctrl_n", ["notes.md"], ROWS, COLS, False, ["Go", "i", "\x0e", "\x0e"]),
     ("indent_guides_on", ["indent.txt"], ROWS, COLS, False, [":set shiftwidth=4 indentguides\r", "3j"]),
     ("statusline_full", ["main.py"], ROWS, COLS, True, [LSP]),
+    ("statusline_extras", ["notes.md", "main.py"], ROWS, COLS, True, [":b2\r", LSP]),
     ("terminal_split", ["main.py"], ROWS, COLS, False, [":Term bottom echo golden_split\r"]),
     ("search_results", [], ROWS, COLS, False, [":Search needle\r"]),
     ("explorer_icons", ["main.py"], ROWS, COLS, False, [":set icons\r", LEADER + "e"]),
@@ -345,7 +346,7 @@ TIMING_SENSITIVE = ("git_tree_letters",)
 # A language server, a child process or the parser's thread answers in its own time: where its answer falls among the editor's frames moves
 # the byte count and the byte stream, never the settled screen (text, styles, cursor), which is compared exactly.
 ASYNC_FRAMES = ("lsp_diagnostics", "lsp_hover", "lsp_completion_popup", "lsp_signature", "snippet_expand",
-                "statusline_full", "terminal_split", "ts_highlight_c", "ts_fold_c")
+                "statusline_full", "statusline_extras", "terminal_split", "ts_highlight_c", "ts_fold_c")
 
 
 def diff_text(old, new):

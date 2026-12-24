@@ -82,7 +82,7 @@ changes: `Spec` defaults to `0.3`).
 | `Event.PendingKeys` (`Info.keys`, `is_leader`, `is_help_shown`, `elapsed_ms`), `Ctx.show_key_help()` | the host reports pending keys when they change (`elapsed_ms` 0, `is_help_shown` when the help showed until then), on every tick while they wait, and once more when they end. The plugin decides when the help shows; it is a key menu (0.10) that the next key takes away, so a handler that wants it to stay asks again | whichkey |
 | `Event.Message` (`Info.text`, `Info.level`), `Ctx.notify(level, text)` | a notification: to the plugins that take `Message`, else the message line; `lsp` sends language server `window/showMessage` | notify |
 | `Toast`, `Ctx.set_toasts(list)` | boxes drawn in the top right corner in the popup style with `info` / `warning` / `error` accents | notify |
-| `Status`, `Ctx.status()` | branch, hunk counts, diagnostic counts and server activity of the active buffer | statusline |
+| `Status`, `Ctx.status()` | branch, hunk counts, diagnostic counts and server activity of the active buffer | none bundled (statusline asks the services since 0.15.1) |
 | `BufferInfo`, `BarCell`, `BarFn`, `Registry.did_bar(min, option, BarFn)` | the labels of the buffer line, drawn by the host; absent without a plugin that gives it | statusline |
 
 Two behaviours changed for every plugin. A `Tick` handler no longer forces a redraw every 250 ms: the screen is redrawn when
@@ -659,6 +659,7 @@ Additive; plugins for `0.15` build and load unchanged (`Spec.api_patch: 1` asks 
 | `Ctx.pick_list_for(title, entries, query)` | `pick_list` with a query typed already | lsp (completions in the finder) |
 | `Spec.themes` with `MED_ext.theme(name, text)` | colour themes as data: `text(name)` gives the lines of the file (the format of `~/.config/m3/themes/NAME.toml`) when the theme is chosen. `:theme`, `--theme`, the keymap file, the theme picker and `inherits` know them while the plugin is on, before it has activated. The core's `default` and the user's files win over a plugin's theme of the same name | themes |
 | `Spec.lines` with `ProfileLine(profiles, line)` | ex lines that run when a keymap profile comes into force, after the maps: options and the plugin's own commands | lsp (the formatters of `nvim`) |
+| `Ctx.redraw()` | draw the screen again after this handler, when something changed that the host asks the plugin for (a label of `did_bar`) | statusline (icons) |
 
 Also in `MED_util`, for a plugin that replaces what it found: `Matcher.matches_in(line)`, every match in one line as `LineMatch(from, stop, groups)` (bytes, `stop` not
 included; `groups[0]` is the match and the others the groups of the regex, as the line spells them), and `Matcher.is_regex()`, false when the query is taken as plain text.

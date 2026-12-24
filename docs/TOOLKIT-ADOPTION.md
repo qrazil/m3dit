@@ -17,7 +17,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `session` | shipped | nothing to adopt | no windows of its own | open |
 | `move` | shipped | nothing to adopt | no windows of its own | open |
 | `bracketed` | shipped | nothing to adopt | no windows of its own | open |
-| `statusline` | shipped | nothing to adopt (the extras read service slots from 0.38.0) | no windows of its own | open |
+| `statusline` | shipped | nothing to adopt: the extras and the icons of the buffer line come from service slots | no windows of its own | done |
 | `themes` | shipped | nothing to adopt: it is data | no windows of its own | done |
 | `smooth` | shipped | nothing to adopt: it opens no window, and its positions follow the monotonic clock, not the milliseconds of a tick that `MED_util.Debounce` and `Throttle` count | no windows and no timers of its own (`Registry.did_animate` ticks it) | done |
 | `whichkey` | shipped | its popup is the key menu of API 0.12 (`Ctx.show_key_help`, `set_key_menu`), the one `jump` shows; no window of its own | the host's timers and its two popups | done |

@@ -2,8 +2,9 @@
  * position) and the buffer line. It was `is_plugin_on("statusline")` branches in `App.draw_statusline` and `App.tabline_rows`;
  * now this plugin asks the services `vcs.summary` (branch, hunk counts against HEAD) and `diagnostics.summary` (errors, warnings,
  * what the language server is busy with), whoever provides them, turns the answers into the segment `statusline.status` every Tick, and gives the buffer line
- * (` 1 name + ` labels, shown from two buffers, switched by `:set nobufferline`) with `did_bar`. The text is the one the
- * core drew before: `main +1 ~2 -0  E:1 W:0  LSP: indexing`. Changes show within one Tick (250 ms). */
+ * (` 1 name + ` labels, shown from two buffers, switched by `:set nobufferline`) with `did_bar`; a label has the file's icon when
+ * the service `icon` has one. The text is the one the core drew before: `main +1 ~2 -0  E:1 W:0  LSP: indexing`. Changes show
+ * within one Tick (250 ms). */
 
 import ext.MED_ext;
 import ext.MED_service;
@@ -21,7 +22,7 @@ str line_of(MED_ext.Ctx context) {
         }
         parts.push(text);
     }
-    MED_service.Diagnostics found = diagnostics_of(context);
+    MED_service.Diagnostics found = MED_service.diagnostics(context, MED_service.of_buffer(context.buffer_id)).or(MED_service.Diagnostics());
     if (found.errors + found.warnings > 0) {
         parts.push("E:" + found.errors.to_str() + " W:" + found.warnings.to_str());
     }
@@ -31,32 +32,44 @@ str line_of(MED_ext.Ctx context) {
     return parts.join("  ");
 }
 
-/// The service's answer; without a provider that of the core's language client, until that is a plugin too.
-MED_service.Diagnostics diagnostics_of(MED_ext.Ctx context) {
-    match (MED_service.diagnostics(context, MED_service.of_buffer(context.buffer_id))) {
-        case Some(MED_service.Diagnostics found): {
-            return found;
-        }
-        case None: {
-            MED_ext.Status status = context.status();
-            return MED_service.Diagnostics(errors: status.errors, warnings: status.warnings, busy: status.busy);
+/// The labels of the buffer line. `BarFn.cells` has no `Ctx`, so the icons are asked for before, on every Tick.
+type Labels {
+    /// The icon of each file name asked for so far, and that of a sample file then ("": no icons).
+    Map<str, str> icons = {};
+    str sample = "";
+}
+
+/// Ask for the icons of the open buffers; true when one is new or the set of icons changed.
+bool Labels.did_fetch_icons(MED_ext.Ctx context) {
+    str now = icon_of(context, "file");
+    bool did_change = now != sample;
+    if (did_change) {
+        sample = now;
+        icons = {};
+    }
+    if (now.size() == 0) {
+        return did_change;
+    }
+    for (MED_ext.BufferInfo one in context.buffer_list()) {
+        str name = name_in(one.name);
+        if (!icons.contains(name)) {
+            icons.set(name, icon_of(context, name));
+            did_change = true;
         }
     }
+    return did_change;
 }
 
-Result<bool, str> refresh(MED_ext.Ctx context) {
-    context.set_segment("status", line_of(context));
-    return Result<bool, str>.Ok(true);
-}
-
-type Labels {
-}
-
-/// ` 3 name + `: the number, the name, a plus when it has unsaved changes.
+/// ` 3 name + `: the number, the icon when there is one, the name, a plus when it has unsaved changes.
 List<MED_ext.BarCell> Labels.cells(List<MED_ext.BufferInfo> buffers) {
     List<MED_ext.BarCell> cells = [];
     for (MED_ext.BufferInfo one in buffers) {
-        str label = " " + one.id.to_str() + " " + one.name;
+        str label = " " + one.id.to_str() + " ";
+        str icon = icons.get(name_in(one.name)).or("");
+        if (icon.size() > 0) {
+            label = label + icon + " ";
+        }
+        label = label + one.name;
         if (one.is_modified) {
             label = label + " +";
         }
@@ -65,13 +78,32 @@ List<MED_ext.BarCell> Labels.cells(List<MED_ext.BufferInfo> buffers) {
     return cells;
 }
 
+/// The last part of a path.
+str name_in(str path) {
+    List<str> parts = path.split("/");
+    return parts[parts.size() - 1];
+}
+
+str icon_of(MED_ext.Ctx context, str name) {
+    return MED_service.icon(context, name, "file").or(MED_service.Icon("")).text;
+}
+
+Result<bool, str> refresh(Labels labels, MED_ext.Ctx context) {
+    context.set_segment("status", line_of(context));
+    if (labels.did_fetch_icons(context)) {
+        context.redraw();
+    }
+    return Result<bool, str>.Ok(true);
+}
+
 type Statusline {
 }
 
 Result<bool, str> Statusline.activate(MED_ext.Registry api) {
-    api.did_bar(MIN_BUFFERS, "bufferline", Labels());
-    api.did_hook(MED_ext.Event.Tick, (MED_ext.Ctx context, MED_ext.Info info) => refresh(context));
-    api.did_hook(MED_ext.Event.BufferOpen, (MED_ext.Ctx context, MED_ext.Info info) => refresh(context));
+    Labels labels = Labels();
+    api.did_bar(MIN_BUFFERS, "bufferline", labels);
+    api.did_hook(MED_ext.Event.Tick, (MED_ext.Ctx context, MED_ext.Info info) => refresh(labels, context));
+    api.did_hook(MED_ext.Event.BufferOpen, (MED_ext.Ctx context, MED_ext.Info info) => refresh(labels, context));
     return Result<bool, str>.Ok(true);
 }
 

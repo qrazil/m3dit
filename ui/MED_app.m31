@@ -1900,11 +1900,12 @@ void App.draw_tabline(TUI_buffer.Buffer buffer, TUI_geometry.Rect area) {
         if (cell.is_current) {
             style = current;
         }
-        if (x + cell.text.size() > area.x + area.width) {
+        int cells = MED_text.line_width(cell.text, 4);
+        if (x + cells > area.x + area.width) {
             break;
         }
         buffer.set_str(x, area.y, cell.text, style);
-        x = x + cell.text.size();
+        x = x + cells;
     }
 }
 

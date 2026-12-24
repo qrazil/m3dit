@@ -2117,6 +2117,48 @@
     ""
    ]
   },
+  "statusline_extras": {
+   "bytes": 3341,
+   "cursor": [
+    28,
+    47,
+    true
+   ],
+   "raw": "cd65491c85b60a4bd18923a4e0f73f319ed35964",
+   "style": "d3175c6973bb59e2e80db1dbd24c986358394958",
+   "text": [
+    " 1 notes.md  2 main.py",
+    "   1 import os",
+    "   2",
+    "   3 # TODO: handle errors",
+    "   4 def main(argv):",
+    "   5 │   names = [a.upper() for a in argv]",
+    "   6 │   for name in names:",
+    "W  7 │       print(name, 'ok')  # FIXME later",
+    "   8 │   return 0",
+    "   9",
+    "  10",
+    "  11 if __name__ == '__main__':",
+    "  12 │   main(os.sys.argv)",
+    "+ 13 extra = 1",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    "~",
+    " NORMAL  main.py   main +1 ~0 -0  E:0 W:1                                           python  1:1  7%",
+    ""
+   ]
+  },
   "statusline_full": {
    "bytes": 2462,
    "cursor": [
