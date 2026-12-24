@@ -6,7 +6,25 @@ in the next tag after it. These tags have no section: v0.0.1 to v0.0.3 and v0.1.
 `args` grammar, built against m31 v0.6.0). From 0.32.2 on, every section is tagged only once its
 CI is green, and a version whose CI is red is not tagged: the fix ships as the next patch version.
 
-## Unreleased
+## 1.0.0-rc1
+
+The release candidate for 1.0: the core is a pure nvim-like editor, and everything else is a plugin on a public API that is now frozen. All plugins are built in and switched
+on, so the editor that starts looks and works like 0.32.3, plus what is new below. There were no releases 0.33.0 to 0.39.0; their content is here.
+
+**What to do when you come from 0.32.3**
+
+- *Nothing*, with the default build and a keymap file of your own: options, commands and state files keep their names and are read as before, except for the next points.
+- `<C-Up>` and `<C-Down>` add a cursor; to resize a window press `<C-w>+` and `<C-w>-`. The mouse wheel moves the cursor; `:set wheel=view` has the old way.
+- `:Neotree add`, `delete`, `rename`, `move`, `copy`, `paste` and `filter` are gone; the keys in the tree do that. `:Rename` in a directory buffer refuses a name that exists.
+- The harpoon menu is a small menu without a filter.
+- *In the `nvim` profile* `<Space>e` opens miller columns; the tree is `:Neotree`.
+- *With `--no-plugins` or a reduced build*: an option of a plugin that is not built in is `E518: Unknown option`, so take its line out of the keymap file. These are the options
+  of autopairs, surround, whichkey, smooth, guides, statusline, git, explorer, finder, lsp and todo; docs/OPTIONS.md lists them by plugin. Only the theme `default` is built in.
+- *If you wrote a plugin*: build it against API 1.0. `Ctx.editor` is replaced by the calls of `Ctx` and by `Ctx.buffer()`, the git summary calls by the service `vcs.summary`,
+  `Ctx.set_toasts` by floats, and `Spec.api_patch` by nothing (docs/EXTENSIONS.md section 0.16).
+
+**Not in it:** tree-sitter for python, javascript, typescript and tsx, which have the built-in highlighter. Known limits that wait for m31: the terminal is not restored
+after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspend (docs/NORTH-STAR.md section 8).
 
 - **The extension API is 1.0** (docs/EXTENSIONS.md section 0.16) and frozen: within 1.x it only grows, and a plugin written for API 1.M runs on every m3 with API 1.N,
   M <= N. docs/STABILITY.md says what else stays as it is until 2.0: the keymap file, the command line, the state directory, sessions, `.m3.toml`, `.editorconfig`,

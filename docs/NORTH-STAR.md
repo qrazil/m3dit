@@ -1,6 +1,6 @@
 # North Star
 
-Version 3, written 2026-12-21, current at m3 0.32.3 (version 2: 2026-12-15; version 1: 2026-11-07 to 2026-11-09). This is the plan of record: the one page that says where m3 is going, in
+Version 3, written 2026-12-21, current at m3 1.0.0-rc1 (version 2: 2026-12-15; version 1: 2026-11-07 to 2026-11-09). This is the plan of record: the one page that says where m3 is going, in
 what order, and what "1.0" means. When another document disagrees with this one, this one wins and the other is the one to fix (`python3 scripts/check_docs.py` catches the known kinds of drift).
 The details are in `docs/CORE-AND-PLUGINS.md` (what is core and what is a plugin, and how a feature moves), `docs/EXTENSIONS.md` (the extension API and its planned slices),
 `docs/DAILY-DRIVER.md` (what a working day needs), `docs/DIVERGENCE-AUDIT.md` and `docs/CORE-STATUS.md` (where m3 differs from vim and why), `docs/TREE-SITTER.md`, `docs/UX-PERF.md`,
@@ -74,7 +74,7 @@ Tree-sitter and miller columns are bundled plugins of the queue (section 6), on 
 Its Q1 (grove first, a C helper process only if grove missed a gate) was superseded on 2026-12-21 by Q2 = B above. The spike of 2026-12-17 (docs/TREE-SITTER.md section 8)
 stays the record of the numbers: gate A passed (key to first byte p99 2.42 ms on a 10k-line C file, reparse 0.22 ms, both off the key path), gate B failed (grove parses that
 file in 146 to 166 ms against 50 ms), gate C passed for the core six. Under Q2 = B the parse runs off the key path, so gate B becomes "the first frame is lexical and never
-waits": the measured first tree-sitter frame is recorded as the `ts-first-highlight` budget in `bench/budgets.toml` (0.37.0), next to the 50 ms figure. Licences:
+waits": the measured first tree-sitter frame is recorded as the `ts-first-highlight` budget in `bench/budgets.toml` (1.0.0-rc1), next to the 50 ms figure. Licences:
 docs/GRAMMAR-LICENCES.md (133 files, all MIT or Apache-2.0); grammar files are vendored only after that table.
 
 ## 5. What ships where, and the distance to the goal
@@ -82,30 +82,32 @@ docs/GRAMMAR-LICENCES.md (133 files, all MIT or Apache-2.0); grammar files are v
 Core today means the code is in `engine/` or `ui/`; the last column is the release that moves it (the C ids are the milestones of the plan `core-1.0`). The full table, with
 the reasons, is the section "What ships where" of docs/CORE-AND-PLUGINS.md.
 
-| feature | ships as at 1.0 | today (0.32.3) | release |
+| feature | ships as at 1.0 | today (1.0.0-rc1) | release |
 |---|---|---|---|
 | Vi engine, ex, registers, marks, macros, undo tree, folds, search and `:s`, windows, splits, tab pages, buffers | core | done (oracle-checked) | - |
 | Lexical syntax highlighting (the `syntax` library) | core | done | - |
 | CTRL-N/CTRL-P completion and the pum, the generic list with `:make`/`:grep`/`:vimgrep`, `gc`, digraphs, tags, undo files, clipboard, mouse, `.m3.toml`, minimal statusline and tab line, the theme engine with one theme, `:Session`, `:Keys`, `:Plugins`, the picker primitive | core (Q1 = A) | done | - |
-| Multi-cursor | core (D1) | done (`tests/t_multicursor.m31`) | 0.39.0 (C23) |
-| Plugin manager | core | done (docs/PLUGIN-MANAGER.md, `tests/test_pluginmgr.sh`) | 0.33.0 experimental (C3), complete in 0.39.0 (C24) |
+| Multi-cursor | core (D1) | done (`tests/t_multicursor.m31`) | 1.0.0-rc1 (C23) |
+| Plugin manager | core | done (docs/PLUGIN-MANAGER.md, `tests/test_pluginmgr.sh`) | 1.0.0-rc1 (C3, C24) |
 | move, bracketed, harpoon, todo, notify, statusline, session, git, explorer, terminal | bundled plugins | done (`plugins/`) | - |
-| The 13 extra themes, smooth scrolling (glide, animation), the which-key popup, editorconfig, `:Explore` (into `explorer`) | bundled plugins `themes`, `smooth`, `whichkey`, `editorconfig`, `explorer` | done, code in `engine/` and `ui/` | 0.34.0 (C6) |
-| Label jump, autopairs, surround | bundled plugins `jump`, `autopairs`, `surround` (on the API 0.12 hooks) | done (`plugins/jump`, `plugins/autopairs`, `plugins/surround`) | 0.34.0 (C8) |
-| Indent guides; the finder sources and commands with the palette (the git pickers go into `git`) | bundled plugins `guides`, `finder` | done, code in `ui/` | 0.35.0 (C11) |
-| LSP: client, diagnostics, hover, semantic tokens, the completion source, format-on-save, `:Lsp`, `:Formatter`, Symbols; snippets | bundled plugins `lsp`, `snippets` | done (`plugins/lsp`, `plugins/snippets`) | 0.36.0 (C15) |
-| `:LspInstall` (user-local servers, the owner's mason) | part of the `lsp` plugin | done (`plugins/lsp`) | 0.36.0 (C16) |
-| Tree-sitter: highlights, structural text objects, indent, folds, incremental selection, with no server | bundled plugin `treesitter` (grove compiled in, Q2 = B) | spike done | 0.37.0 (C18) |
-| Project search and replace; `:diffthis` | bundled plugins `search`, `diff` | done (`plugins/search`, `plugins/diff`) | 0.38.0 (C20) |
-| Miller columns on `<Space>E`; file icons (`:set icons`, an ASCII fallback, docs/FONTS.md); statusline extras through service slots | bundled plugins `miller`, `icons`, `statusline` | done (`plugins/miller`, `plugins/icons`, `plugins/statusline`) | 0.38.0 (C21) |
-| Extension API: buffer handle, ranged change events, remote transactions, plugin options (0.11); operator, text-object and insert hooks, key capture (0.12); virtual text, highlight namespaces, fold, indent and completion providers, toolkit widgets (0.13); process service, JSON-RPC, HTTP, service slots, write hooks, buffer sources (0.14); plugin cursors (0.15); freeze (1.0.0) | the API | 0.10.0 | 0.34.0 to 1.0.0-rc1 |
-| Every bundled plugin on the toolkit (docs/TOOLKIT-ADOPTION.md) | plugins | none ported | 0.39.0 (C26) |
-| Enforced perf budgets | `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py`, `perf.yml` | done (0.32.2); two budgets waived, both for m31: idle wake-ups and start-up under memory pressure (docs/M31-REQUESTS.md) | 0.33.0 adds the plugin-cost budgets (C2) |
+| The 13 extra themes, smooth scrolling (glide, animation), the which-key popup, editorconfig, `:Explore` (into `explorer`) | bundled plugins `themes`, `smooth`, `whichkey`, `editorconfig`, `explorer` | done | 1.0.0-rc1 (C6) |
+| Label jump, autopairs, surround | bundled plugins `jump`, `autopairs`, `surround` (on the API 0.12 hooks) | done (`plugins/jump`, `plugins/autopairs`, `plugins/surround`) | 1.0.0-rc1 (C8) |
+| Indent guides; the finder sources and commands with the palette (the git pickers go into `git`) | bundled plugins `guides`, `finder` | done | 1.0.0-rc1 (C11) |
+| LSP: client, diagnostics, hover, semantic tokens, the completion source, format-on-save, `:Lsp`, `:Formatter`, Symbols; snippets | bundled plugins `lsp`, `snippets` | done (`plugins/lsp`, `plugins/snippets`) | 1.0.0-rc1 (C15) |
+| `:LspInstall` (user-local servers, the owner's mason) | part of the `lsp` plugin | done (`plugins/lsp`) | 1.0.0-rc1 (C16) |
+| Tree-sitter: highlights, structural text objects, indent, folds, incremental selection, with no server | bundled plugin `treesitter` (grove compiled in, Q2 = B) | done for c, lua and json (`plugins/treesitter`) | 1.0.0-rc1 (C18) |
+| Project search and replace; `:diffthis` | bundled plugins `search`, `diff` | done (`plugins/search`, `plugins/diff`) | 1.0.0-rc1 (C20) |
+| Miller columns on `<Space>E`; file icons (`:set icons`, an ASCII fallback, docs/FONTS.md); statusline extras through service slots | bundled plugins `miller`, `icons`, `statusline` | done (`plugins/miller`, `plugins/icons`, `plugins/statusline`) | 1.0.0-rc1 (C21) |
+| Extension API: buffer handle, ranged change events, remote transactions, plugin options (0.11); operator, text-object and insert hooks, key capture (0.12); virtual text, highlight namespaces, fold, indent and completion providers, toolkit widgets (0.13); process service, JSON-RPC, HTTP, service slots, write hooks, buffer sources (0.14); plugin cursors (0.15); freeze (1.0.0) | the API | 1.0.0-rc1 | 1.0.0-rc1 |
+| Every bundled plugin on the toolkit (docs/TOOLKIT-ADOPTION.md) | plugins | done | 1.0.0-rc1 (C26) |
+| Enforced perf budgets | `bench/budgets.toml`, `bench/uxperf.py --check-budgets`, `bench/compare.py`, `perf.yml` | done (0.32.2); two budgets waived, both for m31: idle wake-ups and start-up under memory pressure (docs/M31-REQUESTS.md) | 1.0.0-rc1 adds the plugin-cost budgets (C2) |
 
 LSP navigation (document and workspace symbols, type definition, implementation, call hierarchy; reference `archive/lsp33`) and the plugin-scope rows of docs/NVIM-GAP.md are
 work for the `lsp` and other plugins once they have moved; the plan `core-1.0` does not schedule them, and the owner decides whether they go before 1.0.
 
 ## 6. The queue: 0.33.0 to 1.0.0
+
+The releases 0.33.0 to 0.39.0 were dropped on 2026-12-22: all of it ships together as 1.0.0-rc1. The rows keep their numbers, because other documents name them.
 
 An order, not dates. The state column holds the waiting word used below, the word for the release under way, `shipped vX.Y.Z` (the tag) or `refused: reason`, and nothing else (`scripts/check_docs.py` enforces
 it). When a release is tagged its row changes in the same commit as the CHANGELOG heading. Each row names the milestones of the plan `core-1.0` that build it; each move is its
@@ -117,14 +119,14 @@ own commit, so the history stays bisectable. Gaps the owner hits while dogfoodin
 | 0.32.1 | the tests read the API version; the CI of 0.32.0 is green again | shipped v0.32.1 |
 | 0.32.2 | m31 v0.15.0 everywhere (CI, release, local SDK); perf budgets in `bench/budgets.toml` enforced by `bench/uxperf.py --check-budgets`; `perf.yml` (scheduled, ratios against nvim); the dev loop (`./dev`, `TOOLS.md`, `scripts/check_skips.sh`, `scripts/check_docs.py`) | shipped v0.32.2 |
 | 0.32.3 | the 0.32 terminal: float and split terminals, per-project sessions, the VT rewrite, smooth under a flood (`yes \| head -c 50M`), re-applied from `archive/term32-wip` | shipped v0.32.3 |
-| 0.33.0 | C0 to C4: the docs for the pure-core scope and the stale-claim rules of `scripts/check_docs.py` (C1); the move-safety harness: pre-move golden screens, `tests/moves.tsv`, `scripts/check_moved.sh`, `tests/golden/allowed_diffs.txt`, the plugin-cost budgets, the waivers re-pointed (C2); the plugin manager MVP, experimental: `plugins.toml`, `m3.lock`, starters, a rebuild with a smoke test and an atomic swap, `:PluginRollback` (C3); the release and the REL procedure every later release reuses (C4). Nothing moves yet | in progress |
-| 0.34.0 | C5 to C9: API 0.11 (buffer handle, ranged change events, undoable remote transactions, plugin options; proven by `mock_collab`) and API 0.12 (operator and text-object registries, insert hooks, key capture with a label overlay); moves: the 13 extra themes (`themes`), glide and animation (`smooth`), the which-key popup (`whichkey`), `editorconfig`, `:Explore` into `explorer` (C6), then `jump`, `autopairs` and `surround` (C8) | queued |
-| 0.35.0 | C10 to C13: API 0.13 (virtual text, highlight namespaces, fold, indent and completion providers, a render hook, toolkit widgets; proven by `mock_ai`); moves: `guides` and `finder` (the git pickers into `git`; the picker primitive stays core) (C11); the m3-side perf fixes: bytes for a one-cell change, bytes per scrolled frame (C12) | queued |
-| 0.36.0 | C14 to C17: API 0.14 (process service, JSON-RPC, HTTP, service slots, write hooks, buffer sources; proven by `mock_dap` and `mock_remote`; the leaky git calls deprecated); moves: the `lsp` plugin (client, diagnostics, hover, semantic tokens, completion source, format-on-save, `:Lsp`, `:Formatter`, Symbols) and `snippets` (C15); `:LspInstall` in `lsp` (C16) | queued |
-| 0.37.0 | C18 and C19: the `treesitter` plugin on grove, compiled in (Q2 = B): the core grammars c, lua, json, python, javascript, typescript and tsx, highlights, text objects, indent, folds and incremental selection, parsed in a background job with the lexical `syntax` library as the first frame and the fallback | queued |
-| 0.38.0 | C20 to C22: new plugins `search` (project search and replace into the generic list, one undo step per buffer), `diff` (`:diffthis`, `:diffoff`, `:diffupdate`, `]c`/`[c`, `do`/`dp`, matched against `nvim -d`), `miller` (miller columns on `<Space>E`), `icons` (`:set icons`, an ASCII fallback, docs/FONTS.md) and the statusline extras through service slots | queued |
-| 0.39.0 | C23 to C26: core multi-cursor (D1) and API 0.15 (read-only selections, plugin-owned cursors), the accepted core rows of docs/NVIM-GAP.md (C23); the plugin manager complete: SDK fetch, the default-bundle no-op, `:PluginUpdate`, the `<Space>ps` screen, an out-of-tree install (C24); every bundled plugin on the toolkit (C26); `SHA256SUMS` in the release (C23, verified in C25) | queued |
-| 1.0.0-rc1 | C27 and C28: API 1.0 frozen and the deprecated calls (`Ctx.editor`, the git summary calls) removed, the command, option and message consistency audit, `scripts/check_1_0.sh`, `docs/STABILITY.md`, `docs/PLUGIN-GUIDE.md` with the big-plugin chapter; the release candidate and one online plugin-manager smoke test against the real repository | queued |
+| 0.33.0 | C0 to C4: the docs for the pure-core scope and the stale-claim rules of `scripts/check_docs.py` (C1); the move-safety harness: pre-move golden screens, `tests/moves.tsv`, `scripts/check_moved.sh`, `tests/golden/allowed_diffs.txt`, the plugin-cost budgets, the waivers re-pointed (C2); the plugin manager MVP, experimental: `plugins.toml`, `m3.lock`, starters, a rebuild with a smoke test and an atomic swap, `:PluginRollback` (C3); the release and the REL procedure every later release reuses (C4). Nothing moves yet | shipped v1.0.0-rc1 |
+| 0.34.0 | C5 to C9: API 0.11 (buffer handle, ranged change events, undoable remote transactions, plugin options; proven by `mock_collab`) and API 0.12 (operator and text-object registries, insert hooks, key capture with a label overlay); moves: the 13 extra themes (`themes`), glide and animation (`smooth`), the which-key popup (`whichkey`), `editorconfig`, `:Explore` into `explorer` (C6), then `jump`, `autopairs` and `surround` (C8) | shipped v1.0.0-rc1 |
+| 0.35.0 | C10 to C13: API 0.13 (virtual text, highlight namespaces, fold, indent and completion providers, a render hook, toolkit widgets; proven by `mock_ai`); moves: `guides` and `finder` (the git pickers into `git`; the picker primitive stays core) (C11); the m3-side perf fixes: bytes for a one-cell change, bytes per scrolled frame (C12) | shipped v1.0.0-rc1 |
+| 0.36.0 | C14 to C17: API 0.14 (process service, JSON-RPC, HTTP, service slots, write hooks, buffer sources; proven by `mock_dap` and `mock_remote`; the leaky git calls deprecated); moves: the `lsp` plugin (client, diagnostics, hover, semantic tokens, completion source, format-on-save, `:Lsp`, `:Formatter`, Symbols) and `snippets` (C15); `:LspInstall` in `lsp` (C16) | shipped v1.0.0-rc1 |
+| 0.37.0 | C18 and C19: the `treesitter` plugin on grove, compiled in (Q2 = B): the core grammars c, lua and json (python, javascript, typescript and tsx wait for grove: section 8 row 7), highlights, text objects, indent, folds and incremental selection, parsed in a background job with the lexical `syntax` library as the first frame and the fallback | shipped v1.0.0-rc1 |
+| 0.38.0 | C20 to C22: new plugins `search` (project search and replace into the generic list, one undo step per buffer), `diff` (`:diffthis`, `:diffoff`, `:diffupdate`, `]c`/`[c`, `do`/`dp`, matched against `nvim -d`), `miller` (miller columns on `<Space>E`), `icons` (`:set icons`, an ASCII fallback, docs/FONTS.md) and the statusline extras through service slots | shipped v1.0.0-rc1 |
+| 0.39.0 | C23 to C26: core multi-cursor (D1) and API 0.15 (read-only selections, plugin-owned cursors), the accepted core rows of docs/NVIM-GAP.md (C23); the plugin manager complete: SDK fetch, the default-bundle no-op, `:PluginUpdate`, the `<Space>ps` screen, an out-of-tree install (C24); every bundled plugin on the toolkit (C26); `SHA256SUMS` in the release (C23, verified in C25) | shipped v1.0.0-rc1 |
+| 1.0.0-rc1 | C27 and C28: API 1.0 frozen and the deprecated calls (`Ctx.editor`, the git summary calls) removed, the command, option and message consistency audit, `scripts/check_1_0.sh`, `docs/STABILITY.md`, `docs/PLUGIN-GUIDE.md` with the big-plugin chapter; the release candidate and one online plugin-manager smoke test against the real repository | shipped v1.0.0-rc1 |
 | 1.0.0 | C29: the rc with fixes only, API 1.0.0 | queued |
 
 ## 7. Performance targets
@@ -142,10 +144,10 @@ silently.
 | start to first frame, 1k-line file | under 60 ms | `bench/bench.py`, same budgets file (ROADMAP item 29; waived for m31: 16 to 28 ms with free memory, 50 to 70 ms under memory pressure, the m31 runtime's 4 MiB table, m31-5) |
 | resident memory, 100k-line file plus 1000 edits | under 120 MB | same |
 | idle | under 30 wake-ups per second, no byte written | `bench/budgets.toml` (waived for m31: about 910 a second, all from the m31 runtime's carriers, m31-6) |
-| the cost of the plugins: default build against the `--no-plugins` core | start-up at most 10 ms more, key p99 at most 1 ms more, resident memory at most 1.10 times; the default binary size recorded | `bench/budgets.toml` ids `plugin-cost-startup`, `plugin-cost-key-p99`, `plugin-cost-rss`, `binary-size-default` (0.33.0) |
+| the cost of the plugins: default build against the `--no-plugins` core | start-up at most 10 ms more, key p99 at most 1 ms more, resident memory at most 1.10 times; the default binary size recorded | `bench/budgets.toml` ids `plugin-cost-startup`, `plugin-cost-key-p99`, `plugin-cost-rss`, `binary-size-default` (1.0.0-rc1) |
 | terminal under a flood (`yes \| head -c 50M`) | input-to-echo p99 under 16 ms, no frame gap over 50 ms | `bench/termbench.py --check` (0.32.3) |
-| tree-sitter on the key path (10k-line C file) | key-to-first-byte p99 under 8 ms with tree-sitter on while it reparses; the parse runs off the key path | the spike's gate A, then `bench/budgets.toml` (0.37.0) |
-| tree-sitter cold start | the first frame is lexical as before; the first tree-sitter frame is measured and recorded (`ts-first-highlight`) against the 50 ms gate-B figure; embedded core grammars add at most 15 MB | `bench/budgets.toml` (0.37.0) |
+| tree-sitter on the key path (10k-line C file) | key-to-first-byte p99 under 8 ms with tree-sitter on while it reparses; the parse runs off the key path | the spike's gate A, then `bench/budgets.toml` (1.0.0-rc1) |
+| tree-sitter cold start | the first frame is lexical as before; the first tree-sitter frame is measured and recorded (`ts-first-highlight`) against the 50 ms gate-B figure; embedded core grammars add at most 15 MB | `bench/budgets.toml` (1.0.0-rc1) |
 | no regression between releases | p50s, frame bytes and bench numbers of the best of several candidate runs within 10 percent of the worst of the last baseline's runs (`bench/baseline/*.json`); p99s reported | `bench/compare.py` (0.32.2; spread-aware on master after it) |
 | against nvim on CI runners | ratios only (absolute numbers are noise there) | `.github/workflows/perf.yml` (0.32.2) |
 
@@ -159,7 +161,7 @@ and reference counting) belongs to the separate m31 C-parity plan, not to this o
 clone of the release commit (`--list` shows them, `--only 8,14` runs some, `--released` adds the ones that need the tag and the installed binary). A row is never dropped to make the bar pass: it is waived out loud in the table under the list, with its reason. Rows that name a plugin's tests
 run on the default build, where the plugin is compiled in.
 
-1. **Every feature of the queue is shipped or refused out loud**: `grep -c -e 'queue[d]' -e 'parke[d]' -e 'in progres[s]' docs/NORTH-STAR.md` prints 0, and every row of section 6 names its tag or its reason.
+1. **Every feature of the queue is shipped or refused out loud**: `grep -c -e 'queue[d]' -e 'parke[d]' -e 'in progres[s]' docs/NORTH-STAR.md` prints 0 once 1.0.0 is tagged (1 before that, its own row), and every row of section 6 names its tag or its reason.
 2. **The engine matches nvim**: the oracle part of `tests/test.sh` (`t_oracle_run`, `oracle_windows.py`, `oracle_regex.py`, `oracle_folds.py`) passes with every known divergence listed with a reason in `tests/oracles/divergences.tsv` (still 20 rows), and `python3 scripts/divergences.py --check docs/CORE-STATUS.md` exits 0.
 3. **The whole suite is green from a clean clone, with no skipped coverage**: `./dev gate` ends with `prepush: ok`, and `bash scripts/check_skips.sh <log>` exits 0 (the nvim oracle, the pty and the LSP real-server parts all ran).
 4. **Session restore, undo files, editorconfig and autocmds work together on Linux and macOS**: their tests (`tests/t_session.m31`, `tests/t_undofile.m31`, the `editorconfig` plugin's tests in `plugins/editorconfig/tests/` once it has moved, `tests/t_projconf.m31` for `.m3.toml`, the e2e scenarios `session_restore`, `undofile_persists`, `project_settings` and the autocmd corpus 117) run in the Test job on all three platforms and pass.
