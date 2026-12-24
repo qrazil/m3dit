@@ -506,7 +506,8 @@ With the tree focused (`<C-w>h` from the leftmost window, `<Space>e`, a click):
 | `<C-w>l` `<C-w>w` `<Esc>` | back to the editor window |
 | `:` `<Space>` | the command line and leader keys work as everywhere |
 
-Options: `:set treeglyphs` (Nerd Font icons), `:set treewidth=40`, `:set treehidden`.
+Options: `:set icons` (a symbol for each kind of file, here and in the finder; [docs/FONTS.md](docs/FONTS.md)), `:set treeglyphs`
+(Nerd Font folders and files, all alike), `:set treewidth=40`, `:set treehidden`.
 
 ## Layout
 

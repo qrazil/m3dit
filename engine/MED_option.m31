@@ -16,6 +16,8 @@ pub type Spec {
     pub str short = "";
     pub str kind = "";
     pub str default = "";
+    /// Of a "str": the value `:set NAME` gives, `:set noNAME` is "off" then. "": `:set NAME` shows the value, as in Vim.
+    pub str flag = "";
 }
 
 // name:short:kind:default, split on the first three colons.

@@ -297,6 +297,48 @@
     ""
    ]
   },
+  "explorer_icons": {
+   "bytes": 5123,
+   "cursor": [
+    28,
+    49,
+    true
+   ],
+   "raw": "bd583b2aa30abb0d17486953fe4f633e9af0a049",
+   "style": "da8f78b357449a10ee4fd1b19851f787393f2c6a",
+   "text": [
+    " explorer_icons                 |  1 import os",
+    "> ■ docs/                       |  2",
+    "> ■ src/                        |  3 # TODO: handle errors",
+    "  ≡ README                      |  4 def main(argv):",
+    "  ≡ indent.txt                  |  5 │   names = [a.upper() for a in argv]",
+    "  ≡ long.txt                    |  6 │   for name in names:",
+    "  ◆ main.py                     |  7 │       print(name, 'ok')  # FIXME later",
+    "  ≡ notes.md                    |  8 │   return 0",
+    "  ≡ numbers.txt                 |  9",
+    "                                | 10",
+    "                                | 11 if __name__ == '__main__':",
+    "                                | 12 │   main(os.sys.argv)",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    " TREE *                         | NORMAL  main.py                                   python  1:1  8%",
+    ""
+   ]
+  },
   "file_tree": {
    "bytes": 4824,
    "cursor": [

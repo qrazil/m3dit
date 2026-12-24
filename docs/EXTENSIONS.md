@@ -472,7 +472,7 @@ answer of the table and must work with it; it never waits and reports no error.
 
 | id (constant) | the provider calls, in `activate` | the consumer calls | without a provider | provider; consumers |
 |---|---|---|---|---|
-| `icon` (`ICON`) | `did_provide_icons(api, run)`, `run`: `(Ctx, str name, str kind) => Option<Icon>` | `Option<Icon> icon(Ctx, str name, str kind)` | None: draw no icon and no gap for one | icons (C21); explorer, finder, statusline, miller |
+| `icon` (`ICON`) | `did_provide_icons(api, run)`, `run`: `(Ctx, str name, str kind) => Option<Icon>` | `Option<Icon> icon(Ctx, str name, str kind)` | None: draw no icon and no gap for one. The provider answers None too while `:set noicons` holds | icons; explorer, finder, statusline, miller |
 | `diagnostics.summary` (`DIAGNOSTICS`) | `did_provide_diagnostics(api, run)`, `run`: `(Ctx, Subject) => Option<Diagnostics>` | `Option<Diagnostics> diagnostics(Ctx, Subject)` | None: show no counts | lsp (C15); statusline, explorer |
 | `vcs.summary` (`VCS`) | `did_provide_vcs(api, run)`, `run`: `(Ctx, Subject) => Option<Vcs>` | `Option<Vcs> vcs(Ctx, Subject)` | None: show no branch, no counts, no state | git; statusline, explorer |
 | `vcs.hunks` (`HUNKS`) | `did_provide_hunks(api, run)`, `run`: `(Ctx, int buffer_id) => List<Hunk>` | `List<Hunk> hunks(Ctx, int buffer_id)` | an empty list | git; diff |
@@ -638,6 +638,7 @@ A plugin's command may be abbreviated while the abbreviation names one command (
 | `OperatorSpec.option` | a bool option that switches the operator, read at each key; while it is off the keys are the editor's own (Visual `S` is Vim's `S`) | surround |
 | `Operation.is_inclusive` | the motion was an inclusive one: tells `$` in an empty line (that line) from `w` there (nothing), where `area` is empty both times | surround |
 | `new_option(NAME, ...)` with the plugin's own name | an option may be called as the plugin is, with nothing after it: the switch of the whole feature | surround |
+| `OptionSpec.flag` | for a "str" option that is a switch too: the value of `:set NAME`; `:set noNAME` gives `off`, `:set NAME!` flips. Set it on what `new_option` returns | icons |
 
 `Ctx.did_type` may also be called from `InputFn.next`: the keys do not go to the operator that waits.
 

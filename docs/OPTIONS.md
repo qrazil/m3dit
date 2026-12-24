@@ -161,6 +161,12 @@ Declared by the plugin (`Spec.options`), known to `:set` while the plugin is bui
 |---|---|---|---|
 | `autopairs` | bool | `true` | close brackets and quotes while typing |
 
+### icons
+
+| option | kind | default | what it does |
+|---|---|---|---|
+| `icons` | str | `off` | a symbol in front of file names: off, auto (:set icons), nerd (needs a Nerd Font), unicode, ascii |
+
 ### lsp
 
 | option | kind | default | what it does |

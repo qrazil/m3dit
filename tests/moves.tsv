@@ -39,3 +39,4 @@ guides	guides	indent_guides,indent_guides_on	diff:indent_guides;diff:indent_guid
 editorconfig	editorconfig	-	conf:notes.md|:e .editorconfig\ri[*.zz]\rindent_style = space\rindent_size = 7\x03:w\r:e a.zz\ri\tq\x03:s/ /-/g\r|-------q	-	[A-Za-z0-9_]*[Ee]ditor_?[Cc]onfig[A-Za-z0-9_]*	-
 search	search	search_results	diff:search_results;cmd:Search;cmd:Replace	-	MEDX_search[A-Za-z0-9_]*	-
 miller	miller	miller_root,miller_narrow_60	diff:miller_root;diff:miller_narrow_60;cmd:Miller	-	MEDX_miller[A-Za-z0-9_]*	-
+icons	icons	explorer_icons	diff:explorer_icons;keys:|:set icons?\r|icons=off	-	MEDX_icons[A-Za-z0-9_]*	-

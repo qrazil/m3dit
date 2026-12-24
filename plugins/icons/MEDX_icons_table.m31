@@ -1,0 +1,122 @@
+/* The symbols of the `icons` plugin: data, and the search in it. It knows no editor.
+ *
+ * API */
+// ---
+/*   Table.find(name, kind, set) -> Icon     `kind` is "file", "directory" or "open"; `set` is "nerd", "unicode" or "ascii"
+ *
+ * A file is looked up by its whole name, then by its extension, without regard to case. The set `nerd` has a symbol for each
+ * language; the others have one for each group (code, text, config, media, archive). */
+
+import ext.MED_service;
+
+// code point in the set `nerd` | group | theme scope | names and extensions
+const List<str> ROWS = [
+    "58910|code|type|c h",
+    "58909|code|type|cc cpp cxx hh hpp hxx",
+    "61897|code|function|m31",
+    "59304|code|constant|rs",
+    "58919|code|function|go",
+    "58886|code|function|py pyi pyw",
+    "58892|code|type|js cjs mjs",
+    "58920|code|function|ts cts mts",
+    "59322|code|function|jsx tsx",
+    "59192|code|constant|java",
+    "58932|code|keyword|kt kts",
+    "59253|code|function|groovy gradle jenkinsfile",
+    "59191|code|constant|scala",
+    "59281|code|constant|rb gemfile rakefile",
+    "58888|code|keyword|php",
+    "58912|code|function|lua",
+    "58923|code|string|vim .vimrc",
+    "59285|code|string|sh bash zsh fish ps1 bat .bashrc .bash_profile .profile .zshrc",
+    "59221|code|constant|swift",
+    "59049|code|constant|zig",
+    "58911|code|keyword|hs",
+    "59002|code|constant|ml mli",
+    "58925|code|keyword|ex exs",
+    "59313|code|constant|erl hrl",
+    "59240|code|string|clj cljs edn",
+    "59018|code|function|r",
+    "58916|code|keyword|jl",
+    "59288|code|function|dart",
+    "58935|code|comment|asm s",
+    "61888|code|type|sql db sqlite",
+    "59190|code|constant|htm html",
+    "59209|code|function|css less",
+    "58883|code|keyword|sass scss",
+    "59040|code|string|vue",
+    "59031|code|constant|svelte",
+    "58889|text|function|md markdown readme",
+    "61788|text|comment|txt text rst adoc org log",
+    "59035|text|string|tex bib",
+    "61889|text|constant|pdf",
+    "61891|text|string|csv tsv",
+    "58890|text|type|license licence copying",
+    "59176|text|string|diff patch",
+    "58891|config|type|json jsonc json5",
+    "58901|config|comment|toml yaml yml ini cfg conf env .env .editorconfig",
+    "58905|config|constant|xml",
+    "62227|config|function|nix",
+    "59138|config|constant|.gitignore .gitattributes .gitmodules .gitconfig",
+    "59312|config|function|dockerfile containerfile .dockerignore",
+    "61573|config|comment|makefile gnumakefile mk cmake cmakelists.txt",
+    "61475|config|comment|lock",
+    "61572|config|type|key pem crt",
+    "61893|media|keyword|png jpg jpeg gif svg webp ico bmp",
+    "61441|media|keyword|mp3 wav flac ogg m4a",
+    "61896|media|keyword|mp4 mkv webm mov avi",
+    "61894|archive|constant|zip tar gz tgz xz bz2 zst 7z rar"
+];
+
+/// Files the rows do not name, and folders.
+const str OTHER = "61787|other|comment|";
+const str DIRECTORY = "61563|directory|ui.tree.directory|";
+const str OPEN = "61564|open|ui.tree.directory|";
+/// group | in the set `unicode` | in the set `ascii`
+const List<str> GROUPS = ["code|◆|*", "text|≡|=", "config|◇|%", "media|▣|@", "archive|▤|&", "other|○|.", "directory|■|+", "open|□|-"];
+
+pub type Table {
+    /// The row of each name and extension; filled by the first search.
+    pub Map<str, str> row_of = {};
+}
+
+pub MED_service.Icon Table.find(str name, str kind, str set) {
+    if (kind == "directory") {
+        return symbol(DIRECTORY, set);
+    }
+    if (kind == "open") {
+        return symbol(OPEN, set);
+    }
+    if (row_of.size() == 0) {
+        for (str row in ROWS) {
+            for (str word in row.split("|")[3].split(" ")) {
+                row_of.set(word, row);
+            }
+        }
+    }
+    str file = last_part(name, "/").to_lower();
+    return symbol(row_of.get(file).or(row_of.get(last_part(file, ".")).or(OTHER)), set);
+}
+
+/// What follows the last `separator` in `text`; all of it when there is none.
+str last_part(str text, str separator) {
+    List<str> parts = text.split(separator);
+    return parts[parts.size() - 1];
+}
+
+MED_service.Icon symbol(str row, str set) {
+    List<str> parts = row.split("|");
+    if (set == "nerd") {
+        return MED_service.Icon(str.from_chars([parts[0].parse_int().or(0)]), scope: parts[2]);
+    }
+    for (str one in GROUPS) {
+        List<str> group = one.split("|");
+        if (group[0] == parts[1]) {
+            if (set == "ascii") {
+                return MED_service.Icon(group[2], scope: parts[2]);
+            }
+            return MED_service.Icon(group[1], scope: parts[2]);
+        }
+    }
+    return MED_service.Icon("");
+}

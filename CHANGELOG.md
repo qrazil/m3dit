@@ -64,6 +64,9 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
   API 0.15.0: `Registry.did_follower` and `Ctx.follow`, `Ctx.select`, `Ctx.start_insert`, `MED_util.vim_pattern`, `Registry.config_directory` (docs/EXTENSIONS.md section 0.13).
 - **The which-key popup is a plugin** (`plugins/whichkey`), with the same look, delay and option `whichkey`. A build without it has the same keys and no popup;
   `:PluginDisable whichkey` switches the plugin off and leaves the option as it is. Golden screen re-recorded: `plugins_list` (one row).
+- **File icons** (the new default plugin `icons`, docs/FONTS.md): `:set icons` puts a symbol in front of the names in the file tree and the finder. `icons=nerd` has one
+  for each language and needs a Nerd Font, `icons=unicode` and `icons=ascii` have one for each group of files. Off by default. API 0.15.0: `OptionSpec.flag`, a string
+  option that `:set NAME` and `:set noNAME` switch.
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
   every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen

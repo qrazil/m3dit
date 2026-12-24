@@ -2572,21 +2572,25 @@ Step cmd_set(MED_editor.Editor editor, Cmd cmd) {
             }
             return fail(editor, "E518: Unknown option: " + word);
         }
-        if (spec.name == "transparent" && operator == "" && !is_query && !is_reset) {
-            /* the one string option that reads like a flag: `:set transparent` is on, `notransparent` off
+        str flag = spec.flag;
+        if (spec.name == "transparent") {
+            flag = "on";
+        }
+        if (spec.kind == "str" && flag != "" && operator == "" && !is_query && !is_reset) {
+            /* a string option that reads like a flag, `transparent` or a plugin's: `:set transparent` is on, `notransparent` off
              * (explicitly: the theme's own key no longer decides), `transparent!` flips it */
             str now = option_text(editor, spec);
-            bool is_now_on = now != "" && now != "auto" && now != "off" && now != "false" && now != "no" && now != "0";
+            bool is_now_on = now != "" && (now != "auto" || flag == "auto") && now != "off" && now != "false" && now != "no" && now != "0";
             if (is_invert) {
                 if (is_now_on) {
                     option_store(editor, spec, "off");
                 } else {
-                    option_store(editor, spec, "on");
+                    option_store(editor, spec, flag);
                 }
             } else if (is_negate) {
                 option_store(editor, spec, "off");
             } else {
-                option_store(editor, spec, "on");
+                option_store(editor, spec, flag);
             }
             continue;
         }

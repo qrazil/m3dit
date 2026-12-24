@@ -28,3 +28,4 @@ guides
 editorconfig
 search
 miller
+icons

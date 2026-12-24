@@ -79,6 +79,8 @@ match (MED_app.open_all([base + "/main.txt"])) {
         app.ext_install();
         app.ext_started();
         app.use_profile("default");
+        // the test's own icons in place of the plugin's
+        type_text(app, ":PluginDisable icons\n");
         type_text(app, " E");
         check.ok("<Space>E opens the columns with the keys", app.ext.focused_float() >= 0);
         str text = shown(app, 100);

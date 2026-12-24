@@ -33,7 +33,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `search` | shipped | its prompts are `MED_ui.prompt`, the review is a float with a `MED_ui.ListView`, the results are the generic list | nothing | done |
 | `diff` | new in 0.38.0 | written on the kit from the start | nothing | open |
 | `miller` | shipped | one float with three `MED_ui.ListView`s in the parts of its canvas (`MED_ui.divide`); its help is a `MED_ui.popup` | nothing | done |
-| `icons` | new in 0.38.0 | nothing to adopt (a service slot) | nothing | open |
+| `icons` | shipped | nothing to adopt: it answers the service `icon` and draws nothing | no windows of its own | done |
 
 The completion popup (the pum widget) and the picker primitive are core by the owner's decision of 2026-12-21 (Q1 = A); they are part of the UI kit that plugins use, not
 plugins to port. The finder itself is a plugin from 0.35.0 on, and its preview goes with it.
