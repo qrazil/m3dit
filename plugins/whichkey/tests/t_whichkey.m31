@@ -1,6 +1,6 @@
-/* Which-key through the App (core since 0.22.0): the leader popup and the prefix help wait 400 ms after the last key,
- * the leader popup stays while the sequence goes on, :set nowhichkey (and the old :PluginDisable whichkey) turns both
- * off, and a bare build (no plugin, so no registry) starts with it off: :set whichkey turns it on. */
+/* The `whichkey` plugin through the App: the leader popup and the prefix help wait 400 ms after the last key, the leader
+ * popup stays while the sequence goes on, `:set nowhichkey` and `:PluginDisable whichkey` turn both off, and without the
+ * plugin there is no popup and no such option. */
 
 import tests.MED_check;
 import tui.core.TUI_buffer;
@@ -28,56 +28,59 @@ match (MED_app.open("")) {
         app.ext_started();
         type_text(app, " ");
         check.ok("space starts a leader", app.is_leader);
-        check.ok("which-key waits", !app.is_which_key);
+        check.ok("which-key waits", !app.ext.is_key_help);
         app.tick(100);
-        check.ok("still waiting at 100 ms", !app.is_which_key);
+        check.ok("still waiting at 100 ms", !app.ext.is_key_help);
         app.tick(400);
-        check.ok("the popup shows after the delay", app.is_which_key);
+        check.ok("the popup shows after the delay", app.ext.is_key_help);
         TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(80, 24);
         app.render(screen, screen.area());
         check.ok("it lists the groups", screen.to_str().contains("file"));
         type_text(app, "f");
-        check.ok("the popup stays while the sequence goes on", app.is_which_key);
+        check.ok("the popup stays while the sequence goes on", app.ext.is_key_help);
+        check.eq_str("and is narrowed", app.ext.menu_title, "<Space>f");
         type_text(app, "\x1b");
-        check.ok("escape ends it", !app.is_leader && !app.is_which_key);
+        check.ok("escape ends it", !app.is_leader && !app.ext.is_key_help);
         type_text(app, "g");
         app.tick(100);
-        check.ok("prefix help waits", !app.is_prefix_help);
+        check.ok("prefix help waits", !app.ext.is_key_help);
         app.tick(400);
-        check.ok("prefix help shows after the delay", app.is_prefix_help);
+        check.ok("prefix help shows after the delay", app.ext.is_key_help);
+        type_text(app, "u");
+        check.ok("a longer prefix hides it", !app.ext.is_key_help && app.ext.menu_items.size() == 0);
+        app.tick(400);
+        check.eq_str("and waits again", app.ext.menu_title, "gu");
         type_text(app, "\x1b");
-        app.tick(50);
-        check.ok("and goes with the prefix", !app.is_prefix_help);
+        check.ok("and goes with the prefix", !app.ext.is_key_help);
         type_text(app, ":set nowhichkey\rg");
         app.tick(900);
-        check.ok(":set nowhichkey: no prefix help", !app.is_prefix_help);
+        check.ok(":set nowhichkey: no prefix help", !app.ext.is_key_help);
         type_text(app, "\x1b ");
         app.tick(900);
-        check.ok("and no leader popup", !app.is_which_key);
+        check.ok("and no leader popup", !app.ext.is_key_help);
         type_text(app, "\x1b:set whichkey\r ");
         app.tick(900);
-        check.ok(":set whichkey brings it back", app.is_which_key);
+        check.ok(":set whichkey brings it back", app.ext.is_key_help);
         type_text(app, "\x1b:PluginDisable whichkey\r");
         type_text(app, " ");
         app.tick(900);
-        check.ok("the old plugin name still switches it (off)", !app.is_which_key);
+        check.ok(":PluginDisable: no popup", !app.ext.is_key_help);
         type_text(app, "\x1b:PluginEnable whichkey\r ");
         app.tick(900);
-        check.ok("and on", app.is_which_key);
+        check.ok(":PluginEnable brings it back", app.ext.is_key_help);
     }
     case Err(str message): {
         print("cannot open: " + message);
     }
 }
-// a bare build: no extension registry, the popup is off until :set whichkey
+// a bare build: no plugin, no popup and no option
 match (MED_app.open("")) {
     case Ok(MED_app.App bare): {
         type_text(bare, " ");
         bare.tick(900);
-        check.ok("bare: no popup by default", !bare.is_which_key);
-        type_text(bare, "\x1b:set whichkey\r ");
-        bare.tick(900);
-        check.ok("bare: :set whichkey turns it on", bare.is_which_key);
+        check.ok("bare: no popup", !bare.ext.is_key_help && bare.ext.menu_items.size() == 0);
+        type_text(bare, "\x1b:set whichkey\r");
+        check.ok("bare: the option is unknown", bare.editor.message.contains("E518"));
     }
     case Err(str message): {
         print("cannot open: " + message);

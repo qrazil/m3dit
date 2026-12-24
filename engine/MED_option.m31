@@ -88,7 +88,6 @@ const List<str> SPECS = [
     "indentguides::bool:true",
     "todohl::bool:true",
     "bufferline::bool:true",
-    "whichkey::bool:true",
     "comment::bool:true",
     "autopairs::bool:true",
     "gitsigns::bool:true",

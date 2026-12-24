@@ -116,7 +116,7 @@ are `add-plugin` with the plugin's name, whatever the owner's review of 2026-12-
 | `spec:tree-sitter.lua` `lock:nvim-treesitter` | highlight and indent for c, java, python, lua, js/ts/tsx, json, html, rust, groovy, cpp | lexical `syntax` highlighting | add-plugin `treesitter`: tree-sitter on grove | 0.34.0 and 0.35.0 | accepted (owner 2026-12-15) |
 | `spec:trouble.lua` `lock:trouble.nvim` | `xx xX cs cl xL xQ` panels | `xx xX xL xQ cs` in `nvim` (diagnostics, symbols, generic list) | add-plugin `lsp`: `cl` (LSP definitions / references panel) on the LSP navigation of 0.33.0 | 0.33.0 | accepted (owner 2026-12-15) |
 | `spec:vim-fugitive.lua` `lock:vim-fugitive` | `:Git`, `<leader>gg` status | `:Git` log/show/diff/blame, `<Space>gg` changed files | have (status is a picker; staging from it is B19 `<Tab>`) | - | accepted (owner 2026-12-15) |
-| `spec:which-key.lua` `lock:which-key.nvim` | which-key, `<leader>?` buffer-local keys | core which-key, `<Space>?` all keys | have | - | accepted (owner 2026-12-15) |
+| `spec:which-key.lua` `lock:which-key.nvim` | which-key, `<leader>?` buffer-local keys | plugin `whichkey`, `<Space>?` all keys | have | - | accepted (owner 2026-12-15) |
 
 ## 4. Lock entries with no spec of their own
 

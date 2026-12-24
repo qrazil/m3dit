@@ -98,8 +98,6 @@ const int PREVIEW_LINES = 3000;
 const int PREVIEW_BYTES = 1000000;
 /// A preview line is kept this many columns long (the pane is never wider).
 const int PREVIEW_COLUMNS = 400;
-/// Milliseconds a pending key waits before the which-key popup shows.
-const int WHICH_KEY_MS = 400;
 /// The smallest a window may get, status line included.
 const int VKIND_CHAR = 118;
 const int VKIND_LINE = 86;
@@ -142,11 +140,9 @@ pub type App {
     /// Size and modification time of the previewed file when it was read.
     pub str preview_stamp = "";
     pub List<str> preview_lines = [];
-    /// <Space> was typed: the keys after it so far, and the wait for which-key.
+    /// <Space> was typed: the keys after it so far.
     pub bool is_leader = false;
     pub str leader = "";
-    pub int leader_ms = 0;
-    pub bool is_which_key = false;
     /// The mode the pending leader sequence started in ("n" or "x").
     pub str leader_mode = "n";
     /// Built-in plugins switched off (`:PluginDisable`).
@@ -155,9 +151,9 @@ pub type App {
     /** The key profile in force (`minimal`, `default`, `nvim`, `legacy`; docs/KEYMAP-REVIEW.md B1): it picks the leader tree
      * and which of the plugins' keys are mapped. A bare build (no plugin) starts in `minimal`. */
     pub str profile = "default";
-    /// How long (ms) a pending prefix (g, z, [, CTRL-W, an operator) has waited.
-    pub int prefix_ms = 0;
-    pub bool is_prefix_help = false;
+    /// The pending keys the plugins were last told of (a leader's after a space; "" when none), and how long (ms) they have waited.
+    str told_keys = "";
+    int pending_ms = 0;
     // >>> completion popup state (ui/MED_pum.m31; the methods are in the "completion popup" section)
     pub MED_pum.Pum pum = MED_pum.Pum();
     /** Typing rests before the sources are asked (`SourceSpec.debounce_ms`): how long it has (-1: nobody waits), how long it must,
@@ -2818,7 +2814,6 @@ void App.draw_panel(TUI_buffer.Buffer buffer, TUI_geometry.Rect area) {
 pub void App.open_picker(str name, str arg) {
     overlay = [];
     is_leader = false;
-    is_which_key = false;
     preview_path = "";
     is_grep_due = false;
     end_theme_picker(true);
@@ -3150,7 +3145,6 @@ TUI_app.Action App.handle_picker(term.Event event) {
 
 void App.cancel_leader() {
     is_leader = false;
-    is_which_key = false;
     leader = "";
 }
 
@@ -3193,7 +3187,7 @@ List<MED_keymap.Binding> App.leader_table() {
     return table;
 }
 
-/// What which-key shows for a mapping: the label of the plugin that made it, else its right-hand side.
+/// What the key help shows for a mapping: the label of the plugin that made it, else its right-hand side.
 str App.map_label(str mode, MED_map.Mapping one) {
     if (!ext.is_empty()) {
         str desc = ext.desc_of_keys(mode, str.from_chars(one.lhs));
@@ -3228,7 +3222,6 @@ bool App.should_quit_after_leader(int key) {
         return should_quit_after_action(row.action);
     }
     if (found == MED_keymap.IS_PREFIX) {
-        leader_ms = 0;
         return false;
     }
     notice = "No mapping for <Space>" + leader;
@@ -3345,7 +3338,7 @@ str App.prefix_typed() {
     return out;
 }
 
-/// The rows which-key looks the pending prefix `typed` up in.
+/// The rows the pending prefix `typed` is looked up in.
 List<MED_keymap.Binding> App.prefix_table(str typed) {
     List<MED_keymap.Binding> table = MED_keymap.enabled(MED_keymap.prefixes(), disabled_plugins);
     for (MED_keymap.Binding row in MED_keymap.operator_rows(ext)) {
@@ -3395,7 +3388,7 @@ List<MED_keymap.Binding> App.prefix_table(str typed) {
 pub TUI_app.Action App.tick(int elapsed_ms) {
     stream_quiet_ms = stream_quiet_ms + elapsed_ms;
     motion.is_streaming = (ext.is_pane_busy && stream_quiet_ms < MED_glide.STREAM_KEEP_MS) || ext.has_polls();
-    motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || pum_wait_ms >= 0 || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
+    motion.is_app_busy = has_picker || is_leader || told_keys.size() > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || pum_wait_ms >= 0 || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
     bool is_frame_due = motion.did_tick(elapsed_ms);
     if (did_autoscroll(elapsed_ms)) {
         is_frame_due = true;
@@ -3476,72 +3469,56 @@ str App.pending_keys() {
     return prefix_typed();
 }
 
-/** While keys are pending: after WHICH_KEY_MS the popup of the keys that can follow shows (the leader menu, or the
- * prefix help of `g` `z` `[` `]` `<C-w>` and the operators), and the plugins that take `PendingKeys` are told. Nothing
- * is pending: the help goes away. `:set nowhichkey` turns both popups off; a bare build (`--no-plugins`) starts with
- * it off. True when the screen changed. */
-bool App.did_tick_pending(int elapsed_ms) {
+/// What can follow the keys that are pending now, for `Ctx.show_key_help`: no items when none are.
+pub MED_ext.KeyHelp App.key_help() {
+    MED_ext.KeyHelp help = MED_ext.KeyHelp();
     str typed = pending_keys();
-    if (typed.size() == 0 && !is_leader) {
-        bool was_shown = is_prefix_help || prefix_ms > 0;
-        if (was_shown) {
-            is_prefix_help = false;
-            prefix_ms = 0;
-            if (ext.has_handler(MED_ext.Event.PendingKeys)) {
-                ext_fire_pending("", false, 0, false);
-            }
-        }
-        return was_shown;
-    }
-    bool was_leader_help = is_which_key;
-    bool was_prefix_help = is_prefix_help;
-    int waited = 0;
-    bool is_shown = false;
+    List<TUI_menu.Item> items = [];
     if (is_leader) {
-        if (!is_which_key) {
-            leader_ms = leader_ms + elapsed_ms;
-        }
-        waited = leader_ms;
-        is_shown = is_which_key;
-    } else {
-        if (!is_prefix_help) {
-            prefix_ms = prefix_ms + elapsed_ms;
-        }
-        waited = prefix_ms;
-        is_shown = is_prefix_help;
+        help.title = "<Space>" + leader;
+        items = MED_keymap.next_items(leader_table(), leader, mode: leader_mode);
+    } else if (typed.size() > 0) {
+        help.title = MED_keymap.shown_keys(typed);
+        items = MED_keymap.next_items(prefix_table(typed), typed);
     }
-    if (!is_shown && waited >= WHICH_KEY_MS && editor.is_option_on("whichkey", !ext.is_empty())) {
-        if (is_leader) {
-            is_which_key = true;
-        } else if (MED_keymap.next_items(prefix_table(prefix_typed()), prefix_typed()).size() > 0) {
-            is_prefix_help = true;
-        }
-        is_shown = is_which_key || is_prefix_help;
+    for (TUI_menu.Item one in items) {
+        help.items.push(MED_ext.MenuItem(one.key, one.label));
+    }
+    return help;
+}
+
+/** Tell the plugins of the pending keys (`PendingKeys`): at once when they changed, which also takes the key help away, and
+ * again after each `elapsed_ms` that they wait. True when the screen changed. */
+bool App.did_tell_pending(int elapsed_ms) {
+    str typed = pending_keys();
+    str now = typed;
+    if (is_leader) {
+        now = " " + typed;
+    }
+    bool is_same = now == told_keys;
+    if (is_same && (now.size() == 0 || elapsed_ms == 0)) {
+        return false;
+    }
+    bool is_help_shown = ext.is_key_help && now.size() > 0;
+    if (is_same) {
+        pending_ms = pending_ms + elapsed_ms;
+    } else {
+        told_keys = now;
+        pending_ms = 0;
+        ext.close_key_help();
     }
     if (ext.has_handler(MED_ext.Event.PendingKeys)) {
-        ext_fire_pending(typed, is_leader, waited, is_shown);
+        MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        context.buffer_id = current_id;
+        ext.fire(MED_ext.Event.PendingKeys, context, MED_ext.Info(file: path, buffer_id: current_id, elapsed_ms: pending_ms, keys: typed, is_leader: is_leader, is_help_shown: is_help_shown));
+        ext_finish(context);
     }
-    return is_which_key != was_leader_help || is_prefix_help != was_prefix_help;
+    bool is_changed = ext.is_screen_dirty;
+    ext.is_screen_dirty = false;
+    return is_changed;
 }
 
-/// Deliver `PendingKeys`; a handler's `show_key_help` turns the popup on.
-void App.ext_fire_pending(str typed, bool is_pending_leader, int waited, bool is_shown) {
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
-    context.buffer_id = current_id;
-    MED_ext.Info info = MED_ext.Info(file: path, buffer_id: current_id, elapsed_ms: waited, keys: typed, is_leader: is_pending_leader, is_help_shown: is_shown);
-    ext.fire(MED_ext.Event.PendingKeys, context, info);
-    if (context.has_key_help) {
-        context.has_key_help = false;
-        if (is_leader) {
-            is_which_key = true;
-        } else if (MED_keymap.next_items(prefix_table(prefix_typed()), prefix_typed()).size() > 0) {
-            is_prefix_help = true;
-        }
-    }
-    ext_finish(context);
-}
-
-/// The timer: which-key after a pending leader waits, and the grep debounce.
+/// The timer: the pending keys, and the grep debounce.
 TUI_app.Action App.tick_work(int elapsed_ms) {
     bool is_ext_changed = !ext.is_empty() && did_tick_ext(elapsed_ms);
     // the plugins' programs, panes and floats (a terminal) tick every time, whatever else the tick does
@@ -3574,7 +3551,7 @@ void App.did_stream() {
 
 /// What `tick_work` does besides the plugins' Tick.
 TUI_app.Action App.tick_rest(int elapsed_ms) {
-    if (did_tick_pending(elapsed_ms)) {
+    if (did_tell_pending(elapsed_ms)) {
         return TUI_app.Action.Redraw;
     }
     str told = manager.verdict;
@@ -3738,9 +3715,7 @@ bool App.should_quit_after(int key) {
     }
     if ((editor.mode == MED_editor.NORMAL || editor.mode == MED_editor.VISUAL) && key == MED_key.SPACE && editor.pending.size() == 0 && editor.ta_keys.size() == 0 && profile != "minimal") {
         is_leader = true;
-        is_which_key = false;
         leader = "";
-        leader_ms = 0;
         leader_mode = "n";
         if (editor.mode == MED_editor.VISUAL) {
             leader_mode = "x";
@@ -3931,8 +3906,6 @@ pub TUI_app.Action App.handle(term.Event event) {
     editor.tab_count = page_count();
     editor.tab_current = page_index + 1;
     map_ms = 0;
-    prefix_ms = 0;
-    is_prefix_help = false;
     if (editor.mode != MED_editor.CMDLINE || editor.comp_items.size() == 0) {
         editor.buffer_names = [];
         for (MED_host.Slot known in slots) {
@@ -3973,6 +3946,7 @@ pub TUI_app.Action App.handle(term.Event event) {
     }
     flush_clipboard(false);
     ext_watch();
+    did_tell_pending(0);
     if (has_picker) {
         update_preview();
     }
@@ -4091,6 +4065,7 @@ pub TUI_app.Action App.handle_mouse(TUI_mouse.Routed routed) {
     }
     if (is_leader) {
         cancel_leader();
+        did_tell_pending(0);
     }
     if (ext.is_capturing()) {
         ext.end_capture();
@@ -5326,7 +5301,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
     }
     draw_pum(buffer, area, rows);
     int popup_kind = 0;
-    if ((is_leader && is_which_key) || jump_stage == 2 || ext.menu_items.size() > 0 || (is_prefix_help && !is_leader)) {
+    if (jump_stage == 2 || ext.menu_items.size() > 0) {
         popup_kind = 1;
     }
     if (has_picker) {
@@ -5336,10 +5311,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
         popup_kind = 2;
     }
     motion.before_popup(buffer, popup_kind, editor);
-    if (is_leader && is_which_key) {
-        TUI_menu.WhichKey menu = TUI_menu.WhichKey("<Space>" + leader, MED_keymap.next_items(leader_table(), leader, mode: leader_mode), style: theme.look("ui.which-key"), title_style: theme.over("ui.which-key", "ui.which-key.title"));
-        menu.render(buffer, TUI_geometry.Rect(area.x, area.y, area.width, rows));
-    } else if (jump_stage == 2) {
+    if (jump_stage == 2) {
         List<TUI_menu.Item> items = [];
         for (int index in 0 .. jump_rows.size()) {
             str line_text = editor.buffer.line(jump_rows[index]).trim();
@@ -5354,13 +5326,6 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
         }
         TUI_menu.WhichKey menu = TUI_menu.WhichKey(ext.menu_title, items, style: theme.look("ui.which-key"), title_style: theme.over("ui.which-key", "ui.which-key.title"));
         menu.render(buffer, TUI_geometry.Rect(area.x, area.y, area.width, rows));
-    } else if (is_prefix_help && !is_leader) {
-        str typed = prefix_typed();
-        List<TUI_menu.Item> items = MED_keymap.next_items(prefix_table(typed), typed);
-        if (items.size() > 0) {
-            TUI_menu.WhichKey menu = TUI_menu.WhichKey(MED_keymap.shown_keys(typed), items, style: theme.look("ui.which-key"), title_style: theme.over("ui.which-key", "ui.which-key.title"));
-            menu.render(buffer, TUI_geometry.Rect(area.x, area.y, area.width, rows));
-        }
     }
     if (!has_picker) {
         preview.is_pane = false;
@@ -7004,7 +6969,6 @@ pub void App.use_profile(str name) {
     editor.message = "";
     notice = failure;
     is_leader = false;
-    is_which_key = false;
 }
 
 /** Read the user's snippets: `snippets.json` and `snippets/LANGUAGE.json` (entries that apply to that language) next to
@@ -7211,7 +7175,6 @@ void App.ext_finish(MED_ext.Ctx context) {
         context.has_pick = false;
         overlay = [];
         is_leader = false;
-        is_which_key = false;
         preview_path = "";
         is_grep_due = false;
         end_theme_picker(true);
@@ -7688,6 +7651,10 @@ List<MED_ext.PickEntry> StatusReader.palette() {
 
 void StatusReader.rename_buffer(str from, str target) {
     app.rename_file(from, target);
+}
+
+MED_ext.KeyHelp StatusReader.key_help() {
+    return app.key_help();
 }
 
 int StatusReader.load_buffer(str absolute) {

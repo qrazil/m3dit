@@ -1594,7 +1594,7 @@
     100,
     true
    ],
-   "raw": "c367618f49746258215034ff80c71df4d1c6aecb",
+   "raw": "809585ee1b210df70620a8aa5e3b7770015c18ac",
    "style": "fbb57d54e2efb27cbaba8ff255e3f3aa5bdd1d76",
    "text": [
     "  1",
@@ -1605,7 +1605,7 @@
     "Built-in plugins (:PluginDisable NAME / :PluginEnable NAME):",
     "  on   core  keymap tree, which-key engine, :Plugins and :Keys",
     "  on   finder  fuzzy pickers: files, grep, buffers, recent, git, symbols",
-    "  on   whichkey  popup of the keys that can follow a pending prefix (core; old name)",
+    "  on   whichkey  popup of the keys that can follow a pending prefix",
     "  on   explorer  file tree sidebar (<Space>e, :Neotree)",
     "  on   git  gutter signs, hunk keys, :Git log show diff blame",
     "  on   surround  ys ds cs and visual S",

@@ -1,8 +1,9 @@
 # The starter `ui`: how the editor looks and is moved around in, without version control or a terminal. Themes, smooth
-# scrolling, which-key, guides and icons join this list when their directories exist.
+# scrolling, guides and icons join this list when their directories exist.
 statusline
 notify
 explorer
 bracketed
 todo
 finder
+whichkey

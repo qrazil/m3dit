@@ -6,8 +6,7 @@
 #
 # Gates: 1 build (no plugins/ reachable), 2 --version and --list-plugins name no plugin, 3 behaviour (a pty session: the
 # golden screens of the scenarios that need no plugin), 5 absence (`scripts/check_moved.sh --all`: every row of
-# tests/moves.tsv, against WORKDIR/m3 when it exists, else a default build; :Plugins has no plugin row; the which-key
-# popups are off in a bare build).
+# tests/moves.tsv, against WORKDIR/m3 when it exists, else a default build; :Plugins has no plugin row).
 # Gates 2 (units) and 3 (oracle) of 7.4 are the ordinary suites, which do not depend on the plugin selection
 # until a step moves a feature out; the core corpora are listed here when one does. While no feature has left
 # the core, minimal and default are the same program and the golden file is the same.
@@ -34,12 +33,6 @@ if python3 -c 'import pyte' 2>/dev/null; then
     if ! out=$(python3 tests/screen_pty.py "$bin" --only "$scenarios" --scratch "$work/core-screens" 2>&1); then
         bad "golden screens on the core build"; say "$out" | tail -15
     fi
-    # which-key is still core (plan core-1.0 C6 moves it), but a bare build starts with :set nowhichkey
-    for absent in which_key_leader which_key_g which_key_bracket; do
-        if python3 tests/screen_pty.py "$bin" --only "$absent" --scratch "$work/core-absent" >/dev/null 2>&1; then
-            bad "scenario $absent is the same in the --no-plugins build: it should start with nowhichkey"
-        fi
-    done
     listing=$(python3 tests/screen_pty.py "$bin" --only plugins_list --scratch "$work/core-absent" 2>&1)
     if printf '%s\n' "$listing" | grep -q "move  move a line"; then
         :

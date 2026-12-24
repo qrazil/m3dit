@@ -256,7 +256,7 @@ In a picker, `<C-s>` / `<C-v>` open the hit in a split below / beside.
 | plugin | default keys | what it does |
 |---|---|---|
 | finder | `<Space>ff fg fr fb fd fq fh fc fk fo fm fx fs ft fw` | files, live grep, recent, buffers, lines of the buffer, the list, keys, commands, options, marks, diagnostics, symbols, TODOs, word under cursor; `<C-t>` marks, `<C-q>` sends to quickfix |
-| whichkey (core; `:set nowhichkey` or the plugin name `whichkey` turn it off) | after 400 ms of any pending prefix | `<Space>`, `g`, `z`, `[`, `]`, `<C-w>`, `"`, `'`, operators |
+| whichkey (`:set nowhichkey` turns it off) | after 400 ms of any pending prefix | `<Space>`, `g`, `z`, `[`, `]`, `<C-w>`, `"`, `'`, operators |
 | explorer | `<Space>e` | file tree sidebar (see below) |
 | git | `<Space>gg gf gb gl gL gd`, `<Space>gh` hunks, `]h [h`, `ih ah`, `:Git`, `:Hunk` (the `legacy` profile: `gc gC gs gr gp gu gB gm gt`, `]c [c`) | changed files, branch checkout, remote branches, commit log with preview, hunk stage / unstage / reset / preview, blame line and list, file log, diff, signs; the reads and the staging run in process (see below) |
 | surround | `ys ds cs`, Visual `S`, `<Space>sa sd sr` | vim-surround |
