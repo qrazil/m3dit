@@ -1,0 +1,34 @@
+/* The `whichkey` plugin: after a pause, the keys that can follow a pending leader (`<Space>`) or prefix (`g` `z` `[` `]`
+ * `<C-w>` `"` `'`, an operator). The host tells it of pending keys (`PendingKeys`) and it decides when their help shows
+ * (`Ctx.show_key_help`). The key tree and the menu stay in the core: a build without this plugin has the same keys and no
+ * popup. */
+
+import ext.MED_ext;
+
+/// Milliseconds the pending keys wait before the popup shows.
+const int DELAY_MS = 400;
+
+type WhichKey {
+}
+
+Result<bool, str> WhichKey.activate(MED_ext.Registry api) {
+    api.did_hook(MED_ext.Event.PendingKeys, (MED_ext.Ctx context, MED_ext.Info info) => pending(context, info));
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> pending(MED_ext.Ctx context, MED_ext.Info info) {
+    bool is_pending = info.is_leader || info.keys.size() > 0;
+    bool is_due = !info.is_help_shown && info.elapsed_ms >= DELAY_MS;
+    // the leader menu stays, narrowed, while the sequence goes on; the help of a longer prefix waits again
+    bool is_narrowed = info.is_help_shown && info.is_leader && info.elapsed_ms == 0;
+    if (is_pending && (is_due || is_narrowed) && context.is_option_on("whichkey")) {
+        context.show_key_help();
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("whichkey", summary: "popup of the keys that can follow a pending prefix");
+    spec.options.push(MED_ext.new_option("whichkey", "bool", "true", "show the keys that can follow a pending <Space> or prefix"));
+    api.did_plugin(spec, WhichKey());
+}

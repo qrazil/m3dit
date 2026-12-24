@@ -77,8 +77,8 @@ changes: `Spec` defaults to `0.3`).
 | `Ctx.pick_files(title, labels, files)`, `Ctx.pick_lines(title, lines)`, `Ctx.open_picker(name, arg)` | the finder list on files or text, or a named list: one of the core's, or a plugin's (0.13; `todos` is `finder`'s) | harpoon, notify, todo |
 | `Registry.did_decorate(option, Decorator)`, `Span`, `Decorator` | a decorator returns, for each drawn line, stretches to draw in a theme scope (`is_in_comment`: only cells the syntax highlighter classed as comment); `option` is a boolean option (default on) that switches it | todo |
 | `Ctx.set_jump_mark()` | the position `<C-o>` returns to | todo |
-| `Ctx.is_flag_on(name, default)` | a boolean option with the default the core uses | whichkey |
-| `Event.PendingKeys` (`Info.keys`, `is_leader`, `is_help_shown`, `elapsed_ms`), `Ctx.show_key_help()` | the host reports pending keys on every tick and once more when they end; the plugin decides when the popup shows | whichkey |
+| `Ctx.is_flag_on(name, default)` | a boolean option with the default the core uses | git, explorer, lsp |
+| `Event.PendingKeys` (`Info.keys`, `is_leader`, `is_help_shown`, `elapsed_ms`), `Ctx.show_key_help()` | the host reports pending keys when they change (`elapsed_ms` 0, `is_help_shown` when the help showed until then), on every tick while they wait, and once more when they end. The plugin decides when the help shows; it is a key menu (0.10) that the next key takes away, so a handler that wants it to stay asks again | whichkey |
 | `Event.Message` (`Info.text`, `Info.level`), `Ctx.notify(level, text)` | a notification: to the plugins that take `Message`, else the message line; `lsp` sends language server `window/showMessage` | notify |
 | `Toast`, `Ctx.set_toasts(list)` | boxes drawn in the top right corner in the popup style with `info` / `warning` / `error` accents | notify |
 | `Status`, `Ctx.status()` | branch, hunk counts, diagnostic counts and server activity of the active buffer | statusline |
@@ -369,7 +369,7 @@ while `.` repeats. A key nobody asked for costs one list look-up. Used by autopa
 |---|---|---|
 | `Ctx.capture_keys(capture)`, `Ctx.release_keys()` | a `KeyCapture` gets every key: `did_key(context, key)`, true to go on. <Esc>, CTRL-C and a mouse event end it | jump |
 | `Ctx.set_labels(labels)` | `Label(row, col, text, scope)`: text drawn over the active window's text, until it is replaced or the capture ends | jump |
-| `Ctx.set_key_menu(title, items)` | the which-key box with rows of the plugin's (`MenuItem(key, label)`); it only shows | jump, whichkey |
+| `Ctx.set_key_menu(title, items)` | the which-key box with rows of the plugin's (`MenuItem(key, label)`); it only shows. `show_key_help` (0.1) fills it with what can follow the pending keys (`KeyHelp`) | jump, whichkey |
 | `Ctx.shown_rows()` | the first and last row the active window shows | jump, autopairs |
 | `Ctx.window_height()` (0.15.0) | how many lines the active window has room for, also when the text ends above its bottom | autopairs |
 

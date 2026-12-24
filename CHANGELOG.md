@@ -47,6 +47,8 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
   New: CTRL-Space lists your own snippets in the completion popup. Without the plugin a server's snippet goes in as plain text. Select mode stays in the core.
   Golden screen re-recorded: `plugins_list`, which has one more plugin.
   API 0.15.0: `Registry.did_follower` and `Ctx.follow`, `Ctx.select`, `Ctx.start_insert`, `MED_util.vim_pattern`, `Registry.config_directory` (docs/EXTENSIONS.md section 0.13).
+- **The which-key popup is a plugin** (`plugins/whichkey`), with the same look, delay and option `whichkey`. A build without it has the same keys and no popup;
+  `:PluginDisable whichkey` switches the plugin off and leaves the option as it is. Golden screen re-recorded: `plugins_list` (one row).
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
   every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen

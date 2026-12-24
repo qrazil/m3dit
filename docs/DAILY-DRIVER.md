@@ -24,7 +24,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | Terminal pane | plugin `terminal` (0.29.0) | `:terminal`, `<Space>t` | line-oriented pane; `<C-\><C-n>` leaves. Float and split terminals, per-project sessions and the VT rewrite come in 0.32.3 |
 | Surround | plugin `surround` | `:set surround` | `ys ds cs S` |
 | Auto pairs, comment toggle | core | engine options `autopairs`, `comment` | `gc gcc` |
-| which-key (leader and prefix popup) | core (0.22.0) | `:set whichkey` | on by default |
+| which-key (leader and prefix popup) | plugin `whichkey` | `:set whichkey` | on by default |
 | Pinned files (harpoon) | plugin `harpoon` | | `<Space>ha he hn hp hd 1..9` |
 | Notifications | plugin `notify` | | toasts; `:Notifications` history; `:messages` is the core ring |
 | Statusline extras, buffer line | plugin `statusline` | | branch, hunk counts, E/W, server activity |

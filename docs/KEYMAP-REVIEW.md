@@ -18,7 +18,7 @@ Decisions already taken by the owner and applied here without re-arguing them:
 * The `nvim` profile is his config; where his keys and the default profile collide, his config wins.
 * Harpoon "remove" leaves `<Space>hd` (his `<leader>hd` is gitsigns "Diff This").
 * Hunk keys: `]h [h`, `gh{motion}` / `gH{motion}` apply / reset, `ih` / `ah`, group `<Space>gh` with `s r S R u p b d D`.
-* `words` and `toggles` are on by default. An LSP installer, miller columns and a git dashboard are planned. which-key is core and shows the groups.
+* `words` and `toggles` are on by default. An LSP installer, miller columns and a git dashboard are planned. The plugin `whichkey` shows the groups.
 * Profiles: `minimal` (bare vi, no leader table), `default` (batteries included, sane IDE keys), `nvim` (his maps).
 
 ## 0. How this was researched
@@ -748,7 +748,7 @@ Defaults are the `config.mappings` of each module (source in section 0). "LV" is
 | mini.diff | `gh` apply, `gH` reset, `gh` object, `[H [h ]h ]H` | LV uses gitsigns (`]h [h ]H [H` and `<leader>gh*`) with the same bracket letters; extras/editor/mini-diff.lua exists | **yes: `gh gH ih ah [h ]h [H ]H`** |
 | mini.files | `l` in, `L` in+, `h` out, `H` out+, `q` close, `'` `m` marks, `<BS>` reset, `@` cwd, `g?` help, `=` synchronize, `<` `>` trim | `<leader>fm` `fM` (extras/editor/mini-files.lua) | miller columns (planned): adopt `h l H L q g? = @ <BS>` inside the panel; entry key `<Space>E` (K4) |
 | mini.pick | `<CR>` choose, `<C-s>` split, `<C-v>` vsplit, `<C-t>` tab, `<M-CR>` choose marked, `<C-x>` mark, `<C-a>` mark all, `<C-n> <C-p>` move, `<C-f> <C-b>` scroll, `<C-g>` move start, `<C-Space>` refine, `<S-Tab>` info, `<Esc>` stop | not used (snacks or telescope) | the finder keys of 10.1 are a superset; add `<C-n> <C-p>` (exist) and `<C-x>` mark as an alias of `<Tab>` |
-| mini.clue | triggers are chosen by the user; clues for `g z [ ] <C-w> " '` and registers via `gen_clues` | LV uses which-key | which-key (core) already shows the same prefixes (`g z [ ] <C-w>` and registers) |
+| mini.clue | triggers are chosen by the user; clues for `g z [ ] <C-w> " '` and registers via `gen_clues` | LV uses which-key | which-key (the plugin `whichkey`) already shows the same prefixes (`g z [ ] <C-w>` and registers) |
 | mini.jump2d | `<CR>` start jumping | not shipped (flash) | `<Space>j` (exists); not `<CR>` (vi: next line) |
 | mini.jump | `f F t T ;` with labels | not shipped | vi `f t ; ,` stay vi |
 | mini.move | `<M-h> <M-j> <M-k> <M-l>` (n, x) | LV `<A-j> <A-k>` (n, i, v) and extras mini-move | **m3 `move` = MI defaults already.** The owner's `H J K L` and Visual `<C-hjkl>` are overrides of the module's defaults |

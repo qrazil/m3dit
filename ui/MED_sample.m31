@@ -15,6 +15,7 @@ import tui.core.TUI_buffer;
 import tui.core.TUI_style;
 import engine.MED_ex;
 import engine.MED_key;
+import ext.MED_ext;
 import ui.MED_theme;
 import ui.MED_app;
 
@@ -128,7 +129,9 @@ pub str screens_in(str name, str themes_directory, TUI_style.Depth depth, str tr
     out = out + ansi_of(picker_screen, depth);
     MED_app.App keys_app = app_for(samples()[0], name, themes_directory, depth, transparent);
     keys_app.is_leader = true;
-    keys_app.is_which_key = true;
+    MED_ext.KeyHelp help = keys_app.key_help();
+    keys_app.ext.menu_title = help.title;
+    keys_app.ext.menu_items = help.items;
     TUI_buffer.Buffer keys_screen = TUI_buffer.Buffer.sized(WIDTH, ROWS + 4);
     keys_app.render(keys_screen, keys_screen.area());
     return out + ansi_of(keys_screen, depth);

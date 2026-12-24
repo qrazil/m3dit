@@ -149,7 +149,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Multiple cursors | CORE (D1; plugins read selections in API 0.15) | done (`engine/MED_cursors.m31`) | 0.39.0 (C23) |
 | The 13 extra themes | BUNDLED PLUGIN `themes` | done (`plugins/themes`, `Spec.themes`) | - |
 | Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done, in `ui/MED_glide.m31`, `ui/MED_anim.m31` | 0.34.0 (C6) |
-| Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done, in `ui/` | 0.34.0 (C6) |
+| Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done: `plugins/whichkey` | 0.34.0 (C6) |
 | `.editorconfig` | BUNDLED PLUGIN `editorconfig` | done, in `engine/MED_projconf.m31` | 0.34.0 (C6) |
 | Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done (`plugins/explorer/MEDX_explorer_listing.m31`) | - |
 | Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done: `plugins/autopairs` | moved (C8) |
@@ -263,7 +263,7 @@ later steps are not scheduled (see the decision record). What was built and wher
 | D1 | Toolchain: the m31 v0.9.0 SDK named in the task was not on disk; everything was built and tested with the m31 0.12.0 SDK in `~/blender/viewer/m31sdk` (it compiles m3 0.17.0 unchanged, `fmt --check` and `lint` are clean). `deps` still pins `tui`, `syntax` and `m31git` as before. | the only SDK present; the pins did not need to move |
 | D2 | A feature moves with its keys: the core's keymap rows for it are deleted and the plugin's `MapSpec`s are the only definition. which-key, `:Keys`, the palette and `docs/KEYMAP.md` read them through `MED_keymap.plugin_rows` and `Registry.desc_of_keys`. | one source of truth; the move plugin's duplicated note rows were the cautionary example |
 | D3 | Plugin rows in which-key come after the core's rows, in registration order, so the leader menu lists `+harpoon` and `1..9` at the end. `which_key_leader` was re-recorded. | keeping the old position would need ordering hints in every Spec |
-| D4 (reversed in 0.22.0: which-key is core, `plugins/whichkey` is gone; `:set whichkey` governs both popups, it starts off in a bare `--no-plugins` build, and `:PluginDisable|Enable whichkey` stays as an alias of `:set nowhichkey|whichkey`) | `whichkey` was the policy (when), the core kept the key tree and the popup widget. The leader popup ignored `:set nowhichkey` as before. The delay is a constant (400 ms), not a new option. | the tree is shared by `:Keys` and the palette and is core by the decision record; no invented options |
+| D4 (in force again since C6; reversed from 0.22.0 until then: which-key is core, `plugins/whichkey` is gone; `:set whichkey` governs both popups, it starts off in a bare `--no-plugins` build, and `:PluginDisable|Enable whichkey` stays as an alias of `:set nowhichkey|whichkey`) | `whichkey` was the policy (when), the core kept the key tree and the popup widget. The leader popup ignored `:set nowhichkey` as before. The delay is a constant (400 ms), not a new option. | the tree is shared by `:Keys` and the palette and is core by the decision record; no invented options |
 | D5 | `statusline` takes the middle of the status line (branch, hunks, E/W, server activity) and the buffer line. The filetype and position stay in the core's minimal line, so `:PluginDisable statusline` now keeps the filetype (`plugin_disable` re-recorded). The line of tab pages stays core. | `--no-plugins` must still be a working editor with the same screens |
 | D6 | `statusline` refreshes on `Tick` and `BufferOpen`, not on `CursorMoved`: a change shows within 250 ms and a keystroke costs nothing extra. | per-keystroke cost must not grow |
 | D7 | `notify` does not turn the editor's own `E...` errors into toasts; it takes language server messages and what plugins `notify`. | nvim-notify replaces `vim.notify`, not `:echo`; avoids doubling every error and keeps `error_message` unchanged |
@@ -1250,7 +1250,7 @@ the process and service half of D is 0.14.
 | S4 `bracketed`, S5 `harpoon`, S6 decorations and `todo`, S12 `notify` | done (0.18.0) | - |
 | S7 `statusline` | done (0.18.0); the extras move onto service slots | C14 (API 0.14), C21 (0.38.0) |
 | S8 `jump` | done: `:Jump` on key capture and the key menu | C7 (API 0.12), C8 (0.34.0) |
-| S9 `whichkey` | was a plugin in 0.18.0, folded back into the core in 0.22.0; the popup moves out again, the pending-key state stays core | C6 (0.34.0) |
+| S9 `whichkey` | done: a plugin again (it was one in 0.18.0 and core from 0.22.0); the pending-key state and the key tree stay core | C6 (0.34.0) |
 | S10 `finder` | done: the sources, commands, palette and frecency moved; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (0.35.0) |
 | S11 `git` | done (0.21.0); the branch, commit and changed-file pickers joined it, and the leaky git calls are service slots | C11, C14 |
 | S13 `explorer` | done (0.24.0), with `:Explore`, `:Sexplore`, `:Vexplore` since C6 | - |

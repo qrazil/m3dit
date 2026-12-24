@@ -296,11 +296,11 @@ pub type Info {
     pub int old_end = 0;
     pub int new_end = 0;
     pub str origin = "";
-    /// Milliseconds since the last Tick (for PendingKeys: since the last key).
+    /// Milliseconds since the last Tick (for PendingKeys: since the pending keys changed; 0 when they just did).
     pub int elapsed_ms = 0;
     /// PendingKeys: the keys typed so far (after `<Space>` for a leader; "" when the pending keys ended).
     pub str keys = "";
-    /// PendingKeys: the pending keys are a leader sequence; whether the key help is already showing.
+    /// PendingKeys: the pending keys are a leader sequence; whether the key help shows, or did until these keys were typed.
     pub bool is_leader = false;
     pub bool is_help_shown = false;
     /// Message: the text and its level (0 info, 1 warning, 2 error).
@@ -360,11 +360,12 @@ pub type Status {
     pub str busy = "";
 }
 
-/// What `Ctx.status`, `Ctx.buffer_list`, `Ctx.palette`, `Ctx.load_buffer` and `Ctx.rename_buffer` need of the App, which provides it.
+/// What `Ctx.status`, `Ctx.buffer_list`, `Ctx.palette`, `Ctx.show_key_help`, `Ctx.load_buffer` and `Ctx.rename_buffer` need of the App, which provides it.
 pub interface StatusFeed {
     Status status();
     List<BufferInfo> buffer_list();
     List<PickEntry> palette();
+    KeyHelp key_help();
     /// `Ctx.load_buffer`; 0 when the file cannot be read.
     int load_buffer(str absolute);
     void rename_buffer(str from, str target);
@@ -383,6 +384,10 @@ List<BufferInfo> NoFeed.buffer_list() {
 
 List<PickEntry> NoFeed.palette() {
     return [];
+}
+
+KeyHelp NoFeed.key_help() {
+    return KeyHelp();
 }
 
 int NoFeed.load_buffer(str absolute) {
@@ -602,6 +607,12 @@ pub type Label {
 pub type MenuItem {
     pub str key;
     pub str label;
+}
+
+/// The menu of what can follow the pending keys (`Ctx.show_key_help`).
+pub type KeyHelp {
+    pub str title = "";
+    pub List<MenuItem> items = [];
 }
 
 pub type OperatorEntry {
@@ -1601,6 +1612,8 @@ pub type Registry {
     pub List<Label> labels = [];
     pub str menu_title = "";
     pub List<MenuItem> menu_items = [];
+    /// The menu is the key help (`Ctx.show_key_help`), which goes away with the pending keys.
+    pub bool is_key_help = false;
     /// Render hooks, fold and indent providers and completion sources (0.13.0).
     List<RenderEntry> renderers = [];
     List<FoldEntry> fold_providers = [];
@@ -3055,6 +3068,15 @@ pub void Registry.end_capture() {
     is_screen_dirty = true;
 }
 
+/// Take the key help away; another menu stays (the host calls it when the pending keys changed).
+pub void Registry.close_key_help() {
+    if (is_key_help) {
+        is_key_help = false;
+        menu_items = [];
+        is_screen_dirty = true;
+    }
+}
+
 /// Whether any handler listens to `event`, or a lazy plugin waits for it.
 pub bool Registry.has_handler(Event event) {
     int index = event_index(event);
@@ -3846,8 +3868,6 @@ pub type Ctx {
      * What `notify` collected: the App sends each as a `Message` (or shows it in the message line when no plugin takes it). */
     pub List<str> note_texts = [];
     pub List<int> note_levels = [];
-    /// `show_key_help` was called: the App shows the which-key popup for the pending keys.
-    pub bool has_key_help = false;
     pub str picker_name = "";
     pub str picker_argument = "";
     /// What `picker_add` collected (0.15.0), in order.
@@ -3937,7 +3957,7 @@ pub str Ctx.directory() {
     return file.substr(0, slash);
 }
 
-/// A boolean option as `:set` holds it, `is_default` when it was never set (the way the core reads `whichkey`).
+/// A boolean option as `:set` holds it, `is_default` when it was never set (the way the core reads its own).
 pub bool Ctx.is_flag_on(str name, bool is_default) {
     return editor.is_option_on(name, is_default);
 }
@@ -4175,6 +4195,7 @@ pub void Ctx.set_labels(List<Label> labels) {
 pub void Ctx.set_key_menu(str title, List<MenuItem> items) {
     registry.menu_title = title;
     registry.menu_items = items;
+    registry.is_key_help = false;
     registry.is_screen_dirty = true;
 }
 
@@ -4449,10 +4470,12 @@ pub bool Ctx.has_program(str name) {
     return MED_shell.which(name).is_some();
 }
 
-/** Show the which-key popup for the keys now pending (the leader menu, or the prefix help of `g` `z` `[` `]` `<C-w>`
- * and the operators). The popup closes by itself when the keys are done. Meant for a `PendingKeys` handler. */
+/** Show what can follow the keys now pending (the leader menu, or the prefix help of `g` `z` `[` `]` `<C-w>` and the
+ * operators) as a key menu. It goes away when another key is typed. Meant for a `PendingKeys` handler. */
 pub void Ctx.show_key_help() {
-    has_key_help = true;
+    KeyHelp help = registry.feed.key_help();
+    set_key_menu(help.title, help.items);
+    registry.is_key_help = help.items.size() > 0;
 }
 
 /** Open a finder list by name: one of the core's (`list`, `marks`, `options` ...) or one a plugin fills (`did_picker`: `files`,

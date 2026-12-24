@@ -35,8 +35,6 @@ pub type Binding {
     pub bool is_full = false;
 }
 
-/// How long (ms) a pending sequence waits before which-key shows.
-pub const int WHICH_KEY_MS = 400;
 pub const int NO_BINDING = 0;
 pub const int IS_PREFIX = 1;
 pub const int IS_LEAF = 2;

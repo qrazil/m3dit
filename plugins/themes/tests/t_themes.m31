@@ -380,7 +380,9 @@ match (open_with("")) {
         // which-key
         type_text(app, " ");
         app.render(screen, screen.area());
-        app.is_which_key = true;
+        MED_ext.KeyHelp help = app.key_help();
+        app.ext.menu_title = help.title;
+        app.ext.menu_items = help.items;
         TUI_buffer.Buffer tall = TUI_buffer.Buffer.sized(60, 20);
         app.render(tall, tall.area());
         bool is_popup_painted = false;
