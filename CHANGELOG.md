@@ -8,6 +8,7 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- The palette and the key help no longer offer "Open a terminal" when the `terminal` plugin is off or not built in.
 - **Indent guides are a plugin** (`plugins/guides`), on by default, with the look and `:set noindentguides` as before; a build without plugins draws none.
 - **`.editorconfig` files are read by a plugin** (`plugins/editorconfig`), on by default, with the same properties and the same order: keymap file, `.editorconfig`,
   `.m3.toml`. `:PluginDisable editorconfig` turns it off; a build without plugins reads `.m3.toml` only. API 0.15.0: `Registry.did_file_settings`.

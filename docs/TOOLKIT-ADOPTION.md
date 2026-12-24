@@ -13,7 +13,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `git` | shipped | `ghd` is `MED_ui.popup` (scrollable, titled), the commit message `MED_ui.prompt`; the lists are `pick_list`; `:Git show` and `:Git diff` stay scratch buffers, which can be searched and yanked | the `show_text` overlay that could not scroll; the `:Git commit ` typed command-line trick | done |
 | `explorer` | shipped | its prompts (`add`, `rename`, `copy`, `move`, `delete`, the filter) are `MED_ui.prompt`, the preview and the help `MED_ui.popup`; the tree stays a docked panel that draws itself (`TreeView` looks different) | the `begin_command` prompts of the tree that carried a path and were parsed back | done |
 | `todo` | shipped | the `Todo` list as a float with the kit's select menu where a finder is more than needed | little; it is mostly decorations | open |
-| `terminal` | shipped | the float and split variants are built on the kit from 0.32 on | nothing: it is the first user; the row is closed once the rest of its host glue is checked | open |
+| `terminal` | shipped | `:Terms` is a `MED_ui.select`, the float a `Ctx.float_open` that draws the screen model itself, the splits are panes; its frame limit is not a `MED_util.Throttle`, which starts its interval at an answer nothing was shown for, so an echo could wait a frame | its name in the core's command completion, and the palette's "Open a terminal" in a build without it | done |
 | `session` | shipped | nothing to adopt | no windows of its own | open |
 | `move` | shipped | nothing to adopt | no windows of its own | open |
 | `bracketed` | shipped | nothing to adopt | no windows of its own | open |

@@ -2863,7 +2863,7 @@ List<MED_picker.Entry> App.key_entries(bool is_help) {
             rows.push(row);
         }
     }
-    for (MED_keymap.Binding row in MED_keymap.commands()) {
+    for (MED_keymap.Binding row in MED_keymap.enabled(MED_keymap.commands(), disabled_plugins)) {
         rows.push(row);
     }
     for (MED_keymap.Binding row in rows) {
@@ -3808,7 +3808,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         if (editor.mode == MED_editor.CMDLINE && (editor.cmdline.starts_with("theme ") || editor.cmdline.starts_with("colo"))) {
             editor.theme_names = theme_names();
         }
-        editor.extra_commands = ["theme", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Registers", "Session", "checktime", "recover"];
+        editor.extra_commands = ["theme", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "Registers", "Session", "checktime", "recover"];
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }
