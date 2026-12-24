@@ -24,4 +24,4 @@ was saved at a row above 0.
 
 Turn it off: `:PluginDisable session`, `--without session`, `--no-plugins` (no recent files, no restored cursors).
 
-Tests: `tests/t_session_plugin.m31`, the e2e scenario `state_recent_harpoon_position`.
+Tests: `plugins/session/tests/t_session_plugin.m31`, the e2e scenario `state_recent_harpoon_position`.
