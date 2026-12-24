@@ -78,7 +78,7 @@ import engine.MED_sel;
 /// Rows below the text: the status line and the command line.
 const int FOOTER_ROWS = 2;
 /** How often (ms) HEAD is read again for the git gutter.
- * Lines the mouse wheel scrolls per notch. */
+ * Lines one notch of the mouse wheel moves ('wheellines'). */
 const int WHEEL_LINES = 3;
 /// Quiet time (ms) after typing in the grep prompt before the search runs.
 const int GREP_DEBOUNCE_MS = 120;
@@ -3950,7 +3950,31 @@ bool App.did_place_cursor(int screen_x, int screen_y) {
     return true;
 }
 
-/// A mouse gesture: a press puts the cursor there, a drag selects, the wheel scrolls.
+/** One notch of the wheel, 'wheellines' lines (0: the wheel is off). With 'wheel'
+ * at "cursor" the cursor moves as with the arrow keys and the window follows it, so
+ * the wheel reaches the first and the last line; at "view" the window scrolls as
+ * with CTRL-E and CTRL-Y. A half-typed command is dropped first: `d` and the wheel
+ * delete nothing. */
+void App.turn_wheel(bool is_upward) {
+    int key = MED_key.DOWN;
+    if (is_upward) {
+        key = MED_key.UP_KEY;
+    }
+    if (editor.opts.get("wheel").or("cursor") == "view") {
+        key = 5;
+        if (is_upward) {
+            key = 25;
+        }
+    }
+    if (editor.pending.size() > 0) {
+        MED_ex.feed(editor, MED_key.ESC);
+    }
+    for (int step in 0 .. editor.option_number("wheellines", WHEEL_LINES)) {
+        MED_ex.feed(editor, key);
+    }
+}
+
+/// A mouse gesture: a press puts the cursor there, a drag selects, the wheel moves the cursor or the window.
 pub TUI_app.Action App.handle_mouse(TUI_mouse.Routed routed) {
     pace.note_input();
     TUI_mouse.Gesture gesture = routed.gesture;
@@ -4047,15 +4071,11 @@ pub TUI_app.Action App.handle_mouse(TUI_mouse.Routed routed) {
             }
         }
         case ScrollUp: {
-            for (int step in 0 .. WHEEL_LINES) {
-                MED_ex.feed(editor, 25);
-            }
+            turn_wheel(true);
             return TUI_app.Action.Redraw;
         }
         case ScrollDown: {
-            for (int step in 0 .. WHEEL_LINES) {
-                MED_ex.feed(editor, 5);
-            }
+            turn_wheel(false);
             return TUI_app.Action.Redraw;
         }
         case Release: {

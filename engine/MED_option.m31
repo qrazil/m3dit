@@ -114,6 +114,8 @@ const List<str> SPECS = [
     "foldlevelstart:fdls:num:-1",
     "smoothscroll:sms:bool:false",
     "scrollbar::bool:false",
+    "wheel::str:cursor",
+    "wheellines::num:3",
     "transparent::str:",
     "finderscore::bool:true",
     "finderhalflife::num:14",

@@ -8,6 +8,9 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
+  It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.
+  `:set wheellines=N` sets the lines per notch (0 turns the wheel off).
 - The option `todohl` belongs to the plugin `todo` now, with the same name and default; a build without the plugin does not know it.
 - **The `notify` plugin draws its notification boxes itself**, as floats; the core has no toast code left. They look as before, and `:PluginDisable notify` now takes
   the boxes on screen away too. Extension API 0.15.2: `MED_ext.ABOVE_POPUPS`, `Canvas.frame`, `Ctx.screen_size` and `MED_util.text_cells` are new, `Ctx.set_toasts` and `Toast` are gone.
