@@ -195,9 +195,10 @@ match (MED_app.open("")) {
     }
 }
 // without a front end the handler's own buffer still has a handle
-MED_ext.Ctx alone = MED_ext.context(MED_ext.Registry(), MED_editor.new("a\nb\n"), "");
+MED_editor.Editor single = MED_editor.new("a\nb\n");
+MED_ext.Ctx alone = MED_ext.context(MED_ext.Registry(), single, "");
 check.ok("edit", alone.buffer().did_set_lines(1, 2, ["c", "d"]));
 alone.close_edits();
 check.eq_str("done", alone.text(), "a\nc\nd");
-check.eq_int("one step", alone.editor.nodes.size(), 2);
+check.eq_int("one step", single.nodes.size(), 2);
 check.finish("t_ext_buf");

@@ -145,8 +145,8 @@ List<MED_service.Hunk> hunks_of(State state, MED_ext.Ctx context, int buffer_id)
 
 /** The text object `ih`: the rows of the hunk under the cursor; `ah` takes the blank rows after it too. None between hunks, and at one that
  * only removed lines. */
-Option<MED_ext.Area> hunk_area(State state, MED_ext.Ctx context, MED_ext.ObjectQuery query) {
-    for (MED_service.Hunk one in hunks_of(state, context, context.buffer_id)) {
+pub Option<MED_ext.Area> hunk_area(List<MED_service.Hunk> hunks, MED_ext.Ctx context, MED_ext.ObjectQuery query) {
+    for (MED_service.Hunk one in hunks) {
         int stop = one.row + one.count - 1;
         if (query.position.row < one.row || query.position.row > stop) {
             continue;
@@ -758,7 +758,7 @@ Result<bool, str> Git.activate(MED_ext.Registry api) {
     api.did_command("Commits", "the commits of the project", (MED_ext.Ctx context, str arguments, bool is_bang) => commits_command(context));
     api.did_command("Changed", "the files git status names", (MED_ext.Ctx context, str arguments, bool is_bang) => changed_command(context));
     api.did_preview("commit", CommitPreview());
-    api.did_text_object(MED_ext.TextObjectSpec("h"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => hunk_area(kept, context, query));
+    api.did_text_object(MED_ext.TextObjectSpec("h"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => hunk_area(hunks_of(kept, context, context.buffer_id), context, query));
     MED_service.did_provide_vcs(api, (MED_ext.Ctx context, MED_service.Subject subject) => summary_of(kept, context, subject));
     MED_service.did_provide_hunks(api, (MED_ext.Ctx context, int buffer_id) => hunks_of(kept, context, buffer_id));
     api.did_job("git", (MED_ext.Ctx context, str job, List<str> lines) => job_ended(context, job, lines));

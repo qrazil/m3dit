@@ -6,7 +6,8 @@
 import engine.MED_buffer;
 import ext.MED_ext;
 import engine.MED_editor;
-import engine.MED_textobj;
+import ext.MED_service;
+import plugins.git.MEDX_git;
 import plugins.git.MEDX_git_hunk;
 import plugins.git.MEDX_git_cmd;
 import plugins.git.MEDX_git_lib;
@@ -105,19 +106,29 @@ MEDX_git_lib.Range cut = MEDX_git_lib.trace("1\n2\n3\n4\n".to_bytes(), "1\n4\n".
 check.ok("lines removed inside a range touch it", cut.is_touched);
 check.eq_int("the range grows back to what was there", cut.high - cut.low, 4);
 // ---- ih and ah
-MED_editor.Editor shown = MED_editor.new("one\ntwo\nthree\n\nfive\nsix\n");
-List<int> spans = [1, 2, 4, 1];
-MED_textobj.Sel inner = MED_textobj.select(shown.buffer, MED_buffer.Pos(2, 0), false, MED_buffer.Pos(2, 0), 0, 104, false, 1, hunks: spans);
-check.ok("ih inside a hunk", inner.is_ok && inner.is_linewise);
-check.eq_int("ih starts at the hunk's first row", inner.start.row, 1);
-check.eq_int("ih ends at its last row", inner.end.row, 2);
-MED_textobj.Sel around = MED_textobj.select(shown.buffer, MED_buffer.Pos(1, 0), false, MED_buffer.Pos(1, 0), 0, 104, true, 1, hunks: spans);
-check.eq_int("ah takes the blank rows after the hunk", around.end.row, 3);
-MED_textobj.Sel lone = MED_textobj.select(shown.buffer, MED_buffer.Pos(4, 0), false, MED_buffer.Pos(4, 0), 0, 104, true, 1, hunks: spans);
-check.eq_int("ah with nothing blank after it", lone.end.row, 4);
-check.ok("ih between hunks fails", !MED_textobj.select(shown.buffer, MED_buffer.Pos(0, 0), false, MED_buffer.Pos(0, 0), 0, 104, false, 1, hunks: spans).is_ok);
-check.ok("ih with no hunks fails", !MED_textobj.select(shown.buffer, MED_buffer.Pos(1, 0), false, MED_buffer.Pos(1, 0), 0, 104, false, 1).is_ok);
-check.ok("a removal-only hunk has no rows to select", !MED_textobj.select(shown.buffer, MED_buffer.Pos(2, 0), false, MED_buffer.Pos(2, 0), 0, 104, false, 1, hunks: [2, 0]).is_ok);
-MED_textobj.Sel visual = MED_textobj.select(shown.buffer, MED_buffer.Pos(1, 0), true, MED_buffer.Pos(1, 0), 118, 104, false, 1, hunks: spans);
-check.eq_int("visual ih selects linewise", visual.vmode, 86);
+MED_ext.Ctx shown = MED_ext.context(MED_ext.Registry(), MED_editor.new("one\ntwo\nthree\n\nfive\nsix\n"), "");
+List<MED_service.Hunk> places = [MED_service.Hunk(1, 2), MED_service.Hunk(4, 1)];
+
+// The rows of the object at `row` as "first-last", "none" without one.
+str rows_at(MED_ext.Ctx shown, List<MED_service.Hunk> from, int row, bool is_around) {
+    MED_buffer.Pos here = MED_buffer.Pos(row, 0);
+    match (MEDX_git.hunk_area(from, shown, MED_ext.ObjectQuery(here, is_around, 0, MED_ext.Area(here, here)))) {
+        case Some(MED_ext.Area area): {
+            if (!area.is_linewise) {
+                return "not linewise";
+            }
+            return area.from.row.to_str() + "-" + area.stop.row.to_str();
+        }
+        case None: {
+            return "none";
+        }
+    }
+}
+
+check.eq_str("ih is the hunk's rows", rows_at(shown, places, 2, false), "1-2");
+check.eq_str("ah takes the blank rows after the hunk", rows_at(shown, places, 1, true), "1-3");
+check.eq_str("ah with nothing blank after it", rows_at(shown, places, 4, true), "4-4");
+check.eq_str("ih between hunks fails", rows_at(shown, places, 0, false), "none");
+check.eq_str("ih with no hunks fails", rows_at(shown, [], 1, false), "none");
+check.eq_str("a removal-only hunk has no rows to select", rows_at(shown, [MED_service.Hunk(2, 0)], 2, false), "none");
 check.finish("t_gitlib");

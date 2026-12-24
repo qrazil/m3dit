@@ -14,7 +14,6 @@ str toml = "# project\n[options]\nexpandtab = true\nshiftwidth = 2\nnumber = fal
 check.eq_str("toml options", MED_projconf.m3toml(toml, "").join("|"), "set expandtab|set shiftwidth=2|set nonumber|set colorcolumn=80,100");
 check.eq_str("toml python", MED_projconf.m3toml(toml, "python").join("|"), "set expandtab|set shiftwidth=2|set nonumber|set colorcolumn=80,100|set shiftwidth=4");
 check.eq_str("toml rust", MED_projconf.m3toml(toml, "rust").join("|"), "set expandtab|set shiftwidth=2|set nonumber|set colorcolumn=80,100|set shiftwidth=8");
-
 // a project's file sets options and runs nothing
 str hostile = "[options]\ncolorcolumn = \"80|w!HIT\"\nlistchars = \"tab:| \"\nnumber|w!HIT = true\nx y = 1\nshowbreak = \"a\x16|w!HIT\"\nmakeprg = \"evil\"\ngp = \"evil\"\nkeywordprg = \"evil\"\nlsp_registry = \"evil\"\ntreesitter_source = \"evil\"\n";
 check.eq_str("toml runs nothing", MED_projconf.m3toml(hostile, "").join("\n"), "set colorcolumn=80\\|w!HIT\nset listchars=tab:\\|\\ ");
