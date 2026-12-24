@@ -13,6 +13,7 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
   the boxes on screen away too. Extension API 0.15.2: `MED_ext.ABOVE_POPUPS`, `Canvas.frame`, `Ctx.screen_size` and `MED_util.text_cells` are new, `Ctx.set_toasts` and `Toast` are gone.
 - **The harpoon menu (`<Space>he`) is a small menu** in the middle of the screen instead of the finder: `j`, `k` or the arrows move, Enter opens the file, `<Esc>` closes it.
   It has no filter and no preview; the numbers `<Space>1` to `<Space>9` are as before.
+- The palette and the key help no longer offer "Open a terminal" when the `terminal` plugin is off or not built in.
 - **Indent guides are a plugin** (`plugins/guides`), on by default, with the look and `:set noindentguides` as before; a build without plugins draws none.
 - **`.editorconfig` files are read by a plugin** (`plugins/editorconfig`), on by default, with the same properties and the same order: keymap file, `.editorconfig`,
   `.m3.toml`. `:PluginDisable editorconfig` turns it off; a build without plugins reads `.m3.toml` only. API 0.15.0: `Registry.did_file_settings`.

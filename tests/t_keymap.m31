@@ -59,6 +59,7 @@ check.ok("s lists v", is_v);
 List<MED_keymap.Binding> without = MED_keymap.enabled(table, ["finder"]);
 check.eq_int("lookup after disabling finder", MED_keymap.lookup(without, "ff"), MED_keymap.NO_BINDING);
 check.eq_int("core stays", MED_keymap.lookup(without, "w"), MED_keymap.IS_LEAF);
+check.eq_int("the terminal's palette row goes with its plugin", MED_keymap.enabled(MED_keymap.commands(), ["terminal"]).size(), MED_keymap.commands().size() - 1);
 check.ok("known plugin", MED_plugin.is_known("finder"));
 check.ok("unknown plugin", !MED_plugin.is_known("nope"));
 check.ok("core is core", MED_plugin.is_core("core"));
