@@ -692,6 +692,19 @@ meanwhile; the host keeps the cursor row inside the window and gives a mouse cli
 All of it runs in every frame: read no file and start nothing there. The host's side: `Registry.is_animator_live`, `animator_owner_index`,
 `MED_ext_frame.view_of`, `screen_over`, `Screen.keep`.
 
+**What the two-window diff needs** (additive, no version of its own).
+
+| addition | what it is | used by |
+|---|---|---|
+| `Registry.did_bind_windows(run)` | `run` is `(Ctx, List<Window>) => List<Window>`: asked in each frame that shows two windows or more, once the active window's place is known. It gives the other windows it wants to stand elsewhere, with `top`, `skip`, `left` and `cursor` changed; one it does not name scrolls by itself. A window on the active window's buffer cannot be placed. It runs while the screen is drawn: read only | diff |
+| `Window(id, buffer_id, is_active, rows, top, skip, left, cursor)` | `top` is the first line shown, `skip` how many of its screen rows (virtual lines above and below it count) are scrolled off, `left` the first column with `nowrap` | diff |
+| `Ctx.within(buffer)` | a `Ctx` for another buffer: its own keys (`did_map`, `did_unmap`), its cursor. A finder, a float or a message is asked of the handler's own `Ctx`. None for a closed buffer | diff |
+| `Ctx.count()` | the count typed before mapped keys (`3]c`), 0 for none | diff |
+| the scopes `SCOPE.tint`, `SCOPE.tint-strong` | a background with a part of SCOPE's text colour mixed into the theme's own, so the text keeps its colours. A theme may define them itself. In a theme of the terminal's colours: SCOPE, and SCOPE reversed | diff |
+| a command named like one of nvim's that the core does not have (`diffthis`, `terminal`) | `CommandSpec` and `did_command` take it in lower case | diff, terminal |
+
+The host's side, not for plugins: `Registry.has_binders`, `placed_windows`.
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),

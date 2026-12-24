@@ -40,3 +40,4 @@ editorconfig	editorconfig	-	conf:notes.md|:e .editorconfig\ri[*.zz]\rindent_styl
 search	search	search_results	diff:search_results;cmd:Search;cmd:Replace	-	MEDX_search[A-Za-z0-9_]*	-
 miller	miller	miller_root,miller_narrow_60	diff:miller_root;diff:miller_narrow_60;cmd:Miller	-	MEDX_miller[A-Za-z0-9_]*	-
 icons	icons	explorer_icons	diff:explorer_icons;keys:|:set icons?\r|icons=off	-	MEDX_icons[A-Za-z0-9_]*	-
+diff	diff	diff_two_windows	diff:diff_two_windows;cmd:diffthis;cmd:diffoff;cmd:diffupdate	-	-	-

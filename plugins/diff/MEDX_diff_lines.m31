@@ -1,0 +1,634 @@
+/* The `diff` plugin's comparison: which lines of two texts differ, and which screen row each line stands on when the two are
+ * shown side by side. Nothing here knows a buffer or a window.
+ *
+ * API */
+// ---
+/*   MEDX_diff_lines.settings(text)            Settings from the value of 'diffopt'
+ *   MEDX_diff_lines.Differ                    compares; it remembers how it matched the lines of a block, for the next time
+ *     differ.blocks(left, right, settings)    List<Block>, from top to bottom
+ *   MEDX_diff_lines.changed(own, other, settings)  the first and last byte (not included) of `own` that differ
+ *   MEDX_diff_lines.Aligned(blocks, sizes)    the two texts with filler lines, so that equal lines share a display row
+ *     aligned.fillers(side)                   where filler lines go
+ *     aligned.display(side, spot, cap)        Spot to display row
+ *     aligned.locate(side, display, cap)      display row to Spot
+ *   MEDX_diff_lines.next_change(blocks, side, row, is_forward)     `]c` and `[c`
+ *   MEDX_diff_lines.moved(blocks, request)     `do` and `dp`: the replacements they make
+ *
+ * The hunks are those of xdiff (Myers, as `nvim -d` runs it), and a hunk of at most `linematch` lines is then split so that
+ * lines that look alike stand beside each other: nvim's linematch.c for two buffers, ties included. */
+
+import m31git.diff.GIT_xdiff;
+import text.unicode;
+
+/// Bytes of a line that the matching of lines looks at.
+const int MATCH_BYTES = 799;
+/// A line of only the left text, of only the right one, of both.
+const int LEFT = 1;
+const int RIGHT = 2;
+const int BOTH = 3;
+
+/// The parts of 'diffopt' that are acted on.
+pub type Settings {
+    pub bool has_filler = false;
+    pub int linematch = 0;
+    pub bool is_case_ignored = false;
+    /// 0: blanks count; 1: runs of them are one, and none count at the end; 2: only those at the end do not; 3: none do.
+    pub int blanks = 0;
+    pub bool has_indent_heuristic = false;
+}
+
+/** Lines `starts[side]` up to `starts[side] + counts[side]` of both texts take each other's place (side 0 is the left text). A
+ * count may be 0: the lines of the other side stand before line `starts[side]`. */
+pub type Block {
+    pub List<int> starts;
+    pub List<int> counts;
+}
+
+pub int Block.stop(int side) {
+    return starts[side] + counts[side];
+}
+
+/// The screen rows of the block: the longer side.
+pub int Block.height() {
+    return larger(counts[0], counts[1]);
+}
+
+/// The filler lines `side` needs.
+pub int Block.gap(int side) {
+    return height() - counts[side];
+}
+
+int larger(int one, int two) {
+    if (one > two) {
+        return one;
+    }
+    return two;
+}
+
+int smaller(int one, int two) {
+    if (one < two) {
+        return one;
+    }
+    return two;
+}
+
+pub Settings settings(str text) {
+    Settings made = Settings();
+    for (str word in text.split(",")) {
+        if (word == "filler") {
+            made.has_filler = true;
+        } else if (word == "icase") {
+            made.is_case_ignored = true;
+        } else if (word == "iwhite") {
+            made.blanks = 1;
+        } else if (word == "iwhiteeol") {
+            made.blanks = 2;
+        } else if (word == "iwhiteall") {
+            made.blanks = 3;
+        } else if (word == "indent-heuristic") {
+            made.has_indent_heuristic = true;
+        } else if (word.starts_with("linematch:")) {
+            made.linematch = word.substr(10, word.size()).parse_int().or(0);
+        }
+    }
+    return made;
+}
+
+// The line as it is compared.
+str key_of(str line, Settings chosen) {
+    str key = line;
+    if (chosen.is_case_ignored) {
+        key = key.to_lower();
+    }
+    if (chosen.blanks == 0) {
+        return key;
+    }
+    int stop = key.size();
+    while (stop > 0 && is_blank(key.byte_at(stop - 1))) {
+        stop = stop - 1;
+    }
+    key = key.substr(0, stop);
+    if (chosen.blanks == 2) {
+        return key;
+    }
+    str between = "";
+    if (chosen.blanks == 1) {
+        between = " ";
+    }
+    List<str> parts = [];
+    int start = 0;
+    int index = 0;
+    while (index < key.size()) {
+        if (is_blank(key.byte_at(index))) {
+            parts.push(key.substr(start, index));
+            while (index < key.size() && is_blank(key.byte_at(index))) {
+                index = index + 1;
+            }
+            start = index;
+        } else {
+            index = index + 1;
+        }
+    }
+    parts.push(key.substr(start, key.size()));
+    return parts.join(between);
+}
+
+bool is_blank(int byte) {
+    return byte == 32 || byte == 9 || byte == 13;
+}
+
+// ------------------------------------------------------------------ comparing
+
+/// Compares two texts again and again while they are edited.
+pub type Differ {
+    /// How the lines of a block were matched, by their text; only those the last comparison needed are kept.
+    Map<str, List<int>> matched = {};
+}
+
+pub List<Block> Differ.blocks(List<str> left, List<str> right, Settings chosen) {
+    List<bytes> own_left = [];
+    List<bytes> own_right = [];
+    List<bytes> keys_left = [];
+    List<bytes> keys_right = [];
+    bool is_plain = !chosen.is_case_ignored && chosen.blanks == 0;
+    for (str line in left) {
+        own_left.push(line.to_bytes());
+        if (!is_plain) {
+            keys_left.push(key_of(line, chosen).to_bytes());
+        }
+    }
+    for (str line in right) {
+        own_right.push(line.to_bytes());
+        if (!is_plain) {
+            keys_right.push(key_of(line, chosen).to_bytes());
+        }
+    }
+    if (is_plain) {
+        keys_left = own_left;
+        keys_right = own_right;
+    }
+    GIT_xdiff.Diff compared = GIT_xdiff.Diff([], [], [], []);
+    if (chosen.has_indent_heuristic) {
+        compared = GIT_xdiff.diff_lines_indent_keyed(own_left, own_right, keys_left, keys_right);
+    } else {
+        compared = GIT_xdiff.diff_lines(keys_left, keys_right);
+    }
+    List<Block> found = [];
+    Map<str, List<int>> kept = {};
+    for (GIT_xdiff.Edit edit in GIT_xdiff.edits(compared)) {
+        Block whole = Block([edit.a_start, edit.b_start], [edit.a_length, edit.b_length]);
+        if (edit.a_length == 0 || edit.b_length == 0 || edit.a_length + edit.b_length > chosen.linematch) {
+            found.push(whole);
+            continue;
+        }
+        List<str> lines_left = left.slice(whole.starts[0], whole.stop(0));
+        List<str> lines_right = right.slice(whole.starts[1], whole.stop(1));
+        str key = chosen.blanks.to_str() + "\n" + lines_left.join("\n") + "\n\n\t" + lines_left.size().to_str() + "\n" + lines_right.join("\n");
+        List<int> choices = [];
+        match (matched.get(key)) {
+            case Some(List<int> known): {
+                choices = known;
+            }
+            case None: {
+                choices = matches(lines_left, lines_right, chosen.blanks > 0);
+            }
+        }
+        kept.set(key, choices);
+        for (Block part in split(whole, choices)) {
+            found.push(part);
+        }
+    }
+    matched = kept;
+    return found;
+}
+
+// `whole` cut where the kind of line changes.
+List<Block> split(Block whole, List<int> choices) {
+    List<Block> parts = [];
+    int left = whole.starts[0];
+    int right = whole.starts[1];
+    int before = 0;
+    for (int choice in choices) {
+        if (choice != before) {
+            parts.push(Block([left, right], [0, 0]));
+            before = choice;
+        }
+        Block part = parts[parts.size() - 1];
+        if ((choice & LEFT) != 0) {
+            part.counts[0] = part.counts[0] + 1;
+            left = left + 1;
+        }
+        if ((choice & RIGHT) != 0) {
+            part.counts[1] = part.counts[1] + 1;
+            right = right + 1;
+        }
+    }
+    return parts;
+}
+
+// A cell of the table of `matches`: the best score of the lines before it, and every way that gives it.
+type Cell {
+    int score = -1;
+    List<int> from = [];
+    List<int> choices = [];
+    int best = 0;
+    // The fewest changes of kind from here to the start, by the kind of the line after it; -1: not known.
+    List<int> turns = [-1, -1, -1, -1];
+}
+
+/** The lines of the two texts from top to bottom, each LEFT, RIGHT or BOTH: the way that puts the most equal characters beside
+ * each other, and of those one that changes seldom between the three. */
+List<int> matches(List<str> left, List<str> right, bool is_blank_ignored) {
+    List<List<int>> lines_left = [];
+    List<List<int>> lines_right = [];
+    for (str line in left) {
+        lines_left.push(codes_of(line, is_blank_ignored));
+    }
+    for (str line in right) {
+        lines_right.push(codes_of(line, is_blank_ignored));
+    }
+    int width = right.size() + 1;
+    List<Cell> cells = [];
+    for (int row in 0 .. left.size() + 1) {
+        for (int col in 0 .. width) {
+            Cell cell = Cell();
+            cells.push(cell);
+            if (row > 0 && col > 0) {
+                offer(cells, cell, (row - 1) * width + col - 1, BOTH, common(lines_left[row - 1], lines_right[col - 1]));
+            }
+            if (row > 0) {
+                offer(cells, cell, (row - 1) * width + col, LEFT, 0);
+            }
+            if (col > 0) {
+                offer(cells, cell, row * width + col - 1, RIGHT, 0);
+            }
+        }
+    }
+    int spot = cells.size() - 1;
+    turns_from(cells, spot, 0);
+    List<int> backwards = [];
+    while (cells[spot].from.size() > 0) {
+        Cell cell = cells[spot];
+        backwards.push(cell.choices[cell.best]);
+        spot = cell.from[cell.best];
+    }
+    List<int> choices = [];
+    for (int index in 0 .. backwards.size()) {
+        choices.push(backwards[backwards.size() - 1 - index]);
+    }
+    return choices;
+}
+
+void offer(List<Cell> cells, Cell cell, int from, int choice, int gain) {
+    int score = cells[from].score + gain;
+    if (score > cell.score) {
+        cell.score = score;
+        cell.from = [from];
+        cell.choices = [choice];
+    } else if (score == cell.score) {
+        cell.from.push(from);
+        cell.choices.push(choice);
+    }
+}
+
+int turns_from(List<Cell> cells, int spot, int after) {
+    Cell cell = cells[spot];
+    if (cell.turns[after] >= 0) {
+        return cell.turns[after];
+    }
+    int fewest = 0;
+    for (int index in 0 .. cell.from.size()) {
+        int here = turns_from(cells, cell.from[index], cell.choices[index]);
+        if (cell.choices[index] != after) {
+            here = here + 1;
+        }
+        if (index == 0 || here < fewest) {
+            fewest = here;
+            cell.best = index;
+        }
+    }
+    cell.turns[after] = fewest;
+    return fewest;
+}
+
+List<int> codes_of(str line, bool is_blank_ignored) {
+    List<int> codes = [];
+    for (int index in 0 .. line.size()) {
+        int byte = line.byte_at(index);
+        if (!is_blank_ignored || !is_blank(byte)) {
+            codes.push(byte);
+        }
+        if (codes.size() == MATCH_BYTES) {
+            break;
+        }
+    }
+    return codes;
+}
+
+// The length of the longest common subsequence.
+int common(List<int> one, List<int> two) {
+    int width = two.size();
+    List<int> before = [0; width + 1];
+    List<int> now = [0; width + 1];
+    for (int code in one) {
+        int diagonal = 0;
+        int beside = 0;
+        for (int index in 0 .. width) {
+            int above = before[index + 1];
+            int best = above;
+            if (code == two[index]) {
+                best = diagonal + 1;
+            } else if (beside > best) {
+                best = beside;
+            }
+            now[index + 1] = best;
+            beside = best;
+            diagonal = above;
+        }
+        List<int> spare = before;
+        before = now;
+        now = spare;
+    }
+    return before[width];
+}
+
+/** The bytes of `own` between what both lines begin with and what both end with, as [first, stop]: whole characters, and
+ * nothing when the other line only has more. */
+pub List<int> changed(str own, str other, Settings chosen) {
+    List<str> mine = unicode.graphemes(own);
+    List<str> theirs = unicode.graphemes(other);
+    int head = 0;
+    int head_other = 0;
+    while (true) {
+        int step = alike(mine, theirs, head, head_other, 1, chosen);
+        int step_other = alike(theirs, mine, head_other, head, 1, chosen);
+        if (step == 0 && step_other == 0) {
+            break;
+        }
+        head = head + step;
+        head_other = head_other + step_other;
+    }
+    int tail = mine.size() - 1;
+    int tail_other = theirs.size() - 1;
+    while (tail >= head && tail_other >= head_other) {
+        int step = alike(mine, theirs, tail, tail_other, -1, chosen);
+        int step_other = alike(theirs, mine, tail_other, tail, -1, chosen);
+        if (step == 0 && step_other == 0) {
+            break;
+        }
+        tail = tail - step;
+        tail_other = tail_other - step_other;
+    }
+    int first = 0;
+    for (int index in 0 .. head) {
+        first = first + mine[index].size();
+    }
+    int stop = first;
+    for (int index in head .. larger(tail + 1, head)) {
+        stop = stop + mine[index].size();
+    }
+    return [first, stop];
+}
+
+/* How many characters of `mine` from `spot` on, in the direction `way`, count as equal to what `theirs` has at `spot_other`: one, a
+ * run of blanks where 'diffopt' ignores them, or none. */
+int alike(List<str> mine, List<str> theirs, int spot, int spot_other, int way, Settings chosen) {
+    bool has_mine = spot >= 0 && spot < mine.size();
+    bool has_theirs = spot_other >= 0 && spot_other < theirs.size();
+    bool is_mine_blank = has_mine && is_blank(mine[spot].byte_at(0));
+    bool is_theirs_blank = has_theirs && is_blank(theirs[spot_other].byte_at(0));
+    if (chosen.blanks == 1 && is_mine_blank && is_theirs_blank || chosen.blanks == 3 && (is_mine_blank || is_theirs_blank)) {
+        int count = 0;
+        int walk = spot;
+        while (walk >= 0 && walk < mine.size() && is_blank(mine[walk].byte_at(0))) {
+            count = count + 1;
+            walk = walk + way;
+        }
+        return count;
+    }
+    if (has_mine && has_theirs && (mine[spot] == theirs[spot_other] || chosen.is_case_ignored && mine[spot].to_lower() == theirs[spot_other].to_lower())) {
+        return 1;
+    }
+    return 0;
+}
+
+// ------------------------------------------------------------------ side by side
+
+/// `count` filler lines below line `row`, or above it (`is_above`, only for the first line).
+pub type Filler {
+    pub int row;
+    pub int count;
+    pub bool is_above;
+}
+
+/** A place on the screen: `skip` screen rows after the first one of line `row`, its filler lines counted. The filler above the first
+ * line is part of that line. */
+pub type Spot {
+    pub int row;
+    pub int skip;
+}
+
+pub type Aligned {
+    pub List<Block> blocks;
+    /// The number of lines of each side.
+    pub List<int> sizes;
+}
+
+pub List<Filler> Aligned.fillers(int side) {
+    List<Filler> found = [];
+    for (Block block in blocks) {
+        int gap = block.gap(side);
+        if (gap > 0) {
+            int row = block.stop(side) - 1;
+            found.push(Filler(larger(row, 0), gap, row < 0));
+        }
+    }
+    return found;
+}
+
+// The filler lines of `side` above its first line.
+int Aligned.lead(int side) {
+    int total = 0;
+    for (Block block in blocks) {
+        if (block.stop(side) > 0) {
+            break;
+        }
+        total = total + block.gap(side);
+    }
+    return total;
+}
+
+/// The display row of line `row` itself.
+pub int Aligned.display_row(int side, int row) {
+    int display = row;
+    for (Block block in blocks) {
+        if (block.stop(side) > row) {
+            break;
+        }
+        display = display + block.gap(side);
+    }
+    return display;
+}
+
+/// The display row of `spot`. A window shows at most `cap` filler lines above the first line, the last of them.
+pub int Aligned.display(int side, Spot spot, int cap) {
+    if (spot.row > 0) {
+        return display_row(side, spot.row) + spot.skip;
+    }
+    int hidden = lead(side) - smaller(lead(side), cap);
+    return hidden + spot.skip;
+}
+
+/* The line of `side` at display row `display`; on a filler line the line above it, -1 for the filler above the first line. Past the end
+ * the count goes on. */
+int Aligned.line_at(int side, int display) {
+    int shift = 0;
+    for (Block block in blocks) {
+        int gap = block.gap(side);
+        int filler = block.stop(side) + shift;
+        if (display < filler) {
+            break;
+        }
+        if (display < filler + gap) {
+            return block.stop(side) - 1;
+        }
+        shift = shift + gap;
+    }
+    return display - shift;
+}
+
+/// What `side` has at display row `display`: a line, or a filler line after it.
+pub Spot Aligned.locate(int side, int display, int cap) {
+    int row = smaller(line_at(side, display), larger(sizes[side] - 1, 0));
+    if (row <= 0) {
+        int hidden = lead(side) - smaller(lead(side), cap);
+        return Spot(0, larger(display - hidden, 0));
+    }
+    return Spot(row, display - display_row(side, row));
+}
+
+/// The line of `side` beside line `row` of the other side: the one after it where there is only filler.
+pub int Aligned.beside(int side, int row) {
+    int display = display_row(1 - side, row);
+    int line = line_at(side, display);
+    if (line < 0 || display_row(side, line) != display) {
+        line = line + 1;
+    }
+    return larger(smaller(line, sizes[side] - 1), 0);
+}
+
+// ------------------------------------------------------------------ keys
+
+/// The line where the change after (or before) line `row` starts; None at the last (first) one.
+pub Option<int> next_change(List<Block> blocks, int side, int row, bool is_forward) {
+    int found = -1;
+    for (Block block in blocks) {
+        if (is_forward && block.starts[side] > row) {
+            return Option<int>.Some(block.starts[side]);
+        }
+        if (!is_forward && block.starts[side] < row) {
+            found = block.starts[side];
+        }
+    }
+    if (found < 0) {
+        return Option<int>.None;
+    }
+    return Option<int>.Some(found);
+}
+
+/// Lines `first` up to `stop` of one text become lines `from` up to `from_stop` of the other.
+pub type Replacement {
+    pub int first;
+    pub int stop;
+    pub int from;
+    pub int from_stop;
+}
+
+/// What `do`, `dp`, `:diffget` and `:diffput` were asked for: from side `own`, the lines `first` to `last` (both included) of its `size`.
+pub type Request {
+    pub int own = 0;
+    pub int first = 0;
+    pub int last = 0;
+    pub int size = 0;
+    pub bool is_put = false;
+    pub bool has_range = false;
+    /// Whether 'diffopt' has linematch.
+    pub bool is_matched = false;
+}
+
+/** The replacements that take the changes at the lines of `request` over: into its own side, or into the other one (`is_put`).
+ * With a range only the lines of it; without one the whole change the cursor line is in, or the one that ends right above it
+ * (`:diffget` on the last line: that is missing after it). */
+pub List<Replacement> moved(List<Block> blocks, Request request) {
+    int own = request.own;
+    int first = request.first;
+    int last = request.last;
+    List<Replacement> found = [];
+    int target = own;
+    if (request.is_put) {
+        target = 1 - own;
+    }
+    int source = 1 - target;
+    int low = first;
+    int high = last;
+    if (!request.has_range) {
+        bool is_clean = true;
+        for (Block block in blocks) {
+            /* the cursor line and the one above it: neither differs, no line is missing right above either (nvim: with
+             * linematch only the missing lines count) */
+            bool is_marked = !request.is_matched && block.starts[own] <= first && first - 1 < block.stop(own) && block.counts[own] > 0;
+            bool is_below_filler = block.gap(own) > 0 && (block.stop(own) == first || block.stop(own) == first - 1);
+            is_clean = is_clean && !is_marked && !is_below_filler;
+        }
+        if (!request.is_put && first == request.size - 1 && is_clean) {
+            // on the last line: the lines missing after it
+            high = high + 1;
+        } else {
+            low = low - 1;
+        }
+    }
+    for (int index in 0 .. blocks.size()) {
+        Block block = blocks[index];
+        if (!request.has_range && index + 1 < blocks.size() && blocks[index + 1].starts[own] == block.stop(own) && block.stop(own) == low + 1) {
+            // of the changes that touch at the line, the one it begins (linematch cuts a hunk into several)
+            continue;
+        }
+        if (block.starts[own] > high) {
+            break;
+        }
+        if (block.stop(own) <= low) {
+            continue;
+        }
+        int into = block.starts[target];
+        int count = block.counts[target];
+        int start_skip = 0;
+        int end_skip = 0;
+        if (request.has_range) {
+            start_skip = larger(first - block.starts[own], 0);
+            if (start_skip > count) {
+                into = into + count;
+                count = 0;
+            } else {
+                count = count - start_skip;
+                into = into + start_skip;
+            }
+            end_skip = larger(block.stop(own) - 1 - last, 0);
+            if (end_skip > 0) {
+                if (request.is_put) {
+                    count = smaller(count, block.counts[own] - start_skip - end_skip);
+                } else {
+                    count = count - end_skip;
+                    end_skip = larger(block.counts[source] - start_skip - count, 0);
+                }
+            }
+        }
+        int from = block.starts[source] + start_skip;
+        int from_stop = larger(block.stop(source) - end_skip, from);
+        if (start_skip > block.counts[source]) {
+            from = block.stop(source);
+            from_stop = from;
+        }
+        found.push(Replacement(into, into + count, from, from_stop));
+    }
+    return found;
+}

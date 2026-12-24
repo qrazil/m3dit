@@ -19,6 +19,10 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
   Below 60 columns inside the box the folder above is left out. In the `nvim` profile `<Space>e` opens them too (the tree stays `:Neotree`); `legacy` keeps its keys.
 - A plugin's leader key goes before the core's row with the same keys, which is back when the plugin is off. A file that a key of a float opens is there at once.
   Golden screens `command_palette` (one more command) and `keys_browser` (one more key) re-recorded, `miller_root` and `miller_narrow_60` new.
+- **Two-window diff** (the default plugin `diff`): `:diffthis` in two windows compares their buffers as `nvim -d` does, with its hunks, filler lines and the changed part of
+  a line; the other window follows. `]c` `[c` go through the changes, `do` `dp` `:diffget` `:diffput` take them over, `:diffoff` ends it. `'diffopt'` counts now.
+  New for plugins (docs/EXTENSIONS.md section 0.14): `Registry.did_bind_windows`, `Ctx.within`, `Ctx.count`, the scopes `SCOPE.tint` and `SCOPE.tint-strong`, and
+  commands under the names of nvim's own that the core does not have.
 - **Auto pairs are a plugin** (`plugins/autopairs`), on by default, with the keys and `:set noautopairs` as before; a build without plugins types what is typed.
   Fixed on the way: `<CR>` between a pair in the lower third of a window typed `zz` into the text instead of moving the line to the middle.
   A plugin's option may have the plugin's own name, and `Ctx.window_height` is new (API 0.15.0).

@@ -34,7 +34,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | Clipboard, mouse, bracketed paste | core | | the system clipboard is the default register; OSC 52 / wl-copy / xclip / pbcopy detected |
 | The generic list, `:grep`, `:vimgrep`, `:make` | core (0.20.0, the list since 0.25.0) | `:l`, `:lnext`, `[l ]l`, docs/LIST.md, docs/VI-CORE.md | the finder's `<C-q>`, LSP references and hunks fill it too; `:make` output is parsed as `file:line:col: text`, `file:line: text` or `file(line,col): text`; `'errorformat'` is not read |
 | Multi-buffer / project search and replace | plugin `search`; core (0.19.0) | `:Search PATTERN`, `:Replace TEXT`, `<Space>sr`; `:ldo` `:lfdo` `:bufdo` `:windo` `:argdo` `:tabdo` | `:Replace` shows what changes in each file and asks (`y` `n` `a` `q`); buffers change, `:wa` writes, `u` undoes. Or send any hits to the list (`<C-q>` or `:grep`), then `:ldo s/old/new/ \| update` |
-| Diff mode (`:diffthis`, `]c` between two windows) | **missing**: 0.39.0 | | `:Git diff` and `ghd`/`ghD` exist |
+| Diff mode (two windows) | plugin `diff` | `:diffthis`, `:diffoff`, `]c [c`, `do dp` | two buffers; no `foldmethod=diff`; `:Git diff` and `ghd`/`ghD` show a file against git |
 | Tree-sitter text objects, folds, indent, highlights | **missing**: 0.34.0 and 0.35.0 (required before 1.0) | docs/TREE-SITTER.md | the lexical `syntax` library highlights for now |
 | Miller-column file browser | plugin `miller` | `:Miller`, `<Space>E` | browsing and opening with a preview; files are added, renamed and deleted in the tree |
 | Virtual text (inline diagnostics, blame, inlay hints inline) | **missing**: 0.37.0 | | hints and diagnostics are drawn at line end today |
@@ -49,7 +49,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 2. **LSP navigation and a server installer**: a missing server is the commonest reason to reach for nvim. 0.33.0.
 3. **Tree-sitter** (structural text objects, indent, folds, highlights that understand the language with no server): 0.34.0 and 0.35.0.
 4. **A reviewable project-wide replace**: today `:ldo s/old/new/ | update` works but shows nothing before it writes. 0.36.0.
-5. **Two-window diff** (`:diffthis`, `:diffoff`, `]c [c`, `do`/`dp`): `ghd` covers "what did I change" until 0.39.0.
+5. **Two-window diff** (`:diffthis`, `:diffoff`, `]c [c`, `do`/`dp`): done, the plugin `diff`.
 6. **The owner's own keys and plugins**: derived from `~/.config/nvim` into docs/NVIM-GAP.md, the accepted rows in 0.40.x.
 7. **Polish**: one message format, `:help` topics and a man page, every bundled plugin on the toolkit: 0.41.0.
 

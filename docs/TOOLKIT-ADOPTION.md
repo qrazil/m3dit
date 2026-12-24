@@ -31,7 +31,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `snippets` | shipped | nothing to adopt: the popup it gives rows to is the core's | the host's key handling and file reading | done |
 | `treesitter` | new in 0.37.0 | `:TSInfo` is a `MED_ui.popup`, `:TSInstall` fetches with `MED_util.fetch` | nothing | done |
 | `search` | shipped | its prompts are `MED_ui.prompt`, the review is a float with a `MED_ui.ListView`, the results are the generic list | nothing | done |
-| `diff` | new in 0.38.0 | written on the kit from the start | nothing | open |
+| `diff` | shipped | nothing to adopt: it has no window of its own; its colours, filler lines and the following window are layers and `Registry.did_bind_windows` | nothing | done |
 | `miller` | shipped | one float with three `MED_ui.ListView`s in the parts of its canvas (`MED_ui.divide`); its help is a `MED_ui.popup` | nothing | done |
 | `icons` | shipped | nothing to adopt: it answers the service `icon` and draws nothing | no windows of its own | done |
 

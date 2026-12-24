@@ -1,0 +1,636 @@
+case one changed line
+option internal,filler,closeoff,linematch:40
+left a|b|c
+right a|B|c
+left.marks =~=
+left.fill 0 0 0 0
+left.text 0:1
+left.next 1
+left.prev 1
+right.marks =~=
+right.fill 0 0 0 0
+right.text 0:1
+right.next 1
+right.prev 1
+left.do 0 a|b|c
+left.dp 0 a|B|c
+left.get 0:1 a|B|c
+left.put 0:1 a|b|c
+left.do 1 a|B|c
+left.dp 1 a|b|c
+left.get 1:2 a|B|c
+left.put 1:2 a|b|c
+left.do 2 a|b|c
+left.dp 2 a|b|c
+left.get 2:2 a|b|c
+left.put 2:2 a|B|c
+right.do 0 a|B|c
+right.dp 0 a|b|c
+right.get 0:1 a|b|c
+right.put 0:1 a|B|c
+right.do 1 a|b|c
+right.dp 1 a|B|c
+right.get 1:2 a|b|c
+right.put 1:2 a|B|c
+right.do 2 a|B|c
+right.dp 2 a|B|c
+right.get 2:2 a|B|c
+right.put 2:2 a|b|c
+case lines added in the middle
+option internal,filler,closeoff,linematch:40
+left a|b|c
+right a|x|y|b|c
+left.marks ===
+left.fill 0 2 0 0
+left.text 
+left.next 1
+left.prev 1
+right.marks =++==
+right.fill 0 0 0 0 0 0
+right.text 
+right.next 1
+right.prev 1
+left.do 0 a|b|c
+left.dp 0 a|x|y|b|c
+left.get 0:1 a|x|y|b|c
+left.put 0:1 a|b|c
+left.do 1 a|x|y|b|c
+left.dp 1 a|b|c
+left.get 1:2 a|b|c
+left.put 1:2 a|x|y|b|c
+left.do 2 a|b|c
+left.dp 2 a|x|y|b|c
+left.get 2:2 a|b|c
+left.put 2:2 a|x|y|b|c
+right.do 0 a|x|y|b|c
+right.dp 0 a|b|c
+right.get 0:1 a|y|b|c
+right.put 0:1 a|x|b|c
+right.do 1 a|b|c
+right.dp 1 a|x|y|b|c
+right.get 1:2 a|b|c
+right.put 1:2 a|x|y|b|c
+right.do 2 a|b|c
+right.dp 2 a|x|y|b|c
+right.get 2:3 a|x|b|c
+right.put 2:3 a|y|b|c
+right.do 3 a|b|c
+right.dp 3 a|x|y|b|c
+right.get 3:4 a|x|y|b|c
+right.put 3:4 a|b|c
+right.do 4 a|x|y|b|c
+right.dp 4 a|b|c
+right.get 4:4 a|x|y|b|c
+right.put 4:4 a|b|c
+case lines gone at the start
+option internal,filler,closeoff,linematch:40
+left x|y|a|b
+right a|b
+left.marks ++==
+left.fill 0 0 0 0 0
+left.text 
+left.next 
+left.prev 0
+right.marks ==
+right.fill 2 0 0
+right.text 
+right.next 
+right.prev 0
+left.do 0 a|b
+left.dp 0 x|y|a|b
+left.get 0:1 a|b
+left.put 0:1 x|y|a|b
+left.do 1 a|b
+left.dp 1 x|y|a|b
+left.get 1:2 x|a|b
+left.put 1:2 y|a|b
+left.do 2 a|b
+left.dp 2 x|y|a|b
+left.get 2:3 x|y|a|b
+left.put 2:3 a|b
+left.do 3 x|y|a|b
+left.dp 3 a|b
+left.get 3:3 x|y|a|b
+left.put 3:3 a|b
+right.do 0 x|y|a|b
+right.dp 0 a|b
+right.get 0:1 a|b
+right.put 0:1 x|y|a|b
+right.do 1 a|b
+right.dp 1 x|y|a|b
+right.get 1:1 a|b
+right.put 1:1 x|y|a|b
+case lines added at the end
+option internal,filler,closeoff,linematch:40
+left a|b
+right a|b|c|d
+left.marks ==
+left.fill 0 0 2
+left.text 
+left.next 1
+left.prev 
+right.marks ==++
+right.fill 0 0 0 0 0
+right.text 
+right.next 2
+right.prev 2
+left.do 0 a|b
+left.dp 0 a|b|c|d
+left.get 0:1 a|b
+left.put 0:1 a|b|c|d
+left.do 1 a|b|c|d
+left.dp 1 a|b|c|d
+left.get 1:1 a|b
+left.put 1:1 a|b|c|d
+right.do 0 a|b|c|d
+right.dp 0 a|b
+right.get 0:1 a|b|c|d
+right.put 0:1 a|b
+right.do 1 a|b|c|d
+right.dp 1 a|b
+right.get 1:2 a|b|d
+right.put 1:2 a|b|c
+right.do 2 a|b
+right.dp 2 a|b|c|d
+right.get 2:3 a|b
+right.put 2:3 a|b|c|d
+right.do 3 a|b
+right.dp 3 a|b|c|d
+right.get 3:3 a|b|c
+right.put 3:3 a|b|d
+case an empty text
+option internal,filler,closeoff,linematch:40
+left 
+right a|b
+left.marks =
+left.fill 2 0
+left.text 
+left.next 
+left.prev 
+right.marks ++
+right.fill 0 0 0
+right.text 
+right.next 
+right.prev 0
+left.do 0 a|b
+left.dp 0 
+left.get 0:0 
+left.put 0:0 a|b
+right.do 0 
+right.dp 0 a|b
+right.get 0:1 
+right.put 0:1 a|b
+right.do 1 
+right.dp 1 a|b
+right.get 1:1 a
+right.put 1:1 b
+case a program
+option internal,filler,closeoff,linematch:40
+left int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+right #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+left.marks =~~~=~=
+left.fill 2 0 0 1 1 1 0 0
+left.text 8:13 24:25 8:13 11:16
+left.next 1 3 4 5
+left.prev 5 4 3 1 0
+right.marks ++=~~+~+=+~=
+right.fill 0 0 0 0 0 0 0 0 0 0 0 0 0
+right.text 8:11 24:25 8:15 11:12
+right.next 3 5 6 7 9 10
+right.prev 10 9 7 6 5 3 0
+left.do 0 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+left.dp 0 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+left.get 0:1 int main(void) {|    int sum = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+left.put 0:1 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+left.do 1 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        total += i;|    }|    return total;|}
+left.dp 1 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+left.get 1:2 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        total += i;|    }|    return total;|}
+left.put 1:2 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+left.do 2 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        total += i;|    }|    return total;|}
+left.dp 2 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+left.get 2:3 int main(void) {|    int total = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|    }|    return total;|}
+left.put 2:3 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+left.do 3 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|            sum += i;|    }|    return total;|}
+left.dp 3 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|        total += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+left.get 3:4 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|            sum += i;|        }|    }|    return total;|}
+left.put 3:4 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|        total += i;|    }|    printf("%d\n", sum);|    return 0;|}
+left.do 4 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|        }|    }|    return total;|}
+left.dp 4 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|    }|    printf("%d\n", sum);|    return 0;|}
+left.get 4:5 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    printf("%d\n", sum);|    return 0;|}
+left.put 4:5 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    return total;|}
+left.do 5 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return 0;|}
+left.dp 5 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return total;|}
+left.get 5:6 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return 0;|}
+left.put 5:6 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return total;|}
+left.do 6 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return 0;|}
+left.dp 6 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return total;|}
+left.get 6:6 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+left.put 6:6 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.do 0 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 0 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+right.get 0:1 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 0:1 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+right.do 1 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 1 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+right.get 1:2 #include <stdio.h>|int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 1:2 |int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+right.do 2 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 2 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+right.get 2:3 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 2:3 int main(void) {|    int sum = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+right.do 3 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 3 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        total += i;|    }|    return total;|}
+right.get 3:4 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 3:4 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        total += i;|    }|    return total;|}
+right.do 4 #include <stdio.h>||int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 4 int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        total += i;|    }|    return total;|}
+right.get 4:5 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 10; i++) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 4:5 int main(void) {|    int total = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|        total += i;|    }|    return total;|}
+right.do 5 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 5 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        if (i % 2) {|        total += i;|    }|    return total;|}
+right.get 5:6 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        total += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 5:6 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        if (i % 2) {|            sum += i;|    }|    return total;|}
+right.do 6 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|        total += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 6 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|            sum += i;|    }|    return total;|}
+right.get 6:7 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|        total += i;|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 6:7 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|            sum += i;|        }|    }|    return total;|}
+right.do 7 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 7 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|        }|    }|    return total;|}
+right.get 7:8 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 7:8 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|        }|    }|    return total;|}
+right.do 8 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 8 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|        }|    }|    return total;|}
+right.get 8:9 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    return 0;|}
+right.put 8:9 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    printf("%d\n", sum);|    return total;|}
+right.do 9 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    return 0;|}
+right.dp 9 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    printf("%d\n", sum);|    return total;|}
+right.get 9:10 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    return total;|}
+right.put 9:10 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    printf("%d\n", sum);|    return 0;|}
+right.do 10 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return total;|}
+right.dp 10 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return 0;|}
+right.get 10:11 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return total;|}
+right.put 10:11 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return 0;|}
+right.do 11 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.dp 11 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return 0;|}
+right.get 11:11 #include <stdio.h>||int main(void) {|    int sum = 0;|    for (int i = 0; i < 20; i++) {|        if (i % 2) {|            sum += i;|        }|    }|    printf("%d\n", sum);|    return 0;|}
+right.put 11:11 int main(void) {|    int total = 0;|    for (int i = 0; i < 10; i++) {|        total += i;|    }|    return total;|}
+case repeated lines slide
+option internal,filler,closeoff,linematch:40
+left {|a|}|{|b|}|{|c|}
+right {|a|}|{|b|}|{|x|}|{|c|}
+left.marks =========
+left.fill 0 0 0 0 0 0 0 3 0 0
+left.text 
+left.next 7
+left.prev 7
+right.marks =======+++==
+right.fill 0 0 0 0 0 0 0 0 0 0 0 0 0
+right.text 
+right.next 7
+right.prev 7
+left.do 0 {|a|}|{|b|}|{|c|}
+left.dp 0 {|a|}|{|b|}|{|x|}|{|c|}
+left.get 0:1 {|a|}|{|b|}|{|c|}
+left.put 0:1 {|a|}|{|b|}|{|x|}|{|c|}
+left.do 1 {|a|}|{|b|}|{|c|}
+left.dp 1 {|a|}|{|b|}|{|x|}|{|c|}
+left.get 1:2 {|a|}|{|b|}|{|c|}
+left.put 1:2 {|a|}|{|b|}|{|x|}|{|c|}
+left.do 2 {|a|}|{|b|}|{|c|}
+left.dp 2 {|a|}|{|b|}|{|x|}|{|c|}
+left.get 2:3 {|a|}|{|b|}|{|c|}
+left.put 2:3 {|a|}|{|b|}|{|x|}|{|c|}
+left.do 3 {|a|}|{|b|}|{|c|}
+left.dp 3 {|a|}|{|b|}|{|x|}|{|c|}
+left.get 3:4 {|a|}|{|b|}|{|c|}
+left.put 3:4 {|a|}|{|b|}|{|x|}|{|c|}
+left.do 4 {|a|}|{|b|}|{|c|}
+left.dp 4 {|a|}|{|b|}|{|x|}|{|c|}
+left.get 4:5 {|a|}|{|b|}|{|c|}
+left.put 4:5 {|a|}|{|b|}|{|x|}|{|c|}
+left.do 5 {|a|}|{|b|}|{|c|}
+left.dp 5 {|a|}|{|b|}|{|x|}|{|c|}
+left.get 5:6 {|a|}|{|b|}|{|c|}
+left.put 5:6 {|a|}|{|b|}|{|x|}|{|c|}
+left.do 6 {|a|}|{|b|}|{|c|}
+left.dp 6 {|a|}|{|b|}|{|x|}|{|c|}
+left.get 6:7 {|a|}|{|b|}|{|x|}|{|c|}
+left.put 6:7 {|a|}|{|b|}|{|c|}
+left.do 7 {|a|}|{|b|}|{|x|}|{|c|}
+left.dp 7 {|a|}|{|b|}|{|c|}
+left.get 7:8 {|a|}|{|b|}|{|c|}
+left.put 7:8 {|a|}|{|b|}|{|x|}|{|c|}
+left.do 8 {|a|}|{|b|}|{|c|}
+left.dp 8 {|a|}|{|b|}|{|x|}|{|c|}
+left.get 8:8 {|a|}|{|b|}|{|c|}
+left.put 8:8 {|a|}|{|b|}|{|x|}|{|c|}
+right.do 0 {|a|}|{|b|}|{|x|}|{|c|}
+right.dp 0 {|a|}|{|b|}|{|c|}
+right.get 0:1 {|a|}|{|b|}|{|x|}|{|c|}
+right.put 0:1 {|a|}|{|b|}|{|c|}
+right.do 1 {|a|}|{|b|}|{|x|}|{|c|}
+right.dp 1 {|a|}|{|b|}|{|c|}
+right.get 1:2 {|a|}|{|b|}|{|x|}|{|c|}
+right.put 1:2 {|a|}|{|b|}|{|c|}
+right.do 2 {|a|}|{|b|}|{|x|}|{|c|}
+right.dp 2 {|a|}|{|b|}|{|c|}
+right.get 2:3 {|a|}|{|b|}|{|x|}|{|c|}
+right.put 2:3 {|a|}|{|b|}|{|c|}
+right.do 3 {|a|}|{|b|}|{|x|}|{|c|}
+right.dp 3 {|a|}|{|b|}|{|c|}
+right.get 3:4 {|a|}|{|b|}|{|x|}|{|c|}
+right.put 3:4 {|a|}|{|b|}|{|c|}
+right.do 4 {|a|}|{|b|}|{|x|}|{|c|}
+right.dp 4 {|a|}|{|b|}|{|c|}
+right.get 4:5 {|a|}|{|b|}|{|x|}|{|c|}
+right.put 4:5 {|a|}|{|b|}|{|c|}
+right.do 5 {|a|}|{|b|}|{|x|}|{|c|}
+right.dp 5 {|a|}|{|b|}|{|c|}
+right.get 5:6 {|a|}|{|b|}|{|x|}|{|c|}
+right.put 5:6 {|a|}|{|b|}|{|c|}
+right.do 6 {|a|}|{|b|}|{|x|}|{|c|}
+right.dp 6 {|a|}|{|b|}|{|c|}
+right.get 6:7 {|a|}|{|b|}|{|}|{|c|}
+right.put 6:7 {|a|}|{|b|}|{|x|c|}
+right.do 7 {|a|}|{|b|}|{|c|}
+right.dp 7 {|a|}|{|b|}|{|x|}|{|c|}
+right.get 7:8 {|a|}|{|b|}|{|{|c|}
+right.put 7:8 {|a|}|{|b|}|{|x|}|c|}
+right.do 8 {|a|}|{|b|}|{|c|}
+right.dp 8 {|a|}|{|b|}|{|x|}|{|c|}
+right.get 8:9 {|a|}|{|b|}|{|x|c|}
+right.put 8:9 {|a|}|{|b|}|{|}|{|c|}
+right.do 9 {|a|}|{|b|}|{|c|}
+right.dp 9 {|a|}|{|b|}|{|x|}|{|c|}
+right.get 9:10 {|a|}|{|b|}|{|x|}|c|}
+right.put 9:10 {|a|}|{|b|}|{|{|c|}
+right.do 10 {|a|}|{|b|}|{|c|}
+right.dp 10 {|a|}|{|b|}|{|x|}|{|c|}
+right.get 10:11 {|a|}|{|b|}|{|x|}|{|c|}
+right.put 10:11 {|a|}|{|b|}|{|c|}
+right.do 11 {|a|}|{|b|}|{|x|}|{|c|}
+right.dp 11 {|a|}|{|b|}|{|c|}
+right.get 11:11 {|a|}|{|b|}|{|x|}|{|c|}
+right.put 11:11 {|a|}|{|b|}|{|c|}
+case a block matched line by line
+option internal,filler,closeoff,linematch:40
+left start|alpha one|beta two|gamma three|end
+right start|new line|alpha 1|other|gamma three!|last words|end
+left.marks =~~~=
+left.fill 0 1 0 0 1 0
+left.text 6:9 0:8 -1:-1
+left.next 1 4
+left.prev 1
+right.marks =+~~~+=
+right.fill 0 0 0 0 0 0 0 0
+right.text 6:7 0:5 11:12
+right.next 1 2 5
+right.prev 5 2 1
+left.do 0 start|alpha one|beta two|gamma three|end
+left.dp 0 start|new line|alpha 1|other|gamma three!|last words|end
+left.get 0:1 start|new line|alpha 1|beta two|gamma three|end
+left.put 0:1 start|alpha one|other|gamma three!|last words|end
+left.do 1 start|alpha 1|other|gamma three!|end
+left.dp 1 start|new line|alpha one|beta two|gamma three|last words|end
+left.get 1:2 start|alpha 1|other|gamma three|end
+left.put 1:2 start|new line|alpha one|beta two|gamma three!|last words|end
+left.do 2 start|alpha 1|other|gamma three!|end
+left.dp 2 start|new line|alpha one|beta two|gamma three|last words|end
+left.get 2:3 start|alpha one|other|gamma three!|end
+left.put 2:3 start|new line|alpha 1|beta two|gamma three|last words|end
+left.do 3 start|alpha 1|other|gamma three!|end
+left.dp 3 start|new line|alpha one|beta two|gamma three|last words|end
+left.get 3:4 start|alpha one|beta two|gamma three!|last words|end
+left.put 3:4 start|new line|alpha 1|other|gamma three|end
+left.do 4 start|alpha one|beta two|gamma three|last words|end
+left.dp 4 start|new line|alpha 1|other|gamma three!|end
+left.get 4:4 start|alpha one|beta two|gamma three|end
+left.put 4:4 start|new line|alpha 1|other|gamma three!|last words|end
+right.do 0 start|new line|alpha 1|other|gamma three!|last words|end
+right.dp 0 start|alpha one|beta two|gamma three|end
+right.get 0:1 start|alpha 1|other|gamma three!|last words|end
+right.put 0:1 start|new line|alpha one|beta two|gamma three|end
+right.do 1 start|alpha 1|other|gamma three!|last words|end
+right.dp 1 start|new line|alpha one|beta two|gamma three|end
+right.get 1:2 start|alpha one|other|gamma three!|last words|end
+right.put 1:2 start|new line|alpha 1|beta two|gamma three|end
+right.do 2 start|new line|alpha one|beta two|gamma three|last words|end
+right.dp 2 start|alpha 1|other|gamma three!|end
+right.get 2:3 start|new line|alpha one|beta two|gamma three!|last words|end
+right.put 2:3 start|alpha 1|other|gamma three|end
+right.do 3 start|new line|alpha one|beta two|gamma three|last words|end
+right.dp 3 start|alpha 1|other|gamma three!|end
+right.get 3:4 start|new line|alpha 1|beta two|gamma three|last words|end
+right.put 3:4 start|alpha one|other|gamma three!|end
+right.do 4 start|new line|alpha one|beta two|gamma three|last words|end
+right.dp 4 start|alpha 1|other|gamma three!|end
+right.get 4:5 start|new line|alpha 1|other|gamma three|end
+right.put 4:5 start|alpha one|beta two|gamma three!|last words|end
+right.do 5 start|new line|alpha 1|other|gamma three!|end
+right.dp 5 start|alpha one|beta two|gamma three|last words|end
+right.get 5:6 start|new line|alpha 1|other|gamma three!|end
+right.put 5:6 start|alpha one|beta two|gamma three|last words|end
+right.do 6 start|new line|alpha 1|other|gamma three!|last words|end
+right.dp 6 start|alpha one|beta two|gamma three|last words|end
+right.get 6:6 start|new line|alpha 1|other|gamma three!|last words|end
+right.put 6:6 start|alpha one|beta two|gamma three|end
+case wide characters
+option internal,filler,closeoff,linematch:40
+left héllo wörld|same|日本語
+right hèllo wörld|same|日本文
+left.marks ~=~
+left.fill 0 0 0 0
+left.text 1:3 6:9
+left.next 2
+left.prev 0
+right.marks ~=~
+right.fill 0 0 0 0
+right.text 1:3 6:9
+right.next 2
+right.prev 0
+left.do 0 hèllo wörld|same|日本語
+left.dp 0 héllo wörld|same|日本文
+left.get 0:1 hèllo wörld|same|日本語
+left.put 0:1 héllo wörld|same|日本文
+left.do 1 hèllo wörld|same|日本語
+left.dp 1 héllo wörld|same|日本文
+left.get 1:2 héllo wörld|same|日本文
+left.put 1:2 hèllo wörld|same|日本語
+left.do 2 héllo wörld|same|日本文
+left.dp 2 hèllo wörld|same|日本語
+left.get 2:2 héllo wörld|same|日本文
+left.put 2:2 hèllo wörld|same|日本語
+right.do 0 héllo wörld|same|日本文
+right.dp 0 hèllo wörld|same|日本語
+right.get 0:1 héllo wörld|same|日本文
+right.put 0:1 hèllo wörld|same|日本語
+right.do 1 héllo wörld|same|日本文
+right.dp 1 hèllo wörld|same|日本語
+right.get 1:2 hèllo wörld|same|日本語
+right.put 1:2 héllo wörld|same|日本文
+right.do 2 hèllo wörld|same|日本語
+right.dp 2 héllo wörld|same|日本文
+right.get 2:2 hèllo wörld|same|日本語
+right.put 2:2 héllo wörld|same|日本文
+case without linematch
+option internal,filler
+left s|alpha one|beta two|e
+right s|x|alpha 1|beta 2|y|e
+left.marks =~~=
+left.fill 0 0 0 2 0
+left.text 0:9 0:8
+left.next 1
+left.prev 1
+right.marks =~~++=
+right.fill 0 0 0 0 0 0 0
+right.text 0:1 0:7
+right.next 1
+right.prev 1
+left.do 0 s|alpha one|beta two|e
+left.dp 0 s|x|alpha 1|beta 2|y|e
+left.get 0:1 s|x|beta two|e
+left.put 0:1 s|alpha one|alpha 1|beta 2|y|e
+left.do 1 s|x|alpha 1|beta 2|y|e
+left.dp 1 s|alpha one|beta two|e
+left.get 1:2 s|x|alpha 1|beta 2|y|e
+left.put 1:2 s|alpha one|beta two|e
+left.do 2 s|x|alpha 1|beta 2|y|e
+left.dp 2 s|alpha one|beta two|e
+left.get 2:3 s|alpha one|alpha 1|beta 2|y|e
+left.put 2:3 s|x|beta two|e
+left.do 3 s|x|alpha 1|beta 2|y|e
+left.dp 3 s|alpha one|beta two|e
+left.get 3:3 s|alpha one|beta two|e
+left.put 3:3 s|x|alpha 1|beta 2|y|e
+right.do 0 s|x|alpha 1|beta 2|y|e
+right.dp 0 s|alpha one|beta two|e
+right.get 0:1 s|alpha one|alpha 1|beta 2|y|e
+right.put 0:1 s|x|beta two|e
+right.do 1 s|alpha one|beta two|e
+right.dp 1 s|x|alpha 1|beta 2|y|e
+right.get 1:2 s|alpha one|beta two|beta 2|y|e
+right.put 1:2 s|x|alpha 1|e
+right.do 2 s|alpha one|beta two|e
+right.dp 2 s|x|alpha 1|beta 2|y|e
+right.get 2:3 s|x|beta two|y|e
+right.put 2:3 s|alpha one|alpha 1|beta 2|e
+right.do 3 s|alpha one|beta two|e
+right.dp 3 s|x|alpha 1|beta 2|y|e
+right.get 3:4 s|x|alpha 1|e
+right.put 3:4 s|alpha one|beta two|beta 2|y|e
+right.do 4 s|alpha one|beta two|e
+right.dp 4 s|x|alpha 1|beta 2|y|e
+right.get 4:5 s|x|alpha 1|beta 2|e
+right.put 4:5 s|alpha one|beta two|y|e
+right.do 5 s|alpha one|beta two|e
+right.dp 5 s|x|alpha 1|beta 2|y|e
+right.get 5:5 s|x|alpha 1|beta 2|y|e
+right.put 5:5 s|alpha one|beta two|e
+case case and blanks do not count
+option internal,filler,icase,iwhite
+left One  two|three|x
+right one two  |Three four|y
+left.marks =~~
+left.fill 0 0 0 0
+left.text -1:-1 0:1
+left.next 1
+left.prev 1
+right.marks =~~
+right.fill 0 0 0 0
+right.text 5:10 0:1
+right.next 1
+right.prev 1
+left.do 0 One  two|three|x
+left.dp 0 one two  |Three four|y
+left.get 0:1 One  two|Three four|x
+left.put 0:1 one two  |three|y
+left.do 1 One  two|Three four|y
+left.dp 1 one two  |three|x
+left.get 1:2 One  two|Three four|y
+left.put 1:2 one two  |three|x
+left.do 2 One  two|Three four|y
+left.dp 2 one two  |three|x
+left.get 2:2 One  two|three|y
+left.put 2:2 one two  |Three four|x
+right.do 0 one two  |Three four|y
+right.dp 0 One  two|three|x
+right.get 0:1 one two  |three|y
+right.put 0:1 One  two|Three four|x
+right.do 1 one two  |three|x
+right.dp 1 One  two|Three four|y
+right.get 1:2 one two  |three|x
+right.put 1:2 One  two|Three four|y
+right.do 2 one two  |three|x
+right.dp 2 One  two|Three four|y
+right.get 2:2 one two  |Three four|x
+right.put 2:2 One  two|three|y
+case a long gap
+option internal,filler,closeoff,linematch:40
+left row 0|row 59
+right row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+left.marks ==
+left.fill 0 58 0
+left.text 
+left.next 1
+left.prev 
+right.marks =++++++++++++++++++++++++++++++++++++++++++++++++++++++++++=
+right.fill 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+right.text 
+right.next 1
+right.prev 1
+left.do 0 row 0|row 59
+left.dp 0 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+left.get 0:1 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+left.put 0:1 row 0|row 59
+left.do 1 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+left.dp 1 row 0|row 59
+left.get 1:1 row 0|row 59
+left.put 1:1 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.do 0 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.dp 0 row 0|row 59
+right.get 0:1 row 0|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 0:1 row 0|row 1|row 59
+right.do 5 row 0|row 59
+right.dp 5 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 5:6 row 0|row 1|row 2|row 3|row 4|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 5:6 row 0|row 5|row 6|row 59
+right.do 10 row 0|row 59
+right.dp 10 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 10:11 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 10:11 row 0|row 10|row 11|row 59
+right.do 15 row 0|row 59
+right.dp 15 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 15:16 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 15:16 row 0|row 15|row 16|row 59
+right.do 20 row 0|row 59
+right.dp 20 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 20:21 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 20:21 row 0|row 20|row 21|row 59
+right.do 25 row 0|row 59
+right.dp 25 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 25:26 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 25:26 row 0|row 25|row 26|row 59
+right.do 30 row 0|row 59
+right.dp 30 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 30:31 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 30:31 row 0|row 30|row 31|row 59
+right.do 35 row 0|row 59
+right.dp 35 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 35:36 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 35:36 row 0|row 35|row 36|row 59
+right.do 40 row 0|row 59
+right.dp 40 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 40:41 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 40:41 row 0|row 40|row 41|row 59
+right.do 45 row 0|row 59
+right.dp 45 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 45:46 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 45:46 row 0|row 45|row 46|row 59
+right.do 50 row 0|row 59
+right.dp 50 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 50:51 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.put 50:51 row 0|row 50|row 51|row 59
+right.do 55 row 0|row 59
+right.dp 55 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 55|row 56|row 57|row 58|row 59
+right.get 55:56 row 0|row 1|row 2|row 3|row 4|row 5|row 6|row 7|row 8|row 9|row 10|row 11|row 12|row 13|row 14|row 15|row 16|row 17|row 18|row 19|row 20|row 21|row 22|row 23|row 24|row 25|row 26|row 27|row 28|row 29|row 30|row 31|row 32|row 33|row 34|row 35|row 36|row 37|row 38|row 39|row 40|row 41|row 42|row 43|row 44|row 45|row 46|row 47|row 48|row 49|row 50|row 51|row 52|row 53|row 54|row 57|row 58|row 59
+right.put 55:56 row 0|row 55|row 56|row 59

@@ -31,6 +31,10 @@ pub type Win {
     pub int col = 0;
     pub int view_top = 0;
     pub int left_column = 0;
+    /** A plugin put the window here for this frame (`Registry.did_bind_windows`): it does not scroll to its cursor. `view_skip`: the
+     * screen rows of line `view_top` that are scrolled off. */
+    pub bool is_placed = false;
+    pub int view_skip = 0;
 }
 
 /** A leaf (`win_id` > 0) or a branch (`kids`). `width` and `height` are the

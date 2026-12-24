@@ -320,6 +320,8 @@ pub type Editor {
     pub bool is_force_quit = false;
     /// The quit asked for closes one window (:q :wq :x ZZ ZQ), not the editor (:qa).
     pub bool is_quit_one = false;
+    /// The count typed before the mapped keys whose `<Cmd>` line ran last (0: none); the front end takes it with the plugin command.
+    pub int mapped_count = 0;
     /// Keys of the command being typed, and the last repeatable change.
     pub List<int> cmd_keys = [];
     /// Pairs (first row, row count) of the buffer's git hunks, set by the front end for the `ih` / `ah` objects.

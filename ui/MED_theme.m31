@@ -78,6 +78,11 @@ const int INK_DARK = 0x16181d;
 const int INK_LIGHT = 0xe6e8ee;
 /// How deep an `inherits` chain or a palette reference may go.
 const int MAX_DEPTH = 8;
+/// Derived backgrounds (`Theme.tint`), and how much of the colour is in them (percent).
+const str TINT = ".tint";
+const str TINT_STRONG = ".tint-strong";
+const int TINT_SHARE = 18;
+const int TINT_STRONG_SHARE = 42;
 /** The variants of `class_look`: the plain background, the cursor line (and
  * cursor column), and a colour column. */
 pub const int PLAIN = 0;
@@ -910,6 +915,11 @@ pub TUI_style.Style Theme.style(str scope) {
     if (missing.contains(scope)) {
         return TUI_style.Style();
     }
+    if (!entries.contains(scope) && (scope.ends_with(TINT) || scope.ends_with(TINT_STRONG))) {
+        TUI_style.Style made = tint(scope);
+        found.set(scope, made);
+        return made;
+    }
     match (find(scope, 0)) {
         case Some(TUI_style.Style defined): {
             TUI_style.Style drawn = transparent_style(transparency, scope, defined);
@@ -921,6 +931,47 @@ pub TUI_style.Style Theme.style(str scope) {
             return TUI_style.Style();
         }
     }
+}
+
+/* `SCOPE.tint` and `SCOPE.tint-strong`, unless the theme has an entry for it: a background with some of SCOPE's text colour in it, which leaves
+ * the text its own colours. Where the colours are the terminal's there is nothing to mix: SCOPE itself, the strong one reversed. */
+TUI_style.Style Theme.tint(str scope) {
+    int share = TINT_SHARE;
+    str plain_scope = scope.substr(0, scope.size() - TINT.size());
+    if (scope.ends_with(TINT_STRONG)) {
+        share = TINT_STRONG_SHARE;
+        plain_scope = scope.substr(0, scope.size() - TINT_STRONG.size());
+    }
+    TUI_style.Style own = style(plain_scope);
+    TUI_style.Colour under = TUI_style.Colour.Default;
+    match (find("ui.background", 0)) {
+        case Some(TUI_style.Style known): {
+            under = known.background;
+        }
+        case None: {
+        }
+    }
+    match (own.foreground) {
+        case Rgb(int red, int green, int blue): {
+            match (under) {
+                case Rgb(int under_red, int under_green, int under_blue): {
+                    return TUI_style.Style(background: TUI_style.Colour.Rgb(mixed(red, under_red, share), mixed(green, under_green, share), mixed(blue, under_blue, share)));
+                }
+                case Default: {
+                }
+                case Indexed(int index): {
+                }
+            }
+        }
+        case Default: {
+        }
+        case Indexed(int index): {
+        }
+    }
+    if (share == TINT_STRONG_SHARE) {
+        return TUI_style.Style(foreground: own.foreground, attrs: own.attrs | TUI_style.REVERSE);
+    }
+    return own;
 }
 
 /// Whether `scope` resolves to a definition (itself, a fallback or a prefix).
@@ -995,6 +1046,10 @@ pub TUI_style.Style Theme.cursor(str mode) {
         return base.merged(TUI_style.Style(attrs: TUI_style.REVERSE));
     }
     return base.merged(defined);
+}
+
+int mixed(int one, int under, int share) {
+    return (one * share + under * (100 - share)) / 100;
 }
 
 /// A theme with no entries: everything is drawn in the terminal's own colours.
