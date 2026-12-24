@@ -15,7 +15,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | Modal editing, ex subset, registers, macros, marks, folds, undo files | core | engine | checked against `nvim --headless` on about 42,000 cases; every divergence is listed with its reason (docs/CORE-STATUS.md) |
 | Fuzzy find files, live grep, recent files, buffers, lines of the buffer, the list, commands, keys, options, marks, themes | core + plugin | the picker with the list, keys, options, marks and themes is core; `finder` has files, grep, recent, buffers, lines, commands | `<Space>ff fg fr fb ...`; async, ripgrep/fd when present, built-in walker and grep otherwise; frecency |
 | Symbols (this file), diagnostics list, TODO list, word under cursor | core + plugin | finder sources; `todo` for the TODO list | symbols are a lexical outline; LSP document and workspace symbols come in 0.33.0 |
-| File tree | plugin `explorer` (0.24.0) | `:Neotree`, `<Space>e` | git letters; miller columns on `<Space>E` come in 0.38.0 |
+| File tree | plugin `explorer` (0.24.0) | `:Neotree`, `<Space>e` | git letters |
 | Buffers: next, previous, alternate, delete, list, buffer line | core + plugin | core commands; `bracketed` keys; `statusline` buffer line | |
 | Windows, tab pages, sessions | core + plugin | window model, `:Session`; plugin `session` (cursor positions, recent files) | cursor, layout and tab pages |
 | LSP: hover, definition, references, rename, code action, format, signature, inlay hints, semantic tokens, completion popup, snippets | bundled plugin `lsp` (popup and snippets: core) | `plugins/lsp` | `K gd grr grn gra`, `:Lsp ...`; servers found on `$PATH` or installed with `:LspInstall`. Navigation (`gri grt gO`, type definition, implementation, call hierarchy) is open |
@@ -36,7 +36,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | Multi-buffer / project search and replace | core (0.19.0), partial | `:ldo` `:lfdo` `:bufdo` `:windo` `:argdo` `:tabdo` | send the hits to the list (`<C-q>` or `:grep`), then `:ldo s/old/new/ \| update`; the first failing line ends the run. A reviewable project-wide replace comes in 0.36.0 |
 | Diff mode (`:diffthis`, `]c` between two windows) | **missing**: 0.39.0 | | `:Git diff` and `ghd`/`ghD` exist |
 | Tree-sitter text objects, folds, indent, highlights | **missing**: 0.34.0 and 0.35.0 (required before 1.0) | docs/TREE-SITTER.md | the lexical `syntax` library highlights for now |
-| Miller-column file browser | **missing**: 0.38.0 | `<Space>E` | the explorer tree covers browsing until then |
+| Miller-column file browser | plugin `miller` | `:Miller`, `<Space>E` | browsing and opening with a preview; files are added, renamed and deleted in the tree |
 | Virtual text (inline diagnostics, blame, inlay hints inline) | **missing**: 0.37.0 | | hints and diagnostics are drawn at line end today |
 | Spell checking | **declined** | NORTH-STAR section 3 | not in 1.x |
 | Debugger (DAP) | **declined** | NORTH-STAR section 3 | post 1.0 |

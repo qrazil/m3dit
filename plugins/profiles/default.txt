@@ -21,3 +21,4 @@ autopairs
 jump
 surround
 snippets
+miller

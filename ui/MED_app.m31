@@ -2844,7 +2844,7 @@ List<MED_picker.Entry> App.key_entries(bool is_help) {
     List<MED_picker.Entry> entries = [];
     List<str> seen = [];
     List<MED_keymap.Binding> rows = [];
-    for (MED_keymap.Binding row in MED_keymap.enabled(MED_keymap.defaults(profile), disabled_plugins)) {
+    for (MED_keymap.Binding row in MED_keymap.without_replaced(MED_keymap.enabled(MED_keymap.defaults(profile), disabled_plugins), MED_keymap.plugin_rows(ext))) {
         if (row.action.size() > 0) {
             rows.push(row);
         }
@@ -3147,6 +3147,7 @@ List<MED_keymap.Binding> App.leader_table() {
             }
         }
     }
+    table = MED_keymap.without_replaced(table, from_plugins);
     // the groups of the plugins stand before their single keys; only where the mode has a key of the group
     for (MED_ext.GroupEntry group in ext.groups) {
         if (group.prefix.starts_with("<Space>") && !ext.extensions[group.owner].is_off) {
@@ -3544,7 +3545,8 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
 bool App.should_quit_after(int key) {
     if (!has_picker && editor.mode != MED_editor.CMDLINE && ext.focused_float() >= 0) {
         did_float_key(key);
-        return false;
+        // what the handler asked for (Ctx.open_path) happens now, as after a panel's key
+        return editor.requests.size() > 0 && did_finish();
     }
     if (is_leader) {
         return should_quit_after_leader(key);

@@ -8,6 +8,11 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Miller columns** (the new default plugin `miller`): `<Space>E` or `:Miller [DIR]` shows the folder above, this folder and what the selected entry holds, side by side, with
+  the cursor on the current file. The keys are those of mini.files: `h l H L q g? = @ <BS>`, with `R`, `gs` (newest first) and `g.` (dotfiles); `<CR>` opens a file and closes.
+  Below 60 columns inside the box the folder above is left out. In the `nvim` profile `<Space>e` opens them too (the tree stays `:Neotree`); `legacy` keeps its keys.
+- A plugin's leader key goes before the core's row with the same keys, which is back when the plugin is off. A file that a key of a float opens is there at once.
+  Golden screens `command_palette`, `keys_browser` (one more key) and `plugins_list` (one more row) re-recorded, `miller_root` and `miller_narrow_60` new.
 - **Auto pairs are a plugin** (`plugins/autopairs`), on by default, with the keys and `:set noautopairs` as before; a build without plugins types what is typed.
   Fixed on the way: `<CR>` between a pair in the lower third of a window typed `zz` into the text instead of moving the line to the middle.
   A plugin's option may have the plugin's own name, and `Ctx.window_height` is new (API 0.15.0).

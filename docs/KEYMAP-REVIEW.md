@@ -18,7 +18,7 @@ Decisions already taken by the owner and applied here without re-arguing them:
 * The `nvim` profile is his config; where his keys and the default profile collide, his config wins.
 * Harpoon "remove" leaves `<Space>hd` (his `<leader>hd` is gitsigns "Diff This").
 * Hunk keys: `]h [h`, `gh{motion}` / `gH{motion}` apply / reset, `ih` / `ah`, group `<Space>gh` with `s r S R u p b d D`.
-* `words` and `toggles` are on by default. An LSP installer, miller columns and a git dashboard are planned. which-key is core and shows the groups.
+* `words` and `toggles` are on by default. A git dashboard is planned. which-key is core and shows the groups.
 * Profiles: `minimal` (bare vi, no leader table), `default` (batteries included, sane IDE keys), `nvim` (his maps).
 
 ## 0. How this was researched
@@ -235,7 +235,7 @@ Top-level leaves and groups first, then each group.
 | `<Space>\|` | split right | core | no | new (LV) |
 | `<Space>j` | label jump | jump | yes | |
 | `<Space>e` | file tree; opens with the current file revealed (replaces the old `E`) | explorer | yes | |
-| `<Space>E` | miller columns at the file's directory | explorer | planned | owner K4; was reveal-file |
+| `<Space>E` | miller columns at the file's directory | miller | exists | owner K4; was reveal-file |
 | `<Space>n` | notification history | notify | no | was "new buffer" |
 | `<Space>.` | scratch buffer (toggle) | scratch (opt-in plugin) | no | new (LV, SN) |
 | `<Space>1` .. `9` | harpoon file N | harpoon | yes | |

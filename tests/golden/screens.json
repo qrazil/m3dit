@@ -94,10 +94,10 @@
     98,
     true
    ],
-   "raw": "953f6c013b094dbd2812193794e0f653dd5dee8e",
+   "raw": "9cc4790a06902252d1e32941e398d932928ee5b6",
    "style": "b2af250fda1413ceb1dc97cfa0c42d4d5931d0b1",
    "text": [
-    "  ╭ Commands 88/88 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Commands 89/89 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > All keys  (<Space>?)                                                                       │",
@@ -934,10 +934,10 @@
     98,
     true
    ],
-   "raw": "0a90bf3bec2cda250849703a560f72a6b68eee1d",
+   "raw": "e41a213b6e875f0ff31c0e945ebb2ea49af6274e",
    "style": "9b479b723f41f563a0e6ec94519f7014eeb3126c",
    "text": [
-    "  ╭ Keymap 304/304 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Keymap 305/305 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > <Space>?  All keys                                                                         │",
@@ -1218,6 +1218,84 @@
     "~",
     "~",
     " NORMAL  main.py                                                                   python  5:1  41%",
+    ""
+   ]
+  },
+  "miller_narrow_60": {
+   "bytes": 3776,
+   "cursor": [
+    23,
+    0,
+    true
+   ],
+   "raw": "27e1176b73dddd36920fa6ff510d84040ec70acd",
+   "style": "1dbf3de66be40697819f4f6f8b8f20ea78303e58",
+   "text": [
+    "  1 #include <stdio.h>",
+    "  2",
+    "  3 int main(void) {",
+    "  4 │   printf(\"alpha\\n\");",
+    "  5╭ src ───────────────────────────────────────────────╮",
+    "  6│ alpha.c            │ #include <stdio.h>            │",
+    "~  │ beta.c             │                               │",
+    "~  │                    │ int main(void) {              │",
+    "~  │                    │     printf(\"alpha\\n\");        │",
+    "~  │                    │     return 0;                 │",
+    "~  │                    │ }                             │",
+    "~  │                    │                               │",
+    "~  │                    │                               │",
+    "~  │                    │                               │",
+    "~  │                    │                               │",
+    "~  │                    │                               │",
+    "~  │                    │                               │",
+    "~  │                    │                               │",
+    "~  │                    │                               │",
+    "~  ╰────────────────────────────────────────────────────╯",
+    "~",
+    "~",
+    " NORMAL  src/alpha.c                            c  1:1  16%",
+    ""
+   ]
+  },
+  "miller_root": {
+   "bytes": 5190,
+   "cursor": [
+    29,
+    0,
+    true
+   ],
+   "raw": "bbf53a75f56b9eb9d08e91c5945dd10874d7590b",
+   "style": "48495f73867a8c13793d3a0829775be936004d46",
+   "text": [
+    "  1 #include <stdio.h>",
+    "  2",
+    "  3 int main(void) {",
+    "  4 │   printf(\"alpha\\n\");",
+    "  5 │╭ src ───────────────────────────────────────────────────────────────────────────────────╮",
+    "  6 }│ docs/             │ alpha.c                    │ #include <stdio.h>                    │",
+    "~    │ src/              │ beta.c                     │                                       │",
+    "~    │ README            │                            │ int main(void) {                      │",
+    "~    │ indent.txt        │                            │     printf(\"alpha\\n\");                │",
+    "~    │ long.txt          │                            │     return 0;                         │",
+    "~    │ main.py           │                            │ }                                     │",
+    "~    │ notes.md          │                            │                                       │",
+    "~    │ numbers.txt       │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    │                   │                            │                                       │",
+    "~    ╰────────────────────────────────────────────────────────────────────────────────────────╯",
+    "~",
+    "~",
+    "~",
+    " NORMAL  src/alpha.c                                                                    c  1:1  16%",
     ""
    ]
   },
@@ -1588,17 +1666,16 @@
    ]
   },
   "plugins_list": {
-   "bytes": 4824,
+   "bytes": 4971,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "d0525079b71fe56f7d3473537468188dfe9c4ebe",
-   "style": "c263cbca4df284fde1913e557764e467037be1b3",
+   "raw": "bf79a83e2bfbde08a6ec1cf4ed5c0288e9895cc3",
+   "style": "12bee4a6c8e29c833af1498915c8fe3633ec2fe7",
    "text": [
     "  1",
-    "~",
     "~",
     "~",
     "Built-in plugins (:PluginDisable NAME / :PluginEnable NAME):",
@@ -1624,6 +1701,7 @@
     "Compiled plugins (api 0.15.1):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
+    "  lazy  miller  miller columns (<Space>E, :Miller)",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",
     ""

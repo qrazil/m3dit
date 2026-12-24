@@ -1,0 +1,252 @@
+/* The `miller` plugin: folders as columns (`<Space>E`, `:Miller`), the job of mini.files. One float holds three columns: the folder
+ * above, this folder, and what the selected entry holds (a folder's entries or a file's first lines); a narrow screen leaves the
+ * first one out. The views and the split are the UI kit's (`MED_ui.ListView`, `Canvas.part`, `MED_ui.divide`), the icons
+ * come from the service `icon` when a plugin provides it. The model is MEDX_miller_columns. */
+
+import engine.MED_key;
+import ext.MED_ext;
+import ext.MED_service;
+import ext.MED_ui;
+import fs;
+import io;
+import plugins.miller.MEDX_miller_columns;
+
+const str FLOAT = "miller";
+const str HELP = "miller-help";
+/// A float with fewer columns of cells inside has no room for the folder above.
+const int THREE_COLUMNS = 60;
+
+/// What outlives the float: how folders are shown.
+type State {
+    bool is_hidden_shown = false;
+    bool is_by_time = false;
+}
+
+/// The icons, asked for with the context of the handler that is running.
+type Icons {
+    MED_ext.Ctx context;
+}
+
+void Icons.run(MED_ui.Row row, MEDX_miller_columns.Entry entry) {
+    str kind = "file";
+    if (entry.is_directory) {
+        kind = "directory";
+    }
+    match (MED_service.icon(context, entry.name, kind)) {
+        case Some(MED_service.Icon icon): {
+            row.icon = icon.text;
+            row.icon_scope = icon.scope;
+        }
+        case None: {
+        }
+    }
+}
+
+type Browser {
+    State state;
+    Icons icons;
+    MEDX_miller_columns.Columns columns;
+    /// Where it opened, for <BS>.
+    str start;
+    str start_focus;
+    bool is_pending_g = false;
+    /// The help is over the columns; they take the keys back when it closes.
+    bool is_help_open = false;
+}
+
+void Browser.draw(MED_ext.Canvas canvas, bool is_focused) {
+    List<MED_ui.ListView> views = [columns.here, columns.inside];
+    List<int> weights = [2, 3];
+    if (canvas.width >= THREE_COLUMNS) {
+        views = [columns.above, columns.here, columns.inside];
+        weights = [2, 3, 4];
+    }
+    List<int> widths = MED_ui.divide(canvas.width, weights, 1);
+    int x = 0;
+    for (int index in 0 .. views.size()) {
+        // the last column has no cursor; the one above marks the folder this is
+        views[index].draw(canvas.part(x, 0, widths[index], canvas.height), index < views.size() - 1);
+        x = x + widths[index];
+        if (index < views.size() - 1) {
+            for (int y in 0 .. canvas.height) {
+                canvas.text(x, y, "│", "ui.window", false, 1);
+            }
+            x = x + 1;
+        }
+    }
+}
+
+void Browser.show_title(MED_ext.Ctx context) {
+    str title = context.relative_path(columns.directory);
+    if (state.is_by_time) {
+        title = title + " (newest first)";
+    }
+    context.float_title(FLOAT, title);
+}
+
+/// Show another folder; one that cannot be read is named and nothing moves.
+void Browser.go_to(MED_ext.Ctx context, str directory, str focus) {
+    if (!columns.did_enter(directory, focus)) {
+        context.say("Cannot read " + directory);
+    }
+}
+
+/// Into the folder or the file under the cursor; `is_last`: a file closes the columns.
+void Browser.go_in(MED_ext.Ctx context, bool is_last) {
+    match (columns.current()) {
+        case Some(MEDX_miller_columns.Entry one): {
+            str path = columns.path_of(one);
+            if (one.is_directory) {
+                go_to(context, path, "");
+                return;
+            }
+            if (is_last) {
+                context.float_close(FLOAT);
+            }
+            context.open_path(context.openable(path), 0);
+        }
+        case None: {
+        }
+    }
+}
+
+/// Read the disk again and say `note`.
+void Browser.reload(MED_ext.Ctx context, str note) {
+    if (columns.did_reload()) {
+        context.say(note);
+    } else {
+        context.say("Cannot read " + columns.directory);
+    }
+}
+
+/// The key after `g`.
+void Browser.did_g_key(MED_ext.Ctx context, int key) {
+    if (key == 103) {
+        columns.here.selected = 0;
+        columns.show_selected();
+    } else if (key == 115) {
+        state.is_by_time = !state.is_by_time;
+        columns.is_by_time = state.is_by_time;
+        if (state.is_by_time) {
+            reload(context, "Sorted by time");
+        } else {
+            reload(context, "Sorted by name");
+        }
+    } else if (key == 46) {
+        state.is_hidden_shown = !state.is_hidden_shown;
+        columns.is_hidden_shown = state.is_hidden_shown;
+        reload(context, "");
+    } else if (key == 63) {
+        is_help_open = true;
+        MED_ui.popup(context, HELP, "Miller column keys", ["j k gg G C-d C-u   move", "l                  into the folder; open the file", "L <CR>             the same, and close after a file", "h H                the folder above", "<BS>               back to where it opened", "@                  the working directory", "gs                 sort by time or by name", "g.                 show or hide the dotfiles", "R =                read the disk again", "g?                 this help", "q <Esc>            close"]);
+    }
+}
+
+bool Browser.did_key(MED_ext.Ctx context, int key) {
+    icons.context = context;
+    if (is_pending_g) {
+        is_pending_g = false;
+        did_g_key(context, key);
+    } else if (key == 103) {
+        is_pending_g = true;
+    } else if (key == 113 || key == MED_key.ESC) {
+        context.float_close(FLOAT);
+        return true;
+    } else if (key == 108 || key == MED_key.RIGHT) {
+        go_in(context, false);
+    } else if (key == 76 || key == MED_key.CARRIAGE_RETURN || key == 10) {
+        go_in(context, true);
+    } else if (key == 104 || key == 72 || key == MED_key.LEFT) {
+        columns.did_go_out();
+    } else if (key == MED_key.BACKSPACE || key == 8) {
+        go_to(context, start, start_focus);
+    } else if (key == 64) {
+        go_to(context, absolute(context.working_directory()), "");
+    } else if (key == 82 || key == 61) {
+        reload(context, "Read again");
+    } else {
+        int before = columns.here.selected;
+        columns.here.did_key(key);
+        if (columns.here.selected != before) {
+            columns.show_selected();
+        }
+    }
+    show_title(context);
+    return true;
+}
+
+bool Browser.did_tick(MED_ext.Ctx context, int elapsed_ms) {
+    if (is_help_open && !context.is_float_open(HELP)) {
+        is_help_open = false;
+        context.float_focus(FLOAT);
+        return true;
+    }
+    return false;
+}
+
+void Browser.did_close(MED_ext.Ctx context) {
+    context.float_close(HELP);
+}
+
+/// `path` without links and dots; "" when there is nothing.
+str absolute(str path) {
+    match (fs.realpath(path)) {
+        case Ok(str real): {
+            return real;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
+/// `:Miller [DIR]`: the columns at DIR, else at the folder of the file with the cursor on it, else at the working directory.
+Result<bool, str> open(State state, MED_ext.Ctx context, str argument) {
+    str directory = argument.trim();
+    str focus = "";
+    if (directory.size() == 0 && context.file.size() > 0) {
+        directory = context.absolute_path();
+        if (!fs.is_directory(directory)) {
+            focus = MEDX_miller_columns.name_of(directory);
+            directory = MEDX_miller_columns.parent_of(directory);
+        }
+    }
+    if (directory.size() == 0 || (argument.trim().size() == 0 && !fs.is_directory(directory))) {
+        // no file, or one whose folder is not there
+        directory = context.working_directory();
+    }
+    if (focus.starts_with(".")) {
+        state.is_hidden_shown = true;
+    }
+    str start = absolute(directory);
+    Icons icons = Icons(context);
+    MEDX_miller_columns.Columns columns = MEDX_miller_columns.Columns(icons, is_hidden_shown: state.is_hidden_shown, is_by_time: state.is_by_time);
+    if (start.size() == 0 || !columns.did_enter(start, focus)) {
+        context.say("Miller: cannot read " + directory);
+        return Result<bool, str>.Ok(true);
+    }
+    Browser browser = Browser(state, icons, columns, start, focus);
+    context.float_open(MED_ext.FloatSpec(FLOAT, title: start, width: 90, height: 70, is_relative: true), browser);
+    browser.show_title(context);
+    return Result<bool, str>.Ok(true);
+}
+
+type Miller {
+    State state = State();
+}
+
+Result<bool, str> Miller.activate(MED_ext.Registry api) {
+    State kept = state;
+    api.did_command("Miller", "miller columns at DIR, or at the file", (MED_ext.Ctx context, str arguments, bool is_bang) => open(kept, context, arguments));
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("miller", summary: "miller columns (<Space>E, :Miller)");
+    spec.triggers.push(MED_ext.on_command("Miller"));
+    spec.commands.push(MED_ext.CommandSpec("Miller", summary: "miller columns at DIR, or at the file", complete: "dir"));
+    // `legacy` keeps its own <Space>E; in `nvim`, where mini.files is <Space>e, both keys open the columns
+    spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>E", "Miller", "Miller columns at the file", "default nvim"));
+    spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>e", "Miller", "Miller columns at the file", "nvim"));
+    api.did_plugin(spec, Miller());
+}
