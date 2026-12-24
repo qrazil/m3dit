@@ -22,10 +22,9 @@
 import engine.MED_buffer;
 import engine.MED_complete;
 import engine.MED_editor;
+import engine.MED_hl;
 import engine.MED_plugkeys;
-import engine.MED_text;
 import ext.MED_ext;
-import syntax.core.SYN_detect;
 
 /** One buffer of the session: its engine state (a reference, so the active
  * buffer's editor is the very object the App drives) and its file. */
@@ -177,7 +176,7 @@ pub str Buffers.filetype_of(int id) {
         return "";
     }
     Slot slot = slots[position];
-    return SYN_detect.language_of(slot.path, MED_text.head(slot.editor.buffer.line(0)));
+    return MED_hl.file_language(slot.editor.buffer, slot.path);
 }
 
 pub bool Buffers.is_text(int id) {

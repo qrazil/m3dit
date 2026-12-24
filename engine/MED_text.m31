@@ -371,20 +371,28 @@ pub int cell_width(str line, int col, int spot, int tab) {
 pub int display_col(str line, int col, int tab) {
     int spot = 0;
     int offset = 0;
-    if (is_ascii(line)) {
-        // a position kept from before an edit can be past the end
-        for (int i in 0 .. MED_num.smaller(col, line.size())) {
-            int byte = line.byte_at(i);
-            if (byte == 9) {
-                spot = spot + tab - (spot % tab);
-            } else if (byte < 32 || byte == 127) {
-                spot = spot + 2;
-            } else {
-                spot = spot + 1;
-            }
+    // a position kept from before an edit can be past the end
+    int stop = MED_num.smaller(col, line.size());
+    int place = 0;
+    while (place < stop) {
+        int byte = line.byte_at(place);
+        if (byte >= 128) {
+            break;
         }
+        if (byte == 9) {
+            spot = spot + tab - (spot % tab);
+        } else if (byte < 32 || byte == 127) {
+            spot = spot + 2;
+        } else {
+            spot = spot + 1;
+        }
+        place = place + 1;
+    }
+    // what follows a combining character's letter is no concern of the text before it: only the bytes up to `col` count
+    if (place >= stop && (stop == line.size() || line.byte_at(stop) < 128)) {
         return spot;
     }
+    spot = 0;
     List<int> offsets = starts(line);
     for (int offset_value in offsets) {
         if (offset_value >= col) {

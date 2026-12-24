@@ -94,6 +94,10 @@ pub type Buffer {
     pub List<Change> changes = [];
     /// The origin of the changes being made now.
     pub str origin = "";
+    /// The language of the file, for the name and the beginning of the first line it was found for (MED_hl.file_language).
+    pub str language = "";
+    pub str language_path = "";
+    pub str language_head = "?";
     /// What plugins show on the text; it moves with the text.
     pub MED_decor.Decor decor = MED_decor.Decor();
 }

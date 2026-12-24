@@ -443,7 +443,7 @@ pub void App.apply_project(MED_host.Slot slot) {
     if (file.size() == 0) {
         return;
     }
-    str language = SYN_detect.language_of(slot.path, MED_text.head(slot.editor.buffer.line(0)));
+    str language = MED_hl.file_language(slot.editor.buffer, slot.path);
     MED_ext.FileSettings given = ext.settings_for(file, language);
     List<str> lines = [];
     for (str option in given.options) {
@@ -4646,7 +4646,7 @@ void App.draw_status(TUI_buffer.Buffer buffer, MED_window.Placed frame, MED_edit
     int count = subject.buffer.line_count();
     int percent = (subject.row + 1) * 100 / count;
     str where = (subject.row + 1).to_str() + ":" + (vcol + 1).to_str() + "  " + percent.to_str() + "% ";
-    str lang = SYN_detect.language_of(file, MED_text.head(subject.buffer.line(0)));
+    str lang = MED_hl.file_language(subject.buffer, file);
     if (lang.size() > 0) {
         where = lang + "  " + where;
     }
@@ -5418,7 +5418,7 @@ void App.fire_autocmd_opened(MED_host.Slot slot) {
     } else {
         MED_ex.fire_event(slot.editor, "BufReadPost", slot.path);
     }
-    str kind = SYN_detect.language_of(slot.path, MED_text.head(slot.editor.buffer.line(0)));
+    str kind = MED_hl.file_language(slot.editor.buffer, slot.path);
     if (kind.size() > 0) {
         MED_ex.fire_event(slot.editor, "FileType", kind);
     }
@@ -7047,7 +7047,7 @@ void App.ext_fire_slot(MED_ext.Event event, MED_host.Slot slot, str file) {
     context.buffer_id = slot.id;
     MED_ext.Info info = MED_ext.Info(file: file, buffer_id: slot.id);
     if (MED_ext.event_index(event) == MED_ext.event_index(MED_ext.Event.BufferOpen)) {
-        info.filetype = SYN_detect.language_of(slot.path, MED_text.head(slot.editor.buffer.line(0)));
+        info.filetype = MED_hl.file_language(slot.editor.buffer, slot.path);
     }
     ext.fire(event, context, info);
     ext_finish(context);
