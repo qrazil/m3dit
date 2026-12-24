@@ -34,9 +34,11 @@ pub type Slot {
     pub str path;
     pub int saved_current = 0;
     pub int left_column = 0;
-    /** A directory listing (`:Explore`): `path` is the directory, the text is
-     * read-only and Enter opens the entry under the cursor. */
+    /** A directory: `path` is the directory, the text is read-only and comes from the plugin that shows directories
+     * (`Registry.did_directories`), which has its keys. */
     pub bool is_listing = false;
+    /// That text, to put back what a key changed.
+    pub List<str> listing = [];
     /// A pane's title ("" for an ordinary buffer), the pane a plugin owns in it ("" for none) and whether its keys go to the plugin's program.
     pub str title = "";
     pub str pane = "";

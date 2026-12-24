@@ -39,6 +39,7 @@
  *   api.did_service(id, ServiceFn)                  answer other plugins under an id (ext/MED_service.m31)
  *   api.did_buffer_source(scheme, BufferSource)     buffers that are not files: `:e SCHEME://NAME`
  *   api.did_picker(spec, PickerSource)              a named finder list, filled while it is open: `picker:NAME`
+ *   api.did_directories(DirectoryDriver)            directories as buffers: `:e DIR`, `m3 DIR`
  * What a handler gets, a `Ctx` (the parameter is called `context`):
  *   read     context.line_count() line(row) text() cursor() mode() option(name) is_option_on(name)
  *            register(name) directory(), and the field context.file
@@ -1009,6 +1010,44 @@ PaneDriver no_pane_driver() {
     return NoPaneDriver();
 }
 
+/// A directory as text (0.15.0): the lines, and the row the cursor starts on.
+pub type DirectoryText {
+    pub List<str> lines;
+    pub int row = 0;
+}
+
+/** Shows directories as buffers (0.15.0): `:e DIR`, `m3 DIR` and `Ctx.open_directory`. The host keeps the buffer: its text cannot be
+ * edited or written, and it goes when a key in it opened something else and no window shows it any more. */
+pub interface DirectoryDriver {
+    /// The text of `directory`, a path without a slash at the end; `focus` names the entry the cursor should be on ("" for none).
+    DirectoryText list(Ctx context, str directory, str focus);
+    /** A key typed in Normal mode in the buffer of `directory`. `keys` are all the keys of the command so far (`g`, then `g` and `h`);
+     * true: the plugin did the command, false: the editor goes on with it. */
+    bool did_key(Ctx context, str directory, List<int> keys);
+}
+
+type NoDirectoryDriver {
+}
+
+DirectoryText NoDirectoryDriver.list(Ctx context, str directory, str focus) {
+    return DirectoryText([]);
+}
+
+bool NoDirectoryDriver.did_key(Ctx context, str directory, List<int> keys) {
+    return false;
+}
+
+DirectoryDriver no_directory_driver() {
+    return NoDirectoryDriver();
+}
+
+/// One call of `Ctx.open_directory` (0.15.0).
+pub type DirectoryOp {
+    pub str directory;
+    pub str focus;
+    pub int how;
+}
+
 /// One change to a pane (0.8.0, in the order the plugin made them): kind "open", "set" or "input".
 pub type PaneOp {
     pub str kind;
@@ -1459,6 +1498,9 @@ pub type Registry {
     pub PaneDriver pane_driver = no_pane_driver();
     pub bool has_pane_driver = false;
     int pane_owner = -1;
+    /// What shows directories (`did_directories`, 0.15.0) and the extension that gave it (-1: none).
+    pub DirectoryDriver directory_driver = no_directory_driver();
+    int directory_owner = -1;
     pub bool is_pane_busy = false;
     pub int pane_rows = 24;
     pub int pane_columns = 80;
@@ -2410,6 +2452,31 @@ pub bool Registry.did_panes(PaneDriver run) {
     has_pane_driver = true;
     pane_owner = current;
     return true;
+}
+
+/// Show directories as buffers (0.15.0): one plugin does. Without one `:e DIR` says that it is a directory.
+pub bool Registry.did_directories(DirectoryDriver run) {
+    if (current < 0) {
+        problem("api.did_directories called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    if (directory_owner >= 0) {
+        problem(extensions[current].name + ": directories are already shown by " + owner_name(directory_owner));
+        return false;
+    }
+    directory_driver = run;
+    directory_owner = current;
+    return true;
+}
+
+/// Whether a live plugin shows directories.
+pub bool Registry.is_directories_live() {
+    return directory_owner >= 0 && !extensions[directory_owner].is_off;
+}
+
+/// The registry index of the extension that shows directories (for its handlers' contexts).
+pub int Registry.directory_owner_index() {
+    return directory_owner;
 }
 
 /// Whether extension number `owner` is switched off.
@@ -3633,6 +3700,8 @@ pub type Ctx {
     pub List<ListOp> list_ops = [];
     /// `pane_open` / `pane_set` / `pane_input` were called (0.8.0), in order.
     pub List<PaneOp> pane_ops = [];
+    /// `open_directory` was called (0.15.0), in order.
+    pub List<DirectoryOp> directory_ops = [];
     /// `focus_panel` / `blur_panel` were called (0.6.0).
     pub bool has_panel_focus = false;
     pub bool has_panel_blur = false;
@@ -4656,6 +4725,12 @@ pub void Ctx.open_path(str path, int how) {
     } else {
         editor.requests.push("edit " + path);
     }
+}
+
+/** Show `directory` as a buffer (0.15.0): here (`how` 0), in a window below (1) or beside (2), with the cursor on the entry `focus`
+ * ("" for none). In the buffer of a directory with `how` 0 it takes that one's place, so the same directory again reads it anew. */
+pub void Ctx.open_directory(str directory, str focus, int how) {
+    directory_ops.push(DirectoryOp(directory, focus, how));
 }
 
 /// The buffer of `from` is now the file `to` (the file was renamed on disk) (0.6.0).

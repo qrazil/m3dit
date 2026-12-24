@@ -11,6 +11,12 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 - **Tree-sitter** (the default plugin `treesitter`, docs/TREE-SITTER.md section 9), on grove, compiled in. In c, lua and json files: colours, the text objects `af if ac ic`,
   growing selections (`an`, `in` in Visual mode), folds with `foldmethod=expr` and indents for `=` and new lines, all from a parse that runs beside the editor.
   `:TSInstall java groovy` adds these two, `--rollback` takes them back. Everything else keeps the built-in highlighter. python, javascript and typescript wait for grove.
+- **The directory buffer is the plugin `explorer`'s** (`:Explore`, `:Sexplore`, `:Vexplore`, `:e DIR`, `m3 DIR`, and `:Rename :Delete :Create :Mkdir` in it), with the same look
+  and keys. `:Rename` no longer replaces a file that exists. A build without the plugin says that DIR is a directory. API 0.15.0: `Registry.did_directories`, `Ctx.open_directory`.
+- The file tree asks for names, the filter and a deletion in a prompt over the text instead of the command line, and its preview (`P`) and help (`?`) are popups that
+  scroll and close with `q`. `:Neotree add`, `delete`, `rename`, `move`, `copy`, `paste` and `filter`, which only the keys typed, are gone. With a plugin that provides icons the rows
+  show them, with one that provides diagnostics the names of files with errors or warnings are coloured.
+- A plugin's command may be abbreviated while that names one command, as in Vim (`:Vex`).
 - Extension API 0.15.0 also has `Ctx.poll`, for plugins that compute on a thread of their own.
 - **The finder's lists are a plugin** (`plugins/finder`): files, grep, buffers, recent, lines, word, TODOs, the command palette and the frecency, with
   `:Files` `:Grep` `:Buffers` `:Recent` `:Commands`. Keys and screens are as before. The picker itself (prompt, ranking, preview) stays in the core and lists

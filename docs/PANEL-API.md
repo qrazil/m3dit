@@ -42,7 +42,7 @@ Ctx.panel_open(str name, bool is_focus)          // Ctx.panel_close(name), Ctx.p
 Ctx.is_panel_focused(str name)
 ```
 
-The plugin also needs, and the API has or gains additively: `Ctx.did_run_ex` (the prompts are ex lines: `:Neotree add NAME`), `Ctx.begin_command(text)`
+The plugin also needs, and the API has or gains additively: `Ctx.did_run_ex` (the prompts were ex lines, `:Neotree add NAME`; they are `MED_ui.prompt` now), `Ctx.begin_command(text)`
 (the command line opens with `text` typed), `Ctx.open_file_in(absolute, how)` (here, below, beside), `Ctx.show_text` (the help and the preview overlay),
 `Ctx.run_in` for `git status`, and the file operations through `fs` (plugins may use the standard library except `proc`, `os` and `term`).
 

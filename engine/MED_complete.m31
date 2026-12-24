@@ -48,10 +48,7 @@ bool is_file_command(str word) {
     if (is_name_of(word, "new", 3) || is_name_of(word, "vnew", 3) || is_name_of(word, "sview", 2) || is_name_of(word, "source", 2) || is_name_of(word, "saveas", 3)) {
         return true;
     }
-    if (is_name_of(word, "update", 2) || is_name_of(word, "wq", 2) || is_name_of(word, "xit", 1) || is_name_of(word, "view", 3)) {
-        return true;
-    }
-    return word == "Explore" || word == "Sexplore" || word == "Vexplore" || word == "Rename" || word == "Delete" || word == "Create" || word == "Mkdir";
+    return is_name_of(word, "update", 2) || is_name_of(word, "wq", 2) || is_name_of(word, "xit", 1) || is_name_of(word, "view", 3);
 }
 
 bool is_letter(int code) {

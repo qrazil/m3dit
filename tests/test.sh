@@ -95,7 +95,12 @@ unit() {
 }
 
 if [ "${1:-}" = "--units" ]; then
-    for t in $(printf '%s' "${2:?--units needs a list}" | tr ',' ' '); do unit "$t"; done
+    for t in $(printf '%s' "${2:?--units needs a list}" | tr ',' ' '); do
+        # a unit program of a plugin is in plugins/NAME/tests/
+        source=tests/$t.m31
+        for candidate in plugins/*/tests/"$t".m31; do [ -f "$candidate" ] && source=$candidate; done
+        unit "$t" "$source"
+    done
     echo
     echo "$pass passed, $fail failed"
     [ "$fail" = 0 ]

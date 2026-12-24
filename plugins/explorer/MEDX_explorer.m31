@@ -1,14 +1,20 @@
 /* The `explorer` plugin: the file tree sidebar (`<Space>e`, `:Neotree`), neo-tree's filesystem source in a terminal. It was
  * the old tree module and about 600 lines of the App module (the layout, the keys, the mouse, the drawing, the timer); now the
  * host gives it a docked panel (API 0.6.0, `Registry.did_panel`, docs/PANEL-API.md) and it keeps what the sidebar shows: the
- * folders, the git status letters, the file operations and their prompts (ex lines: `:Neotree add NAME`).
+ * folders, the git status letters, the file operations and their prompts (`MED_ui.prompt`). Icons and the colour of files with
+ * problems come from the services `icon` and `diagnostics.summary` when a plugin provides them.
  *
- *   MEDX_explorer_tree   the model: the rows of the open folders, the status map, the file operations */
+ *   MEDX_explorer_tree      the model: the rows of the open folders, the status map, the file operations
+ *   MEDX_explorer_listing   a directory as a buffer (`:Explore`, `:e DIR`, `m3 DIR`) */
 
 import engine.MED_key;
 import ext.MED_ext;
+import ext.MED_service;
+import ext.MED_ui;
+import ext.MED_util;
 import fs;
 import io;
+import plugins.explorer.MEDX_explorer_listing;
 import plugins.explorer.MEDX_explorer_tree;
 
 /// A screen narrower than this shares nothing with the sidebar.
@@ -16,7 +22,9 @@ const int MIN_SCREEN = 40;
 /// How often (ms) git status is read again.
 const int STATUS_MS = 5000;
 const int WHEEL_LINES = 3;
-const int PREVIEW_LINES = 20;
+const int PREVIEW_LINES = 500;
+/// How often (ms) the problems of the files in sight are asked for.
+const int PROBLEMS_MS = 1000;
 
 /// `Ctx.run_in` as the model's runner of `git status`.
 type ContextRunner {
@@ -39,6 +47,12 @@ type State {
     int list_rows = 20;
     /// The editor's working directory, for the header of a tree rooted at ".".
     str working_directory = ".";
+    /// The icons of the rows seen so far, by kind and name, and what a folder had when they were asked for ("": no provider).
+    Map<str, MED_service.Icon> icons = {};
+    str icon_sample = "";
+    /// The theme scope of the files in sight that have errors or warnings, by path.
+    Map<str, str> problems = {};
+    MED_util.Throttle problems_due = MED_util.Throttle(PROBLEMS_MS);
 }
 
 str plain_directory(str directory) {
@@ -47,19 +61,6 @@ str plain_directory(str directory) {
         plain = plain.substr(0, plain.size() - 1);
     }
     return plain;
-}
-
-str up_directory(str directory) {
-    if (directory == ".") {
-        return "..";
-    }
-    if (directory == ".." || directory.ends_with("/..") || directory == "/") {
-        if (directory == "/") {
-            return "/";
-        }
-        return directory + "/..";
-    }
-    return MEDX_explorer_tree.parent_of(directory);
 }
 
 List<str> read_preview(str file) {
@@ -155,7 +156,141 @@ void open_from_tree(State state, MED_ext.Ctx context, str file, int how) {
 }
 
 void tree_help(MED_ext.Ctx context) {
-    context.show_text(["File tree keys", "  j k gg G C-d C-u   move        l <CR> o   open / expand    h   collapse / parent", "  s v t              open in split / vsplit / vsplit    z   collapse all", "  a   add (trailing / makes a folder)    d   delete    r   rename    c   copy to    m   move to", "  y   yank path    x   cut    p   paste    H   toggle hidden    /   filter    <Esc>   clear filter", "  R   refresh    P   preview    i   info    .   set root    u <BS>   up    q   close    ?   this help", "  <C-w>l <C-w>w   back to the editor window    :Neotree reveal|toggle|focus|close|refresh"]);
+    MED_ui.popup(context, "explorer-help", "File tree keys", ["j k gg G C-d C-u   move", "l <CR> o           open, expand", "h                  collapse, go to the parent", "s                  open in a split; v t in one beside", "z                  collapse all", "a                  add; a / at the end makes a folder", "d r c m            delete, rename, copy to, move to", "y x p              yank, cut, paste", "H                  toggle the hidden files", "/                  filter; <Esc> clears it", "R                  refresh", "P                  preview", "i                  path and git status", ".                  make this folder the root", "u <BS> -           the folder above", "q                  close the tree", "<C-w>l <C-w>w      back to the text", ":Neotree reveal|toggle|focus|close|refresh"]);
+}
+
+// ------------------------------------------------------------------ services
+
+str icon_kind(MEDX_explorer_tree.Entry entry) {
+    if (!entry.is_directory) {
+        return "file";
+    }
+    if (entry.is_open) {
+        return "open";
+    }
+    return "directory";
+}
+
+/// The rows in sight (as of the last draw).
+List<MEDX_explorer_tree.Entry> shown_entries(State state) {
+    MEDX_explorer_tree.Tree tree = state.tree;
+    tree.scroll_to(state.list_rows);
+    int stop = tree.top + state.list_rows;
+    if (stop > tree.entries.size()) {
+        stop = tree.entries.size();
+    }
+    return tree.entries.slice(tree.top, stop);
+}
+
+/// Get the icons of the rows in sight: `Panel.draw` has no `Ctx`. True when one is new or they changed.
+bool did_fetch_icons(State state, MED_ext.Ctx context) {
+    str sample = "";
+    if (context.has_service(MED_service.ICON)) {
+        MED_service.Icon folder = MED_service.icon(context, "folder", "directory").or(MED_service.Icon(""));
+        sample = "on " + folder.text + " " + folder.scope;
+    }
+    bool did_change = sample != state.icon_sample;
+    if (did_change) {
+        state.icon_sample = sample;
+        state.icons = {};
+    }
+    if (sample.size() == 0) {
+        return did_change;
+    }
+    for (MEDX_explorer_tree.Entry entry in shown_entries(state)) {
+        str kind = icon_kind(entry);
+        str key = kind + ":" + entry.name;
+        if (state.icons.contains(key)) {
+            continue;
+        }
+        did_change = true;
+        state.icons.set(key, MED_service.icon(context, entry.name, kind).or(MED_service.Icon("")));
+    }
+    return did_change;
+}
+
+/// Ask which rows in sight have errors or warnings; true when that changed.
+bool did_fetch_problems(State state, MED_ext.Ctx context) {
+    Map<str, str> found = {};
+    if (context.has_service(MED_service.DIAGNOSTICS)) {
+        for (MEDX_explorer_tree.Entry entry in shown_entries(state)) {
+            str absolute = entry.path;
+            if (!absolute.starts_with("/")) {
+                absolute = fs.join(state.working_directory, absolute);
+            }
+            MED_service.Diagnostics counts = MED_service.diagnostics(context, MED_service.of_path(absolute)).or(MED_service.Diagnostics());
+            if (counts.errors > 0) {
+                found.set(entry.path, "error");
+            } else if (counts.warnings > 0) {
+                found.set(entry.path, "warning");
+            }
+        }
+    }
+    bool did_change = !is_same(found, state.problems);
+    state.problems = found;
+    return did_change;
+}
+
+bool is_same(Map<str, str> one, Map<str, str> other) {
+    if (one.size() != other.size()) {
+        return false;
+    }
+    for (str name in one.keys()) {
+        if (one.get(name).or("") != other.get(name).or("")) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// ------------------------------------------------------------------ the prompts
+
+/// A file operation that failed says why; one that did not is followed by a fresh tree with `made` selected and `note`.
+void finish(State state, MED_ext.Ctx context, str failure, str made, str note) {
+    if (failure.size() > 0) {
+        context.say(failure);
+        return;
+    }
+    state.tree.refresh_status(runner_of(context));
+    state.tree.did_reveal(made);
+    context.say(note);
+}
+
+void add_path(State state, MED_ext.Ctx context, str name) {
+    List<str> made = [];
+    str failure = MEDX_explorer_tree.add(".", name, made);
+    str path = made.join("");
+    finish(state, context, failure, path, "Created " + path);
+}
+
+void delete_path(State state, MED_ext.Ctx context, str path) {
+    finish(state, context, MEDX_explorer_tree.remove_path(path), "", "Deleted " + path);
+}
+
+void move_path(State state, MED_ext.Ctx context, str from, str target) {
+    if (target.size() == 0 || target == from) {
+        return;
+    }
+    str failure = MEDX_explorer_tree.rename_path(from, target);
+    if (failure.size() == 0 && context.file == from) {
+        context.rename_buffer(from, target);
+    }
+    finish(state, context, failure, target, "Moved to " + target);
+}
+
+void copy_path(State state, MED_ext.Ctx context, str from, str target) {
+    finish(state, context, MEDX_explorer_tree.copy_path(from, target), target, "Copied to " + target);
+}
+
+void set_filter(State state, str text) {
+    state.tree.filter = text;
+    state.tree.row = 0;
+    state.tree.top = 0;
+    state.tree.refresh();
+}
+
+void ask(MED_ext.Ctx context, str title, str initial, MED_ui.InputFn done) {
+    MED_ui.prompt(context, "explorer-prompt", title, initial, done);
 }
 
 // ------------------------------------------------------------------ the keys
@@ -220,7 +355,7 @@ void tree_key(State state, MED_ext.Ctx context, int key) {
     } else if (key == 122) {
         tree.collapse_all();
     } else if (key == 47) {
-        context.begin_command("Neotree filter " + tree.filter);
+        ask(context, "Filter", tree.filter, (MED_ext.Ctx given, str text) => set_filter(state, text.trim()));
     } else if (key == 46) {
         if (has_here && here.is_directory) {
             tree.root = here.path;
@@ -231,7 +366,7 @@ void tree_key(State state, MED_ext.Ctx context, int key) {
         tree.top = 0;
         tree.refresh_status(runner_of(context));
     } else if (key == 117 || key == MED_key.BACKSPACE || key == 45) {
-        tree.root = up_directory(tree.root);
+        tree.root = MEDX_explorer_tree.up_directory(tree.root);
         tree.row = 0;
         tree.top = 0;
         tree.refresh_status(runner_of(context));
@@ -241,7 +376,7 @@ void tree_key(State state, MED_ext.Ctx context, int key) {
         if (directory != ".") {
             prefill = directory + "/";
         }
-        context.begin_command("Neotree add " + prefill);
+        ask(context, "Add (a / at the end makes a folder)", prefill, (MED_ext.Ctx given, str text) => add_path(state, given, text.trim()));
     } else if (!has_here) {
         // nothing under the cursor for the keys below
     } else if (key == 108 || key == MED_key.RIGHT) {
@@ -279,16 +414,13 @@ void tree_key(State state, MED_ext.Ctx context, int key) {
             open_from_tree(state, context, here.path, 2);
         }
     } else if (key == 100) {
-        context.begin_command("Neotree delete " + here.path);
+        ask(context, "Delete", here.path, (MED_ext.Ctx given, str text) => delete_path(state, given, text.trim()));
     } else if (key == 114) {
-        tree.rename_from = here.path;
-        context.begin_command("Neotree rename " + here.path);
+        ask(context, "Rename to", here.path, (MED_ext.Ctx given, str text) => move_path(state, given, here.path, text.trim()));
     } else if (key == 109) {
-        tree.rename_from = here.path;
-        context.begin_command("Neotree move " + here.path);
+        ask(context, "Move to", here.path, (MED_ext.Ctx given, str text) => move_path(state, given, here.path, text.trim()));
     } else if (key == 99) {
-        tree.rename_from = here.path;
-        context.begin_command("Neotree copy " + here.path);
+        ask(context, "Copy to", here.path, (MED_ext.Ctx given, str text) => copy_path(state, given, here.path, text.trim()));
     } else if (key == 121) {
         tree.clipboard = here.path;
         tree.is_cut = false;
@@ -301,9 +433,9 @@ void tree_key(State state, MED_ext.Ctx context, int key) {
         paste(state, context);
     } else if (key == 80) {
         if (here.is_directory) {
-            context.show_text(["(folder)"]);
+            context.say("(folder)");
         } else {
-            context.show_text(read_preview(here.path));
+            MED_ui.popup(context, "explorer-preview", here.name, read_preview(here.path));
         }
     } else if (key == 105) {
         str note = here.path;
@@ -326,31 +458,14 @@ void tree_key(State state, MED_ext.Ctx context, int key) {
 void paste(State state, MED_ext.Ctx context) {
     List<str> made = [];
     str failure = state.tree.paste_into(target_directory(state), made);
-    if (failure.size() == 0) {
-        state.tree.refresh_status(runner_of(context));
-        if (made.size() > 0) {
-            state.tree.did_reveal(made[0]);
-            context.say("Pasted " + made[0]);
-        }
-    } else {
-        context.say(failure);
-    }
+    str path = made.join("");
+    finish(state, context, failure, path, "Pasted " + path);
 }
 
-/** `:Neotree [toggle|show|focus|close|reveal|refresh|hidden|DIR]` and the prompts the tree keys open (`filter`, `add`, `delete`, `rename`,
- * `move`, `copy`, `paste`). */
+/// `:Neotree [toggle|show|focus|close|reveal|refresh|hidden|DIR]`.
 Result<bool, str> run_command(State state, MED_ext.Ctx context, str arguments) {
     MEDX_explorer_tree.Tree tree = state.tree;
-    str arg = arguments.trim();
-    int space = arg.index_of(" ").or(-1);
-    str word = arg;
-    str rest = "";
-    if (space >= 0) {
-        word = arg.substr(0, space);
-        rest = arg.substr(space + 1, arg.size()).trim();
-    }
-    List<str> made = [];
-    str failure = "";
+    str word = arguments.trim();
     if (word == "" || word == "focus") {
         open_tree(state, context, true);
     } else if (word == "toggle") {
@@ -375,56 +490,15 @@ Result<bool, str> run_command(State state, MED_ext.Ctx context, str arguments) {
     } else if (word == "hidden") {
         tree.is_hidden_shown = !tree.is_hidden_shown;
         tree.refresh();
-    } else if (word == "filter") {
-        tree.filter = rest;
-        tree.row = 0;
-        tree.top = 0;
-        tree.refresh();
-    } else if (word == "add") {
-        failure = MEDX_explorer_tree.add(".", rest, made);
-        if (failure.size() == 0) {
-            tree.refresh_status(runner_of(context));
-            if (made.size() > 0) {
-                tree.did_reveal(made[0]);
-                context.say("Created " + made[0]);
-            }
-        }
-    } else if (word == "delete") {
-        failure = MEDX_explorer_tree.remove_path(rest);
-        if (failure.size() == 0) {
-            tree.refresh_status(runner_of(context));
-            context.say("Deleted " + rest);
-        }
-    } else if (word == "rename" || word == "move") {
-        failure = MEDX_explorer_tree.rename_path(tree.rename_from, rest);
-        if (failure.size() == 0) {
-            context.say("Moved to " + rest);
-            if (context.file == tree.rename_from) {
-                context.rename_buffer(tree.rename_from, rest);
-            }
-            tree.refresh_status(runner_of(context));
-            tree.did_reveal(rest);
-        }
-    } else if (word == "copy") {
-        failure = MEDX_explorer_tree.copy_path(tree.rename_from, rest);
-        if (failure.size() == 0) {
-            context.say("Copied to " + rest);
-            tree.refresh_status(runner_of(context));
-            tree.did_reveal(rest);
-        }
-    } else if (word == "paste") {
-        paste(state, context);
-    } else if (fs.is_directory(arg)) {
-        tree.root = plain_directory(arg);
+    } else if (fs.is_directory(word)) {
+        tree.root = plain_directory(word);
         tree.row = 0;
         open_tree(state, context, true);
         tree.refresh_status(runner_of(context));
     } else {
-        context.say("E474: Invalid argument: Neotree " + arg);
+        context.say("E474: Invalid argument: Neotree " + word);
     }
-    if (failure.size() > 0) {
-        context.say(failure);
-    }
+    did_fetch_icons(state, context);
     return Result<bool, str>.Ok(true);
 }
 
@@ -477,6 +551,7 @@ void ExplorerPanel.draw(MED_ext.Canvas canvas, bool is_focused) {
         } else if (entry.name.starts_with(".")) {
             scope = "ui.tree.hidden";
         }
+        scope = state.problems.get(entry.path).or(scope);
         bool is_bold = false;
         bool is_selected = index == tree.row;
         if (is_selected) {
@@ -488,7 +563,12 @@ void ExplorerPanel.draw(MED_ext.Canvas canvas, bool is_focused) {
             }
             canvas.fill(0, 1 + line, side, scope, is_bold);
         }
-        canvas.text(0, 1 + line, entry.label(tree.has_glyphs), scope, is_bold, side - 3);
+        MED_service.Icon icon = state.icons.get(icon_kind(entry) + ":" + entry.name).or(MED_service.Icon(""));
+        canvas.text(0, 1 + line, entry.label_with(icon.text, tree.has_glyphs), scope, is_bold, side - 3);
+        if (icon.scope.size() > 0 && !is_selected) {
+            int column = 2 * entry.depth + 2;
+            canvas.text(column, 1 + line, icon.text, icon.scope, false, side - 3 - column);
+        }
         if (entry.status.size() > 0) {
             str mark = "diff.delta";
             if (entry.status == "A" || entry.status == "?") {
@@ -513,6 +593,7 @@ void ExplorerPanel.draw(MED_ext.Canvas canvas, bool is_focused) {
 
 bool ExplorerPanel.did_key(MED_ext.Ctx context, int key) {
     tree_key(state, context, key);
+    did_fetch_icons(state, context);
     return true;
 }
 
@@ -562,15 +643,13 @@ bool ExplorerPanel.did_tick(MED_ext.Ctx context, int elapsed_ms) {
         tree.status_ms = 0;
         Map<str, str> before = tree.status;
         tree.refresh_status(runner_of(context));
-        if (before.size() != tree.status.size()) {
-            did_change = true;
-        } else {
-            for (str name in before.keys()) {
-                if (before.get(name).or("") != tree.status.get(name).or("")) {
-                    did_change = true;
-                }
-            }
-        }
+        did_change = did_change || !is_same(before, tree.status);
+    }
+    if (did_fetch_icons(state, context)) {
+        did_change = true;
+    }
+    if (state.problems_due.is_due(elapsed_ms) && did_fetch_problems(state, context)) {
+        did_change = true;
     }
     return did_change;
 }
@@ -586,6 +665,7 @@ Result<bool, str> Explorer.activate(MED_ext.Registry api) {
     api.did_panel(ExplorerPanel(kept));
     api.did_command("Neotree", "the file tree: toggle, show, focus, close, reveal, refresh, hidden, DIR", (MED_ext.Ctx context, str arguments, bool is_bang) => run_command(kept, context, arguments));
     api.did_command("NeoTree", "the file tree (neo-tree's spelling)", (MED_ext.Ctx context, str arguments, bool is_bang) => run_command(kept, context, arguments));
+    MEDX_explorer_listing.install(api);
     return Result<bool, str>.Ok(true);
 }
 
@@ -593,5 +673,8 @@ pub void register(MED_ext.Registry api) {
     MED_ext.Spec spec = MED_ext.Spec("explorer", summary: "file tree sidebar (<Space>e, :Neotree)");
     spec.commands.push(MED_ext.command("Neotree", "the file tree: toggle, show, focus, close, reveal, refresh, hidden, DIR"));
     spec.commands.push(MED_ext.command("NeoTree", "the file tree (neo-tree's spelling)"));
+    for (MED_ext.CommandSpec one in MEDX_explorer_listing.commands()) {
+        spec.commands.push(one);
+    }
     api.did_plugin(spec, Explorer());
 }

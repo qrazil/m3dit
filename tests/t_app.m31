@@ -464,63 +464,21 @@ match (MED_app.open_all([lead_path])) {
     }
 }
 remove_file(lead_path);
-// the directory listing (:Explore)
-str tree = "/tmp/m3_t_app_tree";
-remove_file(tree + "/alpha/inner.txt");
-remove_directory(tree + "/alpha");
-remove_file(tree + "/beta.txt");
-remove_file(tree + "/zeta.txt");
-remove_directory(tree);
-match (fs.makedirs(tree + "/alpha")) {
-    case Ok(bool did_make): {
-    }
-    case Err(io.Error error): {
-        print("cannot make " + tree);
-    }
-}
-write_file(tree + "/alpha/inner.txt", "inner\n");
-write_file(tree + "/beta.txt", "beta\n");
-write_file(tree + "/zeta.txt", "zeta\n");
-match (MED_app.open_all([tree + "/beta.txt"])) {
+// a directory without a plugin that shows it (plugins/explorer/tests/t_explore.m31 has the other case)
+match (MED_app.open_all(["/tmp"])) {
     case Err(str message): {
-        check.ok("open for the listing tests: " + message, false);
+        check.ok("open a directory: " + message, false);
     }
     case Ok(MED_app.App app): {
+        app.ext_started();
+        check.eq_str("m3 DIR says what it is", app.notice, "\"/tmp\" is a directory");
+        check.eq_str("and gives a buffer with no name", app.path, "");
+        app.notice = "";
+        type_text(app, ":e /tmp\n");
+        check.eq_str(":e DIR says so too", app.notice, "\"/tmp\" is a directory");
+        check.eq_int("and opens nothing", app.slots.size(), 1);
         type_text(app, ":Explore\n");
-        check.eq_str("explore shows the directory", app.path, tree);
-        check.eq_str("the first line goes up", app.editor.buffer.line(0), "../");
-        check.eq_str("folders come first", app.editor.buffer.line(1), "alpha/");
-        check.eq_str("then the files", app.editor.buffer.line(2), "beta.txt");
-        check.eq_int("the cursor rests on the file we came from", app.editor.row, 2);
-        type_text(app, "ix");
-        check.ok("typing is refused with E21", app.notice.starts_with("E21"));
-        check.eq_str("the text is intact", app.editor.buffer.line(2), "beta.txt");
-        check.eq_int("and stays in Normal mode", app.editor.mode, MED_editor.NORMAL);
-        type_text(app, "x");
-        check.eq_str("deleting is refused too", app.editor.buffer.line(2), "beta.txt");
-        type_text(app, "R");
-        check.eq_int("R in a listing starts the Rename command line", app.editor.mode, MED_editor.CMDLINE);
-        check.eq_str("with the name", app.editor.cmdline, "Rename beta.txt ");
-        type_text(app, "\x1b");
-        type_text(app, ":w\n");
-        check.ok("a listing cannot be written", app.notice.starts_with("E382"));
-        type_text(app, "gg");
-        type_text(app, "j\n");
-        check.eq_str("enter descends", app.path, tree + "/alpha");
-        check.eq_str("the folder's files", app.editor.buffer.line(1), "inner.txt");
-        type_text(app, "-");
-        check.eq_str("minus goes up", app.path, tree);
-        check.eq_str("the cursor rests on the folder we left", app.editor.buffer.line(app.editor.row), "alpha/");
-        type_text(app, "jj\n");
-        check.eq_str("enter edits a file", app.path, tree + "/zeta.txt");
-        check.eq_str("with its text", app.editor.buffer.line(0), "zeta");
-        check.eq_int("the listing is gone with it", app.slots.size(), 2);
-        type_text(app, ":e " + tree + "\n");
-        check.eq_str(":e on a directory lists it", app.path, tree);
-        type_text(app, ":Vexplore\n");
-        check.eq_int("Vexplore splits", app.wins.size(), 2);
-        type_text(app, "\x17c");
-        type_text(app, ":q\n");
+        check.ok(":Explore is not a command of the core", app.notice.starts_with("E492") || app.editor.message.starts_with("E492"));
     }
 }
 // display options: 'list' with 'listchars', 'colorcolumn', 'cursorline'
@@ -619,11 +577,6 @@ match (MED_app.open_all([""])) {
         check.eq_int("dd on a closed fold takes all of it", app.editor.buffer.line_count(), 3);
     }
 }
-remove_file(tree + "/alpha/inner.txt");
-remove_directory(tree + "/alpha");
-remove_file(tree + "/beta.txt");
-remove_file(tree + "/zeta.txt");
-remove_directory(tree);
 // the keymap file, :source, mappings against the front end's own keys
 str map_text = "/tmp/m3_t_app_map.txt";
 str map_file = "/tmp/m3_t_app_keymap.vim";

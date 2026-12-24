@@ -38,6 +38,21 @@ pub type Entry {
     pub str status = "";
 }
 
+/// The text of one row with `icon` in front of the name; `label` when there is none.
+pub str Entry.label_with(str icon, bool has_glyphs) {
+    if (icon.size() == 0) {
+        return label(has_glyphs);
+    }
+    str indent = "  ".repeat(depth);
+    if (!is_directory) {
+        return indent + "  " + icon + " " + name;
+    }
+    if (is_open) {
+        return indent + "v " + icon + " " + name + "/";
+    }
+    return indent + "> " + icon + " " + name + "/";
+}
+
 /// The text of one row, without its status letter.
 pub str Entry.label(bool has_glyphs) {
     str indent = "";
@@ -83,8 +98,6 @@ pub type Tree {
     pub int status_ms = 0;
     /// The file the tree last followed (so a switch of buffer is noticed once).
     pub str followed = "";
-    /// The path a pending rename, move or copy prompt started from.
-    pub str rename_from = "";
 }
 
 bool Tree.is_expanded(str path) {
@@ -338,6 +351,20 @@ pub str parent_of(str path) {
         return "/";
     }
     return path.substr(0, spot);
+}
+
+/// The folder above `directory`.
+pub str up_directory(str directory) {
+    if (directory == ".") {
+        return "..";
+    }
+    if (directory == ".." || directory.ends_with("/..") || directory == "/") {
+        if (directory == "/") {
+            return "/";
+        }
+        return directory + "/..";
+    }
+    return parent_of(directory);
 }
 
 /// The last part of `path`.
