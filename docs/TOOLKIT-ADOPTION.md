@@ -19,7 +19,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `bracketed` | shipped | nothing to adopt | no windows of its own | open |
 | `statusline` | shipped | nothing to adopt (the extras read service slots from 0.38.0) | no windows of its own | open |
 | `themes` | moves in 0.34.0 | nothing to adopt (data) | nothing | open |
-| `smooth` | moves in 0.34.0 | the timing helpers (`MED_util`) for the glide | its own timers | open |
+| `smooth` | shipped | nothing to adopt: it opens no window, and its positions follow the monotonic clock, not the milliseconds of a tick that `MED_util.Debounce` and `Throttle` count | no windows and no timers of its own (`Registry.did_animate` ticks it) | done |
 | `whichkey` | moves in 0.34.0 | the popup as a kit float over the core's pending-key state | the host-drawn popup | open |
 | `editorconfig` | moves in 0.34.0 | nothing to adopt | no windows of its own | open |
 | `jump` | moves in 0.34.0 | its label overlay through the key capture of API 0.12 | the host's jump key loop | open |

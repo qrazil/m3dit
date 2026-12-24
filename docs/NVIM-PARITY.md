@@ -17,7 +17,7 @@ and since 0.22.0 the profile REPLACES the leader tree (it is the `legacy` tree p
 | `tabstop = 4`, `shiftwidth = 4`, `expandtab` | profile | done |
 | `relativenumber` | `:set relativenumber`, profile | done |
 | `ignorecase`, `smartcase` | profile | done |
-| `smoothscroll` | the option is accepted; `CTRL-D/U/F/B/E/Y` and `zt zz zb` scroll with the core's animation (`:set animate`, `tests/anim_pty.py`) | partial |
+| `smoothscroll` | the option is accepted; `CTRL-D/U/F/B/E/Y` and `zt zz zb` glide with the plugin `smooth` (`:set animate`, `plugins/smooth/tests/smooth_pty.py`) | partial |
 | `mapleader = " "`, `maplocalleader = "\\"` | `<Space>` leader is the default; `\` local leader is not used by anything | done |
 
 ## `keymaps.lua`
@@ -71,7 +71,7 @@ and since 0.22.0 the profile REPLACES the leader tree (it is the `legacy` tree p
 | mini.move | `H J K L` (line), `<C-h/j/k/l>` (selection) | `move` plugin on Alt keys; the profile maps his keys | done |
 | mini.surround | `<leader>sa sd sf sF sh sr`, `n_lines`, `highlight_duration` | `ys ds cs S` and `<Space>sa sd sr`; find / find_left / highlight / next-last suffixes missing | partial |
 | neogit, neo-git (disabled), vim-fugitive | `<leader>gg` | `<Space>gg` lists changed files; `:Git` reads (log, show, diff, blame); commit / push are not built | partial |
-| neoscroll | animated `<C-u> <C-d> <C-b> <C-f> <C-y> <C-e> zt zz zb`, wheel | core scroll animation (`ui/MED_anim.m31`, `MED_glide`) | done |
+| neoscroll | animated `<C-u> <C-d> <C-b> <C-f> <C-y> <C-e> zt zz zb`, wheel | plugin `smooth` | done |
 | neotest (disabled) | | | out |
 | neo-tree (disabled) | | `explorer` | done |
 | no-neck-pain | `:NoNeckPain` | a centered-window option: a core renderer feature, not built | missing |

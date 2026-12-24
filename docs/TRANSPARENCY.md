@@ -136,10 +136,10 @@ bars. That is what the owner saw: "the editor works, the finder does not".
 
 Two more leaks existed even in the transparent default theme, both animations that mix colours:
 
-* the popup fade (`MED_anim.fade_in`) blends the background of the popup with the background behind it and writes
+* the popup fade (`fade_in`, now in `plugins/smooth`) blends the background of the popup with the background behind it and writes
   the result as an explicit 24-bit background on every cell of the popup for about 100 ms (a default background is
   "guessed" as black or white);
-* the yank / jump flash (`MED_glide`) mixes the background of the flashed cells towards the `search.match` colour
+* the yank / jump flash (there too) mixes the background of the flashed cells towards the `search.match` colour
   starting from the same guess.
 
 ## The tui library (`tui` 0.15.0, `tui-wt/perf2`)

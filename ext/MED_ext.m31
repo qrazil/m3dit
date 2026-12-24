@@ -36,6 +36,7 @@
  *   api.did_fold_provider(filetype, FoldFn)         the folds of `foldmethod=expr`
  *   api.did_indent_provider(filetype, IndentFn)     the indent `=` and a new line get
  *   api.did_completion_source(spec, CompletionFn)   rows of the completion popup
+ *   api.did_animate(Animator)                       what is drawn between two states of the screen (ext/MED_ext_frame.m31)
  *   api.did_service(id, ServiceFn)                  answer other plugins under an id (ext/MED_service.m31)
  *   api.did_buffer_source(scheme, BufferSource)     buffers that are not files: `:e SCHEME://NAME`
  *   api.did_picker(spec, PickerSource)              a named finder list, filled while it is open: `picker:NAME`
@@ -81,6 +82,7 @@ import engine.MED_shell;
 import engine.MED_text;
 import ext.MED_ext_buf;
 import ext.MED_ext_complete;
+import ext.MED_ext_frame;
 import ext.MED_ext_proc;
 import ext.MED_ext_vt;
 import fs;
@@ -99,8 +101,8 @@ import ui.MED_theme;
  * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
 pub const int API_MAJOR = 0;
 pub const int API_MINOR = 15;
-pub const int API_PATCH = 1;
-pub const str API_VERSION = "0.15.1";
+pub const int API_PATCH = 2;
+pub const str API_VERSION = "0.15.2";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 pub const int MODE_INSERT = 1;
@@ -1015,6 +1017,55 @@ pub type PtyTable {
     pub List<bool> is_open = [];
 }
 
+/** What is drawn between two states of the screen (0.15.2, ext/MED_ext_frame.m31): scrolling, the flash of a yank, a popup that
+ * fades in. The state is the editor's and is settled before the first of these runs. They run for every frame: no file is
+ * read and nothing is started here. */
+pub interface Animator {
+    /** The line to draw the active window from: `view.top`, or one on the way to it. Called once a frame, first; the host keeps the
+     * cursor inside the window. The options are read here (`context`). */
+    int top(Ctx context, MED_ext_frame.View view);
+    /// The windows are drawn; floats, popups and the message line are not yet.
+    void draw(MED_ext_frame.View view, MED_ext_frame.Screen screen);
+    /** Popup number `popup` is about to be drawn (0: none; which-key and the finder have different numbers). True: `draw_popup` runs
+     * after it, and `screen` has the cells as they were before it. */
+    bool is_popup_moving(int popup);
+    void draw_popup(MED_ext_frame.Screen screen);
+    /** The timer: `elapsed_ms` since the last call, and how long the last new frame took to draw and write (0: there was none). True:
+     * draw a frame. */
+    bool did_tick(int elapsed_ms, int frame_us);
+    /// The milliseconds to the next `did_tick` while something moves, 0 at rest: the editor then keeps its own slow pace.
+    int wait_ms();
+}
+
+type NoAnimator {
+}
+
+int NoAnimator.top(Ctx context, MED_ext_frame.View view) {
+    return view.top;
+}
+
+void NoAnimator.draw(MED_ext_frame.View view, MED_ext_frame.Screen screen) {
+}
+
+bool NoAnimator.is_popup_moving(int popup) {
+    return false;
+}
+
+void NoAnimator.draw_popup(MED_ext_frame.Screen screen) {
+}
+
+bool NoAnimator.did_tick(int elapsed_ms, int frame_us) {
+    return false;
+}
+
+int NoAnimator.wait_ms() {
+    return 0;
+}
+
+Animator no_animator() {
+    return NoAnimator();
+}
+
 /** A pane (0.8.0): a buffer whose text a plugin sets and whose Normal-mode keys it may take (the terminal). The host keeps the buffer, the
  * window and the status line; the plugin keeps what runs behind it. */
 pub interface PaneDriver {
@@ -1282,6 +1333,8 @@ pub type OptionSpec {
     pub str kind;
     pub str default;
     pub str summary = "";
+    /// The name is one the option had in the editor before the plugin, and need not begin with the plugin's (0.15.2).
+    pub bool is_kept = false;
 }
 
 /** An ex line that runs when one of `profiles` (space separated) comes into force, after the maps (0.15.1): options and the plugin's own
@@ -1340,6 +1393,11 @@ pub MapSpec map_keys(MapMode mode, str keys, str typed, str desc) {
 /// An option of kind "bool", "num" or "str" with its default as text (0.11.0).
 pub OptionSpec new_option(str name, str kind, str default, str summary) {
     return OptionSpec(name, kind, default, summary: summary);
+}
+
+/// `new_option` for an option that was the editor's before it was the plugin's: users' files have it, so it keeps its name (0.15.2).
+pub OptionSpec new_kept_option(str name, str kind, str default, str summary) {
+    return OptionSpec(name, kind, default, summary: summary, is_kept: true);
 }
 
 /// A command description with a name and a summary.
@@ -1539,6 +1597,9 @@ pub type Registry {
     /// What shows directories (`did_directories`, 0.15.0) and the extension that gave it (-1: none).
     pub DirectoryDriver directory_driver = no_directory_driver();
     int directory_owner = -1;
+    /// What moves between two states (`did_animate`, 0.15.2) and the extension that gave it (-1: none).
+    pub Animator animator = no_animator();
+    int animator_owner = -1;
     pub bool is_pane_busy = false;
     pub int pane_rows = 24;
     pub int pane_columns = 80;
@@ -1819,6 +1880,11 @@ void Registry.install_data(PluginEntry entry) {
         }
     }
     for (OptionSpec one in spec.options) {
+        if (has_option(one.name)) {
+            // only a kept name can be another plugin's too
+            problem(spec.name + ": the option " + one.name + " is another plugin's");
+            continue;
+        }
         options.push(MED_option.Spec(name: one.name, kind: one.kind, default: one.default));
     }
     if (spec.triggers.size() > 0) {
@@ -2521,6 +2587,41 @@ pub bool Registry.did_directories(DirectoryDriver run) {
     directory_driver = run;
     directory_owner = current;
     return true;
+}
+
+/// Draw what is between two states of the screen (0.15.2): one plugin does. Without one every frame shows the state at once.
+pub bool Registry.did_animate(Animator run) {
+    if (current < 0) {
+        problem("api.did_animate called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    if (animator_owner >= 0) {
+        problem(extensions[current].name + ": the screen is already animated by " + owner_name(animator_owner));
+        return false;
+    }
+    animator = run;
+    animator_owner = current;
+    return true;
+}
+
+/// Whether a plugin declared the option `name`.
+bool Registry.has_option(str name) {
+    for (MED_option.Spec one in options) {
+        if (one.name == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether a live plugin animates.
+pub bool Registry.is_animator_live() {
+    return animator_owner >= 0 && !extensions[animator_owner].is_off;
+}
+
+/// The registry index of the extension that animates (for its handlers' contexts).
+pub int Registry.animator_owner_index() {
+    return animator_owner;
 }
 
 /// Whether a live plugin shows directories.
@@ -3582,7 +3683,7 @@ str spec_problem(Spec spec) {
         }
     }
     for (OptionSpec one in spec.options) {
-        str why = MED_option.problem(spec.name, MED_option.Spec(name: one.name, kind: one.kind, default: one.default));
+        str why = MED_option.problem(spec.name, MED_option.Spec(name: one.name, kind: one.kind, default: one.default), one.is_kept);
         if (why.size() > 0) {
             return why;
         }

@@ -1,0 +1,158 @@
+/* Frames with and without an animating plugin (ui/MED_pace.m31, ext/MED_ext_frame.m31, docs/EXTENSIONS.md 0.15): the arithmetic of
+ * the cursor row and the scrollbar, then a fixture `Animator` in the App. It registers before the plugins of the build, so that `smooth` is the one refused. */
+
+import ext.MED_ext;
+import ext.MED_ext_frame;
+import term;
+import tests.MED_check;
+import tui.core.TUI_buffer;
+import tui.core.TUI_style;
+import ui.MED_app;
+import ui.MED_pace;
+
+MED_check.Check check = MED_check.Check();
+
+/// Draws the window `behind` lines above where it is, paints its first cell and dims what a popup changes.
+type Fixture {
+    int behind = 0;
+    int waits = 0;
+    int yank_count = 0;
+    str yanked = "";
+    int popup_seen = 0;
+    int popup_cells = 0;
+}
+
+int Fixture.top(MED_ext.Ctx context, MED_ext_frame.View view) {
+    yank_count = view.yank_count;
+    if (yank_count > 0) {
+        yanked = view.line(view.yank_from.row).substr(view.yank_from.col, view.yank_stop.col - view.yank_from.col);
+    }
+    return view.top - behind;
+}
+
+void Fixture.draw(MED_ext_frame.View view, MED_ext_frame.Screen screen) {
+    screen.paint(view.x, view.y, MED_ext_frame.NO_COLOUR, 0x102030);
+}
+
+bool Fixture.is_popup_moving(int popup) {
+    popup_seen = popup;
+    return popup != 0;
+}
+
+void Fixture.draw_popup(MED_ext_frame.Screen screen) {
+    popup_cells = 0;
+    for (int y in screen.y .. screen.y + screen.height) {
+        for (int x in screen.x .. screen.x + screen.width) {
+            if (screen.is_popup_cell(x, y)) {
+                popup_cells = popup_cells + 1;
+            }
+        }
+    }
+}
+
+bool Fixture.did_tick(int elapsed_ms, int frame_us) {
+    return waits > 0;
+}
+
+int Fixture.wait_ms() {
+    return waits;
+}
+
+type Moving {
+    MED_check.Check check;
+    Fixture animator;
+}
+
+Result<bool, str> Moving.activate(MED_ext.Registry api) {
+    check.ok("the first animator is taken", api.did_animate(animator));
+    check.ok("a second is refused", !api.did_animate(animator));
+    return Result<bool, str>.Ok(true);
+}
+
+void type_text(MED_app.App app, str text) {
+    for (int code in text.chars()) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+TUI_buffer.Buffer draw(MED_app.App app) {
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(60, 12);
+    app.render(screen, screen.area());
+    return screen;
+}
+
+/// The first `count` cells of row `y`.
+str cells(TUI_buffer.Buffer screen, int y, int count) {
+    str out = "";
+    for (int x in 0 .. count) {
+        out = out + screen.symbol_at(x, y);
+    }
+    return out;
+}
+
+// --- the cursor row follows the shown top, honouring scrolloff ---
+check.eq_int("inside the margins: unchanged", MED_pace.clamp_row(50, 40, 30, 5, 1000), 50);
+check.eq_int("above the top margin", MED_pace.clamp_row(10, 40, 30, 5, 1000), 45);
+check.eq_int("below the bottom margin", MED_pace.clamp_row(900, 40, 30, 5, 1000), 64);
+check.eq_int("at the start of the buffer there is no top margin", MED_pace.clamp_row(0, 0, 30, 5, 1000), 0);
+check.eq_int("at the end of the buffer there is no bottom margin", MED_pace.clamp_row(999, 975, 30, 5, 1000), 999);
+check.eq_int("scrolloff 0", MED_pace.clamp_row(10, 40, 30, 0, 1000), 40);
+check.eq_int("a margin bigger than the window centres", MED_pace.clamp_row(10, 40, 10, 30, 1000), 44);
+// --- the scrollbar ---
+check.eq_int("no thumb while the whole buffer shows", MED_pace.thumb_of(20, 20, 0, 20).height, 0);
+check.eq_int("half the lines, half the track", MED_pace.thumb_of(20, 40, 0, 20).height, 10);
+check.eq_int("at the end it touches the bottom", MED_pace.thumb_of(20, 40, 20, 20).y, 10);
+check.eq_int("a click half way down", MED_pace.line_at(10, 20, 1000), 500);
+// --- an animator in the App ---
+Fixture fixture = Fixture();
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        app.ext.did_plugin(MED_ext.Spec("moving", api_patch: 2), Moving(check, fixture));
+        app.ext_install();
+        app.ext_started();
+        List<str> lines = [];
+        for (int number in 0 .. 100) {
+            lines.push("line" + number.to_str());
+        }
+        app.editor.buffer.replace_all(lines);
+        type_text(app, ":set nonumber norelativenumber signcolumn=no\r50Gzt");
+        check.eq_str("the window as it is", cells(draw(app), 0, 6), "line49");
+        fixture.behind = 5;
+        TUI_buffer.Buffer screen = draw(app);
+        check.eq_str("drawn from the animator's line", cells(screen, 0, 6), "line44");
+        check.eq_int("the editor's top line stays", app.editor.view_top, 49);
+        check.eq_int("and its cursor", app.editor.row, 49);
+        check.ok("a cell is painted", TUI_style.Style.unpack(screen.style_at(0, 0)).background.eq(TUI_style.Colour.Rgb(16, 32, 48)));
+        check.eq_int("a click counts from what is on the screen", app.pace.top_for_mouse(app.editor.view_top), 44);
+        fixture.behind = 1000;
+        check.eq_str("a line outside the text is the nearest one", cells(draw(app), 0, 5), "line0");
+        fixture.behind = 0;
+        type_text(app, "yiw");
+        draw(app);
+        check.eq_int("a yank is counted", fixture.yank_count, 1);
+        check.eq_str("and its text is known", fixture.yanked, "line49");
+        fixture.waits = 16;
+        app.pace.did_tick(app.ext, 50);
+        check.eq_int("the loop ticks at what the animator asks for", app.pace.loop.animate_ms, 16);
+        fixture.waits = 0;
+        app.pace.did_tick(app.ext, 50);
+        check.eq_int("and at its own pace when nothing moves", app.pace.loop.animate_ms, MED_pace.IDLE_TICK_MS);
+        check.eq_int("no popup", fixture.popup_seen, 0);
+        type_text(app, ":Keys\r");
+        draw(app);
+        check.ok("a popup is announced", fixture.popup_seen > 0);
+        check.ok("and its cells are known", fixture.popup_cells > 60);
+        app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        fixture.behind = 5;
+        type_text(app, ":PluginDisable moving\r");
+        check.eq_str("switched off, nothing moves", cells(draw(app), 0, 6), "line49");
+    }
+    case Err(str reason): {
+        check.ok("open: " + reason, false);
+    }
+}
+check.finish("t_pace");

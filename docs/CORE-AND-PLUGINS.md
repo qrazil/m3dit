@@ -148,7 +148,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | done (docs/PLUGIN-MANAGER.md) | 0.33.0 MVP (C3), complete 0.39.0 (C24) |
 | Multiple cursors | CORE (D1; plugins read selections in API 0.15) | done (`engine/MED_cursors.m31`) | 0.39.0 (C23) |
 | The 13 extra themes | BUNDLED PLUGIN `themes` | done, in `ui/MED_theme_data.m31` | 0.34.0 (C6) |
-| Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done, in `ui/MED_glide.m31`, `ui/MED_anim.m31` | 0.34.0 (C6) |
+| Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done (`plugins/smooth`) | - |
 | Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done, in `ui/` | 0.34.0 (C6) |
 | `.editorconfig` | BUNDLED PLUGIN `editorconfig` | done, in `engine/MED_projconf.m31` | 0.34.0 (C6) |
 | Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done (`plugins/explorer/MEDX_explorer_listing.m31`) | - |
@@ -551,7 +551,7 @@ the last column of table 3.3 maps it.
 | MED_keymap (417) | the keymap table as data: leader tree, prefix help, palette rows, `docs/KEYMAP.md` generator | **S** | Core keeps the table for its own keys (10 core rows plus `g z [ ] <C-w>` prefix help); plugin rows move into plugins and register as `MapSpec` | `which-key` opts |
 | MED_theme (975), MED_sample (121) | theme engine (Helix TOML), `--dump-sample` | C | T1 renderer | Helix theme engine kept (N20) |
 | MED_theme_data (2,130) | 14 built-in themes embedded as m31 string lists (generated) | **S / D** | Core keeps `default`, `default-light`, `term16-dark`, `term16-light`; the other 10 become data plugin `themes` | Helix `runtime/themes` |
-| MED_anim (407), MED_glide (476) | pure animation scheduler; scroll glide, yank flash, popup fade | C | Corollary of 2.2 (frame-level) | `nox-scroll` (a plugin there because Helix had none) |
+| MED_anim (407), MED_glide (476); since C6 `plugins/smooth` and `ui/MED_pace.m31` | pure animation scheduler; scroll glide, yank flash, popup fade | C | Corollary of 2.2 (frame-level) | `nox-scroll` (a plugin there because Helix had none) |
 | MED_vt (225) + terminal code in App (about 230) | VT screen model; `:terminal` pane over `proc.start_pty` | **P `terminal`** | T4 (floaterm in nvim). Needs pty and raw-key capture in the API | none |
 | MED_session (220), MED_state (111), MED_persist (78) | session files, recent files and last cursor positions, undo-file paths | **S** | `MED_persist` (undo paths) and the state directory stay core; `:Session` and the restore of layout, `MED_session`, `remember_position` become `session` | none |
 | MED_clip (139) | `"+` `"*` through pbcopy, wl-clipboard, xclip | C | T2 | clipboard |
@@ -1259,7 +1259,8 @@ the process and service half of D is 0.14.
 | S16 `colors` | not in the plan `core-1.0` (opt-in, after 1.0) | - |
 | S17 `surround`, `autopairs` | open: the operator registry and insert hooks of API 0.12, the oracle corpora 88 to 92 as the gate; surround goes last | C7, C8 (0.34.0) |
 | S18 `trouble`, `icons`, `indentscope` | `icons` is in the plan; `trouble` and `indentscope` are not | C21 (0.38.0) |
-| new: `smooth`, `editorconfig` | open | C6 (0.34.0) |
+| new: `smooth` | done: `plugins/smooth` over `Registry.did_animate` (API 0.15.2) | - |
+| new: `editorconfig` | open | C6 (0.34.0) |
 | new: `guides` | open: virtual text and the render hook of API 0.13 | C10, C11 (0.35.0) |
 | new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | open: the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |
 | new: `treesitter` | open (Q2 = B, grove compiled in) | C18 (0.37.0) |
@@ -1357,7 +1358,7 @@ A step is done when the **default** build passes the full suite and the golden s
 |---|---|---|
 | Engine semantics | nvim oracle corpora (about 40,000 cases in 40,840 lines, regex, fold, snippet and window oracles, fuzz seeds) | no change expected before S17; there it is the evidence |
 | Units | `tests/t_*.m31` and each plugin's `tests/` | moved with the code, never weakened |
-| UI behaviour | pty scenarios (`tests/e2e.py`, `finder_pty.py`, `git_pty.py`, `lsp_pty.py`, `anim_pty.py`, `width_pty.py`, `ext_pty.py`) | unchanged |
+| UI behaviour | pty scenarios (`tests/e2e.py`, `finder_pty.py`, `git_pty.py`, `lsp_pty.py`, `smooth_pty.py`, `width_pty.py`, `ext_pty.py`) | unchanged |
 | **Screens** | new `tests/screen_pty.py`: about 25 scripted scenarios on the `pyte` emulator the width tests already use, dumping text and a style hash; **baseline recorded from 0.15.0 in S0**, compared at every step for default and, where the feature remains, minimal | DESIGN says there is no nvim oracle for pickers and buffers; this is the oracle for the UI: the old build |
 | Performance | `bench/uxperf.py --check --json`, `bench/bench.py`, `bench/finder_bench.m31` | bytes columns are deterministic and must be equal; latency within the budget; startup +1 ms at most |
 | Hygiene | `m31c -fmt --check --recursive .`, `m31c -lint .`, `scripts/check_plugins.sh` | in the gate |

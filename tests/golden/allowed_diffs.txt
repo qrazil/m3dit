@@ -14,3 +14,4 @@ keys_browser	0	the title counts the keys ("Keymap N/N"): a moved plugin's keys a
 command_palette	0	the title counts the commands ("Commands N/N"): a moved plugin's commands are counted when it registers them; the plugin manager's row is one more (C24)
 which_key_leader	1-26	the popup lists the leader keys in registration order, cut at the screen height: a key that moves into a plugin shifts the rows after it, and so does the group p of the plugin manager (C24)
 plugins_list	*	the compiled plugin treesitter is one more row of the list, which scrolls by one (C18)
+plugins_list	*	the compiled plugin smooth is one more row of the list (C6)

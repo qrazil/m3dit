@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Animation never changes the result, only the path (docs/UX-PERF.md).
 
-    python3 tests/anim_pty.py ./m3 [--quick]
+    python3 plugins/smooth/tests/smooth_pty.py ./m3 [--quick]
 
 For a corpus of motions the same keys are typed into two editors on the same
 file: one animating (the default) and one with `M3_NO_ANIM=1`. After each step
@@ -27,11 +27,11 @@ import time
 try:
     import pyte
 except ImportError:
-    print("skip anim_pty: pyte is not installed")
+    print("skip smooth_pty: pyte is not installed")
     sys.exit(0)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bench"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "bench"))
 import uxperf  # noqa: E402
 
 ROWS, COLS = 30, 100
@@ -314,7 +314,7 @@ def main():
             print("ok   specials (j/k instant, kill switches, idle, noanimate)")
     finally:
         shutil.rmtree(root, ignore_errors=True)
-    print("anim_pty: %d failed" % failed)
+    print("smooth_pty: %d failed" % failed)
     sys.exit(1 if failed else 0)
 
 

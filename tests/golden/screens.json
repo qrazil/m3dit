@@ -1588,17 +1588,16 @@
    ]
   },
   "plugins_list": {
-   "bytes": 4677,
+   "bytes": 4824,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "c367618f49746258215034ff80c71df4d1c6aecb",
-   "style": "fbb57d54e2efb27cbaba8ff255e3f3aa5bdd1d76",
+   "raw": "1452e4614bb7481d45b4fb9224178dd3526c1ff0",
+   "style": "c263cbca4df284fde1913e557764e467037be1b3",
    "text": [
     "  1",
-    "~",
     "~",
     "~",
     "~",
@@ -1621,8 +1620,9 @@
     "  on   terminal  :terminal, <Space>t, a shell or command on a pty in a buffer",
     "  on   session  remember the cursor position of each file",
     "  on   lsp  language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13)",
-    "Compiled plugins (api 0.15.1):",
+    "Compiled plugins (api 0.15.2):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
+    "  active  smooth  scrolling glides, a yank flashes, a popup fades in",
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",

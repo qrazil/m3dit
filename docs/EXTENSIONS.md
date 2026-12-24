@@ -630,6 +630,31 @@ Additive; plugins for `0.15` build and load unchanged (`Spec.api_patch: 1` asks 
 `Ctx.rename_buffer` works for several buffers in one handler and for hidden ones. An option a plugin declares may be named like the plugin (`lsp`) or begin
 with its name (`lspcomplete`, `lsp_registry`). The host's side: `Registry.sign_at`, `source_wait`, `profile_lines`, `StatusFeed.load_buffer`, `rename_buffer`.
 
+### 0.15 API 0.15.2 (m3 0.36.0): what is drawn between two states
+
+Additive; `Spec.api_patch: 2` asks for it. The user is the plugin `smooth`.
+
+The editor settles where a window and the cursor are, then draws. A plugin that animates draws the way there: `api.did_animate(animator)`, one
+plugin in a build. Without one every frame shows the state at once. An `Animator` cannot change where a scroll ends, only which line the active window is drawn from
+meanwhile; the host keeps the cursor row inside the window and gives a mouse click the line that is on the screen.
+
+| addition | what it is | used by |
+|---|---|---|
+| `Registry.did_animate(animator)` | register the `Animator`; `:PluginDisable` takes it out | smooth |
+| `Animator.top(context, view)` | first in a frame: the line to draw the active window from, `view.top` or one on the way to it. The one place that has a `Ctx`, so options are read here | smooth (scrolling) |
+| `Animator.draw(view, screen)` | the windows are drawn, floats and popups are not yet | smooth (the yank flash) |
+| `Animator.is_popup_moving(popup)`, `Animator.draw_popup(screen)` | a popup (a number for its kind, 0 for none) is about to be drawn; true: `draw_popup` runs after it and `screen` still knows what was under it | smooth (the fade) |
+| `Animator.did_tick(elapsed_ms, frame_us)`, `Animator.wait_ms()` | the timer, with the time the last frame took: true draws a frame; the milliseconds to the next tick while something moves, 0 at rest | smooth |
+| `MED_ext_frame.View` | the active window: `key`, `change_count`, `top`, `rows`, `can_move` (false with `--no-anim`, after a macro, while input waits, without focus), the last yank (`yank_count`, `yank_from`, `yank_stop`, `is_yank_lines`), the place of the text (`x`, `y`, `width`, `left`) | smooth |
+| `View.line_count()`, `View.line(row)`, `View.row_of(row)`, `View.column_of(row, col)` | the text, and where it is in the window; `row_of` is -1 for a line without one row of its own | smooth |
+| `MED_ext_frame.Screen` | the cells of the frame: `x`, `y`, `width`, `height`, `is_truecolour`, `is_transparent` (make no background up), `text_colour` and `page_colour` for the terminal's own | smooth |
+| `Screen.has_cell(x, y)`, `Screen.look_at(x, y)`, `Screen.look_under(x, y)`, `Screen.is_popup_cell(x, y)`, `Screen.scope_look(scope)`, `Screen.ink_for(paper)` | the `Look` (`ink`, `paper`) of a cell, of the cell before the popup, of a theme scope, as 0xRRGGBB or `NO_COLOUR`; whether the popup changed the cell; a text colour that can be read on `paper` | smooth |
+| `Screen.paint(x, y, ink, paper)`, `Screen.reverse(x, y)`, `Screen.dim(x, y)` | change the look of a cell, never its text | smooth |
+| `MED_ext.new_kept_option(name, kind, default, summary)` | `new_option` for an option that was the editor's before it was the plugin's: it keeps the name users have in their files | smooth (`animate`, `animatetime` ...) |
+
+All of it runs in every frame: read no file and start nothing there. The host's side: `Registry.is_animator_live`, `animator_owner_index`,
+`MED_ext_frame.view_of`, `screen_over`, `Screen.keep`.
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),
@@ -902,7 +927,7 @@ above are the record.
 | 1.0.0 (C27) | 1.0.0-rc1, 1.0.0 | the freeze: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0), and section 3's 1.x rule applies; `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
 
 **The inventory.** `python3 scripts/check_docs.py --api` lists every `pub` function and method of `ext/MED_ext.m31`,
-`ext/MED_ext_buf.m31`, `ext/MED_ext_vt.m31`, `ext/MED_ext_complete.m31`, `ext/MED_ext_proc.m31`, `ext/MED_rpc.m31`, `ext/MED_service.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
+`ext/MED_ext_buf.m31`, `ext/MED_ext_vt.m31`, `ext/MED_ext_frame.m31`, `ext/MED_ext_complete.m31`, `ext/MED_ext_proc.m31`, `ext/MED_rpc.m31`, `ext/MED_service.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. From 0.33.0 it is a report
 (it exits 0 whatever the count); from 1.0.0-rc1 it is a gate (1.0 bar row 8). A function counts as named when its name
 appears as a whole word inside a code span of this file (`Ctx.name(...)`, `api.name`, `name`).
 

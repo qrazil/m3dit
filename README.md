@@ -169,6 +169,8 @@ More
 
 ## Smoothness
 
+The moving parts are the plugin `smooth` (`plugins/smooth`); a build without it shows every state at once.
+
 The editor decides every result exactly as it always did; what changed in 0.8.0 is
 what you see on the way there. Nothing is ever animated into a different final state:
 an animation is a path to the screen the engine already computed, and the last frame is

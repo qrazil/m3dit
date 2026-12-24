@@ -1,0 +1,192 @@
+/* The `smooth` plugin: the window glides to where a scroll ends, a yank flashes and a popup fades in. It is an `Animator` (API
+ * 0.15.2, docs/EXTENSIONS.md 0.15): the editor asks it for the top line to draw, shows it the finished frame, and ticks at
+ * `wait_ms` while something moves. The arithmetic is in MEDX_smooth_motion.m31, given the time, so that a test needs no clock.
+ *
+ * Nothing moves with `:set noanimate` (`noanimatescroll`, `noanimateflash`, `noanimatefade` for one of the three), when the
+ * editor says so (`View.can_move`), and when frames take too long to write (`Pacer`: slower terminals get fewer steps,
+ * then none). The frame then shows the editor's state at once, and a scroll that was under way ends on it. */
+
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_ext_frame;
+import plugins.smooth.MEDX_smooth_motion;
+import timer;
+
+/// How long the yank flash and a popup's fade last.
+const int FLASH_MS = 200;
+const int FADE_MS = 90;
+/// The tick while a frame is due and the pacer asks for none.
+const int SLOW_TICK_MS = 50;
+/// What the flash blends towards when the theme's `search.match` has no colour of its own.
+const int FALLBACK_FLASH = 0xe8c060;
+
+type Smooth {
+    /// The active window's scroll.
+    MEDX_smooth_motion.Scroll scroll = MEDX_smooth_motion.Scroll();
+    MEDX_smooth_motion.Pacer pacer = MEDX_smooth_motion.Pacer();
+    MEDX_smooth_motion.Config settings = MEDX_smooth_motion.Config();
+    /// Whether this frame may animate (decided once, in `top`).
+    bool is_allowed = false;
+    /// The yank flash: the yanks seen, whether one runs, since when, over which text, and the strength drawn last.
+    int yanks_seen = 0;
+    bool is_flash = false;
+    int flash_started_ns = 0;
+    MED_buffer.Pos flash_from = MED_buffer.Pos(0, 0);
+    MED_buffer.Pos flash_stop = MED_buffer.Pos(0, 0);
+    bool is_flash_lines = false;
+    int flash_drawn = -1;
+    /// The popup that shows and whether it fades in, since when.
+    int popup_seen = 0;
+    bool is_fade = false;
+    int fade_started_ns = 0;
+}
+
+int Smooth.top(MED_ext.Ctx context, MED_ext_frame.View view) {
+    settings = config_of(context);
+    is_allowed = view.can_move && settings.is_on && pacer.interval_ms() > 0;
+    scroll.tau_ms = MEDX_smooth_motion.tau_for(settings.time_ms);
+    scroll.max_ms = settings.time_ms + 60;
+    return scroll.observe(view.key, view.change_count, view.top, view.rows, is_allowed && settings.is_scroll, timer.monotonic_ns());
+}
+
+/// The yank flash, over the finished text. It starts when there was a yank since the last frame.
+void Smooth.draw(MED_ext_frame.View view, MED_ext_frame.Screen screen) {
+    int now = timer.monotonic_ns();
+    if (view.yank_count != yanks_seen) {
+        yanks_seen = view.yank_count;
+        if (is_allowed && settings.is_flash) {
+            is_flash = true;
+            flash_started_ns = now;
+            flash_from = view.yank_from;
+            flash_stop = view.yank_stop;
+            is_flash_lines = view.is_yank_lines;
+        }
+    }
+    if (!is_flash) {
+        return;
+    }
+    int done = MEDX_smooth_motion.progress(flash_started_ns, now, FLASH_MS);
+    if (done >= 1000 || scroll.is_active) {
+        is_flash = false;
+        return;
+    }
+    flash_drawn = 1000 - done;
+    MED_ext_frame.Look highlight = screen.scope_look("search.match");
+    int mark = MEDX_smooth_motion.known(highlight.paper, MEDX_smooth_motion.known(highlight.ink, FALLBACK_FLASH));
+    for (int row in flash_from.row .. flash_stop.row + 1) {
+        if (row >= view.line_count()) {
+            break;
+        }
+        int offset = view.row_of(row);
+        if (offset < 0) {
+            continue;
+        }
+        int from = 0;
+        int stop = view.line(row).size();
+        if (!is_flash_lines && row == flash_from.row) {
+            from = flash_from.col;
+        }
+        if (!is_flash_lines && row == flash_stop.row) {
+            stop = flash_stop.col;
+        }
+        int first = view.column_of(row, from);
+        int last = view.column_of(row, stop);
+        if (last <= first) {
+            last = first + 1;
+        }
+        for (int column in first .. last) {
+            if (column >= 0 && column < view.width) {
+                tint(screen, view.x + column, view.y + offset, mark, flash_drawn);
+            }
+        }
+    }
+}
+
+bool Smooth.is_popup_moving(int popup) {
+    if (popup != popup_seen) {
+        popup_seen = popup;
+        is_fade = popup != 0 && is_allowed && settings.is_fade;
+        fade_started_ns = timer.monotonic_ns();
+    }
+    return is_fade;
+}
+
+void Smooth.draw_popup(MED_ext_frame.Screen screen) {
+    int done = MEDX_smooth_motion.progress(fade_started_ns, timer.monotonic_ns(), FADE_MS);
+    if (done >= 1000 || !screen.is_truecolour) {
+        is_fade = false;
+    } else if (screen.is_transparent) {
+        MEDX_smooth_motion.fade_in_dim(screen, done);
+    } else {
+        MEDX_smooth_motion.fade_in(screen, done);
+    }
+}
+
+bool Smooth.did_tick(int elapsed_ms, int frame_us) {
+    pacer.note(frame_us);
+    int now = timer.monotonic_ns();
+    bool is_due = is_fade || (is_flash && flash_drawn != 1000 - MEDX_smooth_motion.progress(flash_started_ns, now, FLASH_MS));
+    if (scroll.is_active) {
+        if (pacer.interval_ms() == 0) {
+            scroll.stop();
+            is_due = true;
+        } else if (scroll.did_advance(now)) {
+            is_due = true;
+        }
+    }
+    return is_due;
+}
+
+int Smooth.wait_ms() {
+    if (!scroll.is_active && !is_flash && !is_fade) {
+        return 0;
+    }
+    int interval = pacer.interval_ms();
+    if (interval == 0) {
+        return SLOW_TICK_MS;
+    }
+    return interval;
+}
+
+Result<bool, str> Smooth.activate(MED_ext.Registry api) {
+    return Result<bool, str>.Ok(api.did_animate(this));
+}
+
+MEDX_smooth_motion.Config config_of(MED_ext.Ctx context) {
+    MEDX_smooth_motion.Config out = MEDX_smooth_motion.Config();
+    out.is_on = context.is_option_on("animate");
+    out.is_scroll = context.is_option_on("animatescroll");
+    out.is_fade = context.is_option_on("animatefade");
+    out.is_flash = context.is_option_on("animateflash");
+    out.time_ms = context.option_number("animatetime");
+    return out;
+}
+
+/// One cell of the flash, `strength` from 1000 down to 0.
+void tint(MED_ext_frame.Screen screen, int x, int y, int mark, int strength) {
+    if (!screen.has_cell(x, y)) {
+        return;
+    }
+    int paper = screen.look_at(x, y).paper;
+    if (screen.is_transparent && paper == MED_ext_frame.NO_COLOUR) {
+        /* no background to mix from, and none to invent: the flash is the highlight's own
+         * colour for its first half, then gone */
+        if (strength > 500) {
+            screen.paint(x, y, screen.ink_for(mark), mark);
+        }
+    } else if (screen.is_truecolour) {
+        screen.paint(x, y, MED_ext_frame.NO_COLOUR, MEDX_smooth_motion.blend_rgb(MEDX_smooth_motion.known(paper, screen.page_colour), mark, strength * 55 / 100));
+    } else if (strength > 500) {
+        screen.reverse(x, y);
+    }
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("smooth", summary: "scrolling glides, a yank flashes, a popup fades in", api_patch: 2);
+    spec.options.push(MED_ext.new_kept_option("animate", "bool", "true", "animate at all: scrolling, the yank flash, popups"));
+    spec.options.push(MED_ext.new_kept_option("animatetime", "num", "100", "about how long a scroll takes to settle, in ms"));
+    spec.options.push(MED_ext.new_kept_option("animatescroll", "bool", "true", "scrolling of two lines or more glides"));
+    spec.options.push(MED_ext.new_kept_option("animatefade", "bool", "true", "which-key and the finder fade in (24-bit colour only)"));
+    spec.options.push(MED_ext.new_kept_option("animateflash", "bool", "true", "yanked text flashes"));
+    api.did_plugin(spec, Smooth());
+}
