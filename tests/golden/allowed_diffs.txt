@@ -17,3 +17,4 @@ plugins_list	*	a compiled plugin is one more row of both lists, which scroll by 
 plugins_list	*	the row whichkey no longer says "(core; old name)": the popup is a plugin again (C6)
 keys_browser	0	the title counts the keys: <Space>sr of the plugin search is one more (C20)
 command_palette	0	the title counts the commands: the row of the plugin search is one more (C20)
+plugins_list	*	the list is longer than the screen, so it stops at "-- More --" instead of "Press ENTER" (B11 of the 1.0 checks)

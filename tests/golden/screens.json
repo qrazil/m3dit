@@ -1756,8 +1756,8 @@
     100,
     true
    ],
-   "raw": "0ab6c228153e96451ccd79969783c9da2bdd151b",
-   "style": "bc7057db910d6710a10342b37e10228c19c11d14",
+   "raw": "21ea1d1fdddda9552f5d3598ff7ea55b0f7846ed",
+   "style": "8551a6cb2cd2661932783f61ce503e9d44fe485f",
    "text": [
     "Built-in plugins (:PluginDisable NAME / :PluginEnable NAME):",
     "  on   core  keymap tree, which-key engine, :Plugins and :Keys",
@@ -1786,7 +1786,7 @@
     "  active  themes  13 colour themes besides default",
     "  active  editorconfig  indent and whitespace settings from .editorconfig files",
     "  active  search  search the project, replace after a look at each file",
-    "Press ENTER or type command to continue",
+    "-- More -- SPACE/d/j: screen/page/line down, b/u/k: up, q: quit",
     " NORMAL  [No Name]                                                                        1:1  100%",
     ""
    ]

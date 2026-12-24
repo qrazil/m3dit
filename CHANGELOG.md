@@ -35,6 +35,15 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Security: **a project's `.m3.toml` could run ex commands** when a file of the project was opened (`colorcolumn = "80|w! x"`), in every version that reads the file. It now
   only sets options, and no longer `grepprg`, `makeprg`, `keywordprg`, `lsp_registry` and `treesitter_source`, which name a program or a download address: set those in the keymap file.
 - Fixed: **`:set foldmethod=marker` ended m3** in a file with a character outside ASCII, and unsaved text was lost up to the last recovery file.
+- **A listing longer than the screen has a pager**, as in nvim: `-- More --`, with Space, `d`, `j`, `b`, `u`, `k` and `q`. `:Plugins` was cut at the last line of the screen.
+  Golden screen `plugins_list` re-recorded for it.
+- Fixed crashes: a line over 2000 bytes with characters outside ASCII; `foldmethod=indent` on a line that begins with such a character; `CTRL-D` and `CTRL-U` after `$` in
+  Visual mode; `:marks` with a mark in a line that is gone; `CTRL-V` and a digit, then a key like `<BS>`, in Insert mode; search matches in Visual mode after lines were deleted.
+- Fixed: `:nnoremap \o x` mapped `o`. A backslash in a mapping stays, as in nvim; only `CTRL-V` takes the next character as it is.
+- Faster and smaller: plugins are registered once at the start, the file type is not looked for at every key, and tree-sitter keeps one copy of the text. In a file of more than
+  2000 lines tree-sitter colours a change when the typing pauses for 150 ms.
+- **`lsp_maxfile`** (1572864 bytes, 0 for no limit): a larger file gets no language server. Before, every change sent the server the whole text.
+- The hashes of `tests/golden/dump_sample_0.15.0.txt` are re-recorded: the drawn which-key menu has the group `p +plugins`.
 - Fixed: a search after a block selection whose lines were shortened or deleted since could end m3.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
