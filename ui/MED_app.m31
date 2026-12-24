@@ -1462,14 +1462,19 @@ void App.follow_transparent() {
     }
 }
 
+/// Every theme there is to choose: the core's, the plugins' and the user's.
+List<str> App.theme_names() {
+    return MED_theme.available(theme_directory, shelf: ext.themes());
+}
+
 /** The theme loaded for `name`: the 16-colour twin of `default` and
- * `default-light` when the terminal has no more colours than that. */
+ * `default-light` when the terminal has no more colours than that and a plugin has the twin. */
 str App.theme_choice(str name) {
-    if (is_sixteen_colours && name == MED_theme.DARK) {
-        return MED_theme.DARK_16;
-    }
-    if (is_sixteen_colours && name == MED_theme.LIGHT) {
-        return MED_theme.LIGHT_16;
+    if (is_sixteen_colours && (name == MED_theme.DARK || name == MED_theme.LIGHT)) {
+        str twin = MED_theme.default_for(name == MED_theme.LIGHT, true);
+        if (theme_names().contains(twin)) {
+            return twin;
+        }
     }
     return name;
 }
@@ -1479,7 +1484,7 @@ str App.theme_choice(str name) {
  * theme with entries that could not be read still loads and says so. */
 pub bool App.did_use_theme(str name) {
     str chosen = theme_choice(name);
-    match (MED_theme.load(chosen, theme_directory)) {
+    match (MED_theme.load(chosen, theme_directory, shelf: ext.themes())) {
         case Ok(MED_theme.Theme loaded): {
             loaded.set_transparency(wanted_transparency(loaded));
             theme = loaded;
@@ -1506,7 +1511,7 @@ pub bool App.did_use_theme(str name) {
  * switches to it. */
 void App.run_theme_command(str name) {
     if (name.size() == 0) {
-        notice = "theme: " + theme.name + " (" + MED_theme.available(theme_directory).size().to_str() + " available, :theme <Tab>)";
+        notice = "theme: " + theme.name + " (" + theme_names().size().to_str() + " available, :theme <Tab>)";
         return;
     }
     if (did_use_theme(name) && notice.size() == 0) {
@@ -1515,7 +1520,7 @@ void App.run_theme_command(str name) {
 }
 
 /** `:set background=dark|light` moves between the default themes, as Vim moves
- * between its default colours; any other theme stays as it is. */
+ * between its default colours; any other theme stays as it is, and so does `default` without a light one. */
 void App.follow_background() {
     str wanted = editor.opts.get("background").or("dark");
     if (wanted == theme_background) {
@@ -1523,7 +1528,10 @@ void App.follow_background() {
     }
     theme_background = wanted;
     if (theme.name == MED_theme.DARK || theme.name == MED_theme.LIGHT || theme.name == MED_theme.DARK_16 || theme.name == MED_theme.LIGHT_16) {
-        did_use_theme(MED_theme.default_for(wanted == "light", false));
+        str twin = MED_theme.default_for(wanted == "light", false);
+        if (theme_names().contains(twin)) {
+            did_use_theme(twin);
+        }
     }
 }
 
@@ -3818,7 +3826,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         }
         editor.theme_names = [];
         if (editor.mode == MED_editor.CMDLINE && (editor.cmdline.starts_with("theme ") || editor.cmdline.starts_with("colo"))) {
-            editor.theme_names = MED_theme.available(theme_directory);
+            editor.theme_names = theme_names();
         }
         editor.extra_commands = ["theme", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Registers", "Session", "checktime", "recover"];
         for (str one in ext_commands) {
@@ -5701,7 +5709,7 @@ bool App.did_open_list_picker(str name, str arg) {
         }
     } else if (name == "themes") {
         title = "Themes";
-        for (str known in MED_theme.available(theme_directory)) {
+        for (str known in theme_names()) {
             str shown_name = known;
             if (known == theme.name) {
                 shown_name = known + "  (current)";

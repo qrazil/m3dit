@@ -307,11 +307,11 @@ highlighting (`:set nosemantictokens` turns them off, `:Lsp tokens` names the to
 ## Themes
 
 Colours are data, in Helix's model: a theme is a TOML file with a `[palette]` and a table from scope names to styles.
-Fourteen are built in (no files needed at run time): `default` and `default-light` (original to m3, no background colour
+Fourteen are built in (no files needed at run time; `default` is the core's, the others are the plugin `themes`): `default` and `default-light` (original to m3, no background colour
 of their own so the terminal's shows through), `term16-dark` and `term16-light` (only the terminal's 16 ANSI colours;
 what `default` becomes on a 16-colour terminal), `tokyonight` (night), `nightfox`, `gruvbox-material` (dark, medium)
 and `gruvbox-material-soft`, `gruvbox`, `catppuccin-mocha`, `onedark`, `nord`, `dracula`, `github-light`.
-The last nine are the Helix ports of those schemes, unchanged (see the header of `themes/*.toml` for the authors).
+The last nine are the Helix ports of those schemes, unchanged (see the header of `plugins/themes/toml/*.toml` for the authors).
 
 ```
 :theme                   show the theme in use
@@ -396,9 +396,11 @@ table of surfaces, writing a theme for it and the terminal settings (opacity, bl
 [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md).
 
 A theme file that lacks a scope gets the fallbacks above, then plain text. Built-in themes must resolve every scope the
-renderer asks for: `tests/t_theme.m31` reads the renderer's source for the scopes it uses and fails when a built-in omits one.
+renderer asks for: `tests/t_theme.m31` reads the renderer's source for the scopes it uses, and it and
+`plugins/themes/tests/t_themes.m31` fail when a theme omits one.
 `diagnostic.*` is accepted (themes have it) but not drawn: diagnostics show in the sign column only.
-`scripts/gen_themes.sh` turns `themes/*.toml` into `ui/MED_theme_data.m31`; edit the `.toml`, then run it.
+`scripts/gen_themes.sh` turns `themes/default.toml` into `ui/MED_theme_data.m31` and `plugins/themes/toml/*.toml` into
+`plugins/themes/MEDX_themes_data.m31`; edit the `.toml`, then run it.
 
 ## Keymap file
 
@@ -508,7 +510,7 @@ Options: `:set treeglyphs` (Nerd Font icons), `:set treewidth=40`, `:set treehid
     ui/                drawing, input and navigation
                        app keymap plugin window picker picker_view fuzzy files grep ignore tree git gitlib gitcmd
                        clip sources state vt lsp shell theme theme_data sample
-    themes/            the built-in themes as .toml (scripts/gen_themes.sh embeds them in ui/MED_theme_data.m31)
+    themes/            the core's theme as .toml (scripts/gen_themes.sh embeds it in ui/MED_theme_data.m31; the others: plugins/themes/toml/)
     tests/             test.sh (entry), t_*.m31 unit programs, MED_check.m31, oracles/
     plugins/           profiles/*.txt and NAME/ (plugin.txt, MEDX_NAME.m31, README.md, tests/); so far `move`
     ext/               the extension API (MED_ext), the generated registry of built-in plugins, a sample extension

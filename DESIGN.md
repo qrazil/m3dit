@@ -255,8 +255,9 @@ post-pass over the buffer is needed). Lookup tries the scope, the names Helix th
 share `variable.other.member`); per-class styles and their cursor-line / colour-column variants are precomputed when a
 theme loads, so drawing a byte costs two list indexings. Colours are `TUI_style.Colour.Rgb` / `Indexed` and `tui`
 writes them at the terminal's depth (truecolor, the 256 cube, nearest of 16); on a 16-colour terminal `default` is
-swapped for `term16-dark` / `term16-light`, which use ANSI names only. The built-in themes are `themes/*.toml`,
-embedded as string lists in `ui/MED_theme_data.m31` by `scripts/gen_themes.sh` (m31 has no multi-line literals and no
+swapped for `term16-dark` / `term16-light`, which use ANSI names only. The core's theme is `themes/default.toml`,
+embedded as a string list in `ui/MED_theme_data.m31` by `scripts/gen_themes.sh`, which does the same for the thirteen of the
+plugin `themes` (`plugins/themes/toml/`, `Spec.themes`) (m31 has no multi-line literals and no
 runtime file may be needed). `MED_theme` sits in `ui/` because it imports `TUI_style`; the engine only gets theme
 names for completion (`Editor.theme_names`).
 

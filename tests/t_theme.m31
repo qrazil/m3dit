@@ -1,8 +1,9 @@
 /* Unit checks for the theme engine (ui/MED_theme.m31) and its use by the
  * editor: the file format, palettes, inheritance, scope fallback, colour depth,
- * the built-in themes (each must parse and define every scope the renderer asks
- * for), user themes from a temporary XDG directory, bad themes, and the
- * `:theme` / `:colorscheme` commands, completion, the picker and `--dump-sample`. */
+ * the core's theme (it must parse and define every scope the renderer asks for),
+ * themes a plugin offers, user themes from a temporary XDG directory, bad themes,
+ * transparency, and `:theme`, the picker and `--dump-sample` with one theme. The
+ * other themes are in plugins/themes/tests/t_themes.m31. */
 
 import fs;
 import io;
@@ -15,7 +16,6 @@ import ui.MED_theme;
 import ui.MED_theme_data;
 import syntax.core.SYN_class;
 import ui.MED_app;
-import ui.MED_picker;
 import ui.MED_sample;
 
 MED_check.Check check = MED_check.Check();
@@ -302,11 +302,7 @@ check.eq_str("a grey at 256 colours", escape_of(TUI_style.Colour.Rgb(128, 128, 1
 check.eq_str("an ANSI name stays an ANSI name at 16", escape_of(TUI_style.Colour.Indexed(2), TUI_style.Depth.Ansi16), "E[32m");
 check.eq_str("and at truecolour", escape_of(TUI_style.Colour.Indexed(2), TUI_style.Depth.TrueColour), "E[32m");
 // --- the built-in themes -----------------------------------------------------------------
-check.ok("there are built-in themes", MED_theme_data.NAMES.size >= 12);
-List<str> expected = ["default", "default-light", "term16-dark", "term16-light", "tokyonight", "nightfox", "gruvbox-material", "gruvbox", "catppuccin-mocha", "onedark", "nord", "dracula", "github-light"];
-for (str name in expected) {
-    check.ok("built-in " + name + " is listed", MED_theme.is_builtin(name));
-}
+check.eq_str("the core has one theme", MED_theme_data.NAMES.join(" "), "default");
 List<str> files = [];
 match (fs.listdir("themes")) {
     case Ok(List<str> found): {
@@ -376,30 +372,19 @@ match (MED_theme.load("default", "")) {
         check.ok("default loads: " + message, false);
     }
 }
-match (MED_theme.load("tokyonight", "")) {
-    case Ok(MED_theme.Theme loaded): {
-        check.eq_str("tokyonight night's background", loaded.base.background.to_str(), "rgb 26,27,38");
-        check.eq_str("and its text", loaded.base.foreground.to_str(), "rgb 192,202,245");
-        check.eq_str("keyword.control.return falls to tokyonight's own", loaded.style("keyword.control.return").foreground.to_str(), "rgb 157,124,216");
-    }
-    case Err(str message): {
-        check.ok("tokyonight loads: " + message, false);
-    }
-}
-match (MED_theme.load("gruvbox-material", "")) {
-    case Ok(MED_theme.Theme loaded): {
-        check.eq_str("gruvbox-material dark medium background", loaded.base.background.to_str(), "rgb 40,40,40");
-        check.eq_str("and its keyword is red", loaded.style("keyword").foreground.to_str(), "rgb 234,105,98");
-    }
-    case Err(str message): {
-        check.ok("gruvbox-material loads: " + message, false);
-    }
-}
 check.eq_str("the default for a dark background", MED_theme.default_for(false, false), "default");
 check.eq_str("for a light one", MED_theme.default_for(true, false), "default-light");
 check.eq_str("at 16 colours", MED_theme.default_for(false, true), "term16-dark");
 check.eq_str("light at 16 colours", MED_theme.default_for(true, true), "term16-light");
+
 // --- user themes ---------------------------------------------------------------------------------
+// two themes a plugin offers
+const List<str> NIGHT = ["\"ui.background\" = { bg = \"bg\" }", "\"ui.text\" = \"fg\"", "\"string\" = \"green\"", "\"type\" = \"#2ac3de\"", "[palette]", "bg = \"#1a1b26\"", "fg = \"#c0caf5\"", "green = \"#9ece6a\"", "orange = \"#ff9e64\"", "magenta = \"#bb9af7\""];
+
+List<MED_theme.Offer> shelf = [MED_theme.Offer("night", (str name) => NIGHT), MED_theme.Offer("fjord", (str name) => ["\"comment\" = \"gray\"", "\"ui.statusline\" = \"blue\""])];
+check.ok("a plugin's theme loads", MED_theme.load("night", "", shelf: shelf).is_ok());
+check.ok("and is unknown without the plugin", MED_theme.load("night", "").is_err());
+check.ok("the core's default wins over a plugin's", MED_theme.available("", shelf: [MED_theme.Offer("default", (str name) => NIGHT)]).size() == 1);
 str work = work_directory();
 check.eq_str("XDG_CONFIG_HOME wins", MED_theme.user_directory("/x/cfg", "/home/u"), "/x/cfg/m3/themes");
 check.eq_str("else ~/.config", MED_theme.user_directory("", "/home/u"), "/home/u/.config/m3/themes");
@@ -412,10 +397,10 @@ match (fs.makedirs(themes_directory)) {
         check.ok("make the themes directory", false);
     }
 }
-write_file(themes_directory + "/mine.toml", "inherits = \"tokyonight\"\n\"comment\" = \"mine\"\n\"keyword\" = { fg = \"#010203\" }\n[palette]\nmine = \"#ff00ff\"\n");
-write_file(themes_directory + "/nord.toml", "inherits = \"nord\"\n\"keyword\" = \"#abcdef\"\n");
+write_file(themes_directory + "/mine.toml", "inherits = \"night\"\n\"comment\" = \"mine\"\n\"keyword\" = { fg = \"#010203\" }\n[palette]\nmine = \"#ff00ff\"\n");
+write_file(themes_directory + "/fjord.toml", "inherits = \"fjord\"\n\"keyword\" = \"#abcdef\"\n");
 write_file(themes_directory + "/child.toml", "inherits = \"mine\"\n\"string\" = \"#999999\"\n\"comment\" = \"deep\"\n[palette]\ndeep = \"#00ff00\"\n");
-write_file(themes_directory + "/inherits_palette.toml", "inherits = \"tokyonight\"\n\"keyword\" = \"magenta\"\n\"string\" = \"orange\"\n");
+write_file(themes_directory + "/inherits_palette.toml", "inherits = \"night\"\n\"keyword\" = \"magenta\"\n\"string\" = \"orange\"\n");
 write_file(themes_directory + "/loop_a.toml", "inherits = \"loop_b\"\n");
 write_file(themes_directory + "/loop_b.toml", "inherits = \"loop_a\"\n");
 write_file(themes_directory + "/self.toml", "inherits = \"self\"\n");
@@ -424,17 +409,18 @@ write_file(themes_directory + "/broken.toml", "\"keyword\" = \n");
 write_file(themes_directory + "/partly.toml", "\"keyword\" = \"red\"\n\"string\" = \"mauve\"\n");
 write_file(themes_directory + "/notes.txt", "not a theme\n");
 write_file(themes_directory + "/.hidden.toml", "\"keyword\" = \"red\"\n");
-List<str> everything = MED_theme.available(themes_directory);
+List<str> everything = MED_theme.available(themes_directory, shelf: shelf);
 check.ok("user themes are listed", everything.contains("mine") && everything.contains("child"));
-check.ok("with the built-ins", everything.contains("default") && everything.contains("tokyonight"));
-check.ok("a user theme named like a built-in is listed once", everything.index_of("nord").is_some() && everything.size() == MED_theme_data.NAMES.size + 9);
+check.ok("with the others", everything.contains("default") && everything.contains("night"));
+check.ok("a user theme named like a plugin's is listed once", everything.index_of("fjord").is_some() && everything.size() == 3 + 9);
 check.ok("other files are not", !everything.contains("notes") && !everything.contains("notes.txt") && !everything.contains(".hidden"));
 List<str> sorted_names = everything.slice(0, everything.size());
 sorted_names.sort();
 check.ok("sorted", sorted_names.join(",") == everything.join(","));
-check.ok("no directory is just the built-ins", MED_theme.available("").size() == MED_theme_data.NAMES.size);
+check.eq_int("no directory is just the others", MED_theme.available("", shelf: shelf).size(), 3);
+check.eq_int("no plugin is just the core's", MED_theme.available("").size(), 1);
 check.ok("a missing directory too", MED_theme.available(work + "/nope").size() == MED_theme_data.NAMES.size);
-match (MED_theme.load("mine", themes_directory)) {
+match (MED_theme.load("mine", themes_directory, shelf: shelf)) {
     case Ok(MED_theme.Theme loaded): {
         check.eq_str("a user theme's own palette", loaded.style("comment").foreground.to_str(), "rgb 255,0,255");
         check.eq_str("its own scope", loaded.style("keyword").foreground.to_str(), "rgb 1,2,3");
@@ -446,7 +432,7 @@ match (MED_theme.load("mine", themes_directory)) {
         check.ok("mine loads: " + message, false);
     }
 }
-match (MED_theme.load("child", themes_directory)) {
+match (MED_theme.load("child", themes_directory, shelf: shelf)) {
     case Ok(MED_theme.Theme loaded): {
         check.eq_str("a theme that inherits a theme that inherits", loaded.style("string").foreground.to_str(), "rgb 153,153,153");
         check.eq_str("its palette over the parent's", loaded.style("comment").foreground.to_str(), "rgb 0,255,0");
@@ -457,16 +443,16 @@ match (MED_theme.load("child", themes_directory)) {
         check.ok("child loads: " + message, false);
     }
 }
-match (MED_theme.load("nord", themes_directory)) {
+match (MED_theme.load("fjord", themes_directory, shelf: shelf)) {
     case Ok(MED_theme.Theme loaded): {
-        check.eq_str("a user file shadows the built-in", loaded.style("keyword").foreground.to_str(), "rgb 171,205,239");
-        check.ok("and extends the built-in of its name", loaded.has_entry("comment") && loaded.has_entry("ui.statusline"));
+        check.eq_str("a user file shadows the plugin's", loaded.style("keyword").foreground.to_str(), "rgb 171,205,239");
+        check.ok("and extends the one of its name", loaded.has_entry("comment") && loaded.has_entry("ui.statusline"));
     }
     case Err(str message): {
-        check.ok("nord loads: " + message, false);
+        check.ok("fjord loads: " + message, false);
     }
 }
-match (MED_theme.load("inherits_palette", themes_directory)) {
+match (MED_theme.load("inherits_palette", themes_directory, shelf: shelf)) {
     case Ok(MED_theme.Theme loaded): {
         check.eq_str("a name from the parent's palette", loaded.style("string").foreground.to_str(), "rgb 255,158,100");
         check.eq_str("an ANSI name the parent's palette does not shadow", loaded.style("keyword").foreground.to_str(), "rgb 187,154,247");
@@ -475,7 +461,7 @@ match (MED_theme.load("inherits_palette", themes_directory)) {
         check.ok("inherits_palette loads: " + message, false);
     }
 }
-match (MED_theme.load("partly", themes_directory)) {
+match (MED_theme.load("partly", themes_directory, shelf: shelf)) {
     case Ok(MED_theme.Theme loaded): {
         check.ok("an unreadable entry is a warning, the rest loads", loaded.warnings.size() == 1 && loaded.has_entry("keyword") && !loaded.has_entry("string"));
     }
@@ -483,16 +469,16 @@ match (MED_theme.load("partly", themes_directory)) {
         check.ok("partly loads: " + message, false);
     }
 }
-check.ok("a loop of inherits is an error", MED_theme.load("loop_a", themes_directory).is_err());
-check.ok("a theme inheriting itself with no built-in is an error", MED_theme.load("self", themes_directory).is_err());
-match (MED_theme.load("loop_a", themes_directory)) {
+check.ok("a loop of inherits is an error", MED_theme.load("loop_a", themes_directory, shelf: shelf).is_err());
+check.ok("a theme inheriting itself with no other is an error", MED_theme.load("self", themes_directory, shelf: shelf).is_err());
+match (MED_theme.load("loop_a", themes_directory, shelf: shelf)) {
     case Err(str message): {
         check.ok("that says so: " + message, message.contains("inherits from itself") || message.contains("nested too deep"));
     }
     case Ok(MED_theme.Theme loaded): {
     }
 }
-match (MED_theme.load("orphan", themes_directory)) {
+match (MED_theme.load("orphan", themes_directory, shelf: shelf)) {
     case Err(str message): {
         check.eq_str("an unknown parent", message, "unknown theme \"nowhere\"");
     }
@@ -500,7 +486,7 @@ match (MED_theme.load("orphan", themes_directory)) {
         check.ok("orphan should not load", false);
     }
 }
-match (MED_theme.load("broken", themes_directory)) {
+match (MED_theme.load("broken", themes_directory, shelf: shelf)) {
     case Err(str message): {
         check.eq_str("a syntax error names the file and the line", message, "broken:1: missing value");
     }
@@ -508,7 +494,7 @@ match (MED_theme.load("broken", themes_directory)) {
         check.ok("broken should not load", false);
     }
 }
-match (MED_theme.load("nonesuch", themes_directory)) {
+match (MED_theme.load("nonesuch", themes_directory, shelf: shelf)) {
     case Err(str message): {
         check.eq_str("an unknown theme", message, "unknown theme \"nonesuch\"");
     }
@@ -518,192 +504,34 @@ match (MED_theme.load("nonesuch", themes_directory)) {
 }
 List<str> bad_names = ["../mine", "a/b", "", ".hidden", "with space"];
 for (str bad_name in bad_names) {
-    check.ok("the name \"" + bad_name + "\" is refused", MED_theme.load(bad_name, themes_directory).is_err() && !MED_theme.is_valid_name(bad_name));
+    check.ok("the name \"" + bad_name + "\" is refused", MED_theme.load(bad_name, themes_directory, shelf: shelf).is_err() && !MED_theme.is_valid_name(bad_name));
 }
-check.ok("names with dashes and plus are fine", MED_theme.is_valid_name("penumbra+") && MED_theme.is_valid_name("a-b_c.d"));
-// --- the editor: :theme, :colorscheme, completion, background, the picker ----------------------
+// --- the editor with the core's theme and the user's ---------------------------------------------
 match (MED_app.open_all([""])) {
     case Err(str message): {
         check.ok("open for the theme tests: " + message, false);
     }
     case Ok(MED_app.App app): {
-        app.theme_directory = themes_directory;
-        check.eq_str("the default theme at the start", app.theme.name, "default");
-        type_text(app, "ihello world\x1b");
         TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(60, 6);
-        app.render(screen, screen.area());
-        check.ok("a transparent theme fills nothing", screen.style_at(40, 0) == 0);
-        int before = screen.style_at(0, 5);
+        check.eq_str("the default theme at the start", app.theme.name, "default");
         type_text(app, ":theme\n");
-        app.render(screen, screen.area());
-        check.ok(":theme shows the current one", app.notice.starts_with("theme: default"));
-        type_text(app, ":theme tokyonight\n");
-        check.eq_str(":theme NAME switches", app.theme.name, "tokyonight");
-        check.eq_str("and says so", app.notice, "theme: tokyonight");
-        app.render(screen, screen.area());
-        check.ok("the screen is painted in its background", screen.style_at(40, 0) != 0 && screen.style_at(0, 5) != before);
-        check.ok("every cell has the theme's background", screen.get(59, 2).style.background.to_str() == "rgb 26,27,38" && screen.get(0, 5).style.background.to_str() == "rgb 26,27,38");
-        type_text(app, ":colorscheme nord\n");
-        check.eq_str(":colorscheme is the same", app.theme.name, "nord");
-        type_text(app, ":colo gruvbox\n");
-        check.eq_str("and :colo", app.theme.name, "gruvbox");
-        type_text(app, ":theme nonesuch\n");
-        check.eq_str("an unknown theme leaves the theme alone", app.theme.name, "gruvbox");
-        check.eq_str("and says what is wrong", app.notice, "unknown theme \"nonesuch\" (:theme <Tab> lists them)");
-        app.render(screen, screen.area());
-        type_text(app, ":theme broken\n");
-        check.eq_str("a broken theme leaves it alone", app.theme.name, "gruvbox");
-        check.eq_str("and names the line", app.notice, "broken:1: missing value");
-        type_text(app, ":theme partly\n");
-        check.eq_str("a theme with a bad entry still loads", app.theme.name, "partly");
-        check.ok("and reports it", app.notice.contains("partly:2: string: unknown colour \"mauve\""));
-        type_text(app, ":theme ../mine\n");
-        check.eq_str("a path is not a name", app.theme.name, "partly");
-        // completion
-        type_text(app, ":theme tok\t");
-        check.eq_str("Tab completes a theme name", app.editor.cmdline, "theme tokyonight");
-        type_text(app, "\x1b");
-        type_text(app, ":colorscheme gruvbox-m\t");
-        check.eq_str("after :colorscheme too", app.editor.cmdline, "colorscheme gruvbox-material");
-        type_text(app, "\t");
-        check.eq_str("the next match", app.editor.cmdline, "colorscheme gruvbox-material-soft");
-        type_text(app, "\x1b");
-        type_text(app, ":theme mi\t");
-        check.eq_str("a user theme completes", app.editor.cmdline, "theme mine");
-        type_text(app, "\x1b");
-        type_text(app, ":the\t");
-        check.eq_str(":theme completes as a command", app.editor.cmdline, "theme");
-        type_text(app, "\x1b");
-        // :set background follows the default pair, not a chosen theme
-        type_text(app, ":theme default\n");
-        check.eq_str("back to the default", app.theme.name, "default");
-        type_text(app, ":set background=light\n");
-        app.render(screen, screen.area());
-        check.eq_str(":set background=light picks default-light", app.theme.name, "default-light");
-        type_text(app, ":set background=dark\n");
-        app.render(screen, screen.area());
-        check.eq_str("and dark picks default", app.theme.name, "default");
+        check.eq_str(":theme shows it", app.notice, "theme: default (1 available, :theme <Tab>)");
         type_text(app, ":theme nord\n");
+        check.eq_str("a plugin's theme is unknown", app.notice, "unknown theme \"nord\" (:theme <Tab> lists them)");
+        app.notice = "";
         type_text(app, ":set background=light\n");
         app.render(screen, screen.area());
-        check.eq_str("another theme is not changed by it", app.theme.name, "nord");
-        type_text(app, ":set background=dark\n");
-        type_text(app, ":theme default-light\n");
-        app.render(screen, screen.area());
-        check.eq_str("naming default-light on a dark background keeps it", app.theme.name, "default-light");
-        // 16 colours
+        check.ok("background=light has no light theme to pick and says nothing", app.theme.name == "default" && app.notice == "");
         app.is_sixteen_colours = true;
         type_text(app, ":theme default\n");
-        check.eq_str("the default is term16-dark at 16 colours", app.theme.name, "term16-dark");
-        type_text(app, ":theme default-light\n");
-        check.eq_str("default-light is term16-light", app.theme.name, "term16-light");
-        type_text(app, ":theme tokyonight\n");
-        check.eq_str("another theme is itself", app.theme.name, "tokyonight");
+        check.eq_str("at 16 colours the default is itself without its twin", app.theme.name, "default");
         app.is_sixteen_colours = false;
-        // the picker: live preview, Esc puts the theme back, Enter keeps one
-        type_text(app, ":theme default\n");
-        type_text(app, " uC");
-        check.ok("<Space>fC opens the theme picker", app.has_picker && app.picker.title == "Themes");
-        MED_picker.Entry first = app.picker.current().or(MED_picker.Entry(""));
-        check.ok("it starts on the current theme", first.text.contains("(current)") && first.action == "ex:theme default");
-        app.handle(named(term.Code.Down));
-        check.ok("moving the selection previews the theme", app.theme.name != "default");
-        str previewed = app.theme.name;
-        app.handle(named(term.Code.Down));
-        check.ok("each move previews the next", app.theme.name != previewed);
+        write_file(themes_directory + "/own.toml", "inherits = \"default\"\n\"ui.background\" = { bg = \"#102030\" }\n");
+        app.theme_directory = themes_directory;
+        type_text(app, ":colo ow\t\n");
+        check.eq_str("a user theme completes and is used", app.theme.name, "own");
         app.render(screen, screen.area());
-        app.handle(named(term.Code.Escape));
-        check.ok("Esc closes it", !app.has_picker);
-        check.eq_str("and reverts the theme", app.theme.name, "default");
-        type_text(app, " uC");
-        app.handle(named(term.Code.Down));
-        str chosen = app.theme.name;
-        app.handle(named(term.Code.Enter));
-        check.ok("Enter closes it", !app.has_picker);
-        check.eq_str("and keeps the theme", app.theme.name, chosen);
-        type_text(app, " uCmine");
-        check.eq_str("typing filters, and previews the match", app.theme.name, "mine");
-        app.handle(named(term.Code.Escape));
-        check.eq_str("cancelling that too", app.theme.name, chosen);
-        type_text(app, " ?colour scheme");
-        check.ok("the list of keys offers the picker", app.has_picker && app.picker.current().or(MED_picker.Entry("")).action == "picker:themes");
-        app.handle(named(term.Code.Escape));
-        // :source and the startup file run :theme before the first frame
-        write_file(work + "/startup.vim", "\" a comment\nset number\ncolorscheme nord\n");
-        app.load_keymap(work + "/startup.vim", true);
-        check.eq_str("a startup file's :colorscheme applies at once", app.theme.name, "nord");
-        write_file(work + "/other.vim", "theme dracula\n");
-        type_text(app, ":source " + work + "/other.vim\n");
-        check.eq_str(":source of a :theme line", app.theme.name, "dracula");
-    }
-}
-// --- the renderer asks the theme for everything ----------------------------------------------------
-match (MED_app.open_all([""])) {
-    case Err(str message): {
-        check.ok("open for the render tests: " + message, false);
-    }
-    case Ok(MED_app.App app): {
-        app.editor.opts.set("cursorline", "true");
-        type_text(app, "ione\ntwo\x1b");
-        TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(40, 8);
-        app.did_use_theme("tokyonight");
-        app.render(screen, screen.area());
-        // the status line (row 6) is in the theme's statusline colours, the mode in its own
-        check.eq_str("the statusline", screen.get(20, 6).style.background.to_str(), "rgb 22,22,30");
-        check.eq_str("the Normal-mode segment", screen.get(1, 6).style.background.to_str(), "rgb 122,162,247");
-        type_text(app, "i");
-        app.render(screen, screen.area());
-        check.eq_str("the Insert-mode segment", screen.get(1, 6).style.background.to_str(), "rgb 158,206,106");
-        type_text(app, "\x1bV");
-        app.render(screen, screen.area());
-        check.eq_str("the Visual-mode segment (ui.statusline.select)", screen.get(1, 6).style.background.to_str(), "rgb 187,154,247");
-        check.eq_str("the selection", screen.get(6, 1).style.background.to_str(), "rgb 40,52,87");
-        type_text(app, "\x1b");
-        app.render(screen, screen.area());
-        check.eq_str("the cursor line", screen.get(10, 1).style.background.to_str(), "rgb 22,22,30");
-        check.eq_str("line numbers", screen.get(2, 0).style.foreground.to_str(), "rgb 59,66,97");
-        check.eq_str("the current line number", screen.get(2, 1).style.foreground.to_str(), "rgb 115,122,162");
-        // the cursor is the theme's: reversed
-        check.ok("the cursor cell is reversed", (screen.get(app.cursor_x, app.cursor_y).style.attrs & TUI_style.REVERSE) != 0);
-        // which-key
-        type_text(app, " ");
-        app.render(screen, screen.area());
-        app.is_which_key = true;
-        TUI_buffer.Buffer tall = TUI_buffer.Buffer.sized(60, 20);
-        app.render(tall, tall.area());
-        bool is_popup_painted = false;
-        for (int x in 0 .. 60) {
-            if (tall.get(x, 10).style.background.to_str() == "rgb 22,22,30" && tall.get(x, 10).symbol != " ") {
-                is_popup_painted = true;
-            }
-        }
-        check.ok("the which-key popup is in the theme's popup colours", is_popup_painted);
-        type_text(app, "\x1b");
-    }
-}
-// a syntax-coloured line comes from the class scopes
-write_file(work + "/hl.py", "def f(): pass  # note\n");
-match (MED_app.open_all([work + "/hl.py"])) {
-    case Err(str message): {
-        check.ok("open for the syntax theme tests: " + message, false);
-    }
-    case Ok(MED_app.App app): {
-        TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(60, 6);
-        app.did_use_theme("tokyonight");
-        app.render(screen, screen.area());
-        int word = screen.row_text(0).index_of("pass").or(0);
-        int note = screen.row_text(0).index_of("note").or(0);
-        check.eq_str("a comment is tokyonight's comment colour", screen.get(note, 0).style.foreground.to_str(), "rgb 86,95,137");
-        check.eq_int("in italics", screen.get(note, 0).style.attrs & TUI_style.ITALIC, TUI_style.ITALIC);
-        check.eq_str("a keyword is its keyword colour", screen.get(word, 0).style.foreground.to_str(), "rgb 157,124,216");
-        check.ok("and keeps the theme's background", screen.get(word, 0).style.background.to_str() == "rgb 26,27,38");
-        app.did_use_theme("gruvbox-material");
-        app.render(screen, screen.area());
-        check.eq_str("another theme repaints it", screen.get(word, 0).style.foreground.to_str(), "rgb 234,105,98");
-        app.did_use_theme("term16-dark");
-        app.render(screen, screen.area());
-        check.eq_str("the 16-colour theme uses the ANSI colours", screen.get(note, 0).style.foreground.to_str(), "index 8");
-        check.eq_str("and no background", screen.get(note, 0).style.background.to_str(), "default");
+        check.eq_str("and paints the screen", screen.get(40, 2).style.background.to_str(), "rgb 16,32,48");
     }
 }
 // --- transparency ---------------------------------------------------------------------------------
@@ -833,7 +661,7 @@ match (MED_theme.load("bad", key_directory)) {
     }
 }
 check.eq_int("the built-in themes ask for nothing", built_in("default").hint, MED_theme.AUTO);
-// every built-in theme: ALL strips every background but the highlights', and OFF changes nothing
+// the core's theme: ALL strips every background but the highlights', and OFF changes nothing
 for (str name in MED_theme_data.NAMES) {
     MED_theme.Theme each = built_in(name);
     str looks_off = "";
@@ -878,34 +706,6 @@ match (MED_app.open_all([""])) {
     }
     case Ok(MED_app.App app): {
         TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(70, 12);
-        app.did_use_theme("tokyonight");
-        app.render(screen, screen.area());
-        check.ok("the theme paints its background by default", screen.get(2, 3).style.background.to_str() == "rgb 26,27,38");
-        check.eq_int("transparency is off", app.theme.transparency, MED_theme.OFF);
-        type_text(app, ":set transparent\n");
-        app.render(screen, screen.area());
-        check.eq_int(":set transparent turns it on (the next frame)", app.theme.transparency, MED_theme.ALL);
-        check.ok("an empty cell has the terminal's background", screen.get(2, 3).style.background.eq(TUI_style.Colour.Default));
-        check.ok("so does the status line", screen.get(2, 10).style.background.eq(TUI_style.Colour.Default));
-        check.eq_str("the option reads back", app.editor.opts.get("transparent").or("?"), "on");
-        app.did_use_theme("gruvbox");
-        check.eq_int("a theme switch keeps it", app.theme.transparency, MED_theme.ALL);
-        type_text(app, ":set transparent=popups\n");
-        app.render(screen, screen.area());
-        check.eq_int("popups", app.theme.transparency, MED_theme.POPUPS);
-        type_text(app, ":set transparent!\n");
-        app.render(screen, screen.area());
-        check.eq_int("transparent! from popups is off", app.theme.transparency, MED_theme.OFF);
-        type_text(app, ":set transparent!\n");
-        app.render(screen, screen.area());
-        check.eq_int("and again on", app.theme.transparency, MED_theme.ALL);
-        type_text(app, ":set notransparent\n");
-        app.render(screen, screen.area());
-        check.eq_int("notransparent is off", app.theme.transparency, MED_theme.OFF);
-        check.eq_str("explicitly", app.editor.opts.get("transparent").or("?"), "off");
-        type_text(app, ":set transparent&\n");
-        app.render(screen, screen.area());
-        check.eq_str("transparent& is auto again", app.editor.opts.get("transparent").or("?"), "");
         app.theme_directory = key_directory;
         app.did_use_theme("yes");
         app.render(screen, screen.area());
@@ -913,29 +713,12 @@ match (MED_app.open_all([""])) {
         type_text(app, ":set notransparent\n");
         app.render(screen, screen.area());
         check.eq_int("the option, set, wins over the theme", app.theme.transparency, MED_theme.OFF);
-        app.did_use_theme("tokyonight");
-        app.render(screen, screen.area());
-        check.ok("and a plain frame is painted again", screen.get(2, 3).style.background.to_str() == "rgb 26,27,38");
     }
 }
-// --- --dump-sample, transparent
-str clear_dump = MED_sample.screens_in("gruvbox", "", TUI_style.Depth.TrueColour, "on");
-check.ok("a transparent dump has the theme's colours", clear_dump.contains("\x1b[38;2;"));
-check.ok("and no background of the base, the popups or the bars", !clear_dump.contains("48;2;40;40;40"));
-check.ok("a plain dump has it", MED_sample.screens("gruvbox", "", TUI_style.Depth.TrueColour).contains("48;2;40;40;40"));
-check.ok("the dump is the same string with the option left alone", MED_sample.screens_in("gruvbox", "", TUI_style.Depth.TrueColour, "") == MED_sample.screens("gruvbox", "", TUI_style.Depth.TrueColour));
 // --- --dump-sample ----------------------------------------------------------------------------------
-str dark_dump = MED_sample.screens("tokyonight", "", TUI_style.Depth.TrueColour);
-check.ok("the dump has the theme's title", dark_dump.starts_with("== theme tokyonight ==\n"));
-check.ok("and truecolour escapes", dark_dump.contains("\x1b[38;2;") && dark_dump.contains("\x1b[0m"));
-check.ok("and code", dark_dump.contains("HashMap") && dark_dump.contains("Cache") && dark_dump.contains("Themes"));
-check.ok("and the statusline modes", dark_dump.contains("INSERT") && dark_dump.contains("V-LINE") && dark_dump.contains("COMMAND"));
-str sixteen_dump = MED_sample.screens("default", "", TUI_style.Depth.Ansi16);
-check.ok("at 16 colours there is no 24-bit or 256-colour escape", !sixteen_dump.contains("38;2") && !sixteen_dump.contains("38;5") && sixteen_dump.contains("\x1b[3"));
+str dump = MED_sample.screens("default", "", TUI_style.Depth.Ansi256);
+check.ok("the dump has the theme's title, code and the modes", dump.starts_with("== theme default ==\n") && dump.contains("HashMap") && dump.contains("INSERT"));
 check.ok("a theme that does not load says so", MED_sample.screens("nonesuch", "", TUI_style.Depth.TrueColour).contains("cannot load: unknown theme"));
-for (str name in MED_theme_data.NAMES) {
-    check.ok("--dump-sample draws " + name, MED_sample.screens(name, "", TUI_style.Depth.Ansi256).size() > 3000);
-}
 match (os.run(["rm", "-rf", work])) {
     case Ok(os.ExitStatus status): {
     }

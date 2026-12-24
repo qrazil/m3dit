@@ -29,7 +29,7 @@ Each bullet of the CORE paragraph.
 | Undo files | done+tested | tests/t_undofile.m31, e2e `undofile_persists` |
 | Project settings (.editorconfig, .m3.toml) | done+tested | tests/t_projconf.m31, e2e `project_settings` |
 | Auto-reload, autowrite, autosave | done+tested | e2e `disk_watch_autosave_autowrite` |
-| Theme engine, 14 themes, transparency | done+tested | tests/t_theme.m31, test_transparent.sh, transparent_pty.py, screen_pty `theme_*` |
+| Theme engine with `default`, transparency (13 more themes: the plugin `themes`) | done+tested | tests/t_theme.m31, plugins/themes/tests/t_themes.m31, test_transparent.sh, transparent_pty.py, screen_pty `theme_*` |
 | Minimal statusline | done+tested | screen_pty `start` and every golden screen; e2e `statusline_tabline_guides` |
 | Tab line / bufferline | done+tested | screen_pty `bufferline`, `tab_pages`; e2e `statusline_tabline_guides` |
 | Mouse | done+tested | e2e `tab_click_and_modifier`, `terminal_pane`; `--no-mouse` in test_entry_cli.sh |

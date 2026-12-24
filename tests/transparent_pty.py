@@ -82,14 +82,21 @@ HIGHLIGHT = re.compile(r"^(ui\.selection.*|ui\.highlight.*|ui\.cursor.*|ui\.virt
 
 # ---------------------------------------------------------------------------------- themes
 
+THEME_DIRS = [os.path.join(ROOT, "themes"), os.path.join(ROOT, "plugins", "themes", "toml")]
+
+
 def theme_names():
-    return sorted(f[:-5] for f in os.listdir(os.path.join(ROOT, "themes")) if f.endswith(".toml"))
+    return sorted(f[:-5] for d in THEME_DIRS for f in os.listdir(d) if f.endswith(".toml"))
+
+
+def theme_file(name):
+    return next(p for p in (os.path.join(d, name + ".toml") for d in THEME_DIRS) if os.path.exists(p))
 
 
 def read_theme(name, seen=()):
     """(palette, {scope: the rest of its line}) of a built-in theme file, inheritance followed."""
     palette, entries = {}, {}
-    with open(os.path.join(ROOT, "themes", name + ".toml"), encoding="utf-8") as handle:
+    with open(theme_file(name), encoding="utf-8") as handle:
         text = handle.read()
     section = ""
     for raw in text.split("\n"):

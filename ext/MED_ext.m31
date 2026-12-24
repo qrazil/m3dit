@@ -1300,6 +1300,9 @@ pub type Spec {
     pub List<OptionSpec> options = [];
     /// (0.15.1)
     pub List<ProfileLine> lines = [];
+    /** Colour themes (0.15.1), made with `theme`: `:theme`, `--theme`, the theme picker and `inherits` know them while the
+     * plugin is on, whether or not it has activated. */
+    pub List<MED_theme.Offer> themes = [];
 }
 
 /** An option of a plugin (0.11.0): `name` is the plugin's name, or begins with it and `_` (`collab_port`), `kind` is "bool", "num" or
@@ -1368,6 +1371,12 @@ pub MapSpec map_keys(MapMode mode, str keys, str typed, str desc) {
 /// An option of kind "bool", "num" or "str" with its default as text (0.11.0).
 pub OptionSpec new_option(str name, str kind, str default, str summary) {
     return OptionSpec(name, kind, default, summary: summary);
+}
+
+/** A colour theme for `Spec.themes` (0.15.1): `text` gives the lines of its file (the format of `~/.config/m3/themes/NAME.toml`)
+ * when the theme is chosen. The core's `default` and the user's files win over a plugin's theme of the same name. */
+pub MED_theme.Offer theme(str name, MED_theme.TextFn text) {
+    return MED_theme.Offer(name, text);
 }
 
 /// A command description with a name and a summary.
@@ -1709,6 +1718,20 @@ pub Spec Registry.spec_of(int owner) {
         }
     }
     return Spec("");
+}
+
+/// The colour themes of the plugins that are on, in registration order.
+pub List<MED_theme.Offer> Registry.themes() {
+    List<MED_theme.Offer> found = [];
+    for (PluginEntry entry in plugins) {
+        Extension owner = extensions[entry.owner];
+        if (!owner.is_off && owner.state != STATE_REFUSED) {
+            for (MED_theme.Offer one in entry.spec.themes) {
+                found.push(one);
+            }
+        }
+    }
+    return found;
 }
 
 PluginEntry Registry.entry_of(int owner) {
@@ -3667,6 +3690,11 @@ str spec_problem(Spec spec) {
         str why = MED_option.problem(spec.name, MED_option.Spec(name: one.name, kind: one.kind, default: one.default));
         if (why.size() > 0) {
             return why;
+        }
+    }
+    for (MED_theme.Offer one in spec.themes) {
+        if (!MED_theme.is_valid_name(one.name)) {
+            return "'" + one.name + "' is not a theme name";
         }
     }
     for (str need in spec.requires) {

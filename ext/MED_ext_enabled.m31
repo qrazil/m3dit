@@ -22,6 +22,7 @@ import plugins.autopairs.MEDX_autopairs;
 import plugins.jump.MEDX_jump;
 import plugins.surround.MEDX_surround;
 import plugins.snippets.MEDX_snippets;
+import plugins.themes.MEDX_themes;
 import plugins.bracketed.MEDX_bracketed;
 
 pub void install(MED_ext.Registry api) {
@@ -41,10 +42,11 @@ pub void install(MED_ext.Registry api) {
     MEDX_jump.register(api);
     MEDX_surround.register(api);
     MEDX_snippets.register(api);
+    MEDX_themes.register(api);
     MEDX_bracketed.register(api);
 }
 
 /// What this m3 was made from, for the plugin manager (MED_pkgcfg.bundle_of).
 pub List<str> bundle() {
-    return ["m31 v0.15.0", "plugins autopairs,bracketed,explorer,finder,git,harpoon,jump,lsp,move,notify,session,snippets,statusline,surround,terminal,todo,treesitter", "starter:default move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,treesitter,finder,autopairs,jump,surround,snippets,bracketed", "starter:full move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,treesitter,finder,autopairs,jump,surround,snippets,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp lsp,statusline,notify,bracketed,treesitter,finder,snippets", "starter:minimal ", "starter:ui statusline,notify,explorer,todo,finder,jump,bracketed"];
+    return ["m31 v0.15.0", "plugins autopairs,bracketed,explorer,finder,git,harpoon,jump,lsp,move,notify,session,snippets,statusline,surround,terminal,themes,todo,treesitter", "starter:default move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,treesitter,finder,autopairs,jump,surround,snippets,themes,bracketed", "starter:full move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,treesitter,finder,autopairs,jump,surround,snippets,themes,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp lsp,statusline,notify,bracketed,treesitter,finder,snippets", "starter:minimal ", "starter:ui statusline,notify,explorer,todo,finder,jump,themes,bracketed"];
 }

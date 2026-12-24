@@ -1,0 +1,21 @@
+/* The `themes` plugin: every colour theme but `default`, which is the core's. It is data (`Spec.themes`): the names are
+ * known as soon as the plugin is registered, so the keymap file, `--theme` and `:theme <Tab>` see them, and a theme is
+ * parsed when it is chosen. The files are toml/NAME.toml; scripts/gen_themes.sh embeds them in MEDX_themes_data. */
+
+import ext.MED_ext;
+import plugins.themes.MEDX_themes_data;
+
+type Themes {
+}
+
+Result<bool, str> Themes.activate(MED_ext.Registry api) {
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("themes", summary: "13 colour themes besides default", api_patch: 1);
+    for (str name in MEDX_themes_data.NAMES) {
+        spec.themes.push(MED_ext.theme(name, (str wanted) => MEDX_themes_data.source_of(wanted)));
+    }
+    api.did_plugin(spec, Themes());
+}

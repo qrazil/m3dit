@@ -3,7 +3,7 @@
  * A theme is a TOML file: a `[palette]` of named colours and a table from
  * scope names to styles. `inherits = "other"` starts from another theme.
  *
- *     inherits = "tokyonight"
+ *     inherits = "default"
  *     "comment"       = { fg = "gray", modifiers = ["italic"] }
  *     "ui.linenr"     = "gray"                      # a bare colour is a foreground
  *     "ui.statusline" = { fg = "bg", bg = "blue", underline = { style = "line" } }
@@ -29,8 +29,8 @@
  *
  * The API:
  *
- *   MED_theme.load(name, directory)        Result<Theme, str>: a user file wins over a built-in
- *   MED_theme.available(directory)         every name `load` accepts, sorted
+ *   MED_theme.load(name, directory, shelf:) Result<Theme, str>: a user file wins over a built-in, that over the shelf
+ *   MED_theme.available(directory, shelf:)  every name `load` accepts, sorted
  *   MED_theme.parse_layer(name, text)     one file, no inheritance (for tests)
  *   theme.look(scope)                     the style a renderer draws `scope` in
  *   theme.class_look(class, variant)      a syntax class, on a plain / cursor line / ruler cell
@@ -57,7 +57,8 @@ import tui.core.TUI_style;
 import syntax.core.SYN_class;
 import ui.MED_theme_data;
 
-/// The built-in themes `:set background=` picks between.
+/** The themes `:set background=` picks between. `default` is the core's; the other three are a plugin's, and without it
+ * `default` is used in their place. */
 pub const str DARK = "default";
 pub const str LIGHT = "default-light";
 /// The same two drawn with the terminal's own 16 colours (the default at 16 colours).
@@ -1033,14 +1034,35 @@ pub str default_user_directory() {
     return user_directory(os.env("XDG_CONFIG_HOME").or(""), os.env("HOME").or(""));
 }
 
-/// Whether `name` is one of the themes compiled in.
+/// The lines of a theme file, asked for when the theme is chosen (`Offer`).
+pub interface TextFn {
+    List<str> lines(str name);
+}
+
+/// A theme a plugin has (`MED_ext.Spec.themes`).
+pub type Offer {
+    pub str name;
+    pub TextFn text;
+}
+
+/// The offer called `name` on `shelf`.
+Option<Offer> offer_of(str name, List<Offer> shelf) {
+    for (Offer one in shelf) {
+        if (one.name == name) {
+            return Option<Offer>.Some(one);
+        }
+    }
+    return Option<Offer>.None;
+}
+
+/// Whether `name` is a theme of the core.
 pub bool is_builtin(str name) {
     return MED_theme_data.NAMES.contains(name);
 }
 
 /** The file text of theme `name`: the user's file when `directory` has one
- * (and `is_user_allowed`), else the built-in. */
-Result<str, str> source_of(str name, str directory, bool is_user_allowed) {
+ * (and `is_user_allowed`), else the built-in, else the one a plugin has on `shelf`. */
+Result<str, str> source_of(str name, str directory, bool is_user_allowed, List<Offer> shelf) {
     if (!is_valid_name(name)) {
         return Result<str, str>.Err("invalid theme name \"" + name + "\"");
     }
@@ -1060,6 +1082,13 @@ Result<str, str> source_of(str name, str directory, bool is_user_allowed) {
     if (is_builtin(name)) {
         return Result<str, str>.Ok(MED_theme_data.source_of(name).join("\n"));
     }
+    match (offer_of(name, shelf)) {
+        case Some(Offer one): {
+            return Result<str, str>.Ok(one.text.lines(name).join("\n"));
+        }
+        case None: {
+        }
+    }
     return Result<str, str>.Err("unknown theme \"" + name + "\"");
 }
 
@@ -1072,7 +1101,7 @@ type Merged {
     List<str> warnings = [];
 }
 
-Result<Merged, str> merge_chain(str name, str directory, bool is_user_allowed, List<str> seen) {
+Result<Merged, str> merge_chain(str name, str directory, bool is_user_allowed, List<str> seen, List<Offer> shelf) {
     if (seen.size() >= MAX_DEPTH) {
         return Result<Merged, str>.Err("theme \"" + name + "\": inherits is nested too deep");
     }
@@ -1084,13 +1113,13 @@ Result<Merged, str> merge_chain(str name, str directory, bool is_user_allowed, L
         return Result<Merged, str>.Err("theme \"" + name + "\" inherits from itself");
     }
     seen.push(key);
-    str text = source_of(name, directory, is_user_allowed)?;
+    str text = source_of(name, directory, is_user_allowed, shelf)?;
     Layer layer = parse_layer(name, text)?;
     Merged out = Merged();
     if (layer.inherits.size() > 0) {
         // a user theme may extend the built-in of its own name
         bool is_parent_user = layer.inherits != name || !is_user_allowed;
-        out = merge_chain(layer.inherits, directory, is_parent_user, seen)?;
+        out = merge_chain(layer.inherits, directory, is_parent_user, seen, shelf)?;
     }
     layer.resolve(out.palette);
     if (layer.transparent.size() > 0) {
@@ -1108,24 +1137,29 @@ Result<Merged, str> merge_chain(str name, str directory, bool is_user_allowed, L
     return Result<Merged, str>.Ok(out);
 }
 
-/** Theme `name`: a user file in `directory` (or the built-in of that name),
+/** Theme `name`: a user file in `directory` (or the built-in or plugin theme of that name),
  * with its `inherits` chain followed. A file that cannot be parsed, a missing
  * parent or a loop is an error; an entry that cannot be read is a warning
  * (`theme.warnings`) and is left out. */
-pub Result<Theme, str> load(str name, str directory) {
-    Merged merged = merge_chain(name, directory, true, [])?;
+pub Result<Theme, str> load(str name, str directory, List<Offer> shelf = []) {
+    Merged merged = merge_chain(name, directory, true, [], shelf)?;
     Theme theme = Theme.make(name, merged.entries);
     theme.warnings = merged.warnings;
     theme.hint = mode_of(merged.transparent);
     return Result<Theme, str>.Ok(theme);
 }
 
-/** Every theme name `load` takes: the built-ins and the `.toml` files of
+/** Every theme name `load` takes: the built-ins, the plugins' on `shelf` and the `.toml` files of
  * `directory`, sorted. */
-pub List<str> available(str directory) {
+pub List<str> available(str directory, List<Offer> shelf = []) {
     List<str> names = [];
     for (str name in MED_theme_data.NAMES) {
         names.push(name);
+    }
+    for (Offer one in shelf) {
+        if (!names.contains(one.name)) {
+            names.push(one.name);
+        }
     }
     if (directory.size() > 0 && fs.is_directory(directory)) {
         match (fs.listdir(directory)) {
@@ -1147,7 +1181,7 @@ pub List<str> available(str directory) {
     return names;
 }
 
-/** The built-in that `:set background=` and the terminal's depth choose:
+/** The theme that `:set background=` and the terminal's depth choose:
  * `default` or `default-light`, drawn with the terminal's own 16 colours when
  * that is all there is. */
 pub str default_for(bool is_light, bool is_sixteen) {
