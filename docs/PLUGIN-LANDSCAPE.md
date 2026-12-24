@@ -181,7 +181,7 @@ scratch, toggle, picker, explorer; AstroNvim enables dashboard, input, notifier,
 
 | module | what it does | m3 |
 |---|---|---|
-| animate, scroll | easing library, smooth scroll | core (`MED_anim`, `MED_glide`) |
+| animate, scroll | easing library, smooth scroll | plugin `smooth` |
 | bigfile | turns off syntax, LSP, matchparen above a size | F11 (measure first) |
 | bufdelete | delete a buffer without closing its windows | F11 (check `<Space>bd`) |
 | dashboard | start screen | declined by the owner |

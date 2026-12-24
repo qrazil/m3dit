@@ -1,0 +1,357 @@
+/* The pace of the front end: how often the application wakes up, the terminal's own cursor, the scrollbar, and the way to the
+ * plugin that animates (`Registry.did_animate`, docs/EXTENSIONS.md 0.15; `plugins/smooth`). `MED_app` keeps one `Pace`
+ * and calls it before a window's text is drawn (`did_shift`), when the windows are drawn (`draw`), around a popup
+ * (`before_popup`, `after_popup`), when the timer ticks (`did_tick`) and once at start-up (`configure`). Without such a plugin
+ * every frame shows the engine's state at once.
+ *
+ * When may nothing move? (`can_move`)
+ *   * `$M3_NO_ANIM`, `--no-anim`, TERM=dumb;
+ *   * while a macro, `.`, `:normal` or `:g` ran since the last frame (the
+ *     engine counts them: `replay_runs`);
+ *   * while more input is already waiting (`Loop.is_input_queued`);
+ *   * while the terminal is in the background (focus reports). */
+
+import engine.MED_editor;
+import engine.MED_num;
+import engine.MED_view;
+import ext.MED_ext;
+import ext.MED_ext_frame;
+import os;
+import tui.app.TUI_app;
+import tui.core.TUI_buffer;
+import tui.core.TUI_geometry;
+import tui.core.TUI_style;
+import ui.MED_theme;
+
+/** The ms between ticks when nothing moves: the app's own timers (which-key,
+ * grep debounce, LSP, git) run on this. */
+pub const int IDLE_TICK_MS = 50;
+/** The ms between ticks when the editor has been left alone with nothing pending: 4
+ * wakeups a second, only to notice a resize (the terminal gives no signal). */
+pub const int SLEEP_TICK_MS = 250;
+/// How long after the last input the quicker tick is kept.
+pub const int AWAKE_MS = 1500;
+/** The ms between ticks while a terminal streams (its program printed, or a key went to it, in the last STREAM_KEEP_MS):
+ * a frame's time, so output and echo reach the screen within one frame. */
+pub const int STREAM_TICK_MS = 16;
+pub const int STREAM_KEEP_MS = 300;
+
+pub type Pace {
+    /** The loop, for its frame timings, queue and focus state, and to set the
+     * tick interval. Set by the entry point. */
+    pub TUI_app.Loop loop = TUI_app.Loop();
+    /// Nothing moves for the whole run: `$M3_NO_ANIM`, `--no-anim`, TERM=dumb.
+    bool is_vetoed = false;
+    /// 24-bit colour is available.
+    bool is_truecolour = false;
+    /// `editor.replay_runs` at the last frame.
+    int replays_seen = 0;
+    /// `loop.frame_count` at the last tick.
+    int frames_seen = 0;
+    /** Ms since the last input, and whether the app has timers that need the quick tick
+     * (a language server, a picker, a pending key, a drag...): set by the app. */
+    int quiet_ms = 0;
+    pub bool is_app_busy = false;
+    /// A terminal (a plugin's pane or float) is streaming: ticks at STREAM_TICK_MS (set by the app).
+    pub bool is_streaming = false;
+    /// The top line the active window was drawn from when that was not the engine's (`did_shift`), else -1.
+    int shown_top = -1;
+    /// This frame as the animating plugin sees it; none without one.
+    Option<MED_ext_frame.View> view = Option<MED_ext_frame.View>.None;
+    Option<MED_ext_frame.Screen> screen = Option<MED_ext_frame.Screen>.None;
+    bool is_popup_kept = false;
+}
+
+/** Decide the run-wide switches from the environment: `$M3_NO_ANIM` (any
+ * non-empty value but 0), TERM=dumb, `--no-anim` (`is_flag`). */
+pub void Pace.configure(bool is_flag, bool has_truecolour) {
+    str no_anim = os.env("M3_NO_ANIM").or("");
+    is_vetoed = is_flag || (no_anim != "" && no_anim != "0") || os.env("TERM").or("") == "dumb";
+    is_truecolour = has_truecolour;
+}
+
+/// May this frame show something on its way? See the header.
+bool Pace.can_move(MED_editor.Editor editor) {
+    bool did_replay = editor.replay_runs != replays_seen;
+    replays_seen = editor.replay_runs;
+    return !is_vetoed && !did_replay && !loop.is_input_queued && loop.has_focus;
+}
+
+/// Tick as soon as the animating plugin wants to.
+void Pace.follow(MED_ext.Registry ext) {
+    int wait = ext.animator.wait_ms();
+    if (wait > 0) {
+        loop.animate_ms = wait;
+    }
+}
+
+/** Called while the active window is drawn, after the engine settled the view:
+ * when the animating plugin wants another top line, set it (and the cursor row,
+ * kept inside 'scrolloff'). True when it did; the caller puts the engine's values
+ * back after drawing the text (`subject.view_top`, `row`, `col`). */
+pub bool Pace.did_shift(MED_ext.Registry ext, MED_editor.Editor subject, str file, int buffer_id, int key, int rows) {
+    shown_top = -1;
+    view = Option<MED_ext_frame.View>.None;
+    bool is_free = can_move(subject);
+    if (!ext.is_animator_live()) {
+        return false;
+    }
+    MED_ext.Ctx context = MED_ext.context(ext, subject, file);
+    context.owner = ext.animator_owner_index();
+    context.buffer_id = buffer_id;
+    MED_ext_frame.View seen = MED_ext_frame.view_of(subject, key, rows, is_free);
+    view = Option<MED_ext_frame.View>.Some(seen);
+    int count = subject.buffer.line_count();
+    int top = MED_num.clamp(ext.animator.top(context, seen), 0, count - 1);
+    follow(ext);
+    if (top == subject.view_top) {
+        return false;
+    }
+    int row = clamp_row(subject.row, top, rows, MED_view.margin(subject), count);
+    subject.view_top = top;
+    if (row != subject.row) {
+        subject.row = row;
+        subject.clamp();
+    }
+    shown_top = top;
+    return true;
+}
+
+/// A terminal printed or took a key: ticks at frame rate from now on (until `is_streaming` is turned off).
+pub void Pace.stream_now() {
+    is_streaming = true;
+    if (loop.animate_ms == 0 || loop.animate_ms > STREAM_TICK_MS) {
+        loop.animate_ms = STREAM_TICK_MS;
+    }
+}
+
+/// An event arrived: the quick tick again, at once.
+pub void Pace.note_input() {
+    quiet_ms = 0;
+    if (loop.animate_ms > IDLE_TICK_MS) {
+        loop.animate_ms = IDLE_TICK_MS;
+    }
+}
+
+/// Where the text of the active window is on the screen, and the first display column of it that shows.
+pub void Pace.place(int x, int y, int width, int left) {
+    match (view) {
+        case Some(MED_ext_frame.View seen): {
+            seen.x = x;
+            seen.y = y;
+            seen.width = width;
+            seen.left = left;
+        }
+        case None: {
+        }
+    }
+}
+
+/// The windows are drawn: what the animating plugin changes in them.
+pub void Pace.draw(MED_ext.Registry ext, TUI_buffer.Buffer buffer, MED_theme.Theme theme, bool is_dark) {
+    screen = Option<MED_ext_frame.Screen>.None;
+    if (!ext.is_animator_live()) {
+        return;
+    }
+    MED_ext_frame.Screen cells = MED_ext_frame.screen_over(buffer, theme, is_truecolour, is_dark);
+    screen = Option<MED_ext_frame.Screen>.Some(cells);
+    match (view) {
+        case Some(MED_ext_frame.View seen): {
+            ext.animator.draw(seen, cells);
+            follow(ext);
+        }
+        case None: {
+        }
+    }
+}
+
+/** Called just before a popup is drawn, with what is about to show (0 none,
+ * 1 which-key, 2 picker): the animating plugin says whether it wants to change it. */
+pub void Pace.before_popup(MED_ext.Registry ext, int popup) {
+    is_popup_kept = false;
+    match (screen) {
+        case Some(MED_ext_frame.Screen cells): {
+            if (ext.animator.is_popup_moving(popup)) {
+                cells.keep();
+                is_popup_kept = true;
+                follow(ext);
+            }
+        }
+        case None: {
+        }
+    }
+}
+
+/// Called after the popup is drawn.
+pub void Pace.after_popup(MED_ext.Registry ext) {
+    match (screen) {
+        case Some(MED_ext_frame.Screen cells): {
+            if (is_popup_kept) {
+                ext.animator.draw_popup(cells);
+            }
+        }
+        case None: {
+        }
+    }
+    screen = Option<MED_ext_frame.Screen>.None;
+}
+
+/** The timer: whether the animating plugin wants a frame. Also keeps the loop's tick at
+ * what the plugin asks for while something moves and at the app's own while nothing
+ * does (so an idle editor wakes on the slow tick only). */
+pub bool Pace.did_tick(MED_ext.Registry ext, int elapsed_ms) {
+    quiet_ms = quiet_ms + elapsed_ms;
+    int frame_us = 0;
+    if (loop.frame_count != frames_seen) {
+        frames_seen = loop.frame_count;
+        frame_us = loop.last_frame_us;
+    }
+    bool is_due = false;
+    int wait = 0;
+    if (ext.is_animator_live()) {
+        is_due = ext.animator.did_tick(elapsed_ms, frame_us);
+        wait = ext.animator.wait_ms();
+    }
+    if (wait > 0) {
+        loop.animate_ms = wait;
+    } else if (is_streaming) {
+        loop.animate_ms = STREAM_TICK_MS;
+    } else if (is_app_busy || quiet_ms < AWAKE_MS) {
+        loop.animate_ms = IDLE_TICK_MS;
+    } else {
+        loop.animate_ms = SLEEP_TICK_MS;
+    }
+    return is_due;
+}
+
+/// Hide the terminal's own cursor (the editor draws a block cell instead).
+pub void Pace.hide_cursor() {
+    loop.cursor.x = -1;
+    loop.cursor.y = -1;
+}
+
+/** Show the terminal's own cursor at screen cell (`x`, `y`) in DECSCUSR shape
+ * `shape` (4 steady underline, 6 steady bar). */
+pub void Pace.show_cursor(int x, int y, int shape) {
+    loop.cursor.x = x;
+    loop.cursor.y = y;
+    loop.cursor.shape = shape;
+}
+
+/** The shape of the real cursor for the editor's mode, 0 when the mode keeps
+ * the block cell: Insert a bar, Replace an underline (`:set nocursorshape`
+ * keeps the block everywhere). */
+pub int Pace.shape_for(MED_editor.Editor subject) {
+    if (!subject.is_option_on("cursorshape", true)) {
+        return 0;
+    }
+    if (subject.mode == MED_editor.INSERT) {
+        return 6;
+    }
+    if (subject.mode == MED_editor.REPLACE) {
+        return 4;
+    }
+    return 0;
+}
+
+/** The cursor cell's look: the theme's `base`, or an underline in its colour while
+ * the terminal does not have focus. */
+pub TUI_style.Style Pace.cursor_style(TUI_style.Style base) {
+    if (!loop.has_focus) {
+        TUI_style.Colour colour = base.background;
+        if (colour.eq(TUI_style.Colour.Default)) {
+            colour = base.foreground;
+        }
+        return TUI_style.Style(foreground: colour, attrs: TUI_style.UNDERLINE);
+    }
+    return base;
+}
+
+/** Draw a quiet scrollbar down column `x`: only the thumb, a thin dim bar, and
+ * nothing at all while the whole buffer fits. It rides the animated top line, so
+ * it glides with the text. */
+pub void Pace.draw_scrollbar(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int x, int y, int rows) {
+    TUI_geometry.Rect thumb = thumb_of(rows, subject.buffer.line_count(), subject.view_top, rows);
+    for (int offset in 0 .. thumb.height) {
+        buffer.set_str(x, y + thumb.y + offset, "\u{2590}", TUI_style.Style(attrs: TUI_style.DIM));
+    }
+}
+
+/// The top line a mouse click counts from: the one on the screen.
+pub int Pace.top_for_mouse(int engine_top) {
+    if (shown_top >= 0) {
+        return shown_top;
+    }
+    return engine_top;
+}
+
+/** The row to draw the cursor on while the window shows `top`: the engine's row
+ * when it is inside the window honouring `margin` lines of 'scrolloff' (fewer at
+ * the start and end of the buffer, where the window cannot scroll further),
+ * else the nearest row that does. */
+pub int clamp_row(int row, int top, int rows, int margin, int line_count) {
+    int low = top + margin;
+    if (top == 0) {
+        low = 0;
+    }
+    int high = top + rows - 1 - margin;
+    if (top + rows >= line_count) {
+        high = line_count - 1;
+    }
+    if (high < low) {
+        // a margin too big for the window: the middle
+        return top + (rows - 1) / 2;
+    }
+    if (row < low) {
+        return low;
+    }
+    if (row > high) {
+        return high;
+    }
+    return row;
+}
+
+// ---------------------------------------------------------------- scrollbar
+
+/** The thumb of a window's scrollbar: its first row and its length in the
+ * `rows` of the track, for a buffer of `lines` lines whose top line is `top`
+ * with `visible` lines showing. 0 length when the whole buffer shows. */
+pub TUI_geometry.Rect thumb_of(int rows, int lines, int top, int visible) {
+    if (lines <= visible || rows < 2 || lines < 1) {
+        return TUI_geometry.Rect(0, 0, 0, 0);
+    }
+    int length = rows * visible / lines;
+    if (length < 1) {
+        length = 1;
+    }
+    if (length > rows - 1) {
+        length = rows - 1;
+    }
+    int span = lines - visible;
+    int start = 0;
+    if (span > 0) {
+        start = (rows - length) * top / span;
+    }
+    if (start < 0) {
+        start = 0;
+    }
+    if (start + length > rows) {
+        start = rows - length;
+    }
+    return TUI_geometry.Rect(0, start, 1, length);
+}
+
+/// The line that a click `row` rows down a track of `rows` rows stands for.
+pub int line_at(int row, int rows, int lines) {
+    if (rows < 1 || lines < 1) {
+        return 0;
+    }
+    int line = row * lines / rows;
+    if (line >= lines) {
+        line = lines - 1;
+    }
+    if (line < 0) {
+        line = 0;
+    }
+    return line;
+}

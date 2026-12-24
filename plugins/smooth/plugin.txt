@@ -1,0 +1,2 @@
+name: smooth
+summary: scrolling glides, a yank flashes, a popup fades in

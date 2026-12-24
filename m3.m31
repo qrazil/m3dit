@@ -351,10 +351,10 @@ match (MED_app.open_all(files)) {
             startup_lines.insert(0, "recover");
         }
         app.run_startup(startup_lines);
-        app.motion.loop = loop;
+        app.pace.loop = loop;
         MED_shorten.Shortener shortener = MED_shorten.Shortener();
         loop.after_frame = Option<TUI_app.AfterFrame>.Some(shortener);
-        app.motion.configure(is_no_anim, is_truecolour(), !is_light_background());
+        app.pace.configure(is_no_anim, is_truecolour());
         match (loop.run_with(Painter(app, shortener, loop), (term.Event event) => app.handle(event), (int elapsed_ms) => app.tick(elapsed_ms), (TUI_mouse.Routed routed) => app.handle_mouse(routed))) {
             case Ok(int frames): {
                 // the session plugin notes the file in front on Shutdown, even when the editor is closed within a tick

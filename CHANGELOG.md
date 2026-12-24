@@ -15,6 +15,10 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 - **The themes besides `default` are a plugin** (`plugins/themes`, 13 of them), with the same names, looks and commands. A build without it has `default` and the user's
   own themes; there `:set background=light` and a 16-colour terminal keep `default`. API 0.15.1: `Spec.themes`, colour themes as a plugin's data. The golden screen
   `plugins_list` is recorded again: `:Plugins` has one more row.
+- **Smooth scrolling, the yank flash and the popup fade are a plugin** (`plugins/smooth`, in the default and `ui` profiles). They look as before and `animate`,
+  `animatetime`, `animatescroll`, `animatefade` and `animateflash` keep their names; a build without the plugin shows every state at once and does not know these options.
+  Extension API 0.15.2: `Registry.did_animate`, and `MED_ext.new_kept_option` for an option that keeps its name when it moves into a plugin. Golden screen
+  re-recorded in rows already allowed: `plugins_list`.
 - **Tree-sitter** (the default plugin `treesitter`, docs/TREE-SITTER.md section 9), on grove, compiled in. In c, lua and json files: colours, the text objects `af if ac ic`,
   growing selections (`an`, `in` in Visual mode), folds with `foldmethod=expr` and indents for `=` and new lines, all from a parse that runs beside the editor.
   `:TSInstall java groovy` adds these two, `--rollback` takes them back. Everything else keeps the built-in highlighter. python, javascript and typescript wait for grove.

@@ -4,7 +4,7 @@
 // ---
 /*   MED_option.find(word)    the Spec of an option name or short name; Spec.name is "" when unknown
  *   MED_option.find_in(word, extra)   the same with the options plugins declared (`Editor.plugin_options`)
- *   MED_option.problem(owner, spec)   what is wrong with an option plugin `owner` declares ("" when nothing)
+ *   MED_option.problem(owner, spec, is_kept)   what is wrong with an option plugin `owner` declares ("" when nothing)
  *   MED_option.SPECS         every known option
  *
  * Kinds are "bool", "num" and "str". Defaults are the text `:set name?` would
@@ -112,11 +112,6 @@ const List<str> SPECS = [
     "foldmarker:fmr:str:{{{,}}}",
     "foldlevelstart:fdls:num:-1",
     "smoothscroll:sms:bool:false",
-    "animate::bool:true",
-    "animatetime::num:100",
-    "animatescroll::bool:true",
-    "animatefade::bool:true",
-    "animateflash::bool:true",
     "scrollbar::bool:false",
     "transparent::str:",
     "finderscore::bool:true",
@@ -223,10 +218,11 @@ pub List<str> names_with(List<Spec> extra) {
 }
 
 /** What is wrong with the option `spec` of the plugin `owner`. The names are flat and begin with the plugin's name
- * (`collab_port`), so two plugins never share one and `:set` needs no new syntax. */
-pub str problem(str owner, Spec spec) {
+ * (`collab_port`), so two plugins never share one and `:set` needs no new syntax; `is_kept` lets a name be one the option had
+ * before it was the plugin's. */
+pub str problem(str owner, Spec spec, bool is_kept) {
     str name = spec.name;
-    if (!name.starts_with(owner) || name == owner + "_") {
+    if (!is_kept && (!name.starts_with(owner) || name == owner + "_")) {
         return "option '" + name + "' must be named " + owner + " or " + owner + "_something";
     }
     for (int index in 0 .. name.size()) {

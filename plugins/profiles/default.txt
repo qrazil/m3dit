@@ -15,6 +15,7 @@ session
 git
 explorer
 terminal
+smooth
 treesitter
 finder
 autopairs

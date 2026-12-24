@@ -1,0 +1,64 @@
+/* The smooth plugin in the App: its options, a scroll that starts short of its end, and the ways to have it at once. */
+
+import term;
+import tests.MED_check;
+import tui.core.TUI_buffer;
+import ui.MED_app;
+
+MED_check.Check check = MED_check.Check();
+
+void type_text(MED_app.App app, str text) {
+    for (int code in text.chars()) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+/// The text of the first row after a frame.
+str first_row(MED_app.App app) {
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(60, 12);
+    app.render(screen, screen.area());
+    str out = "";
+    for (int x in 0 .. 7) {
+        out = out + screen.symbol_at(x, 0);
+    }
+    return out.trim();
+}
+
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        app.ext_started();
+        check.eq_str("nothing was refused", app.ext.problems.join("; "), "");
+        check.ok("it animates", app.ext.is_animator_live());
+        type_text(app, ":set animatetime?\r");
+        check.eq_str("its options keep their names", app.editor.message, "  animatetime=100");
+        List<str> lines = [];
+        for (int number in 100 .. 400) {
+            lines.push("line" + number.to_str());
+        }
+        app.editor.buffer.replace_all(lines);
+        type_text(app, ":set nonumber norelativenumber signcolumn=no\r");
+        check.eq_str("at rest", first_row(app), "line100");
+        type_text(app, "150Gzt");
+        str shown = first_row(app);
+        check.ok("the first frame of a scroll is on the way: " + shown, shown != "line100" && shown != "line249");
+        check.eq_int("the loop ticks at frame rate", app.pace.loop.animate_ms, 16);
+        check.eq_int("the editor is there already", app.editor.view_top, 149);
+        type_text(app, ":set noanimate\r");
+        check.eq_str(":set noanimate ends it", first_row(app), "line249");
+        type_text(app, "ggzt");
+        check.eq_str("and a scroll is one frame", first_row(app), "line100");
+        type_text(app, ":set animate\r");
+        first_row(app);
+        type_text(app, ":PluginDisable smooth\r150Gzt");
+        check.eq_str("as with the plugin off", first_row(app), "line249");
+    }
+    case Err(str reason): {
+        check.ok("open: " + reason, false);
+    }
+}
+check.finish("t_smooth");

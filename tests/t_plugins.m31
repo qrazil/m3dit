@@ -377,6 +377,12 @@ check.ok("an option without the plugin's name is refused", !asked.did_plugin(str
 MED_ext.Spec no_number = spec("nonum");
 no_number.options.push(MED_ext.new_option("nonum_port", "num", "many", "x"));
 check.ok("a num with a default that is none is refused", !asked.did_plugin(no_number, fake(log, "nonum")));
+MED_ext.Spec keeper = spec("keeper");
+keeper.options.push(MED_ext.new_kept_option("oldname", "bool", "true", "x"));
+check.ok("a kept name need not be the plugin's", asked.did_plugin(keeper, fake(log, "keeper")));
+MED_ext.Spec taker = spec("taker");
+taker.options.push(MED_ext.new_kept_option("tabstop", "num", "8", "x"));
+check.ok("but not one the editor has", !asked.did_plugin(taker, fake(log, "taker")));
 match (MED_app.open("")) {
     case Ok(MED_app.App app): {
         MED_ext.Spec opt_spec = spec("peer");

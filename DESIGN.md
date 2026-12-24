@@ -100,7 +100,7 @@ library file names, a lowercase entry file `medit.m31`.
    |
  MED_command + MED_keymap                          named commands; keymaps as data
    |
- MED_operator, MED_motion, MED_textobj, MED_search, MED_ex     the Vim engine
+ MED_operator, MED_pace, MED_textobj, MED_search, MED_ex     the Vim engine
    |
  MED_buffer, MED_edit, MED_undo, MED_register, MED_text, MED_key  text model
 ```
@@ -288,12 +288,13 @@ as one `write()`:
   view asked (`Loop.cursor`: position and DECSCUSR shape); the editor draws a block cell for
   Normal and Visual and uses the real cursor, shaped, for Insert, Replace and the command line.
 
-### 3.2 Motion (`ui/MED_anim.m31`, `ui/MED_glide.m31`)
+### 3.2 Motion (`ui/MED_pace.m31`, the plugin `plugins/smooth`)
 
 The rule: an animation is a path to a state the engine already computed. `MED_view.update` still
-settles `view_top` as it always did; `MED_glide.shift` is called right after it while the active
-window is drawn and, when the top moved by two or more lines, draws from an intermediate top
-(restoring the engine's value before the status line and input handling see it). So
+settles `view_top` as it always did; `Pace.did_shift` is called right after it while the active
+window is drawn and asks the plugin that animates (`Registry.did_animate`) for the top to draw from. When
+the top moved by two or more lines, `smooth` answers with an intermediate one
+(the host restores the engine's value before the status line and input handling see it). So
 macros, tests and `M3_NO_ANIM` follow the same code with the same result, and the last frame is
 the engine's.
 
@@ -302,14 +303,14 @@ the engine's.
   moves (wheel bursts, repeated `<C-d>`); a hard cap lands it exactly; a jump of more than a
   screen and a quarter starts a screen and a quarter away. Frames are the monotonic clock's
   (`timer.monotonic_ns`), never counted.
-* The cursor row drawn is the engine's row clamped into the window with `scrolloff` (`clamp_row`).
+* The cursor row drawn is the engine's row clamped into the window with `scrolloff` (`MED_pace.clamp_row`).
 * Not animated: a one-line move; a different window or buffer; a text change since the last frame;
   a frame after a macro, `.`, `:normal` or `:g` (the engine counts replays); while input is queued;
   while unfocused; when `Pacer` says the terminal is too slow (smoothed frame time: 16 ms ticks
   under 8 ms, 33 under 16, 66 under 30, none above).
-* Ticks: `Loop.animate_ms` is read each pass and set by the front end: 16 ms (or the pacer's) while
-  something moves, 50 ms while the editor is in use or has timers, 250 ms after 1.5 s of quiet.
-* Effects over the finished frame: the yank flash (`engine.yank_serial`; a blend of the cell's own
+* Ticks: `Loop.animate_ms` is read each pass and set by the front end: what the plugin asks for (`wait_ms`: 16 ms
+  or the pacer's) while something moves, 50 ms while the editor is in use or has timers, 250 ms after 1.5 s of quiet.
+* Effects over the finished frame: the yank flash (`View.yank_count`; a blend of the cell's own
   background in gamma-2 space, a reverse flash without truecolor) and the popup fade (`fade_in`
   against a copy of the frame as it was before the popup, only cells the popup changed).
 
@@ -385,7 +386,7 @@ engine/MED_buffer.m31  line array, splice, load/save, line endings
 MED_edit.m31       Edit, Transaction, apply/invert
 MED_undo.m31       undo tree
 engine/MED_register.m31  register file
-engine/MED_motion.m31  w b e ge W B E gE 0 ^ $ g_ | f F t T ; , % ( ) { } H M L gg G ...
+engine/MED_pace.m31  w b e ge W B E gE 0 ^ $ g_ | f F t T ; , % ( ) { } H M L gg G ...
 engine/MED_textobj.m31  iw aw iW aW is as ip ap i( a( i[ i{ i< i" i' i` it at ...
 MED_operator.m31   d c y > < = gu gU g~ g? gq J gJ ~ r ...
 engine/MED_search.m31  / ? n N * # g* g#, Vim-regex translation
@@ -733,7 +734,7 @@ language detection and comment forms come from
   ...) is highlighted in that language, states carried line to line.
 - `commentstring` defaults (`gc`) come from `SYN_structure.comment_forms` of the
   detected language (`// %s`, `# %s`, `<!-- %s -->`, `/* %s */`, ...).
-- Not taken from the library: `%` (`MED_motion.match_pair`) stays Vim's, because
+- Not taken from the library: `%` (`MED_pace.match_pair`) stays Vim's, because
   it is checked against the nvim oracle (Vim does not skip brackets in strings
   or comments, `SYN_structure.match_bracket` does); `gc` stays the engine's
   commentstring toggle (checked against nvim, with `commentstring` an option).

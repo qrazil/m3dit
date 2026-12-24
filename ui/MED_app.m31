@@ -45,8 +45,8 @@ import ui.MED_keymap;
 import ui.MED_lists;
 import ui.MED_pum;
 import ui.MED_render;
-import ui.MED_glide;
 import ui.MED_host;
+import ui.MED_pace;
 import ui.MED_picker;
 import ui.MED_plugin;
 import ui.MED_pluginmgr;
@@ -180,7 +180,7 @@ pub type App {
     str write_problem = "";
     List<str> ext_commands = [];
     MED_host.Buffers buffers = MED_host.Buffers();
-    /// Ms since a terminal (a plugin pane or float) last printed or took a key: frame-rate ticks while under MED_glide.STREAM_KEEP_MS.
+    /// Ms since a terminal (a plugin pane or float) last printed or took a key: frame-rate ticks while under MED_pace.STREAM_KEEP_MS.
     int stream_quiet_ms = 1000000;
     /// The generic lists (docs/LIST.md): the finder's CTRL-Q, `:grep`, `:make`, references and plugins fill them, `:l` and `]l` walk them.
     pub MED_lists.Store lists = MED_lists.Store();
@@ -236,8 +236,8 @@ pub type App {
     /// The theme picker is open: the theme to return to when it is cancelled.
     bool is_theme_picker = false;
     str theme_before = "";
-    /// Animated scrolling and effects (MED_glide): what is drawn between two states.
-    pub MED_glide.Glide motion = MED_glide.Glide();
+    /// The timer's pace, the terminal's cursor and what an animating plugin draws between two states (MED_pace).
+    pub MED_pace.Pace pace = MED_pace.Pace();
     /** A left-button drag is under way, where the pointer is, and how long it has
      * sat at the top or bottom edge (the autoscroll's speed ramp). */
     bool is_dragging = false;
@@ -3070,7 +3070,7 @@ TUI_app.Action App.handle_picker(term.Event event) {
     for (int key in keys) {
         if (key == 12) {
             // CTRL-L: something else wrote on the screen; write every cell again
-            motion.loop.should_repaint = true;
+            pace.loop.should_repaint = true;
         }
         match (picker.feed(key)) {
             case Stay: {
@@ -3283,9 +3283,9 @@ List<MED_keymap.Binding> App.prefix_table(str typed) {
 /// The timer: animation frames, then the app's own work (`tick_work`).
 pub TUI_app.Action App.tick(int elapsed_ms) {
     stream_quiet_ms = stream_quiet_ms + elapsed_ms;
-    motion.is_streaming = (ext.is_pane_busy && stream_quiet_ms < MED_glide.STREAM_KEEP_MS) || ext.has_polls();
-    motion.is_app_busy = has_picker || is_leader || told_keys.size() > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || pum_wait_ms >= 0 || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
-    bool is_frame_due = motion.did_tick(elapsed_ms);
+    pace.is_streaming = (ext.is_pane_busy && stream_quiet_ms < MED_pace.STREAM_KEEP_MS) || ext.has_polls();
+    pace.is_app_busy = has_picker || is_leader || told_keys.size() > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || pum_wait_ms >= 0 || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
+    bool is_frame_due = pace.did_tick(ext, elapsed_ms);
     if (did_autoscroll(elapsed_ms)) {
         is_frame_due = true;
     }
@@ -3439,10 +3439,10 @@ TUI_app.Action App.tick_work(int elapsed_ms) {
     return action;
 }
 
-/// A terminal printed something or took a key: frame-rate ticks for the next MED_glide.STREAM_KEEP_MS.
+/// A terminal printed something or took a key: frame-rate ticks for the next MED_pace.STREAM_KEEP_MS.
 void App.did_stream() {
     stream_quiet_ms = 0;
-    motion.stream_now();
+    pace.stream_now();
 }
 
 /// What `tick_work` does besides the plugins' Tick.
@@ -3693,7 +3693,7 @@ void App.flush_clipboard(bool is_now) {
     }
     bool did_hand = clipboard.is_present && MED_clip.did_copy(clipboard, editor.regs.clip_text());
     if (!did_hand && os.env("M3_NO_OSC52").or("") == "" && editor.regs.clip_text().size() <= 100000) {
-        motion.loop.copy(editor.regs.clip_text());
+        pace.loop.copy(editor.regs.clip_text());
     }
     editor.regs.did_flush_clipboard();
 }
@@ -3757,7 +3757,7 @@ TUI_app.Action App.finish_event() {
 pub TUI_app.Action App.handle(term.Event event) {
     quiet_ms = 0;
     recover_ms = 0;
-    motion.note_input();
+    pace.note_input();
     if (has_picker) {
         return handle_picker(event);
     }
@@ -3862,7 +3862,7 @@ bool App.did_place_cursor(int screen_x, int screen_y) {
     if (y_cell < 0 || y_cell >= rows || x_cell < 0) {
         return false;
     }
-    int row = motion.top_for_mouse(editor.view_top);
+    int row = pace.top_for_mouse(editor.view_top);
     int remaining = y_cell;
     int part = 0;
     int text_width = here.width - gutter_width();
@@ -3942,7 +3942,7 @@ bool App.did_place_cursor(int screen_x, int screen_y) {
 
 /// A mouse gesture: a press puts the cursor there, a drag selects, the wheel scrolls.
 pub TUI_app.Action App.handle_mouse(TUI_mouse.Routed routed) {
-    motion.note_input();
+    pace.note_input();
     TUI_mouse.Gesture gesture = routed.gesture;
     if (has_picker) {
         return handle_picker_wheel(gesture);
@@ -4122,7 +4122,7 @@ bool App.did_scrollbar(TUI_mouse.Gesture gesture) {
         if (y_cell >= rows) {
             y_cell = rows - 1;
         }
-        int target = MED_glide.line_at(y_cell, rows, editor.buffer.line_count());
+        int target = MED_pace.line_at(y_cell, rows, editor.buffer.line_count());
         editor.view_height = current_text_rows();
         MED_ex.feed(editor, MED_key.ESC);
         for (int digit in (target + 1).to_str().chars()) {
@@ -4162,7 +4162,7 @@ bool App.did_autoscroll(int elapsed_ms) {
     if (interval < 25) {
         interval = 25;
     }
-    motion.loop.animate_ms = 16;
+    pace.loop.animate_ms = 16;
     if (edge_wait_ms < interval) {
         return false;
     }
@@ -4822,11 +4822,11 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
         }
     }
     MED_view.update(subject);
-    // motion: while a scroll runs, draw from a top line part-way to the engine's
+    // motion: while an animating plugin scrolls, draw from a top line part-way to the engine's
     int motion_top = subject.view_top;
     int motion_row = subject.row;
     int motion_col = subject.col;
-    bool is_motion = is_active && motion.did_shift(subject, current_win * 100003 + current_id, rows);
+    bool is_motion = is_active && pace.did_shift(ext, subject, file, win.buffer_id, current_win * 100003 + current_id, rows);
     bool is_wrap = subject.is_option_on("wrap", true);
     int cursor_spot = MED_text.display_col(subject.buffer.line(subject.row), subject.col, subject.tab);
     if (is_wrap && subject.is_wrap_special()) {
@@ -5063,10 +5063,10 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
     }
     inc_row = -1;
     if (subject.is_option_on("scrollbar", false)) {
-        motion.draw_scrollbar(buffer, subject, frame.x + frame.width - 1, frame.y, rows);
+        pace.draw_scrollbar(buffer, subject, frame.x + frame.width - 1, frame.y, rows);
     }
     if (is_active) {
-        motion.place(frame.x + gutter, frame.y, text_width, rows, motion_top, left);
+        pace.place(frame.x + gutter, frame.y, text_width, left);
     }
     if (is_motion) {
         subject.view_top = motion_top;
@@ -5161,8 +5161,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
     for (MED_window.Placed one in placed.windows) {
         draw_window(buffer, one, one.win_id == current_win);
     }
-    motion.use_theme(theme, editor.opts.get("background").or("dark") != "light");
-    motion.finish(buffer, editor);
+    pace.draw(ext, buffer, theme, editor.opts.get("background").or("dark") != "light");
     if (panel_columns(area.width) > 0) {
         draw_panel(buffer, area);
     }
@@ -5194,7 +5193,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
     if (has_float_backdrop() && popup_kind == 0) {
         popup_kind = 2;
     }
-    motion.before_popup(buffer, popup_kind, editor);
+    pace.before_popup(ext, popup_kind);
     if (ext.menu_items.size() > 0) {
         List<TUI_menu.Item> items = [];
         for (MED_ext.MenuItem one in ext.menu_items) {
@@ -5218,14 +5217,14 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
         mark_rows(MED_picker_view.list_rows(area));
         MED_picker_view.render(buffer, area, picker, preview, theme);
     }
-    motion.after_popup(buffer, editor);
+    pace.after_popup(ext);
     if (ext.toasts.size() > 0) {
         draw_toasts(buffer, area, rows);
     }
     int message_y = area.y + area.height - 1;
     draw_message(buffer, area, message_y);
-    TUI_style.Style cursor_style = motion.cursor_style(theme.cursor(cursor_mode()));
-    motion.hide_cursor();
+    TUI_style.Style cursor_style = pace.cursor_style(theme.cursor(cursor_mode()));
+    pace.hide_cursor();
     if (overlay.size() > 0 || has_picker || is_leader) {
         return;
     }
@@ -5233,15 +5232,15 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
         int command_x = area.x + 1 + MED_text.line_width(editor.cmdline.substr(0, editor.cmd_position), editor.tab);
         if (command_x < area.x + area.width) {
             if (editor.is_option_on("cursorshape", true)) {
-                motion.show_cursor(command_x, message_y, 6);
+                pace.show_cursor(command_x, message_y, 6);
             } else {
                 buffer.set_style(command_x, message_y, cursor_style);
             }
         }
     } else if (!has_panel_focus()) {
-        int shape = motion.shape_for(editor);
+        int shape = pace.shape_for(editor);
         if (shape > 0) {
-            motion.show_cursor(cursor_x, cursor_y, shape);
+            pace.show_cursor(cursor_x, cursor_y, shape);
         } else {
             buffer.set_style(cursor_x, cursor_y, cursor_style);
         }
@@ -7288,7 +7287,7 @@ void App.ext_watch() {
         ext_finish(context);
     }
     if (ext.has_polls()) {
-        motion.stream_now();
+        pace.stream_now();
     }
 }
 

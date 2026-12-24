@@ -13,5 +13,5 @@ plugins_list	25	the "Compiled plugins (api X.Y.Z)" line names the API version, w
 keys_browser	0	the title counts the keys ("Keymap N/N"): a moved plugin's keys are counted when it registers them; <Space>ps, the plugin manager, is one more (C24); `af if ac ic an in` of treesitter are six more (C18)
 command_palette	0	the title counts the commands ("Commands N/N"): a moved plugin's commands are counted when it registers them; the plugin manager's row is one more (C24)
 which_key_leader	1-26	the popup lists the leader keys in registration order, cut at the screen height: a key that moves into a plugin shifts the rows after it, and so does the group p of the plugin manager (C24)
-plugins_list	*	a compiled plugin is one more row of both lists, which scroll by it: treesitter (C18), snippets (C15), themes, whichkey (C6)
+plugins_list	*	a compiled plugin is one more row of both lists, which scroll by it: treesitter (C18), snippets (C15), themes, whichkey, smooth (C6)
 plugins_list	*	the row whichkey no longer says "(core; old name)": the popup is a plugin again (C6)

@@ -2,7 +2,7 @@
 
 How m3 is measured for feel, what it is held to, the measured 0.32.1 baseline, and what the numbers were before and after the
 0.8.0 smoothness work. Harness: `bench/uxperf.py` (a real `m3` in a pty; Python 3 only; macOS-safe,
-idle CPU and wakeups reported where `/proc` exists). Property test: `tests/anim_pty.py`.
+idle CPU and wakeups reported where `/proc` exists). Property test: `plugins/smooth/tests/smooth_pty.py`.
 
     python3 bench/uxperf.py --m3d ./m3 [--rows 60 --cols 200] [--runs 30] [--only key,hold,resize,storm,idle,wrap]
                             [--env M3_NO_ANIM=1] [--no-sync-reply] [--json OUT] [--check]
@@ -190,7 +190,7 @@ timers), so it is reported rather than worked around; the editor's own
 animation timer is not running while idle (the loop asks for 250 ms ticks, `Loop.animate_ms`, after 1.5 s without
 input and nothing pending).
 
-## What the property test checks (`tests/anim_pty.py`)
+## What the property test checks (`plugins/smooth/tests/smooth_pty.py`)
 
 For 19 sequences (half pages, pages, `G` / `gg`, distant lines, search and `n`, `zt zz zb`, `H M L`, `scrolloff`
 at the ends, wheel notches and bursts, `<C-e>` / `<C-y>`, Visual then scroll, yank-scroll-put, wrap, macros, dot,

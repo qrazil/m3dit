@@ -64,7 +64,7 @@ A **stored only** option is accepted by `:set`, keeps its value and changes noth
 | O13 | **DROP** | completion sources and file lists the finder replaces (dictionary, thesaurus, include, define, suffixes, wildignorecase) | same as O3; use the finder for file and word lists | `dictionary` `thesaurus` `include` `define` `suffixes` `wildignorecase` `fileignorecase` `grepformat` `helplang` `loadplugins` |
 | O14 | **DROP** | shell plumbing: m3 runs commands itself through one shell invocation | same as O3; `:set shell` stays (it acts) | `shellcmdflag` `shellquote` `shellredir` `shellxescape` `shellxquote` `shelltemp` `autochdir` |
 | O15 | **DROP** | buffer-type switches for features m3 does not have (diff mode, bound buffers, quoted escapes) | same as O3; `inccommand` and `updatetime` move to IMPROVE (section 5) | `bufhidden` `buftype` `diff` `binary` `modified` `quoteescape` `spell` `inccommand` `updatetime` |
-| O16 | **KEEP** | m3 animates scrolling by itself (`:set animate`); the option is accepted for a shared config and stays harmless | none; stays accepted so a shared config loads | `smoothscroll` |
+| O16 | **KEEP** | the plugin `smooth` animates scrolling (`:set animate`); the option is accepted for a shared config and stays harmless | none; stays accepted so a shared config loads | `smoothscroll` |
 | O17 | **DROP** | Vim's 'varsofttabstop' / 'vartabstop' (variable tab stops): rare, no oracle case | same as O3 | `varsofttabstop` `vartabstop` |
 | O18 | **DROP** | 'pumblend' 'pumwidth': the completion popup is drawn by m3 with the theme | same as O3 | `pumblend` `pumwidth` |
 
@@ -242,6 +242,6 @@ Refusals use the style of the command line's own ("help has one spelling"): the 
 | 171 stored-only options | removed from the option table; `:set NAME` answers `E518: Unknown option: NAME (reason)` (also `noNAME`, `invNAME`) |
 | CHANGE: options that now act | `splitright` and `splitbelow` (both now default on: new windows open right and below, as the window oracle already assumed), `gdefault`, `timeoutlen`, `pumheight`, `keywordprg` (`K` without a language server; a program, or an ex command if it starts with `:`), `signcolumn` (`no`, `yes`, `auto`), `showtabline` (0, 1, 2) |
 | CHANGE: options refused instead of made to act | `ruler showmode showcmd cmdheight tildeop modifiable formatprg equalprg infercase copyindent preserveindent fixendofline scrolljump foldcolumn timeout ttimeout ttimeoutlen matchtime showmatch shell confirm`: each needs a feature m3 does not have, so a refusal that says why replaces a silent no-op. Say which of these you want built. |
-| kept stored only | `smoothscroll` alone (m3 animates scrolling itself; the name is kept so a shared config loads) |
+| kept stored only | `smoothscroll` alone (the plugin `smooth` animates scrolling; the name is kept so a shared config loads) |
 | marks `0-9` | not changed: not verified to exist, left for a later audit |
 | `scripts/options_doc.py` | fixed: it also reads `ext/` and the plugins, and ignores two-letter short names (the old check counted `sb` of the keymap as the option `splitbelow`); it found that `splitbelow` and `splitright` were never acting |
