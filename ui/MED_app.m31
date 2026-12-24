@@ -3529,7 +3529,8 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
 bool App.should_quit_after(int key) {
     if (!has_picker && editor.mode != MED_editor.CMDLINE && ext.focused_float() >= 0) {
         did_float_key(key);
-        return false;
+        // what the handler asked for (Ctx.open_path) happens now, as after a panel's key
+        return editor.requests.size() > 0 && did_finish();
     }
     if (is_leader) {
         return should_quit_after_leader(key);

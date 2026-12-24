@@ -4,6 +4,7 @@
  * lists carry over). Lazy: nothing is read until a command runs. */
 
 import ext.MED_ext;
+import ext.MED_ui;
 import fs;
 
 /** What survives between commands: the index last jumped to (next and previous start from it when the current file
@@ -64,7 +65,7 @@ Result<bool, str> menu(MED_ext.Ctx context) {
     for (int index in 0 .. pinned.size()) {
         labels.push((index + 1).to_str() + "  " + context.relative_path(pinned[index]));
     }
-    context.pick_files("Harpoon", labels, pinned);
+    MED_ui.select(context, "harpoon.menu", "Harpoon", labels, (MED_ext.Ctx later, int index) => later.open_file(pinned[index]));
     return Result<bool, str>.Ok(true);
 }
 

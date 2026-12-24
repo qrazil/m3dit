@@ -74,7 +74,7 @@ changes: `Spec` defaults to `0.3`).
 | `Ctx.project_root() absolute_path() relative_path(p) openable(p)` | paths of the project and of the context's file | harpoon |
 | `Ctx.state_lines(name)`, `Ctx.did_set_state_lines(name, lines)`, `Ctx.has_state()` | per-user, per-project state file `NAME-PROJECT` in m3's state directory; nothing when there is none | harpoon |
 | `Ctx.open_file(abs)`, `Ctx.say_later(text)` | queue `:edit`, and a message that is shown after the file's own | harpoon |
-| `Ctx.pick_files(title, labels, files)`, `Ctx.pick_lines(title, lines)`, `Ctx.open_picker(name, arg)` | the finder list on files or text, or a named list: one of the core's, or a plugin's (0.13; `todos` is `finder`'s) | harpoon, notify, todo |
+| `Ctx.pick_files(title, labels, files)`, `Ctx.pick_lines(title, lines)`, `Ctx.open_picker(name, arg)` | the finder list on files or text, or a named list: one of the core's, or a plugin's (0.13; `todos` is `finder`'s) | notify, todo |
 | `Registry.did_decorate(option, Decorator)`, `Span`, `Decorator` | a decorator returns, for each drawn line, stretches to draw in a theme scope (`is_in_comment`: only cells the syntax highlighter classed as comment); `option` is a boolean option (default on) that switches it | todo |
 | `Ctx.set_jump_mark()` | the position `<C-o>` returns to | todo |
 | `Ctx.is_flag_on(name, default)` | a boolean option with the default the core uses | git, explorer, lsp |

@@ -8,6 +8,8 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **The harpoon menu (`<Space>he`) is a small menu** in the middle of the screen instead of the finder: `j`, `k` or the arrows move, Enter opens the file, `<Esc>` closes it.
+  It has no filter and no preview; the numbers `<Space>1` to `<Space>9` are as before.
 - **Indent guides are a plugin** (`plugins/guides`), on by default, with the look and `:set noindentguides` as before; a build without plugins draws none.
 - **Auto pairs are a plugin** (`plugins/autopairs`), on by default, with the keys and `:set noautopairs` as before; a build without plugins types what is typed.
   Fixed on the way: `<CR>` between a pair in the lower third of a window typed `zz` into the text instead of moving the line to the middle.
