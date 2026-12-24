@@ -23,8 +23,10 @@ MED_map.Args parsed = MED_map.split_arguments("<nowait> <silent> ab  dd<CR>");
 check.eq_str("lhs", parsed.lhs, "ab");
 check.eq_str("rhs", parsed.rhs, "dd<CR>");
 check.ok("nowait", parsed.is_nowait);
-check.eq_str("escaped bar", MED_map.split_arguments("x a\\|b").rhs, "a|b");
-check.eq_str("escaped lt", MED_map.split_arguments("x \\<Esc>").rhs, "<lt>Esc>");
+// a backslash is an ordinary character on both sides, as in nvim; CTRL-V makes the next one literal
+check.eq_str("backslash in the keys", MED_map.split_arguments("\\o ix").lhs, "\\o");
+check.eq_str("backslash before a key name", MED_map.split_arguments("x \\<Esc>").rhs, "\\<Esc>");
+check.eq_str("CTRL-V before <", MED_map.split_arguments("x \x16<Esc>").rhs, "<lt>Esc>");
 check.ok("buffer flag", MED_map.split_arguments("<buffer> a b").is_buffer && MED_map.split_arguments("<buffer> a b").error == "");
 check.ok("buffer flag after others", MED_map.split_arguments("<silent> <nowait> <buffer> a b").is_buffer && MED_map.split_arguments("<silent> <nowait> <buffer> a b").is_nowait);
 check.ok("no buffer flag", !MED_map.split_arguments("a b").is_buffer);

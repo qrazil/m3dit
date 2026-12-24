@@ -273,7 +273,7 @@ pub type Args {
 
 const List<str> IGNORED_FLAGS = ["<silent>", "<special>", "<script>", "<unique>"];
 
-// The text after `\` or CTRL-V is literal: a `<` must not start a key name.
+// The text after CTRL-V is literal: a `<` must not start a key name.
 str literal(List<int> chars, int index) {
     int char_code = chars[index];
     if (char_code == 60) {
@@ -283,8 +283,10 @@ str literal(List<int> chars, int index) {
 }
 
 /** Split the argument of a map command. The left-hand side ends at the first
- * white space; `\` and CTRL-V make the next character literal; the
- * right-hand side is the rest, without leading white space. */
+ * white space; CTRL-V makes the next character literal; a backslash is an
+ * ordinary character, as in nvim (`:nnoremap \o ...` maps the keys `\` `o`;
+ * the command line has already made `|` of `\|`); the right-hand side is the
+ * rest, without leading white space. */
 pub Args split_arguments(str text) {
     Args parsed = Args();
     List<int> chars = text.chars();
@@ -323,7 +325,7 @@ pub Args split_arguments(str text) {
     }
     str lhs = "";
     while (index < chars.size() && chars[index] != 32 && chars[index] != 9) {
-        if ((chars[index] == 92 || chars[index] == 22) && index + 1 < chars.size()) {
+        if (chars[index] == 22 && index + 1 < chars.size()) {
             index = index + 1;
             lhs = lhs + literal(chars, index);
         } else {
@@ -336,7 +338,7 @@ pub Args split_arguments(str text) {
     }
     str rhs = "";
     while (index < chars.size()) {
-        if ((chars[index] == 92 || chars[index] == 22) && index + 1 < chars.size()) {
+        if (chars[index] == 22 && index + 1 < chars.size()) {
             index = index + 1;
             rhs = rhs + literal(chars, index);
         } else {
