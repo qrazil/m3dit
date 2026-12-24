@@ -30,6 +30,7 @@ pub type Call {
     pub bool is_block = false;
     pub bool is_visual = false;
     pub bool is_doubled = false;
+    pub bool is_inclusive = false;
     pub int count = 0;
     pub str reg = "";
     /// The keys typed after the range.
@@ -85,6 +86,8 @@ pub type Operator {
     pub bool has_motion = true;
     /// The keys that, typed after the operator, mean the current line.
     pub List<int> line_keys = [];
+    /// A bool option that switches it ("" for none): the operator is there unless the option was set to false.
+    pub str option = "";
     pub bool is_on = true;
 }
 
@@ -116,16 +119,23 @@ pub type Table {
     pub List<Operator> operators = [];
     pub List<Object> objects = [];
     pub List<InsertHook> inserts = [];
+    /// The options of the buffer the keys are for (`Editor.live_plugin_keys`).
+    pub Map<str, str> options = {};
     /// A plugin gives folds, or indents, for some language: ask the host.
     pub bool has_folds = false;
     pub bool has_indents = false;
+}
+
+// Whether plugin and option leave `one` on.
+bool Table.is_live(Operator one) {
+    return one.is_on && (one.option.size() == 0 || options.get(one.option).or("") != "false");
 }
 
 pub int Table.operator_at(List<int> keys, int index, bool is_visual) {
     int best = -1;
     for (int position in 0 .. operators.size()) {
         Operator one = operators[position];
-        if (!one.is_on || one.is_visual != is_visual || index + one.keys.size() > keys.size() || !is_match(one.keys, keys, index)) {
+        if (one.is_visual != is_visual || !is_live(one) || index + one.keys.size() > keys.size() || !is_match(one.keys, keys, index)) {
             continue;
         }
         if (best < 0 || one.keys.size() > operators[best].keys.size()) {
@@ -140,7 +150,7 @@ pub bool Table.is_prefix(List<int> keys, int index, bool is_visual) {
         return false;
     }
     for (Operator one in operators) {
-        if (one.is_on && one.is_visual == is_visual && index + one.keys.size() > keys.size() && is_match(one.keys, keys, index)) {
+        if (one.is_visual == is_visual && index + one.keys.size() > keys.size() && is_match(one.keys, keys, index) && is_live(one)) {
             return true;
         }
     }

@@ -91,7 +91,7 @@ the reasons, is the section "What ships where" of docs/CORE-AND-PLUGINS.md.
 | Plugin manager | core | done (docs/PLUGIN-MANAGER.md, `tests/test_pluginmgr.sh`) | 0.33.0 experimental (C3), complete in 0.39.0 (C24) |
 | move, bracketed, harpoon, todo, notify, statusline, session, git, explorer, terminal | bundled plugins | done (`plugins/`) | - |
 | The 13 extra themes, smooth scrolling (glide, animation), the which-key popup, editorconfig, `:Explore` (into `explorer`) | bundled plugins `themes`, `smooth`, `whichkey`, `editorconfig`, `explorer` | done, code in `engine/` and `ui/` | 0.34.0 (C6) |
-| Label jump, autopairs, surround | bundled plugins `jump`, `autopairs`, `surround` (on the API 0.12 hooks) | done, code in `engine/` and `ui/` | 0.34.0 (C8) |
+| Label jump, autopairs, surround | bundled plugins `jump`, `autopairs`, `surround` (on the API 0.12 hooks) | done (`plugins/jump`, `plugins/autopairs`, `plugins/surround`) | 0.34.0 (C8) |
 | Indent guides; the finder sources and commands with the palette (the git pickers go into `git`) | bundled plugins `guides`, `finder` | done, code in `ui/` | 0.35.0 (C11) |
 | LSP: client, diagnostics, hover, semantic tokens, the completion source, format-on-save, `:Lsp`, `:Formatter`, Symbols; snippets | bundled plugins `lsp`, `snippets` | `lsp`: done (`plugins/lsp`); snippets: done, code in `engine/MED_snippet.m31` | 0.36.0 (C15) |
 | `:LspInstall` (user-local servers, the owner's mason) | part of the `lsp` plugin | done (`plugins/lsp`) | 0.36.0 (C16) |

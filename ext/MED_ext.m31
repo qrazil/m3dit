@@ -484,6 +484,8 @@ pub type Operation {
     pub bool is_visual = false;
     /// The operator was doubled, as in `dd`.
     pub bool is_doubled = false;
+    /// The motion was an inclusive one, as `e` and `$` (0.15.0): `$` in an empty line takes that line, `w` there takes nothing.
+    pub bool is_inclusive = false;
     /// The count typed (0: none). A motion has used it already.
     pub int count = 0;
     /// The register named with `"` ("" for none).
@@ -530,6 +532,8 @@ pub type OperatorSpec {
     pub InputFn input = no_input();
     /// The label in `:Keys` and which-key.
     pub str desc = "";
+    /// A bool option that switches it (0.15.0): while that is off, its keys do what they do in the editor without the plugin.
+    pub str option = "";
 }
 
 /// What a text object is asked for (0.12.0).
@@ -2831,7 +2835,7 @@ pub bool Registry.did_operator(OperatorSpec spec, OperatorFn run) {
         line_codes = [codes[codes.size() - 1]];
     }
     operators.push(OperatorEntry(current, spec, run));
-    keys.operators.push(MED_plugkeys.Operator(current, codes, is_visual: mode == "x", has_motion: spec.has_motion, line_keys: line_codes));
+    keys.operators.push(MED_plugkeys.Operator(current, codes, is_visual: mode == "x", has_motion: spec.has_motion, line_keys: line_codes, option: spec.option));
     return true;
 }
 

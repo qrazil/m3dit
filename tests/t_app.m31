@@ -642,10 +642,6 @@ match (MED_app.open_all([plug_path])) {
     case Ok(MED_app.App app): {
         type_text(app, ":Profile legacy\n");
         type_text(app, ":set whichkey?\n");
-        // <Space>sa is the surround alias: ys{motion}{char}
-        type_text(app, " saiw\"");
-        check.eq_str("<Space>sa then a motion surrounds", app.editor.buffer.line(0), "\"one\"");
-        type_text(app, "u");
         // jk leaves Insert mode; :set nojk_escape turns that off
         type_text(app, "Ajk");
         check.eq_int("jk leaves insert", app.editor.mode, MED_editor.NORMAL);
@@ -664,12 +660,10 @@ match (MED_app.open_all([plug_path])) {
         check.ok("core cannot be disabled", app.is_plugin_on("core"));
         type_text(app, ":PluginDisable nope\n");
         check.ok("unknown plugin is E474", app.notice.starts_with("E474"));
-        type_text(app, ":PluginDisable surround\n");
-        check.eq_str("surround switch is its option", app.editor.opts.get("surround").or(""), "false");
-        // <Space> in Visual mode runs the Visual row
-        type_text(app, ":PluginEnable surround\n");
-        type_text(app, "ggVj sa(");
-        check.eq_str("visual <Space>sa surrounds the lines", app.editor.buffer.line(0), "(");
+        type_text(app, ":PluginDisable comment\n");
+        check.eq_str("comment's switch is its option", app.editor.opts.get("comment").or(""), "false");
+        type_text(app, ":PluginEnable comment\n");
+        check.eq_str("and on again", app.editor.opts.get("comment").or(""), "true");
     }
 }
 remove_file(plug_path);

@@ -19,3 +19,4 @@ treesitter
 finder
 autopairs
 jump
+surround

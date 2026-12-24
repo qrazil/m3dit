@@ -29,3 +29,4 @@ finder	finder	finder_files,finder_grep,finder_buffers,finder_query,narrow_60_fin
 lsp	lsp	lsp_diagnostics,lsp_hover,lsp_completion_popup,lsp_signature	diff:lsp_diagnostics;diff:lsp_hover;diff:lsp_completion_popup;cmd:Lsp;cmd:Formatter;cmd:Symbols;cmd:LspInstall	ui/MED_lsp.m31,engine/MED_semtok.m31	[A-Za-z0-9_]*([Ll]sp|LSP|[Ss]emtok)[A-Za-z0-9_]*	LSP,Lsp,lsp,lspcomplete
 autopairs	autopairs	surround_and_pairs	diff:surround_and_pairs;keys:notes.md|O(x|(x)	engine/MED_autopair.m31	[A-Za-z0-9_]*[Aa]uto_?[Pp]air[A-Za-z0-9_]*|ap_return_row	autopairs
 jump	jump	label_jump	diff:label_jump;cmd:Jump	-	handle_jump_key|jump_(stage|rows|columns|label)|JUMP_LABELS|app:jump	-
+surround	surround	surround_and_pairs	diff:surround_and_pairs;keys:notes.md|ysiw)|(#) Notes	engine/MED_surround.m31,tests/t_surround.m31	(MED_|MEDX_|is_|did_)?sur_[a-z_]+|[A-Za-z0-9_]*[Ss]urround[A-Za-z0-9_]*	surround

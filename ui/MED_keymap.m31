@@ -146,10 +146,6 @@ List<Binding> legacy_rows() {
     rows.push(leaf_row("config", "core", "se", "Equalize windows", "ex:wincmd ="));
     rows.push(leaf_row("config", "core", "sc", "Close window", "ex:close"));
     rows.push(leaf_row("m3", "core", "sn", "Clear search highlight", "ex:nohlsearch"));
-    rows.push(leaf_row("config", "surround", "sa", "Surround add (ys{motion}{char})", "keys:ys"));
-    rows.push(visual_row("config", "surround", "sa", "Surround selection (S{char})", "keys:S"));
-    rows.push(leaf_row("config", "surround", "sd", "Surround delete (ds{char})", "keys:ds"));
-    rows.push(leaf_row("config", "surround", "sr", "Surround replace (cs{old}{new})", "keys:cs"));
     // quit and buffers
     rows.push(leaf_row("m3", "core", "q", "+quit", ""));
     rows.push(leaf_row("m3", "core", "qq", "Quit", "ex:quit"));
@@ -262,9 +258,6 @@ pub List<Binding> prefixes() {
         rows.push(row);
     }
     for (Binding row in prefix_data("git", "m3", ["gh :: +hunks", "ghs :: stage or unstage the hunk (Visual: the selected lines)", "ghr :: reset the hunk (Visual: the selected lines)", "ghS :: stage or unstage the whole buffer", "ghR :: reset the buffer to the index", "ghd :: diff the hunk (inline preview)", "ghD :: diff the buffer against the index", "ghb :: blame the line", "ghl :: hunks of the buffer in the generic list"])) {
-        rows.push(row);
-    }
-    for (Binding row in prefix_data("surround", "vim", ["ys :: +surround add (ys{motion}{char})", "yss :: surround the line", "ds :: surround delete (ds{char})", "cs :: surround change (cs{old}{new})", "yS :: surround add, on own lines"])) {
         rows.push(row);
     }
     return rows;
@@ -602,6 +595,8 @@ str table_line(Binding row) {
         mode = "Visual";
     } else if (row.mode == "i") {
         mode = "Insert";
+    } else if (row.mode == "o") {
+        mode = "Operator, Visual";
     }
     str action = row.label.split("|").join("\\|");
     return "| `" + keys + "` | " + mode + " | " + action + " | " + row.plugin + " | " + row.source + " |";

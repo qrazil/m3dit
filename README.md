@@ -141,7 +141,7 @@ More
 
 - Surround as in vim-surround: `ys{motion}{char}`, `yss`, `yS`, `ySS`, `ds{char}`, `cs{old}{new}`, `cS`, and `S` / `gS` in
   Visual mode (`)`/`b`, `(`, `]`/`r`, `}`/`B`, `>`/`a`, quotes, `t` and `<` for tags with attributes kept by `cs`, `f` and `F` for
-  function calls, `l` for LaTeX, `p`, `s`, a space prefix). The engine is checked against the plugin itself.
+  function calls, `l` for LaTeX, `p`, `s`, a space prefix). It is the plugin `surround`, checked against vim-surround itself.
 - Auto pairs as in auto-pairs: `(` `[` `{` `'` `"` `` ` `` and the triples, a closing key steps over, `<BS>` in an empty pair deletes
   both, `<Space>` pads, `<CR>` between brackets opens a line. `:set noautopairs` turns it off.
 - Git gutter: `+` added, `~` changed, `_` removed lines against HEAD in a sign column, `]c` / `[c` to jump between changes
@@ -259,7 +259,7 @@ In a picker, `<C-s>` / `<C-v>` open the hit in a split below / beside.
 | whichkey (core; `:set nowhichkey` or the plugin name `whichkey` turn it off) | after 400 ms of any pending prefix | `<Space>`, `g`, `z`, `[`, `]`, `<C-w>`, `"`, `'`, operators |
 | explorer | `<Space>e` | file tree sidebar (see below) |
 | git | `<Space>gg gf gb gl gL gd`, `<Space>gh` hunks, `]h [h`, `ih ah`, `:Git`, `:Hunk` (the `legacy` profile: `gc gC gs gr gp gu gB gm gt`, `]c [c`) | changed files, branch checkout, remote branches, commit log with preview, hunk stage / unstage / reset / preview, blame line and list, file log, diff, signs; the reads and the staging run in process (see below) |
-| surround | `ys ds cs`, Visual `S`, `<Space>sa sd sr` | vim-surround |
+| surround (`:set nosurround` turns it off) | `ys ds cs`, Visual `S`; `<Space>sa sd sr` in the `nvim` and `legacy` profiles | vim-surround |
 | comment | `gc` `gcc` | language-aware toggle |
 | autopairs | insert mode | bracket and quote pairing |
 | statusline | | mode, file, git branch and hunk counts, E/W counts, filetype, position; bufferline with two or more buffers |

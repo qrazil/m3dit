@@ -1,6 +1,8 @@
 /* The engine half of the differential oracle (tests/oracles/oracle_nvim.py).
  *
- * Usage: t_oracle_run CASES_FILE
+ * Usage: t_oracle_run CASES_FILE | --plugins
+ * With --plugins: the names of the plugins it is built with, one per line. A case that names the vim plugin of one of them runs
+ * with it.
  *
  * Each line of CASES_FILE is one case, tab separated:
  *
@@ -25,10 +27,11 @@ import engine.MED_view;
 import engine.MED_register;
 import engine.MED_buffer;
 import encoding.hexcodec;
+import ext.MED_ext;
+import ext.MED_ext_enabled;
+import ui.MED_host;
 import io;
 import os;
-import plugins.autopairs.MEDX_autopairs;
-import ui.MED_host;
 
 const List<str> REG_NAMES = ["\"", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "a", "b", "c", "d", ".", "/", ":"];
 
@@ -87,22 +90,29 @@ str regs_line(MED_editor.Editor editor) {
     return parts.join(";");
 }
 
-/// The plugins registered with `host` run in `editor`, as the App has it (App.ext_install, App.ext_started).
-void use_plugins(MED_editor.Editor editor, MED_host.Buffers host) {
-    if (host.ext.is_empty()) {
-        return;
-    }
+/// The plugins as the App has them, asleep until a case wants one.
+MED_host.Buffers plugin_host() {
+    MED_host.Buffers host = MED_host.Buffers();
+    MED_ext_enabled.install(host.ext);
     host.ext.finish_install();
     host.ext.edits.host = host;
-    host.ext.activate_eager();
-    host.slots = [MED_host.Slot(1, editor, "")];
+    return host;
+}
+
+// Give `editor` the keys of plugin `name`.
+void wake_plugin(MED_host.Buffers host, MED_editor.Editor editor, str name) {
+    if (!host.ext.did_activate(host.ext.find_plugin(name))) {
+        print("plugin " + name + " did not activate: " + host.ext.problems.join("; "));
+        os.exit(2);
+    }
     editor.number = 1;
+    host.slots = [MED_host.Slot(1, editor, "")];
     editor.plugin_options = host.ext.options;
     editor.plugin_keys = host.ext.keys;
     editor.key_host = host;
 }
 
-str run_case(str line) {
+str run_case(MED_host.Buffers host, str line) {
     List<str> fields = line.split("\t");
     str text = unhex(fields[1]);
     int row = fields[2].parse_int().or(0);
@@ -119,16 +129,14 @@ str run_case(str line) {
     if (fields.size() > 5) {
         plugins = fields[5];
     }
-    editor.opts.set("surround", "false");
-    MED_host.Buffers host = MED_host.Buffers();
     for (str plugin in plugins.split(",")) {
         if (plugin == "surround") {
-            editor.opts.set("surround", "true");
+            wake_plugin(host, editor, plugin);
         } else if (plugin == "auto-pairs") {
-            MEDX_autopairs.register(host.ext);
+            // it keeps notes on the buffer: a host of its own for each case
+            wake_plugin(plugin_host(), editor, "autopairs");
         }
     }
-    use_plugins(editor, host);
     editor.buffer.lines = text.split("\n");
     editor.init_marks();
     if (fields.size() > 6) {
@@ -178,11 +186,16 @@ str run_case(str line) {
 }
 
 List<str> arguments = os.arguments();
+MED_host.Buffers host = plugin_host();
+if (arguments[1] == "--plugins") {
+    print(host.ext.plugin_names().join("\n"));
+    os.exit(0);
+}
 match (io.read(arguments[1])) {
     case Ok(str content): {
         for (str line in content.split("\n")) {
             if (line.size() > 0) {
-                print(run_case(line));
+                print(run_case(host, line));
             }
         }
     }

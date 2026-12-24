@@ -24,7 +24,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `editorconfig` | moves in 0.34.0 | nothing to adopt | no windows of its own | open |
 | `autopairs` | shipped | nothing to adopt (insert hooks) | no windows of its own | done |
 | `jump` | shipped | its keys through `Ctx.capture_keys`, its labels through `Ctx.set_key_menu` (API 0.12); no window of its own | the host's jump key loop and menu | done |
-| `surround` | moves in 0.34.0 | nothing to adopt (operator registry) | no windows of its own | open |
+| `surround` | shipped | nothing to adopt: it is written on the operator registry | no windows of its own | done |
 | `guides` | moves in 0.35.0 | virtual text of API 0.13 | the renderer's guide drawing | open |
 | `finder` | shipped | its lists are `Registry.did_picker` rows, its programs run through `Ctx.proc_spawn`, its icons come from the `icon` service; the picker primitive with its preview is core and is itself the widget | the host's sources, streaming and frecency code | done |
 | `lsp` | shipped | `:LspInstall` chooses with `MED_ui.select`, `:LspInstallInfo` is a `MED_ui.popup`, downloads are `MED_util.fetch`; the completion popup is the core's and `lsp` is a source of it; hover, signatures and code actions look as before the move (`Ctx.show_text`, `Ctx.pick_list`), which the golden screens hold it to | its own pipes, framing and JSON-RPC (`MED_rpc`), its drawing in the renderer (layers and signs) | done |

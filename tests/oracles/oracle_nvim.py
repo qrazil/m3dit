@@ -87,6 +87,13 @@ DRIVER = os.path.join(HERE, "nvim_driver.lua")
 
 PLUGIN_ROOT = os.environ.get("M3D_PLUGINS", os.path.expanduser("~/.vim/plugged"))
 PLUGIN_DIRS = {"surround": "vim-surround", "repeat": "vim-repeat", "auto-pairs": "auto-pairs"}
+# the m3 plugin that does what a vim plugin does, where it is not the engine: a runner built without it skips the corpus
+M3_PLUGINS = {"surround": "surround", "auto-pairs": "autopairs"}
+
+
+def runner_plugins(runner):
+    """The m3 plugins the engine runner is built with."""
+    return subprocess.run([runner, "--plugins"], stdout=subprocess.PIPE, text=True, check=True).stdout.split()
 
 NAMED = {
     "esc": 27, "cr": 13, "enter": 13, "return": 13, "nl": 10, "tab": 9,
@@ -178,7 +185,7 @@ def parse_case_line(line, source=""):
     return Case(text, row, col, "\t".join(parts[2:]), source)
 
 
-def load_cases_file(path):
+def load_cases_file(path, built_in=None):
     cases = []
     reasons = []
     with open(path, encoding="utf-8") as f:
@@ -190,6 +197,10 @@ def load_cases_file(path):
                 missing = [p for p in plugins.split() if not os.path.isdir(os.path.join(PLUGIN_ROOT, PLUGIN_DIRS[p]))]
                 if missing:
                     print("skip %s: plugin(s) not found in %s: %s" % (os.path.basename(path), PLUGIN_ROOT, " ".join(missing)), file=sys.stderr)
+                    return [], []
+                absent = [M3_PLUGINS[p] for p in plugins.split() if p in M3_PLUGINS and built_in is not None and M3_PLUGINS[p] not in built_in]
+                if absent:
+                    print("skip %s: #plugins: the runner is built without %s" % (os.path.basename(path), " ".join(absent)), file=sys.stderr)
                     return [], []
                 continue
             if line.startswith("#"):
@@ -594,10 +605,11 @@ def main():
 
         if args.corpus:
             cases = []
+            built_in = runner_plugins(args.runner)
             for path in sorted(glob.glob(os.path.join(HERE, "corpus", "*.txt"))):
                 if args.file and args.file not in os.path.basename(path):
                     continue
-                cs, _ = load_cases_file(path)
+                cs, _ = load_cases_file(path, built_in)
                 if args.core and any(c.plugins for c in cs):
                     print("skip %s: #plugins: the core has none" % os.path.basename(path))
                     continue

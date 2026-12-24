@@ -13,10 +13,10 @@
  * Switching is by name (`:PluginDisable NAME`, `:PluginEnable NAME`, or the same
  * lines in the keymap file): a disabled plugin's keymap rows leave the leader
  * tree, which-key, the palette and `:Keys`, and its UI (statusline extras,
- * signs, guides ...) is not drawn. A plugin that is an engine feature (surround,
- * comment, git signs) or has one option for all of it (autopairs) is switched
- * through that option too, so `:set nosurround` and `:PluginDisable surround`
- * are one switch. */
+ * signs, guides ...) is not drawn. A plugin that is an engine feature (comment,
+ * git signs) or has one option for all of it (autopairs, surround) is switched
+ * through that option too, so `:set nocomment` and `:PluginDisable comment` are
+ * one switch. */
 
 pub type Plugin {
     pub str name;
@@ -30,7 +30,7 @@ pub type Plugin {
 
 /// Every built-in plugin.
 pub List<Plugin> all() {
-    return [Plugin("core", "keymap tree, which-key engine, :Plugins and :Keys"), Plugin("finder", "fuzzy pickers: files, grep, buffers, recent, git, symbols", is_compiled_only: true), Plugin("whichkey", "popup of the keys that can follow a pending prefix (core; old name)", option: "whichkey"), Plugin("explorer", "file tree sidebar (<Space>e, :Neotree)", is_compiled_only: true), Plugin("git", "gutter signs, hunk keys, :Git log show diff blame", is_compiled_only: true), Plugin("surround", "ys ds cs and visual S", option: "surround"), Plugin("comment", "gc and gcc, language aware", option: "comment"), Plugin("autopairs", "insert-mode bracket and quote pairing", option: "autopairs", is_compiled_only: true), Plugin("statusline", "mode, file, branch, diagnostics, filetype, position; tabline", is_compiled_only: true), Plugin("bracketed", "[b ]b [l ]l [d ]d [h ]h [t ]t [c ]c", is_compiled_only: true), Plugin("harpoon", "pinned files per project, <Space>1..9", is_compiled_only: true), Plugin("move", "move a line or selection with Alt-h/j/k/l", is_compiled_only: true), Plugin("jump", "label jump: <Space>j, then a character, then a label", is_compiled_only: true), Plugin("guides", "indent guides"), Plugin("todo", "highlight TODO FIXME HACK NOTE WARN", is_compiled_only: true), Plugin("terminal", ":terminal, <Space>t, a shell or command on a pty in a buffer", is_compiled_only: true), Plugin("session", "remember the cursor position of each file", is_compiled_only: true), Plugin("lsp", "language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13)", is_compiled_only: true)];
+    return [Plugin("core", "keymap tree, which-key engine, :Plugins and :Keys"), Plugin("finder", "fuzzy pickers: files, grep, buffers, recent, git, symbols", is_compiled_only: true), Plugin("whichkey", "popup of the keys that can follow a pending prefix (core; old name)", option: "whichkey"), Plugin("explorer", "file tree sidebar (<Space>e, :Neotree)", is_compiled_only: true), Plugin("git", "gutter signs, hunk keys, :Git log show diff blame", is_compiled_only: true), Plugin("surround", "ys ds cs and visual S", option: "surround", is_compiled_only: true), Plugin("comment", "gc and gcc, language aware", option: "comment"), Plugin("autopairs", "insert-mode bracket and quote pairing", option: "autopairs", is_compiled_only: true), Plugin("statusline", "mode, file, branch, diagnostics, filetype, position; tabline", is_compiled_only: true), Plugin("bracketed", "[b ]b [l ]l [d ]d [h ]h [t ]t [c ]c", is_compiled_only: true), Plugin("harpoon", "pinned files per project, <Space>1..9", is_compiled_only: true), Plugin("move", "move a line or selection with Alt-h/j/k/l", is_compiled_only: true), Plugin("jump", "label jump: <Space>j, then a character, then a label", is_compiled_only: true), Plugin("guides", "indent guides"), Plugin("todo", "highlight TODO FIXME HACK NOTE WARN", is_compiled_only: true), Plugin("terminal", ":terminal, <Space>t, a shell or command on a pty in a buffer", is_compiled_only: true), Plugin("session", "remember the cursor position of each file", is_compiled_only: true), Plugin("lsp", "language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13)", is_compiled_only: true)];
 }
 
 /// The plugin called `name`; its `name` is empty when there is none.

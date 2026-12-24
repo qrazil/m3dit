@@ -82,7 +82,6 @@ const List<str> SPECS = [
     "joinspaces:js:bool:false",
     "startofline:sol:bool:false",
     "commentstring:cms:str:",
-    "surround::bool:true",
     "jk_escape::bool:true",
     "semantictokens::bool:true",
     "indentguides::bool:true",

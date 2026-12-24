@@ -546,12 +546,12 @@ owner) is in [docs/ROADMAP.md](docs/ROADMAP.md).
 * M4 explorer: done. `<Space>e` / `<Space>fe` is the picker explorer (`-` up on an empty prompt). `:Explore [dir]`, `:Sexplore`, `:Vexplore` and `:e dir` open a read-only directory buffer (`../`, folders, files; cursor on the file we came from): Enter opens the entry (the listing buffer is dropped when a file replaces it), `-` goes up, and any edit is undone at once by re-reading the directory with Vim's E21; `:w` gives E382. Not done: netrw's rename/delete/create keys, `gh` hidden toggle (dotfiles are always shown, `.git` never). In every picker CTRL-S / CTRL-V accept a file, buffer or grep hit into a new window below / beside.
 * M4 keymap file: done. `:map` family (see 2.3), `:source`, startup file, `-u`.
 * M4 (done): git gutter (`MED_git`, signs and `]c` `[c`, HEAD read through `git show`, diff by LCS
-  with a size limit), surround (`MED_surround`, a port of surround.vim run on the engine and checked against
+  with a size limit), surround (now `plugins/surround`, a port of surround.vim on Normal mode commands, checked against
   the plugin: corpora 88 to 90), auto pairs (now `plugins/autopairs`, a port of auto-pairs 2.0.0's decisions, corpora
   91 and 92), marks UI (sign letters, `:marks`, `:registers`, `:jumps`, `:changes`, `<Space>fm`), system
   clipboard (`MED_clip`), `:resize` and the `<C-w>` size and move keys, soft wrap with nvim's scrolling
   rules (corpus 87), `bench/bench.py`. The oracle runner knows which vim plugins a case names; the
-  corpora that need a plugin are skipped where the plugin is missing (CI), so `tests/t_surround.m31`
+  corpora that need a plugin are skipped where the plugin is missing (CI), so `plugins/surround/tests/t_surround.m31`
   and `tests/t_git.m31` hold the checks that run everywhere.
 * Known divergences from nvim after M4 (see `tests/oracles/known_divergences.txt` and `pending/`): manual
   folds; the command-line window; `=` is a reduced C indenter (it matters for the line a closing bracket
@@ -601,7 +601,7 @@ A built-in plugin is:
 Switching: `:PluginDisable NAME` / `:PluginEnable NAME` (also lines of the
 keymap file) and `:Plugins` to list. A disabled plugin's rows leave the leader
 tree, which-key, the palette, `:Keys` and the help picker, and its UI is not
-drawn. Plugins that are engine features (surround, autopairs, comment, git
+drawn. Plugins with one option for all they do (surround, autopairs, comment, git
 signs) are switched through their `:set` option (`surround`, `autopairs`,
 `comment`, `gitsigns`), so both spellings are one switch. `core` (the keymap
 tree itself) cannot be disabled. Replacing a plugin is done the Vim way: disable

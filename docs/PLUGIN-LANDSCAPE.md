@@ -119,7 +119,7 @@ Reading the distros' sizes: LazyVim 27,804 stars (pushed 2026-10-28), AstroNvim 
 | **auto-close tags** | D (ts-autotag) | D | - | - | - | - | ? | - | nvim-ts-autotag (?) | **missing** |
 | comment toggle | D ts-comments | D | D | - | D | box | box | rc/comment | ts-comments (?) | core `gc` |
 | **text objects beyond vi** (argument, function, call, class) | D (mini.ai + TS textobjects) | D (TS textobjects) | - | D (mini.ai) | - | **box (TS: function, class, argument, comment, test)** | ? | box (blocks, sentences) | mini.ai (631 standalone; part of mini.nvim 9,634), treesitter-textobjects (2,825) | **missing** |
-| surround | O | O | - | D (mini.surround) | - | box (`ms`) | - | - | nvim-surround (4,324), mini.surround | core, extraction planned |
+| surround | O | O | - | D (mini.surround) | - | box (`ms`) | - | - | nvim-surround (4,324), mini.surround | plugin `surround` |
 | flash / label jump | D flash | O | - | - | - | box (`gw`) | - | rc/jump | flash.nvim (4,271) | `jump` plugin |
 | project search + replace panel | D grug-far | O | - | - | - | - | box (multibuffer search) | - | grug-far (2,027), nvim-spectre (2,410) | `:cdo` only |
 | trouble / diagnostics list | D | O | - | - | - | box (pickers) | box | - | trouble (6,911) | picker; `trouble` planned |

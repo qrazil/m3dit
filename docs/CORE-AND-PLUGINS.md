@@ -99,8 +99,8 @@ switched off at run time with `:PluginDisable`; migrate later, when wanted; none
 | session | cursor position, layout and buffers restored | **done, 0.19.0** (`plugins/session`: positions, recent, visits; `:Session` stays core) |
 | terminal | `:terminal` and `<Space>t` | **done, 0.29.0** (`plugins/terminal`; the host gives ptys and panes, API 0.8.0) |
 | notify (new) | toasts over the message ring | **done, 0.18.0** (`plugins/notify`; the ring stays core) |
-| surround | `ys ds cs`, Visual `S` | **stays in the core** (owner decision, 0.28.0): on by default, `:set nosurround` turns it off |
 | autopairs | insert-mode pairing | **done** (`plugins/autopairs`): on by default, `:set noautopairs` turns it off |
+| surround | `ys ds cs`, Visual `S` | **done** (`plugins/surround`, on the operators of API 0.12; the owner reversed the decision of 0.28.0 on 2026-12-21): on by default, `:set nosurround` turns it off |
 
 **OPTIONAL plugins** (compiled into the `full` profile, not into `default`): `colors` (colour-literal preview, off by default),
 `icons`, `trouble`, `indentscope`, and label jump (`jump`, `<Space>j`) until the owner makes it a default.
@@ -154,7 +154,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done (`plugins/explorer/MEDX_explorer_listing.m31`) | - |
 | Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done: `plugins/autopairs` | moved (C8) |
 | Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done: `plugins/jump` | 0.34.0 (C8) |
-| Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing), in `engine/MED_surround.m31` | 0.34.0 (C8) |
+| Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing): `plugins/surround` | 0.34.0 (C8) |
 | Indent guides | BUNDLED PLUGIN `guides` (virtual text and render hook, API 0.13) | done, in the renderer | 0.35.0 (C11) |
 | Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 0.35.0 (C11) |
 | LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done (`plugins/lsp`) | 0.36.0 (C15) |
@@ -1257,7 +1257,7 @@ the process and service half of D is 0.14.
 | S14 `terminal` | done (0.29.0, 0.32.3) | - |
 | S15 `session` | done (0.19.0); `:Session` stays core | - |
 | S16 `colors` | not in the plan `core-1.0` (opt-in, after 1.0) | - |
-| S17 `surround`, `autopairs` | open: the operator registry and insert hooks of API 0.12, the oracle corpora 88 to 92 as the gate; surround goes last | C7, C8 (0.34.0) |
+| S17 `surround`, `autopairs` | `surround` done (`plugins/surround`; corpora 88 to 90 run the plugin in `tests/t_oracle_run.m31`); `autopairs` done (`plugins/autopairs`; corpora 91 and 92 likewise) | C7, C8 (0.34.0) |
 | S18 `trouble`, `icons`, `indentscope` | `icons` is in the plan; `trouble` and `indentscope` are not | C21 (0.38.0) |
 | new: `smooth`, `editorconfig` | open | C6 (0.34.0) |
 | new: `guides` | open: virtual text and the render hook of API 0.13 | C10, C11 (0.35.0) |
@@ -1332,7 +1332,7 @@ shipped before the first plugin that needs it.
    time next to `default`).
 2. **Unit gate.** Every core unit test passes (`tests/test_units.sh` minus the tests that moved to plugins).
 3. **Oracle gate.** All corpora whose `#plugins:` header is absent or satisfied: the engine corpus, regex corpora,
-   folds, windows. The surround and autopairs corpora run on the core until they move (C8, 0.34.0) and the snippet corpus
+   folds, windows. The surround corpora run `plugins/surround` (a runner built without it skips them); the autopairs corpora run on the core until they move (C8, 0.34.0) and the snippet corpus
    until it moves (C15, 0.36.0); afterwards each carries a `#plugins:` header and is skipped on the core with the existing
    "plugin(s) not found" note, and the `default` build runs everything: **the whole corpus (about 40,000
    cases, 40,840 lines) stays green in the default build at every step.**

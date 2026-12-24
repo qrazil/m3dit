@@ -611,6 +611,16 @@ In its commands `Ctx.file` is the directory. The host's side, not for plugins: `
 
 A plugin's command may be abbreviated while the abbreviation names one command (`:Vex`), as Vim does with user commands.
 
+**Operators and options** (additions to 0.10 and 0.9).
+
+| addition | what it is | used by |
+|---|---|---|
+| `OperatorSpec.option` | a bool option that switches the operator, read at each key; while it is off the keys are the editor's own (Visual `S` is Vim's `S`) | surround |
+| `Operation.is_inclusive` | the motion was an inclusive one: tells `$` in an empty line (that line) from `w` there (nothing), where `area` is empty both times | surround |
+| `new_option(NAME, ...)` with the plugin's own name | an option may be called as the plugin is, with nothing after it: the switch of the whole feature | surround |
+
+`Ctx.did_type` may also be called from `InputFn.next`: the keys do not go to the operator that waits.
+
 ### 0.14 API 0.15.1 (m3 0.36.0): what the language server client needs
 
 Additive; plugins for `0.15` build and load unchanged (`Spec.api_patch: 1` asks for it). The first user is the plugin `lsp`.
