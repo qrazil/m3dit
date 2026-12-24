@@ -18,6 +18,8 @@
  *   MED_text.col_at_display(line, want, tab) -> int    the cluster start covering screen column `want`
  *   MED_text.line_width(line, tab)       -> int
  *   MED_text.first_nonblank(line)        -> int        offset of the first non-blank, or the end
+ *   MED_text.cut(line, limit)            -> str        at most `limit` bytes, never half a character
+ *   MED_text.char_end(line, at)          -> int        the offset after the code point that starts at `at`
  *
  * Offsets are bytes, always on a cluster boundary. Lines are all-ASCII most of
  * the time, and then none of this touches the Unicode tables. */
@@ -318,10 +320,28 @@ pub int first_nonblank(str line) {
 /** The first 512 bytes of a line: all that file type detection (a shebang, a modeline) may look at, so a minified
  * one-line file is not scanned whole every time the status line or a tick asks what the language is. */
 pub str head(str line) {
-    if (line.size() > 512) {
-        return line.substr(0, 512);
+    return cut(line, 512);
+}
+
+/// The first `limit` bytes of `line`, less the bytes of a character that the limit would split.
+pub str cut(str line, int limit) {
+    if (line.size() <= limit) {
+        return line;
     }
-    return line;
+    int end = limit;
+    while (end > 0 && line.byte_at(end) >= 128 && line.byte_at(end) < 192) {
+        end = end - 1;
+    }
+    return line.substr(0, end);
+}
+
+/// The offset just after the character (one code point) that starts at `at`, for a walk that copies text byte by byte.
+pub int char_end(str line, int at) {
+    int end = at + 1;
+    while (end < line.size() && line.byte_at(end) >= 128 && line.byte_at(end) < 192) {
+        end = end + 1;
+    }
+    return end;
 }
 
 /// Width of the cluster at `col` if it starts at screen column `spot`.

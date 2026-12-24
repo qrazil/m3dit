@@ -69,7 +69,12 @@ List<MED_ext.Span> Badge.spans(str line) {
     // only the first LIMIT bytes: a one-line megabyte file must not be scanned for every frame
     str head = line;
     if (line.size() > LIMIT) {
-        head = line.substr(0, LIMIT);
+        int end = LIMIT;
+        while (end > 0 && line.byte_at(end) >= 128 && line.byte_at(end) < 192) {
+            // never half a character
+            end = end - 1;
+        }
+        head = line.substr(0, end);
     }
     int position = find_word(head, found);
     if (position >= 0) {

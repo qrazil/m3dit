@@ -50,6 +50,7 @@
  * returns the theme's styles untouched, so the default output is the same bytes
  * as before the mode existed. POPUPS does the same for popups and menus only. */
 
+import engine.MED_text;
 import fs;
 import io;
 import os;
@@ -424,7 +425,7 @@ Result<str, str> Reader.read_key() {
         position = position + 1;
     }
     if (position == start) {
-        return Result<str, str>.Err("expected a key, found \"" + text.substr(position, position + 1) + "\"");
+        return Result<str, str>.Err("expected a key, found \"" + text.substr(position, MED_text.char_end(text, position)) + "\"");
     }
     return Result<str, str>.Ok(text.substr(start, position));
 }
@@ -502,7 +503,7 @@ Result<Node, str> Reader.read_value() {
         position = position + 1;
     }
     if (position == start) {
-        return Result<Node, str>.Err("unexpected \"" + text.substr(position, position + 1) + "\"");
+        return Result<Node, str>.Err("unexpected \"" + text.substr(position, MED_text.char_end(text, position)) + "\"");
     }
     return Result<Node, str>.Ok(Node(kind: NODE_STRING, text: text.substr(start, position)));
 }

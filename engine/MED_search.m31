@@ -104,12 +104,9 @@ pub MED_regex.Regex attach_context(MED_editor.Editor editor, MED_regex.Regex reg
         regex.visible_row2 = last.row;
         regex.visible_col2 = last.col;
         if (kind == 22 && first.row < editor.buffer.line_count() && last.row < editor.buffer.line_count()) {
-            int one = MED_text.display_col(editor.buffer.line(first.row), first.col, editor.tab);
-            int two = MED_text.display_col(editor.buffer.line(last.row), last.col, editor.tab);
-            if (editor.vcol_at(editor.last_vstart.row, editor.last_vstart.col) >= 0) {
-                one = editor.vcol_at(editor.last_vstart.row, editor.last_vstart.col);
-                two = editor.vcol_at(editor.last_vend.row, editor.last_vend.col);
-            }
+            // the live area in Visual mode: the last one may name lines that are gone
+            int one = editor.vcol_at(first.row, first.col);
+            int two = editor.vcol_at(last.row, last.col);
             if (two < one) {
                 int hold = one;
                 one = two;

@@ -4412,7 +4412,7 @@ int literal_step(MED_editor.Editor editor, int next_col) {
         if (editor.lit_cc > 255 && editor.lit_uni == 0) {
             editor.lit_cc = 255;
         }
-        if (editor.lit_cc > 1114111) {
+        if (editor.lit_cc > 1114111 || (editor.lit_uni == 85 && editor.lit_i >= 8 && editor.lit_cc >= 55296 && editor.lit_cc < 57344) || (editor.lit_uni == 117 && editor.lit_i >= 4 && editor.lit_cc >= 55296 && editor.lit_cc < 57344)) {
             editor.lit_cc = 65533;
         }
         if (editor.is_lit_hex) {
@@ -4460,6 +4460,11 @@ void ins_literal_key(MED_editor.Editor editor, int next_col) {
     }
     editor.ins_wait = 0;
     editor.ins_text = editor.ins_text + "\x16";
+    if (current_col == 10) {
+        /* Vim keeps a NUL as a line feed inside its line; a line here holds the NUL itself, and a line feed
+         * would split the line under the cursor */
+        current_col = 0;
+    }
     ins_char(editor, current_col);
     if (editor.is_lit_reuse) {
         editor.ins_keys.pop();

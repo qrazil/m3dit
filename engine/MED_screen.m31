@@ -108,7 +108,7 @@ pub Outcome move(MED_editor.Editor editor, bool is_forward, int dist, bool is_en
         /* landing on a character that got split at the end of the row: move
          * one back when most of it is on the previous row */
         int landed = editor.vcol_at(row, col);
-        if (line.byte_at(col) == 9 && editor.mode == MED_editor.NORMAL) {
+        if (editor.mode == MED_editor.NORMAL && line.byte_at(col) == 9) {
             // a Tab under the cursor counts by its last cell (w_virtcol)
             landed = landed + MED_text.cell_width(line, col, landed, editor.tab) - 1;
             if (editor.is_wrap_special()) {

@@ -74,7 +74,7 @@ pub List<int> indent_levels(MED_editor.Editor editor) {
     for (int row in 0 .. count) {
         str line = editor.buffer.line(row);
         int first = MED_text.first_nonblank(line);
-        bool is_undefined = first >= line.size() || ignore.contains(line.substr(first, first + 1));
+        bool is_undefined = first >= line.size() || ignore.contains(line.substr(first, MED_text.char_end(line, first)));
         if (is_undefined) {
             if (row == 0 || row == count - 1) {
                 levels.push(0);

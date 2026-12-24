@@ -10,6 +10,8 @@
  *   MED_tags.line_of(lines, address) the 0-based line an address names, or -1
  *   MED_tags.files_of(option, current_directory)  the tags files an option value names, in order */
 
+import engine.MED_text;
+
 pub type Tag {
     pub str name = "";
     pub str file = "";
@@ -80,8 +82,9 @@ List<str> pattern_of(str address) {
             out = out + inner.substr(index + 1, index + 2);
             index = index + 2;
         } else {
-            out = out + inner.substr(index, index + 1);
-            index = index + 1;
+            int end = MED_text.char_end(inner, index);
+            out = out + inner.substr(index, end);
+            index = end;
         }
     }
     str anchors = "";

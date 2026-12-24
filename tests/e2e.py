@@ -182,7 +182,14 @@ def plugins_command(binary, root):
         assert s.wait_for("hello world")
         s.send(":Plugins\r")
         assert s.wait_for("finder"), s.text()
-        s.send("\x1b")
+        # longer than the screen: the pager shows the rest
+        assert "-- More --" in s.text() and "icons" not in s.text(), s.text()
+        s.send("G")
+        assert "icons" in s.text() and "Press ENTER" in s.text(), s.text()
+        s.send("g")
+        assert "-- More --" in s.text(), s.text()
+        s.send("q")
+        assert "hello world" in s.text() and "recording" not in s.text(), s.text()
         s.send(":PluginDisable finder\r")
         s.send(" f", settle=0.8)
         assert "Find files" not in s.text(), "finder rows should be gone:\n" + s.text()
@@ -1076,6 +1083,41 @@ FUZZ_LINES = ["%s/o/0/g", "g/i/m0", "v/e/d", "sp", "vs", "tabnew", "only", "bn",
               "set fdm=indent", "set fdm=marker", "set tw=20", "set cuc!", "set wheel=scroll", "1,3>", "2,4m0", "%j", "undo", "redo", "normal! 3dwp", "sort", "retab",
               "Explorer", "Neotree", "Files", "Grep", "Keys", "Plugins", "messages", "reg", "marks", "copen", "cclose", "diffthis", "Term float /bin/cat", "w", "earlier 5",
               "Outline", "Miller", "help", "help dw", "PluginDisable finder", "PluginEnable finder", "theme tokyonight", "mksession! s.vim", "Search o", "999"]
+
+
+# Key sequences that once ended the editor with a trap, most of them found by --fuzz: (what, file, rows, keys).
+CRASHES = [
+    ("a long line of wide characters", "wide.txt", 30, ["$", "0", "j"]),
+    ("typing past byte 2000 of a line", "new.txt", 30, ["700i\u6f22\x1b"]),
+    ("foldmethod=indent and a line that starts with a wide character", "new.txt", 30, [":set fdm=indent\r", "i\u6f22\x1b"]),
+    ("CTRL-D at the end of a line in Visual mode", "hello.txt", 8, ["V$", "\x04", "\x1b", "ggv$", "\x04", "\x1b", "gg$V", "\x04", "\x1b", "V$j", "\x15"]),
+    (":marks after the line of a mark is gone", "new.txt", 30, ["o7\x1b", ":undo\r", "IK\x1b", ":marks\r", "\r", ":jumps\r", "\r"]),
+    ("CTRL-V and a number ended by another key", "new.txt", 30, ["iab\x160\x7f\x1b", "i\x160\x0e\x1b", "i\x160\x17\x1b", "u", "."]),
+    ("CTRL-V and half of a surrogate pair", "new.txt", 30, ["i\x16ud800\x16Ud800 x\x1b"]),
+    ("search highlights in Visual mode after lines were deleted", "hello.txt", 8, ["VL#cG\x1b", "\x16G", "\x1b"]),
+    ("several cursors on lines that were deleted", "hello.txt", 8, ["\x0eDdd", ":marks\r", "\r"]),
+    ("a multibyte character on a shell command line", "hello.txt", 30, [":!echo \u6f22\r", "\r"]),
+]
+
+
+@scenario
+def crashes(binary, root):
+    with open(os.path.join(root, "wide.txt"), "w") as f:
+        f.write("\u6f22" * 700 + "\n" + "x" + "\u6f22" * 700 + "\n")
+    for what, name, rows, keys in CRASHES:
+        s = Session(binary, root, [name], rows=rows)
+        try:
+            s.pump(0.3)
+            for one in keys:
+                try:
+                    s.send(one, settle=0.1)
+                except OSError:
+                    break
+            time.sleep(0.05)
+            status = s.proc.poll()
+            assert status is None, "%s: it ended with status %s:\n%s" % (what, status, s.text())
+        finally:
+            s.close()
 
 
 def children(pid):

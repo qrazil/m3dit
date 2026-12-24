@@ -88,6 +88,7 @@ check.eq_str("variable transform with a global flag", MEDX_snippets_body.expand(
 check.eq_str("tabstop transform", MEDX_snippets_body.expand("${1:hello} ${1/(.)(.*)/${2}${1:/upcase}/}", blank()).text, "hello elloH");
 check.eq_str("upcase", MEDX_snippets_body.expand("${1:abc} ${1/(.*)/${1:/upcase}/}", blank()).text, "abc ABC");
 check.eq_str("capitalize and downcase", MEDX_snippets_body.expand("${1:aBc dEf} ${1/(.*)/${1:/capitalize}/} ${1/(.*)/${1:/downcase}/}", blank()).text, "aBc dEf ABc dEf abc def");
+check.eq_str("multibyte text", MEDX_snippets_body.expand("n\u{e9}e ${1:\u{6f22}} ${1/(\u{6f22})/<$1\u{e9}>/}", blank()).text, "n\u{e9}e \u{6f22} <\u{6f22}\u{e9}>");
 check.eq_str("pascalcase", MEDX_snippets_body.expand("${1:my-file_name} ${1/(.*)/${1:/pascalcase}/}", blank()).text, "my-file_name MyFileName");
 check.eq_str("if, else", MEDX_snippets_body.expand("${1:ab} ${1/(a)(x)?/${2:?has x:no x}-${1:+has a}/}", blank()).text, "ab no x-has ab");
 check.eq_str("else only", MEDX_snippets_body.expand("${1:ab} ${1/(x)?b/${1:-none}/}", blank()).text, "ab anone");

@@ -16,7 +16,7 @@ str pad_left(str text, int width) {
 
 // The text of a line without its leading blanks, for a mark or jump entry.
 str line_text(MED_editor.Editor editor, int row) {
-    if (row >= editor.buffer.line_count()) {
+    if (row < 0 || row >= editor.buffer.line_count()) {
         return "-invalid-";
     }
     str line = editor.buffer.line(row);
@@ -46,11 +46,8 @@ pub List<str> marks(MED_editor.Editor editor, str only) {
             case None: {
             }
         }
-        if (name == "'" && !is_set) {
-            // the previous context mark starts at the top of the buffer
-            continue;
-        }
-        if (is_set) {
+        // the line of the previous context mark was deleted: the mark is on no line (row -1)
+        if (is_set && found.row >= 0) {
             lines.push(mark_line(editor, name, found));
         }
     }

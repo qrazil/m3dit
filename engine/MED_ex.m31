@@ -2484,14 +2484,14 @@ str string_value(str name, str current, str operator, str value) {
     if (is_listed(FLAG_OPTIONS, name)) {
         str result = current;
         if (operator == "-") {
-            for (int i in 0 .. value.size()) {
-                result = result.split(value.substr(i, i + 1)).join("");
+            for (int code in value.chars()) {
+                result = result.split(str.from_chars([code])).join("");
             }
             return result;
         }
         str added = "";
-        for (int i in 0 .. value.size()) {
-            str one = value.substr(i, i + 1);
+        for (int code in value.chars()) {
+            str one = str.from_chars([code]);
             if (!result.contains(one) && !added.contains(one)) {
                 added = added + one;
             }
@@ -4779,7 +4779,10 @@ str expand_shell(MED_editor.Editor editor, str text) {
         } else if (char_code == 37) {
             out = out + editor.file_name;
         } else {
-            out = out + text.substr(index, index + 1);
+            int end = MED_text.char_end(text, index);
+            out = out + text.substr(index, end);
+            index = end;
+            continue;
         }
         index = index + 1;
     }

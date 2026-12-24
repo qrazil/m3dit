@@ -20,6 +20,7 @@
  * leaf. `lookup` says whether what was typed is a leaf, a prefix of more keys,
  * or nothing. */
 
+import engine.MED_text;
 import ext.MED_ext;
 import tui.widgets.TUI_menu;
 import ui.MED_plugin;
@@ -367,16 +368,17 @@ pub List<TUI_menu.Item> next_items(List<Binding> table, str typed, str mode = "n
         if (row.mode != mode || row.keys.size() <= typed.size() || !row.keys.starts_with(typed)) {
             continue;
         }
-        str next = row.keys.substr(typed.size(), typed.size() + 1);
+        int end = MED_text.char_end(row.keys, typed.size());
+        str next = row.keys.substr(typed.size(), end);
         str label = row.label;
-        if (row.keys.size() > typed.size() + 1) {
+        if (row.keys.size() > end) {
             label = "+more";
         }
         int position = keys.index_of(next).or(-1);
         if (position < 0) {
             keys.push(next);
             labels.push(label);
-        } else if (row.keys.size() == typed.size() + 1 && (row.action.size() > 0 || labels[position] == "+more")) {
+        } else if (row.keys.size() == end && (row.action.size() > 0 || labels[position] == "+more")) {
             labels[position] = label;
         }
     }

@@ -61,6 +61,15 @@ pub type Node {
     pub Transform transform = Transform();
 }
 
+// The offset after the character that starts at `at`: a copy byte by byte must not cut one in half.
+int char_end(str text, int at) {
+    int end = at + 1;
+    while (end < text.size() && text.byte_at(end) >= 128 && text.byte_at(end) < 192) {
+        end = end + 1;
+    }
+    return end;
+}
+
 // ------------------------------------------------------------------------------------------------ parser
 
 type Parser {
@@ -117,8 +126,9 @@ str Parser.take_text(List<int> stops, List<int> extra) {
         if (stops.contains(byte)) {
             break;
         }
-        out = out + text.substr(position, position + 1);
-        position = position + 1;
+        int end = char_end(text, position);
+        out = out + text.substr(position, end);
+        position = end;
     }
     return out;
 }
@@ -153,8 +163,9 @@ List<Node> Parser.take_sequence(bool is_top) {
         str piece = take_text(stops, []);
         if (piece.size() == 0) {
             // a lone backslash at the end, or a stop byte that is not handled: take it as text
-            piece = text.substr(position, position + 1);
-            position = position + 1;
+            int end = char_end(text, position);
+            piece = text.substr(position, end);
+            position = end;
         }
         nodes.push(text_node(piece));
     }
@@ -264,7 +275,10 @@ bool Parser.did_take_transform(Transform out) {
             if (text.byte_at(position + 1) == 47) {
                 regex = regex + "/";
             } else {
-                regex = regex + text.substr(position, position + 2);
+                int end = char_end(text, position + 1);
+                regex = regex + text.substr(position, end);
+                position = end;
+                continue;
             }
             position = position + 2;
             continue;
@@ -272,8 +286,9 @@ bool Parser.did_take_transform(Transform out) {
         if (byte == 47) {
             break;
         }
-        regex = regex + text.substr(position, position + 1);
-        position = position + 1;
+        int end = char_end(text, position);
+        regex = regex + text.substr(position, end);
+        position = end;
     }
     if (peek(0) != 47) {
         return false;
@@ -301,8 +316,9 @@ bool Parser.did_take_transform(Transform out) {
         }
         str piece = take_text([36, 47], []);
         if (piece.size() == 0) {
-            piece = text.substr(position, position + 1);
-            position = position + 1;
+            int end = char_end(text, position);
+            piece = text.substr(position, end);
+            position = end;
         }
         format.push(text_format(piece));
     }
@@ -586,8 +602,9 @@ pub str vim_regex_of(str pattern) {
                     }
                     continue;
                 }
-                cls = cls + pattern.substr(scan, scan + 1);
-                scan = scan + 1;
+                int end = char_end(pattern, scan);
+                cls = cls + pattern.substr(scan, end);
+                scan = end;
             }
             if (is_closed) {
                 out = out + cls + "]";
@@ -603,8 +620,9 @@ pub str vim_regex_of(str pattern) {
             index = index + 1;
             continue;
         }
-        out = out + pattern.substr(index, index + 1);
-        index = index + 1;
+        int end = char_end(pattern, index);
+        out = out + pattern.substr(index, end);
+        index = end;
     }
     return out;
 }
@@ -621,8 +639,11 @@ str capitalize_text(str value) {
 str pascal_text(str value) {
     str out = "";
     bool is_start = true;
-    for (int index in 0 .. value.size()) {
+    int next = 0;
+    while (next < value.size()) {
+        int index = next;
         int byte = value.byte_at(index);
+        next = char_end(value, index);
         if (is_name_char(byte) && byte != 95) {
             str one = value.substr(index, index + 1);
             if (is_start) {
@@ -632,7 +653,7 @@ str pascal_text(str value) {
             }
             is_start = false;
         } else if (byte >= 128) {
-            out = out + value.substr(index, index + 1);
+            out = out + value.substr(index, next);
             is_start = false;
         } else {
             is_start = true;

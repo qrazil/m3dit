@@ -324,7 +324,12 @@ pub str State.busy_text(str language) {
                 return "";
             }
             if (server.progress.size() > BUSY_WIDTH) {
-                return "LSP: " + server.progress.substr(0, BUSY_WIDTH);
+                int end = BUSY_WIDTH;
+                while (end > 0 && server.progress.byte_at(end) >= 128 && server.progress.byte_at(end) < 192) {
+                    // never half a character
+                    end = end - 1;
+                }
+                return "LSP: " + server.progress.substr(0, end);
             }
             return "LSP: " + server.progress;
         }
