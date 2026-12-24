@@ -5,7 +5,7 @@
     python3 scripts/gen_man.py --check    exit 1 when docs/m3.1 is out of date
 
 Everything in it comes from the sources: the command line from m3.m31, the ex commands with their shortest form from
-`command_table` in engine/MED_ex.m31, the commands of plugins with their summaries from the `Spec`s in plugins/, and the
+`COMMAND_TABLE` in engine/MED_ex.m31, the commands of plugins with their summaries from the `Spec`s in plugins/, and the
 options from engine/MED_option.m31 and the plugins (through scripts/options_doc.py). So the page names every ex command and
 every option, and a check of the page is a check of that.
 """
@@ -46,7 +46,7 @@ def command_line():
 
 def ex_commands():
     """[(name, shortest form)] of the editor's own ex commands."""
-    body = re.search(r"List<str> command_table\(\) \{\s*return \[(.*?)\];", read("engine", "MED_ex.m31"), re.S).group(1)
+    body = re.search(r"const List<str> COMMAND_TABLE = \[(.*?)\];", read("engine", "MED_ex.m31"), re.S).group(1)
     found = {}
     for name, least in re.findall(r'"([A-Za-z]+)!?:(\d+)"', body):
         # an entry with a shortest form longer than the name is another spelling (write!)

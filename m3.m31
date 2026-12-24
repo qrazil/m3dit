@@ -110,6 +110,20 @@ void say(str text) {
     }
 }
 
+/** Whether an option may be one that tells or uses what is built in (--version, --list-plugins, --plugin-*, --dump-sample): any
+ * with its first letter. */
+bool is_about_build(List<str> words) {
+    List<str> starts = ["-v", "--v", "--l", "--p", "--d"];
+    for (str word in words) {
+        for (str start in starts) {
+            if (word.starts_with(start)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// Progress of a plugin sync, on standard output.
 type Printer {
 }
@@ -124,8 +138,11 @@ void Printer.tell(str line) {
  * still work for this one release (each warns) and are then deleted.
  * What is built in: `--version` names the API and the plugins, `--list-plugins` prints them. */
 MED_ext.Registry compiled = MED_ext.Registry();
-MED_ext_enabled.install(compiled);
-compiled.finish_install();
+if (is_about_build(os.arguments())) {
+    // the editor registers the plugins itself; at start-up once is enough
+    MED_ext_enabled.install(compiled);
+    compiled.finish_install();
+}
 str built_in = compiled.built_in_names().join(" ");
 if (built_in == "") {
     built_in = "none";

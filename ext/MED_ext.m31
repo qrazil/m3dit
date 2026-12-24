@@ -2048,7 +2048,7 @@ void Registry.add_stub(int owner, CommandSpec one) {
 // A mapping of plugin `owner`: validated at registration, kept for `map_lines`.
 bool Registry.did_install_map(int owner, MapSpec spec) {
     for (MapEntry known in maps) {
-        if (mode_letter(known.spec.mode) == mode_letter(spec.mode) && known.spec.keys == spec.keys && known.spec.buffer == spec.buffer && is_profile_shared(known.spec.profiles, spec.profiles)) {
+        if (known.spec.keys == spec.keys && mode_letter(known.spec.mode) == mode_letter(spec.mode) && known.spec.buffer == spec.buffer && is_profile_shared(known.spec.profiles, spec.profiles)) {
             problem(extensions[owner].name + ": " + mode_letter(spec.mode) + " " + spec.keys + " is already mapped by " + owner_name(known.owner));
             return false;
         }
@@ -3999,15 +3999,12 @@ str map_text(MapSpec spec, str command, bool is_buffer) {
 /** Whether `name` can name an extension or a command: an uppercase ASCII letter first, then letters and digits; or an ex command of
  * nvim that the editor does not have itself (`terminal`, `diffthis`), under nvim's name. */
 pub bool is_valid_name(str name) {
-    if (MED_complete_data.COMMANDS.contains(name) && !MED_ex.is_builtin_command(name)) {
-        return true;
-    }
     if (name.size() == 0 || name.size() > 40) {
         return false;
     }
     int first = name.byte_at(0);
     if (first < 65 || first > 90) {
-        return false;
+        return MED_complete_data.COMMANDS.contains(name) && !MED_ex.is_builtin_command(name);
     }
     for (int index in 0 .. name.size()) {
         int code = name.byte_at(index);

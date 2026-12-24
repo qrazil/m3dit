@@ -173,9 +173,19 @@ pub List<str> names() {
     return out;
 }
 
+/// No short name of an option has more letters.
+const int LONGEST_SHORT = 8;
+
 /// The option that `word` names (full or short name); Spec.name is "" when there is none.
 pub Spec find(str word) {
+    str full = word + ":";
+    str short = ":" + word + ":";
+    bool is_long = word.size() > LONGEST_SHORT;
     for (str entry in SPECS) {
+        // most entries are not it: only one that has the word is taken apart
+        if (!entry.starts_with(full) && (is_long || !entry.contains(short))) {
+            continue;
+        }
         List<str> parts = entry.split(":");
         if (parts[0] == word || parts[1] == word) {
             Spec found = Spec();

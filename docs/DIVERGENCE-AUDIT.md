@@ -68,7 +68,7 @@ A **stored only** option is accepted by `:set`, keeps its value and changes noth
 | O17 | **DROP** | Vim's 'varsofttabstop' / 'vartabstop' (variable tab stops): rare, no oracle case | same as O3 | `varsofttabstop` `vartabstop` |
 | O18 | **DROP** | 'pumblend' 'pumwidth': the completion popup is drawn by m3 with the theme | same as O3 | `pumblend` `pumwidth` |
 
-## 2. Ex commands (the 241 names in `command_table()` of `engine/MED_ex.m31`)
+## 2. Ex commands (the 241 names in `COMMAND_TABLE` of `engine/MED_ex.m31`)
 
 | group | verdict | reason | migration | commands |
 |---|---|---|---|---|
