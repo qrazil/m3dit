@@ -1,5 +1,5 @@
 /* Snippets: the LSP / VS Code snippet grammar, its expansion into text with tabstop ranges, and the session that
- * follows the tabstops through edits. Pure: nothing here knows the editor (engine/MED_snipops.m31 does).
+ * follows the tabstops through edits. Pure: nothing here knows the editor (MEDX_snippets_session does).
  *
  * Grammar (https://microsoft.github.io/language-server-protocol/specification/#snippet_syntax):
  *   $1  ${1}  ${1:default}  ${1|one,two|}  $0       tabstops, placeholders (they nest), choices, the final stop
@@ -14,18 +14,16 @@
  *
  * API */
 // ---
-/*   MED_snippet.parse(body)                       List<Node>
- *   MED_snippet.expand(body, context)             Built: text, stops
- *   MED_snippet.Session                           tabstops that follow edits (gravity as nvim's extmarks)
- *   MED_snippet.Session.adjust(from, to, text)    keep every range in step with a splice
- *   MED_snippet.Session.dest_index(direction)     the index a jump goes to (-1: none)
- *   MED_snippet.transform_text(transform, text)   apply `/regex/format/options` to `text`
- *   MED_snippet.parse_user_file(json_text)        the snippets of a VS Code snippets file */
+/*   MEDX_snippets_body.parse(body)                       List<Node>
+ *   MEDX_snippets_body.expand(body, context)             Built: text, stops
+ *   MEDX_snippets_body.Session                           tabstops that follow edits (gravity as nvim's extmarks)
+ *   MEDX_snippets_body.Session.adjust(from, to, text)    keep every range in step with a splice
+ *   MEDX_snippets_body.Session.dest_index(direction)     the index a jump goes to (-1: none)
+ *   MEDX_snippets_body.transform_text(transform, text)   apply `/regex/format/options` to `text`
+ *   MEDX_snippets_body.parse_user_file(json_text)        the snippets of a VS Code snippets file */
 
 import encoding.json;
-import engine.MED_buffer;
-import engine.MED_regex;
-import engine.MED_text;
+import ext.MED_util;
 
 const int NODE_TEXT = 0;
 const int NODE_TABSTOP = 1;
@@ -615,8 +613,8 @@ str capitalize_text(str value) {
     if (value.size() == 0) {
         return value;
     }
-    int first = MED_text.next_col(value, 0);
-    return value.substr(0, first).to_upper() + value.substr(first, value.size());
+    str first = str.from_chars(value.chars().slice(0, 1));
+    return first.to_upper() + value.substr(first.size(), value.size());
 }
 
 // `my-file_name x` as `MyFileNameX`.
@@ -699,58 +697,20 @@ pub str transform_text(Transform transform, str source) {
     if (!transform.is_set) {
         return source;
     }
-    bool is_global = transform.options.contains("g");
-    bool is_icase = transform.options.contains("i");
-    MED_regex.Regex regex = MED_regex.compile(vim_regex_of(transform.regex), is_icase, false, "");
-    if (!regex.is_ok) {
-        return source;
-    }
-    MED_buffer.Buffer buffer = MED_buffer.Buffer();
-    buffer.lines = source.split("\n");
-    str out = "";
-    int row = 0;
-    int col = 0;
-    int done_row = 0;
-    int done_col = 0;
-    bool is_matched = false;
-    int guard = 0;
-    while (guard < 10000) {
-        guard = guard + 1;
-        MED_regex.Match found = regex.search_line(buffer, row, col);
-        if (!found.is_ok || found.srow != row) {
-            break;
-        }
-        is_matched = true;
-        out = out + slice_text(buffer, done_row, done_col, found.srow, found.scol) + format_text(transform.format, found.groups);
-        done_row = found.erow;
-        done_col = found.ecol;
-        row = found.erow;
-        col = found.ecol;
-        if (found.erow == found.srow && found.ecol == found.scol) {
-            // an empty match: step over one character
-            if (col >= buffer.line_size(row)) {
-                break;
+    match (MED_util.vim_pattern(vim_regex_of(transform.regex), transform.options.contains("i"))) {
+        case Some(MED_util.VimPattern pattern): {
+            str out = "";
+            int done = 0;
+            for (MED_util.VimMatch found in pattern.find_all(source, transform.options.contains("g"))) {
+                out = out + source.substr(done, found.from) + format_text(transform.format, found.groups);
+                done = found.stop;
             }
-            str line = buffer.line(row);
-            int next = MED_text.next_col(line, col);
-            out = out + line.substr(col, next);
-            col = next;
-            done_col = next;
+            return out + source.substr(done, source.size());
         }
-        if (!is_global) {
-            break;
+        case None: {
+            return source;
         }
     }
-    if (!is_matched) {
-        return source;
-    }
-    out = out + slice_text(buffer, done_row, done_col, buffer.line_count() - 1, buffer.line_size(buffer.line_count() - 1));
-    return out;
-}
-
-// The text of `buffer` between two positions.
-str slice_text(MED_buffer.Buffer buffer, int from_row, int from_col, int to_row, int to_col) {
-    return buffer.text(MED_buffer.Pos(from_row, from_col), MED_buffer.Pos(to_row, to_col));
 }
 
 // ------------------------------------------------------------------------------------------------ expansion
@@ -1161,6 +1121,8 @@ pub type Tabstop {
 }
 
 pub type Session {
+    /// The buffer it is in.
+    pub int buffer_id = 0;
     pub bool is_active = false;
     pub List<Tabstop> stops = [];
     /// The tabstop the user is on (its position in `stops`); -1 before the first jump.

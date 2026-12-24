@@ -462,9 +462,9 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<A-h>/<A-l>` | Normal | Normal and Visual: shift the line or selection left / right | move | m3 |
 | `<C-q>` | Normal | Picker: send the marked (or all) entries to the list | finder | m3 |
 | `<C-t>` | Normal | Picker: mark or unmark the entry | finder | m3 |
-| `<Tab>` | Insert | Insert and Select mode: jump to the next snippet tabstop (an active snippet; nvim 0.11's default) | core | vim |
-| `<S-Tab>` | Insert | Insert and Select mode: jump to the previous snippet tabstop (Insert mode types a Tab otherwise, as nvim does) | core | vim |
-| `<Tab>` | Insert | Insert mode: expand the snippet whose prefix stands before the cursor (snippets.json, VS Code format, next to the keymap file) | core | m3 |
+| `<Tab>` | Insert | Insert and Select mode: jump to the next snippet tabstop (an active snippet; nvim 0.11's default) | snippets | vim |
+| `<S-Tab>` | Insert | Insert and Select mode: jump to the previous snippet tabstop (Insert mode types a Tab otherwise, as nvim does) | snippets | vim |
+| `<Tab>` | Insert | Insert mode: expand the snippet whose prefix stands before the cursor (snippets.json, VS Code format, next to the keymap file) | snippets | m3 |
 | `<C-Space>` | Insert | Insert mode: ask the language server for completions (a picker; with :set lspcomplete=auto the popup) | lsp | m3 |
 | `<Tab>/<C-n>/<Down>` | Insert | Insert mode, completion popup open: select the next item (past the last one nothing is selected) | lsp | m3 |
 | `<S-Tab>/<C-p>/<Up>` | Insert | Insert mode, completion popup open: select the previous item | lsp | m3 |
@@ -492,5 +492,6 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | guides | indent guides |
 | todo | highlight TODO FIXME HACK NOTE WARN |
 | terminal | :terminal, <Space>t, a shell or command on a pty in a buffer |
+| snippets | Tab expands a prefix of snippets.json and jumps between the tabstops |
 | session | remember the cursor position of each file |
 | lsp | language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13) |

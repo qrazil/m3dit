@@ -1,0 +1,194 @@
+/* The `snippets` plugin: `<Tab>` after a prefix of `snippets.json` expands that snippet, `<Tab>` and `<S-Tab>` go from tabstop to
+ * tabstop, the mirrors of a tabstop follow what is typed in it. Other plugins expand a body with the service `snippet.expand` (the
+ * language server's completions). The user's snippets are also rows of the completion popup, on CTRL-Space.
+ *
+ *   MEDX_snippets_body      the grammar of the Language Server Protocol and VS Code, expansion, transforms, snippets files
+ *   MEDX_snippets_session   the snippet being filled in, one for each buffer */
+
+import engine.MED_buffer;
+import engine.MED_key;
+import ext.MED_ext;
+import ext.MED_ext_complete;
+import ext.MED_service;
+import fs;
+import io;
+import plugins.snippets.MEDX_snippets_body;
+import plugins.snippets.MEDX_snippets_session;
+
+/// The Language Server Protocol's number for a snippet row.
+const int KIND_SNIPPET = 15;
+
+pub type Snippets {
+    pub List<MEDX_snippets_body.Entry> entries = [];
+    pub MEDX_snippets_session.Sessions sessions = MEDX_snippets_session.Sessions();
+}
+
+/** The user snippet whose prefix the text before the cursor ends in (the longest one, standing alone as a word):
+ * [position in `entries`, column where the prefix starts], or []. */
+List<int> Snippets.find_prefix(MED_ext.Ctx context) {
+    if (entries.size() == 0) {
+        return [];
+    }
+    MED_buffer.Pos cursor = context.cursor();
+    str before = context.line(cursor.row).substr(0, cursor.col);
+    str language = language_of(context);
+    List<int> best = [];
+    int best_size = 0;
+    for (int position in 0 .. entries.size()) {
+        MEDX_snippets_body.Entry entry = entries[position];
+        if (entry.scopes.size() > 0 && !entry.scopes.contains(language)) {
+            continue;
+        }
+        for (str prefix in entry.prefixes) {
+            if (prefix.size() <= best_size || !before.ends_with(prefix)) {
+                continue;
+            }
+            int start = before.size() - prefix.size();
+            if (start > 0 && is_word_byte(prefix.byte_at(0)) && is_word_byte(before.byte_at(start - 1))) {
+                continue;
+            }
+            best = [position, start];
+            best_size = prefix.size();
+        }
+    }
+    return best;
+}
+
+pub bool Snippets.is_wanted(MED_ext.Ctx context, int key) {
+    if (sessions.can_jump(context, direction_of(key))) {
+        return true;
+    }
+    return key == MED_key.TAB && context.mode() == MED_ext.MODE_INSERT && find_prefix(context).size() == 2;
+}
+
+pub void Snippets.take(MED_ext.Ctx context, int key) {
+    if (sessions.can_jump(context, direction_of(key))) {
+        sessions.jump(context, direction_of(key));
+        return;
+    }
+    List<int> found = find_prefix(context);
+    if (found.size() == 2) {
+        MED_buffer.Pos cursor = context.cursor();
+        sessions.did_expand(context, entries[found[0]].body, MED_buffer.Pos(cursor.row, found[1]), cursor);
+    }
+}
+
+pub void Snippets.did_key(MED_ext.Ctx context) {
+    sessions.after_key(context);
+}
+
+pub void Snippets.did_change(int buffer_id, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    sessions.adjust(buffer_id, from, stop, text);
+}
+
+pub void Snippets.did_end(int buffer_id) {
+    sessions.forget(buffer_id);
+}
+
+/// The user's snippets for this language, one row for each prefix.
+MED_ext_complete.Answer Snippets.rows(MED_ext.Ctx context) {
+    MED_ext_complete.Answer answer = MED_ext_complete.Answer();
+    str language = language_of(context);
+    for (int position in 0 .. entries.size()) {
+        MEDX_snippets_body.Entry entry = entries[position];
+        if (entry.scopes.size() > 0 && !entry.scopes.contains(language)) {
+            continue;
+        }
+        str detail = entry.description;
+        if (detail.size() == 0) {
+            detail = entry.name;
+        }
+        for (str prefix in entry.prefixes) {
+            answer.items.push(MED_ext_complete.Item(prefix, kind: KIND_SNIPPET, detail: detail, doc: "```\n" + entry.body + "\n```", data: position.to_str()));
+        }
+    }
+    return answer;
+}
+
+pub bool Snippets.did_accept(MED_ext.Ctx context, MED_ext_complete.Item item, int start) {
+    int position = item.data.parse_int().or(-1);
+    if (position < 0 || position >= entries.size()) {
+        return false;
+    }
+    MED_buffer.Pos cursor = context.cursor();
+    return sessions.did_expand(context, entries[position].body, MED_buffer.Pos(cursor.row, start), cursor);
+}
+
+pub Result<bool, str> Snippets.activate(MED_ext.Registry api) {
+    if (api.config_directory.size() > 0) {
+        entries = read_entries(api.config_directory);
+    }
+    api.did_follower("<Tab><S-Tab>", this);
+    MED_service.did_provide_snippets(api, (MED_ext.Ctx context, str body, MED_buffer.Pos from, MED_buffer.Pos stop) => sessions.did_expand(context, body, from, stop));
+    if (entries.size() > 0) {
+        api.did_completion_source(MED_ext.SourceSpec("snippets", accept: this), (MED_ext.Ctx context, MED_ext_complete.Query query) => rows(context));
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+List<MEDX_snippets_body.Entry> entries_in(str file) {
+    match (io.read(file)) {
+        case Ok(str text): {
+            return MEDX_snippets_body.parse_user_file(text);
+        }
+        case Err(io.Error error): {
+            return [];
+        }
+    }
+}
+
+List<str> names_in(str directory) {
+    match (fs.listdir(directory)) {
+        case Ok(List<str> names): {
+            return names;
+        }
+        case Err(io.Error error): {
+            return [];
+        }
+    }
+}
+
+/** The user's snippets, in VS Code's format: `snippets.json` and `snippets/LANGUAGE.json` (entries without a scope are for that
+ * language) in `directory`. */
+pub List<MEDX_snippets_body.Entry> read_entries(str directory) {
+    List<MEDX_snippets_body.Entry> all = entries_in(directory + "/snippets.json");
+    for (str name in names_in(directory + "/snippets")) {
+        if (!name.ends_with(".json")) {
+            continue;
+        }
+        List<MEDX_snippets_body.Entry> found = entries_in(directory + "/snippets/" + name);
+        for (int position in 0 .. found.size()) {
+            MEDX_snippets_body.Entry entry = found[position];
+            if (entry.scopes.size() == 0) {
+                entry.scopes = [name.substr(0, name.size() - 5)];
+            }
+            all.push(entry);
+        }
+    }
+    return all;
+}
+
+str language_of(MED_ext.Ctx context) {
+    str named = context.option("syntax");
+    if (named.size() > 0 && named != "off" && named != "none") {
+        return named;
+    }
+    return context.buffer().filetype();
+}
+
+bool is_word_byte(int byte) {
+    return (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95 || byte >= 128;
+}
+
+int direction_of(int key) {
+    if (key == MED_key.TAB) {
+        return 1;
+    }
+    return -1;
+}
+
+// ------------------------------------------------------------------ the completion popup
+
+pub void register(MED_ext.Registry api) {
+    api.did_plugin(MED_ext.Spec("snippets", summary: "snippets with tabstops: <Tab> expands and jumps"), Snippets());
+}

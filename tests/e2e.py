@@ -1052,6 +1052,11 @@ def snippets_tab_select(binary, root):
         assert "for x in list do" in s.text(), s.text()
         s.send("\x1b", settle=0.3)
         assert "NORMAL" in s.text(), s.text()
+        # CTRL-Space lists the user's snippets, CTRL-Y takes one
+        s.send("Gofo\x00", settle=0.4)
+        assert s.wait_for(" s for"), "no row for the snippet:\n" + s.text()
+        s.send("\t\x19", settle=0.4)
+        assert s.text().count("for item in items do") == 1 and "SELECT" in s.text(), s.text()
     finally:
         s.close()
 

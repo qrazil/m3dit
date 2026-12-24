@@ -83,7 +83,7 @@ are `add-plugin` with the plugin's name, whatever the owner's review of 2026-12-
 | `spec:gitsigns.lua` `lock:gitsigns.nvim` | signs, hunk keys, toggles, blame, diff this | `git` plugin: signs, `]h [h`, `ghs ghr ghS ghR ghd ghD ghb ghl`, `ih ah`; his `> < - _ hS hu hR hp hb` in `nvim` | add-plugin: the missing keys of section 5 (`hd hD hq`, the `t*` toggles: word diff, line highlight, inline blame, deleted lines) | 0.37.0 to 0.40.x | accepted (owner 2026-12-15) |
 | `spec:harpoon.lua` `lock:harpoon` | pinned files `ha he hn hp`, `<leader>1..9` | `harpoon` plugin, the same keys; `hp` = hunk preview in a tracked buffer, harpoon previous elsewhere, `hP` harpoon previous everywhere | have | - | accepted (K3) |
 | `spec:indent-blankline.lua` | indent guides (`enabled = false`; no lock entry) | `guides` | declined: disabled in his config | - | accepted (owner 2026-12-15) |
-| `spec:lua-snip.lua` `lock:LuaSnip` | snippet engine | core snippets (VS Code grammar, `snippets.json`, Tab jumps) | have | - | accepted (owner 2026-12-15) |
+| `spec:lua-snip.lua` `lock:LuaSnip` | snippet engine | the plugin `snippets` (VS Code grammar, `snippets.json`, Tab jumps) | have | - | accepted (owner 2026-12-15) |
 | `spec:lualine.lua` `lock:lualine.nvim` | statusline, transparent | `statusline` plugin, transparency | have | - | accepted (owner 2026-12-15) |
 | `spec:marks.lua` `lock:marks.nvim` | mark letters in the sign column | marks drawn as signs (sign priority marks > diagnostics > git) | have | - | accepted (owner 2026-12-15) |
 | `spec:markview.lua` `lock:markview.nvim` | markdown rendered in the buffer | none (needs the tui-markdown library release) | post-1.0: an opt-in plugin | after 1.0 | accepted (owner 2026-12-15) |

@@ -25,7 +25,7 @@ Each bullet of the CORE paragraph.
 | Generic list (was the quickfix list; docs/LIST.md) | done+tested (0.25.0) | `tests/t_list.m31`; e2e `finder_grep_and_quickfix`; core_pty `quickfix_commands` (the list commands, and the refusal of the removed `:c*` commands since 0.27.0) |
 | Location list (`:lopen` `:lnext` ...) | folded in (0.25.0) | `:lnext` `:lprev` `:lfirst` `:llast` `:lclear` work on the one list store; `:lopen` and a per-window list do not exist |
 | Message ring and `:messages` | done+tested | core_pty `messages_ring` (new: `:messages` was a no-op; now a 200 line ring, `:messages clear`; messages and notices are logged once each) |
-| Snippets (LSP grammar, user snippets file) | done+tested | tests/t_snippet.m31, t_snippet_run + oracle_snippet.py against nvim vim.snippet, e2e `snippets_tab_select` |
+| Snippets (LSP grammar, user snippets file): the plugin `snippets`; Select mode is the core's | done+tested | plugins/snippets/tests: t_snippets, t_snippets_run + oracle_snippet.py against nvim vim.snippet; e2e `snippets_tab_select` |
 | Undo files | done+tested | tests/t_undofile.m31, e2e `undofile_persists` |
 | Project settings (.editorconfig, .m3.toml) | done+tested | tests/t_projconf.m31, e2e `project_settings` |
 | Auto-reload, autowrite, autosave | done+tested | e2e `disk_watch_autosave_autowrite` |

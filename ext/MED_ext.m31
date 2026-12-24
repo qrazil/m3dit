@@ -32,6 +32,7 @@
  *   api.did_operator(spec, run)                     an operator: a motion, text object or selection, then its own input keys
  *   api.did_text_object(spec, find)                 a text object, `i{key}` and `a{key}`
  *   api.did_insert_hook(keys, run)                  keys the plugin may answer in Insert mode
+ *   api.did_follower(keys, Follower)                goes through a text with the user, key by key (`Ctx.follow`)
  *   api.did_render(option, RenderFn)                highlights and text on each line as it is drawn
  *   api.did_fold_provider(filetype, FoldFn)         the folds of `foldmethod=expr`
  *   api.did_indent_provider(filetype, IndentFn)     the indent `=` and a new line get
@@ -49,6 +50,7 @@
  *            context.transaction(buffer, edits, options)
  *   marks    context.layer(buffer, name) (ext/MED_ext_vt.m31: highlights, virtual text, virtual lines)
  *   keys     context.did_type(keys) capture_keys(capture) release_keys() set_labels(labels) set_key_menu(title, items)
+ *            follow() unfollow() select(from, stop) start_insert(position)
  *   show     context.say(text) pick(title, entries) set_segment(name, text)
  *   process  context.run(argv, timeout_ms) (blocks the editor: at most MAX_BLOCKING_MS) and
  *            context.background(job, argv) (does not block; the result goes to the did_job handler) and
@@ -78,6 +80,7 @@ import engine.MED_plugkeys;
 import engine.MED_register;
 import engine.MED_shell;
 import engine.MED_text;
+import engine.MED_vim;
 import ext.MED_ext_buf;
 import ext.MED_ext_complete;
 import ext.MED_ext_proc;
@@ -596,6 +599,27 @@ pub type ObjectEntry {
     pub int owner;
     pub TextObjectSpec spec;
     ObjectFn run;
+}
+
+/** A plugin that goes through a text together with the user, key by key: the tabstops of a snippet (0.15.0). It may take the keys
+ * it registered with in Insert and Select mode; once `Ctx.follow` was called for a buffer it also hears of every key and
+ * every change there, until `Ctx.unfollow`, undo or redo. */
+pub interface Follower {
+    /// Whether it takes `key`. Asked before the key acts, so it changes nothing.
+    bool is_wanted(Ctx context, int key);
+    /// The key it wanted.
+    void take(Ctx context, int key);
+    /// A key has acted, whoever took it. It may edit: that belongs to the undo step of the key.
+    void did_key(Ctx context);
+    /// The text from `from` to `stop` became `text`, by whomever. Positions are to be moved here, nothing else is to be done.
+    void did_change(int buffer_id, MED_buffer.Pos from, MED_buffer.Pos stop, str text);
+    /// Undo or redo: it follows no longer.
+    void did_end(int buffer_id);
+}
+
+type FollowEntry {
+    int owner;
+    Follower run;
 }
 
 type InsertEntry {
@@ -1443,6 +1467,9 @@ pub type Registry {
     /** Where per-project state files are kept ("" when there is no state directory), and the project root as
      * opened (`root`) and in its absolute form; set by the App (0.3.0). */
     pub str state_directory = "";
+    /** The directory of the user's keymap file, for files a plugin reads beside it (0.15.0); "" in a clean run (`--keymap NONE`).
+     * Known in `activate`; set by the App. */
+    pub str config_directory = "";
     pub str root = ".";
     pub str abs_root = "";
     /** Gutter signs per buffer number (`Ctx.set_signs`), the git summaries (`Ctx.set_git_summary`) and the preview
@@ -1474,6 +1501,7 @@ pub type Registry {
     pub List<OperatorEntry> operators = [];
     pub List<ObjectEntry> text_objects = [];
     List<InsertEntry> insert_hooks = [];
+    List<FollowEntry> followers = [];
     /// Who has the keys (`Ctx.capture_keys`), and what is drawn meanwhile.
     KeyCapture capture = no_capture();
     int capture_owner = -1;
@@ -2804,6 +2832,56 @@ pub Option<List<int>> Registry.typed_for(Ctx context, int key) {
     return Option<List<int>>.None;
 }
 
+/// Register the plugin's follower, and the `wanted` keys (Vim notation) it is asked about in Insert and Select mode (0.15.0).
+pub bool Registry.did_follower(str wanted, Follower run) {
+    if (current < 0) {
+        problem("api.did_follower called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    followers.push(FollowEntry(current, run));
+    keys.followers.push(MED_plugkeys.Follower(current, MED_key.parse(wanted)));
+    return true;
+}
+
+/// The follower that takes `key`, or -1 (the host calls it, and the four below).
+pub int Registry.taker_of(Ctx context, int key) {
+    for (int position in 0 .. followers.size()) {
+        MED_plugkeys.Follower known = keys.followers[position];
+        if (!known.is_on || !known.keys.contains(key)) {
+            continue;
+        }
+        context.owner = known.owner;
+        if (followers[position].run.is_wanted(context, key)) {
+            return position;
+        }
+    }
+    return -1;
+}
+
+pub void Registry.take_key(int position, Ctx context, int key) {
+    context.owner = followers[position].owner;
+    followers[position].run.take(context, key);
+}
+
+/// False when the follower was switched off.
+pub bool Registry.did_follow(int position, Ctx context) {
+    if (!keys.followers[position].is_on) {
+        followers[position].run.did_end(context.buffer_id);
+        return false;
+    }
+    context.owner = followers[position].owner;
+    followers[position].run.did_key(context);
+    return true;
+}
+
+pub void Registry.note_change(int position, int buffer_id, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    followers[position].run.did_change(buffer_id, from, stop, text);
+}
+
+pub void Registry.end_follow(int position, int buffer_id) {
+    followers[position].run.did_end(buffer_id);
+}
+
 /// Whether a plugin has the keys (`Ctx.capture_keys`).
 pub bool Registry.is_capturing() {
     return capture_owner >= 0;
@@ -3873,6 +3951,43 @@ pub void Ctx.release_keys() {
     }
 }
 
+/** Follow the user through this buffer with the plugin's `Follower` (0.15.0), in place of another that did. Nothing
+ * happens when the plugin registered none. */
+pub void Ctx.follow() {
+    for (int position in 0 .. registry.followers.size()) {
+        if (registry.followers[position].owner == owner) {
+            if (editor.follower >= 0 && editor.follower != position) {
+                registry.end_follow(editor.follower, buffer_id);
+            }
+            editor.follower = position;
+            return;
+        }
+    }
+}
+
+/// End what `follow` began.
+pub void Ctx.unfollow() {
+    if (editor.follower >= 0 && registry.followers[editor.follower].owner == owner) {
+        editor.follower = -1;
+    }
+}
+
+/** Select the text from `from` to `stop` (not included) in Select mode, where a typed key replaces it (0.15.0). It happens when the
+ * handler returns, and leaves Insert mode; of several calls, and calls of `start_insert`, the last one counts. */
+pub void Ctx.select(MED_buffer.Pos from, MED_buffer.Pos stop) {
+    editor.places = [MED_editor.Place(from, stop, is_select: true)];
+}
+
+/// Go on in Insert mode at `position` (0.15.0), when the handler returns.
+pub void Ctx.start_insert(MED_buffer.Pos position) {
+    editor.places = [MED_editor.Place(position, position)];
+}
+
+/// Whether the selection is Select mode's; `mode()` says Visual for both (0.15.0).
+pub bool Ctx.is_selecting() {
+    return editor.mode == MED_editor.VISUAL && editor.is_select;
+}
+
 /// Draw `labels` over the text of the active window, in place of the ones before (0.12.0); [] takes them away.
 pub void Ctx.set_labels(List<Label> labels) {
     registry.labels = labels;
@@ -3916,6 +4031,11 @@ pub bool Ctx.did_run_ex(str line) {
 pub void Ctx.close_edits() {
     edits = 0;
     if (registry.edits.did_close()) {
+        registry.is_screen_dirty = true;
+    }
+    if (editor.places.size() > 0 && !editor.is_plugin_block) {
+        MED_vim.settle_place(editor);
+        MED_vim.follow_key(editor);
         registry.is_screen_dirty = true;
     }
 }

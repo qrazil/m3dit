@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Differential oracle for snippets: the m31 snippet engine against nvim's vim.snippet.
 
-    python3 tests/oracles/oracle_snippet.py --runner BIN [--file CASES] [--case LINE ...] [-v]
+    python3 plugins/snippets/tests/oracle_snippet.py --runner BIN [--file CASES] [--case LINE ...] [-v]
 
-BIN is tests/t_snippet_run.m31 built. A case line is
+BIN is plugins/snippets/tests/t_snippets_run.m31 built. A case line is
 
     TEXT<TAB>CURSOR<TAB>BODY<TAB>KEYS
 
 TEXT and BODY use \\n \\t \\\\ escapes, CURSOR is "row,col" (0-based), KEYS is Vim key notation where <F2> expands BODY
 at the cursor (in the mode the editor is in) and <S-Tab> is Shift-Tab. Tab jumps while a snippet is active, as in
-nvim 0.11. The keys are typed one at a time with a pause between them (tests/oracles/snippet_driver.lua) so that
+nvim 0.11. The keys are typed one at a time with a pause between them (plugins/snippets/tests/snippet_driver.lua) so that
 nvim's own deferred work (Select mode after a jump, mirror updates) is done before the next key. Compared: the text,
 the cursor, the mode (n i s v), the Visual anchor when there is one, and whether a snippet is active.
 
-Cases are in tests/oracles/snippet_cases.txt; lines starting with # are comments.
+Cases are in plugins/snippets/tests/snippet_cases.txt; lines starting with # are comments.
 """
 import argparse
 import concurrent.futures
@@ -25,7 +25,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tests", "oracles"))
 import oracle_nvim as base  # noqa: E402
 
 DRIVER = os.path.join(HERE, "snippet_driver.lua")

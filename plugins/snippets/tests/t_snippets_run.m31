@@ -1,6 +1,6 @@
-/* The engine half of the snippet oracle (tests/oracles/oracle_snippet.py).
+/* The engine half of the snippet oracle (plugins/snippets/tests/oracle_snippet.py).
  *
- * Usage: t_snippet_run CASES_FILE
+ * Usage: t_snippets_run CASES_FILE
  *
  * Each line is one case, tab separated:
  *
@@ -8,16 +8,16 @@
  *
  * It builds an Editor on the text, puts the cursor at (row, col) and types the keys; key 63300 expands the snippet body
  * at the cursor in the current mode. It prints one line: index, hex(text), row, col, mode (n i s v), the Visual anchor
- * row and column (or -), and whether a snippet is still active. The nvim driver (tests/oracles/snippet_driver.lua)
+ * row and column (or -), and whether a snippet is still active. The nvim driver (plugins/snippets/tests/snippet_driver.lua)
  * prints the same. */
 
 import engine.MED_editor;
-import engine.MED_vim;
 import engine.MED_ex;
 import engine.MED_view;
 import encoding.hexcodec;
 import io;
 import os;
+import plugins.snippets.tests.MED_snipbench;
 
 const int EXPAND_KEY = 63300;
 
@@ -68,9 +68,8 @@ str run_case(str line) {
             keys.push(piece.parse_int().or(0));
         }
     }
-    MED_editor.Editor editor = MED_editor.new("");
-    editor.opts.set("surround", "false");
-    editor.opts.set("autopairs", "false");
+    MED_snipbench.Bench bench = MED_snipbench.open("", "", []);
+    MED_editor.Editor editor = bench.editor;
     editor.buffer.lines = text.split("\n");
     editor.init_marks();
     editor.row = row;
@@ -83,7 +82,7 @@ str run_case(str line) {
         if (key == EXPAND_KEY) {
             MED_ex.feed_keys(editor, run);
             run = [];
-            MED_vim.expand_snippet(editor, body);
+            bench.did_expand(body);
         } else {
             run.push(key);
         }
@@ -98,7 +97,7 @@ str run_case(str line) {
         out.push("-");
         out.push("-");
     }
-    if (editor.snip.is_active) {
+    if (bench.is_active()) {
         out.push("1");
     } else {
         out.push("0");

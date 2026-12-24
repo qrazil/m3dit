@@ -393,8 +393,8 @@ pub void apply(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos sto
     editor.buffer.splice(from, stop, text);
     editor.adjust_lines(from, stop, text);
     editor.follow_cursors(from, removed, text);
-    if (editor.snip.is_active) {
-        editor.snip.adjust(from.row, from.col, stop.row, stop.col, text);
+    if (editor.follower >= 0) {
+        editor.key_host.note_change(editor, from, stop, text);
     }
     if (editor.nodes.size() > 1 || editor.is_block_open) {
         rebase_tree(editor, outside);

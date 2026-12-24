@@ -1,0 +1,293 @@
+/* Snippet sessions in the buffers: expanding a snippet at a position, jumping between its tabstops, keeping the mirrors of the
+ * tabstop being typed in up to date, and ending the session when the cursor leaves it. This follows nvim's vim.snippet
+ * (runtime/lua/vim/snippet.lua); MEDX_snippets_body has the parser and the ranges. A buffer has one session at most.
+ *
+ * API */
+// ---
+/*   Sessions.did_expand(context, body, from, stop)   put the snippet in place of the text there and go to its first tabstop
+ *   Sessions.can_jump(context, direction)            there is a next (1) or previous (-1) tabstop
+ *   Sessions.jump(context, direction)                go there: Insert mode at an empty or final tabstop, Select mode over a placeholder
+ *   Sessions.after_key(context)                      what nvim's CursorMoved and TextChanged handlers do
+ *   Sessions.adjust(buffer_id, from, stop, text)     the text changed
+ *   Sessions.forget(buffer_id)                         the end */
+
+import date;
+import engine.MED_buffer;
+import ext.MED_ext;
+import plugins.snippets.MEDX_snippets_body;
+
+pub type Sessions {
+    List<MEDX_snippets_body.Session> live = [];
+}
+
+int Sessions.index_of(int buffer_id) {
+    for (int position in 0 .. live.size()) {
+        if (live[position].buffer_id == buffer_id) {
+            return position;
+        }
+    }
+    return -1;
+}
+
+pub void Sessions.forget(int buffer_id) {
+    List<MEDX_snippets_body.Session> kept = [];
+    for (MEDX_snippets_body.Session one in live) {
+        if (one.buffer_id != buffer_id) {
+            kept.push(one);
+        }
+    }
+    live = kept;
+}
+
+void Sessions.finish(MED_ext.Ctx context) {
+    forget(context.buffer_id);
+    context.unfollow();
+}
+
+/** Put snippet `body` in place of the text from `from` to `stop`, make it the buffer's session (an earlier one is dropped) and
+ * go to its first tabstop. False when the text cannot be changed. */
+pub bool Sessions.did_expand(MED_ext.Ctx context, str body, MED_buffer.Pos from, MED_buffer.Pos stop) {
+    finish(context);
+    if (!context.did_replace(from, stop, "")) {
+        return false;
+    }
+    MEDX_snippets_body.Built built = MEDX_snippets_body.expand(body, surroundings(context, from));
+    context.did_replace(from, from, built.text);
+    MEDX_snippets_body.Session session = MEDX_snippets_body.Session(buffer_id: context.buffer_id);
+    session.region_srow = from.row;
+    session.region_scol = from.col;
+    MED_buffer.Pos end = MED_buffer.advance(from, built.text);
+    session.region_erow = end.row;
+    session.region_ecol = end.col;
+    for (MEDX_snippets_body.Stop one in built.stops) {
+        MEDX_snippets_body.Tabstop tabstop = MEDX_snippets_body.Tabstop();
+        tabstop.index = one.index;
+        MED_buffer.Pos first = MED_buffer.advance(from, built.text.substr(0, one.start));
+        MED_buffer.Pos last = MED_buffer.advance(from, built.text.substr(0, one.end));
+        tabstop.srow = first.row;
+        tabstop.scol = first.col;
+        tabstop.erow = last.row;
+        tabstop.ecol = last.col;
+        tabstop.choices = one.choices;
+        tabstop.transform = one.transform;
+        session.stops.push(tabstop);
+    }
+    // the insertion is a change nvim's TextChanged handler has not seen yet (it ends a snippet that came to nothing)
+    session.tick = context.change_count() - 1;
+    live.push(session);
+    context.follow();
+    jump(context, 1);
+    return true;
+}
+
+pub bool Sessions.can_jump(MED_ext.Ctx context, int direction) {
+    int position = index_of(context.buffer_id);
+    return position >= 0 && live[position].dest_index(direction) >= 0;
+}
+
+pub void Sessions.jump(MED_ext.Ctx context, int direction) {
+    if (!can_jump(context, direction)) {
+        return;
+    }
+    MEDX_snippets_body.Session session = live[index_of(context.buffer_id)];
+    int destination = session.dest_index(direction);
+    // the tabstop of that index that comes first in the text
+    int best = -1;
+    for (int position in 0 .. session.stops.size()) {
+        MEDX_snippets_body.Tabstop one = session.stops[position];
+        if (one.index != destination) {
+            continue;
+        }
+        if (best < 0 || start_of(one).cmp(start_of(session.stops[best])) < 0) {
+            best = position;
+        }
+    }
+    int old_index = 0;
+    if (session.current >= 0) {
+        old_index = session.stops[session.current].index;
+    }
+    session.set_group_gravity(old_index, false);
+    session.current = best;
+    MEDX_snippets_body.Tabstop target = session.stops[best];
+    MED_buffer.Pos from = start_of(target);
+    MED_buffer.Pos stop = stop_of(target);
+    if (from.cmp(stop) == 0 || target.index == 0) {
+        if (context.mode() != MED_ext.MODE_INSERT && target.ecol >= context.line(target.srow).size()) {
+            // nvim types `A` there
+            from.col = context.line(target.srow).size();
+        }
+        context.start_insert(from);
+    } else {
+        context.select(from, stop);
+    }
+    session.set_group_gravity(destination, true);
+    // nvim's CursorMoved handler does not see this move as the user's
+    session.last_row = from.row;
+    session.last_col = from.col;
+}
+
+/** What nvim's CursorMoved(I) and TextChanged(I) handlers do after a key: end the session when the cursor left the snippet or stands
+ * on no tabstop other than $0, or the snippet was deleted; else update the mirrors. */
+pub void Sessions.after_key(MED_ext.Ctx context) {
+    int position = index_of(context.buffer_id);
+    if (position < 0) {
+        context.unfollow();
+        return;
+    }
+    MEDX_snippets_body.Session session = live[position];
+    MED_buffer.Pos cursor = context.cursor();
+    MED_buffer.Pos from = MED_buffer.Pos(session.region_srow, session.region_scol);
+    MED_buffer.Pos stop = MED_buffer.Pos(session.region_erow, session.region_ecol);
+    if (cursor.row != session.last_row || cursor.col != session.last_col) {
+        session.last_row = cursor.row;
+        session.last_col = cursor.col;
+        bool is_typing = context.mode() == MED_ext.MODE_INSERT || context.is_selecting();
+        if (is_typing && (cursor.cmp(from) < 0 || cursor.cmp(stop) > 0 || !is_on_stop(session, cursor))) {
+            finish(context);
+            return;
+        }
+    }
+    if (context.change_count() != session.tick) {
+        if (from.cmp(stop) == 0 || stop.row >= context.line_count()) {
+            finish(context);
+            return;
+        }
+        sync(context, session);
+        session.tick = context.change_count();
+    }
+}
+
+pub void Sessions.adjust(int buffer_id, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    int position = index_of(buffer_id);
+    if (position >= 0) {
+        live[position].adjust(from.row, from.col, stop.row, stop.col, text);
+    }
+}
+
+bool is_word_byte(int byte) {
+    return (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95 || byte >= 128;
+}
+
+// <cword>: the word under the cursor, or the next one to its right on the line.
+str word_at(str line, int col) {
+    int scan = col;
+    while (scan < line.size() && !is_word_byte(line.byte_at(scan))) {
+        scan = scan + 1;
+    }
+    if (scan >= line.size()) {
+        return "";
+    }
+    int from = scan;
+    while (from > 0 && is_word_byte(line.byte_at(from - 1))) {
+        from = from - 1;
+    }
+    int finish = scan;
+    while (finish < line.size() && is_word_byte(line.byte_at(finish))) {
+        finish = finish + 1;
+    }
+    return line.substr(from, finish);
+}
+
+str indent_of(str line) {
+    int blank = 0;
+    while (blank < line.size() && (line.byte_at(blank) == 32 || line.byte_at(blank) == 9)) {
+        blank = blank + 1;
+    }
+    return line.substr(0, blank);
+}
+
+// What a snippet expanded at `place` can read.
+MEDX_snippets_body.Context surroundings(MED_ext.Ctx context, MED_buffer.Pos place) {
+    MEDX_snippets_body.Context known = MEDX_snippets_body.Context();
+    str line = context.line(place.row);
+    known.base_indent = indent_of(line);
+    known.is_expandtab = context.is_option_on("expandtab");
+    known.shiftwidth = context.option_number("shiftwidth");
+    if (known.shiftwidth <= 0) {
+        known.shiftwidth = context.option_number("tabstop");
+    }
+    known.line_index = place.row;
+    known.current_line = line;
+    known.current_word = word_at(line, place.col);
+    known.relative_path = context.file;
+    known.file_path = context.file;
+    if (context.file.size() > 0 && !context.file.starts_with("/")) {
+        known.file_path = context.working_directory() + "/" + context.file;
+    }
+    known.now = date.now();
+    known.seed = known.now + place.row * 31 + place.col;
+    known.clipboard = context.register("+");
+    if (known.clipboard.ends_with("\n") && context.register_shape("+") == "line") {
+        known.clipboard = known.clipboard.substr(0, known.clipboard.size() - 1);
+    }
+    return known;
+}
+
+MED_buffer.Pos start_of(MEDX_snippets_body.Tabstop one) {
+    return MED_buffer.Pos(one.srow, one.scol);
+}
+
+// An empty tabstop next to the text typed in another one ends up before its own start (nvim raises an error there): it is empty.
+MED_buffer.Pos stop_of(MEDX_snippets_body.Tabstop one) {
+    MED_buffer.Pos stop = MED_buffer.Pos(one.erow, one.ecol);
+    if (stop.cmp(start_of(one)) < 0) {
+        return start_of(one);
+    }
+    return stop;
+}
+
+str text_of(MED_ext.Ctx context, MEDX_snippets_body.Tabstop one) {
+    MED_buffer.Pos from = start_of(one);
+    MED_buffer.Pos stop = stop_of(one);
+    if (from.row == stop.row) {
+        return context.line(from.row).substr(from.col, stop.col);
+    }
+    str first = context.line(from.row);
+    List<str> pieces = [first.substr(from.col, first.size())];
+    for (int row in from.row + 1 .. stop.row) {
+        pieces.push(context.line(row));
+    }
+    pieces.push(context.line(stop.row).substr(0, stop.col));
+    return pieces.join("\n");
+}
+
+// The tabstops with the index of the current one take its text (nvim's TextChanged handler).
+void sync(MED_ext.Ctx context, MEDX_snippets_body.Session session) {
+    if (session.current < 0) {
+        return;
+    }
+    MEDX_snippets_body.Tabstop current = session.stops[session.current];
+    str text = text_of(context, current);
+    for (int position in 0 .. session.stops.size()) {
+        MEDX_snippets_body.Tabstop mirror = session.stops[position];
+        if (position == session.current || mirror.index != current.index) {
+            continue;
+        }
+        str wanted = MEDX_snippets_body.transform_text(mirror.transform, text);
+        if (text_of(context, mirror) == wanted) {
+            continue;
+        }
+        MED_buffer.Pos from = start_of(mirror);
+        MED_buffer.Pos stop = stop_of(mirror);
+        MED_buffer.Pos cursor = context.cursor();
+        if (!context.did_replace(from, stop, wanted)) {
+            continue;
+        }
+        // the cursor follows the text like a mark
+        MED_buffer.Pos end = MED_buffer.advance(from, wanted);
+        List<int> landed = MEDX_snippets_body.mark_moved(cursor.row, cursor.col, from.row, from.col, stop.row, stop.col, [end.row, end.col], true);
+        if (landed[0] != cursor.row || landed[1] != cursor.col) {
+            context.set_cursor(MED_buffer.Pos(landed[0], landed[1]));
+        }
+    }
+}
+
+// Whether `place` is on a tabstop other than $0, its ends included.
+bool is_on_stop(MEDX_snippets_body.Session session, MED_buffer.Pos place) {
+    for (MEDX_snippets_body.Tabstop one in session.stops) {
+        if (one.index != 0 && place.cmp(start_of(one)) >= 0 && place.cmp(MED_buffer.Pos(one.erow, one.ecol)) <= 0) {
+            return true;
+        }
+    }
+    return false;
+}

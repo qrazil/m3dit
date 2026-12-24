@@ -158,7 +158,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Indent guides | BUNDLED PLUGIN `guides` (virtual text and render hook, API 0.13) | done, in the renderer | 0.35.0 (C11) |
 | Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 0.35.0 (C11) |
 | LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done, in `ui/MED_lsp.m31`, `engine/MED_semtok.m31` | 0.36.0 (C15) |
-| Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `engine/MED_snippet.m31`, `MED_snipops.m31` | 0.36.0 (C15) |
+| Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `plugins/snippets` | moved (C15) |
 | `:LspInstall` (user-local servers) | part of the `lsp` plugin | missing | 0.36.0 (C16) |
 | Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | spike done | 0.37.0 (C18) |
 | Project search and replace | BUNDLED PLUGIN `search` | partial (`:ldo`, `:lfdo` on the list) | 0.38.0 (C20) |

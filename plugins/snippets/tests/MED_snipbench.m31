@@ -1,0 +1,57 @@
+/* An editor with the `snippets` plugin and no front end around it, for the unit checks and the oracle's runner. */
+
+import engine.MED_buffer;
+import engine.MED_editor;
+import engine.MED_ex;
+import engine.MED_vim;
+import ext.MED_ext;
+import ext.MED_service;
+import plugins.snippets.MEDX_snippets;
+import plugins.snippets.MEDX_snippets_body;
+import ui.MED_host;
+
+pub type Bench {
+    pub MED_editor.Editor editor;
+    pub MED_ext.Registry api;
+    pub MEDX_snippets.Snippets plugin;
+}
+
+pub void Bench.type_keys(List<int> keys) {
+    MED_ex.feed_keys(editor, keys);
+}
+
+/// Expand `body` at the cursor, as another plugin does through the service.
+pub bool Bench.did_expand(str body) {
+    MED_ext.Ctx context = MED_ext.context(api, editor, editor.buffer.path);
+    context.buffer_id = editor.number;
+    MED_buffer.Pos place = editor.cursor();
+    bool did_run = MED_vim.did_in_insert(editor, (MED_editor.Editor subject) => MED_service.did_expand_snippet(context, body, place, place));
+    context.close_edits();
+    return did_run;
+}
+
+/// Whether a snippet is being filled in.
+pub bool Bench.is_active() {
+    return editor.follower >= 0;
+}
+
+/// `text` in the file `path`; `entries` are the user's snippets.
+pub Bench open(str text, str path, List<MEDX_snippets_body.Entry> entries) {
+    MED_editor.Editor editor = MED_editor.new(text);
+    editor.opts.set("surround", "false");
+    editor.opts.set("autopairs", "false");
+    editor.buffer.path = path;
+    editor.number = 1;
+    MED_ext.Registry api = MED_ext.Registry();
+    MED_host.Buffers buffers = MED_host.Buffers();
+    buffers.slots = [MED_host.Slot(1, editor, path)];
+    buffers.ext = api;
+    api.edits.host = buffers;
+    MEDX_snippets.Snippets plugin = MEDX_snippets.Snippets(entries: entries);
+    api.did_plugin(MED_ext.Spec("snippets"), plugin);
+    api.finish_install();
+    api.activate_eager();
+    editor.plugin_keys = api.keys;
+    editor.key_host = buffers;
+    return Bench(editor, api, plugin);
+}
