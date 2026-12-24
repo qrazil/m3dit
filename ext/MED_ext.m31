@@ -1627,6 +1627,8 @@ pub type Registry {
     pub List<Extension> extensions = [];
     List<HookEntry> hooks = [];
     List<CommandEntry> commands = [];
+    // their names, for command_names: the App asks after every key
+    List<str> named = [];
     pub List<MapEntry> maps = [];
     pub List<GroupEntry> groups = [];
     /// The options the plugins declared, as `:set` looks them up.
@@ -3591,11 +3593,15 @@ pub bool Registry.has_command(str name) {
 /** The names of all extension commands, for the ex parser and completion (the hidden ones of function mappings
  * are there for the parser and not for completion: see `listed_command_names`). */
 pub List<str> Registry.command_names() {
-    List<str> names = [];
-    for (CommandEntry entry in commands) {
-        names.push(entry.name);
+    if (named.size() != commands.size()) {
+        // commands are only ever added
+        List<str> names = [];
+        for (CommandEntry entry in commands) {
+            names.push(entry.name);
+        }
+        named = names;
     }
-    return names;
+    return named;
 }
 
 /// The command names a user can see: all but the hidden ones.

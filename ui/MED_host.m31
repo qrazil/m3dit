@@ -348,6 +348,11 @@ pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, int id, MED_editor.Edi
     bool is_same = id == seen_id;
     bool is_mode = is_same && editor.mode != seen_mode && ext.has_handler(MED_ext.Event.ModeChanged);
     bool is_cursor = is_same && (editor.row != seen_row || editor.col != seen_col) && ext.has_handler(MED_ext.Event.CursorMoved);
+    if (!is_mode && !is_cursor) {
+        report_changes(ext, ran);
+        look(id, editor);
+        return ran;
+    }
     MED_ext.Ctx context = MED_ext.context(ext, editor, path);
     context.buffer_id = id;
     MED_ext.Info info = MED_ext.Info(file: path, buffer_id: id, mode_before: seen_mode, mode_after: editor.mode, row: editor.row, col: editor.col);
@@ -358,9 +363,7 @@ pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, int id, MED_editor.Edi
     if (is_cursor) {
         ext.fire(MED_ext.Event.CursorMoved, context, info);
     }
-    if (is_mode || is_cursor) {
-        ran.push(context);
-    }
+    ran.push(context);
     look(id, editor);
     return ran;
 }
