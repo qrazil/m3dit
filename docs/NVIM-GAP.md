@@ -65,7 +65,7 @@ are `add-plugin` with the plugin's name, whatever the owner's review of 2026-12-
 | item | what it does for him | m3 0.32.1 | verdict | lands in | review |
 |---|---|---|---|---|---|
 | `spec:aerial.lua` `lock:aerial.nvim` | outline (`enabled = false`) | `:Symbols`; the stale `<Space>a` line of the `nvim` profile goes (K8) | declined: disabled in his config | - | accepted (K8) |
-| `spec:autopairs.lua` `lock:nvim-autopairs` | bracket pairs | core autopairs (`:set autopairs`) | have | - | accepted (owner 2026-12-15) |
+| `spec:autopairs.lua` `lock:nvim-autopairs` | bracket pairs | plugin `autopairs` (`:set autopairs`) | have | - | accepted (owner 2026-12-15) |
 | `spec:avante.lua` | AI chat (`enabled = false`) | none | declined: disabled in his config (AI assistants are plugins after 1.0 in any case) | - | accepted (owner 2026-12-15) |
 | `spec:blink.lua` `lock:blink.cmp` | completion: Tab accept, `<C-j>/<C-k>` move, `<S-j>/<S-k>` scroll docs, `<C-d>` docs, ghost text, signature | completion popup, `set pumkeys=blink` in `nvim`, signature help | add-core, done: `tests/cursors_pty.py` (documentation). The documentation pane beside the popup with `<C-d>` show/hide and `<S-j>/<S-k>` scroll. Ghost text comes from minuet (AI), not taken | 0.40.x | accepted (owner 2026-12-15) |
 | `spec:block.lua` `lock:current-block` | highlight of the current block (`enabled = false`) | none | declined: disabled in his config | - | accepted (owner 2026-12-15) |

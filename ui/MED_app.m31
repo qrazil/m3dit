@@ -3853,11 +3853,9 @@ bool App.is_paste_in_insert(term.Event event) {
 /// Insert pasted keys as plain typed text, as Vim's bracketed paste does.
 bool App.did_quit_after_paste(List<int> keys) {
     bool was_autoindent = editor.is_autoindent;
-    str was_pairs = editor.opts.get("autopairs").or("");
     MED_map.Maps was_maps = editor.maps;
     MED_map.Maps was_local = editor.local_maps;
     editor.is_autoindent = false;
-    editor.opts.set("autopairs", "false");
     editor.is_hook_off = true;
     editor.maps = MED_map.Maps();
     editor.local_maps = MED_map.Maps();
@@ -3877,11 +3875,6 @@ bool App.did_quit_after_paste(List<int> keys) {
     editor.is_autoindent = was_autoindent;
     editor.maps = was_maps;
     editor.local_maps = was_local;
-    if (was_pairs == "") {
-        editor.opts.remove("autopairs");
-    } else {
-        editor.opts.set("autopairs", was_pairs);
-    }
     return did_finish();
 }
 

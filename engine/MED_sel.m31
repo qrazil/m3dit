@@ -73,7 +73,6 @@ pub type Cursor {
     pub int lit_uni = 0;
     pub int lit_cc = 0;
     pub int lit_i = 0;
-    pub int ap_return_row = -1;
     pub bool did_si = false;
     pub bool can_si = false;
     pub bool is_no_si = false;
@@ -152,19 +151,13 @@ pub void Cursor.follow(Move move) {
     ins_start = move.place(ins_start);
     ins_mark = move.place(ins_mark);
     ins_next = move.place(ins_next);
-    if (ap_return_row >= 0) {
-        ap_return_row = move.place(MED_buffer.Pos(ap_return_row, 0)).row;
-    }
     measure();
 }
 
 /// Note the lines its places are on. To be called when they were set.
 pub void Cursor.measure() {
     first_row = row;
-    last_row = MED_num.larger(row, ap_return_row);
-    if (ap_return_row >= 0) {
-        first_row = MED_num.smaller(row, ap_return_row);
-    }
+    last_row = row;
     List<MED_buffer.Pos> places = [MED_buffer.Pos(vrow, vcol), last_vstart, last_vend, op_start, op_stop, ins_start, ins_mark, ins_next];
     for (MED_buffer.Pos place in places) {
         if (place.row == 0 && place.col == 0) {

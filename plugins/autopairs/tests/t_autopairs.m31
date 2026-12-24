@@ -1,0 +1,82 @@
+/* The `autopairs` plugin through the App: pairs while typing, undo and `.`, the switches, a paste, <CR> far down the window
+ * and several cursors. The decisions themselves: tests/oracles/corpus/91_autopairs.txt and 92 against auto-pairs. */
+
+import engine.MED_key;
+import term;
+import tests.MED_check;
+import ui.MED_app;
+
+void type_keys(MED_app.App app, str keys) {
+    for (int code in MED_key.parse(keys)) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else if (code == 127) {
+            app.handle(term.Event.Key(term.Key(term.Code.Backspace, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+/// `text` ("|" between lines) in a new buffer, the cursor at the start, then `keys`: the text.
+str run(MED_app.App app, str text, str keys) {
+    type_keys(app, "<Esc><Esc>:enew!<CR>i");
+    app.handle(term.Event.Paste(text.split("|").join("\n")));
+    type_keys(app, "<Esc>gg0");
+    type_keys(app, keys);
+    return app.editor.buffer.lines.join("|");
+}
+
+MED_check.Check check = MED_check.Check();
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        app.ext_started();
+        app.editor.view_height = 20;
+        check.eq_str("active", app.ext.state_text(app.ext.find_plugin("autopairs")), "active");
+        check.eq_str("a bracket is closed", run(app, "word", "A (<Esc>"), "word ()");
+        check.eq_str("one undo takes the pair out", run(app, "word", "A (<Esc>u"), "word");
+        check.eq_str(". types the pair again", run(app, "a|b", "A(x<Esc>j."), "a(x)|b(x)");
+        check.eq_str("the closing key steps over", run(app, "f", "A(x);<Esc>"), "f(x);");
+        check.eq_str("<BS> deletes an empty pair", run(app, "f", "A[<BS>;<Esc>"), "f;");
+        check.eq_str("<Space> pads", run(app, "f", "A{ x<Esc>"), "f{ x }");
+        check.eq_str("quotes, not after a letter", run(app, "f", "A \"it's<Esc>"), "f \"it's\"");
+        check.eq_str("<CR> opens a line between", run(app, "f", "A{<CR>x<Esc>"), "f{|x|}");
+        check.eq_str("} goes to the close below and takes the empty line", run(app, "f", "A{<CR>};<Esc>"), "f{|};");
+        // far down the window the line goes to the middle, and nothing of that is typed
+        List<str> many = [];
+        for (int row in 0 .. 60) {
+            many.push(row.to_str());
+        }
+        str long = many.join("|");
+        check.eq_str("<CR> low in the window", run(app, long, "17GA{<CR>x<Esc>"), long.split("|16|").join("|16{|x|}|"));
+        check.ok("and the window scrolled", app.editor.view_top > 0);
+        // a paste is plain text
+        type_keys(app, "<Esc>:enew!<CR>i");
+        app.handle(term.Event.Paste("f(\n{"));
+        type_keys(app, "<Esc>");
+        check.eq_str("a paste is not paired", app.editor.buffer.lines.join("|"), "f(|{");
+        // several cursors: each has its pair, and its own opened line
+        run(app, "a|a", "");
+        app.handle(term.Event.Key(term.Key(term.Code.Down, term.CTRL)));
+        check.eq_int("a second cursor", app.editor.cursors.size(), 1);
+        type_keys(app, "A(x<Esc>");
+        check.eq_str("a pair at each", app.editor.buffer.lines.join("|"), "a(x)|a(x)");
+        type_keys(app, "o{<CR>};<Esc>");
+        check.eq_str("and its own opened line", app.editor.buffer.lines.join("|"), "a(x)|{|};|a(x)|{|};");
+        type_keys(app, "<Esc><Esc>");
+        // the switches
+        type_keys(app, ":set noautopairs<CR>");
+        check.eq_str(":set noautopairs types only the bracket", run(app, "word", "A (<Esc>"), "word (");
+        type_keys(app, ":set autopairs<CR>:PluginDisable autopairs<CR>");
+        check.eq_str(":PluginDisable too", run(app, "word", "A (<Esc>"), "word (");
+        type_keys(app, ":PluginEnable autopairs<CR>");
+        check.eq_str("and on again", run(app, "word", "A (<Esc>"), "word ()");
+    }
+    case Err(str message): {
+        print("cannot open: " + message);
+    }
+}
+check.finish("t_autopairs");

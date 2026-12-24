@@ -90,7 +90,6 @@ const List<str> SPECS = [
     "bufferline::bool:true",
     "whichkey::bool:true",
     "comment::bool:true",
-    "autopairs::bool:true",
     "gitsigns::bool:true",
     "treeglyphs::bool:false",
     "treewidth::num:32",
@@ -230,7 +229,7 @@ pub List<str> names_with(List<Spec> extra) {
 pub str problem(str owner, Spec spec) {
     str name = spec.name;
     if (!name.starts_with(owner) || name == owner + "_") {
-        return "option '" + name + "' must be named " + owner + "_something";
+        return "option '" + name + "' must be named " + owner + " or " + owner + "_something";
     }
     for (int index in 0 .. name.size()) {
         int code = name.byte_at(index);

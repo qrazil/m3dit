@@ -1274,7 +1274,7 @@ pub type Spec {
     pub List<ProfileLine> lines = [];
 }
 
-/** An option of a plugin (0.11.0): `name` begins with the plugin's name and `_` (`collab_port`), `kind` is "bool", "num" or
+/** An option of a plugin (0.11.0): `name` is the plugin's name, or begins with it and `_` (`collab_port`), `kind` is "bool", "num" or
  * "str", `default` the value as text ("true", "8080"). `:set` knows it before the keymap file is read, whether or not the
  * plugin has activated; `docs/OPTIONS.md` lists it with its summary. */
 pub type OptionSpec {
@@ -3985,6 +3985,11 @@ pub List<int> Ctx.shown_rows() {
         last = editor.buffer.line_count() - 1;
     }
     return [editor.view_top, last];
+}
+
+/// How many lines the active window has room for, more than it shows when the text ends above its bottom (0.15.0).
+pub int Ctx.window_height() {
+    return editor.view_height;
 }
 
 /** Type `keys` as Normal mode commands, as `:normal!` does (0.12.0): no mapping, no Insert hook, not recorded and not what `.`

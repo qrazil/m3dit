@@ -1,19 +1,16 @@
-/* Auto pairs: typing an opening bracket or quote inserts the closing one,
- * typing the closing one steps over it, <BS> inside an empty pair deletes
- * both, <Space> pads and <CR> between brackets opens a line.
+/* What the `autopairs` plugin types for a key: an opening bracket or quote brings the closing one, the closing one steps
+ * over it, <BS> inside an empty pair deletes both, <Space> pads and <CR> between brackets opens a line.
  *
- * A port of the decisions of jiangmiao/auto-pairs 2.0.0 with its default
- * pairs ( [ { ' " ` and the ``` """ ''' triples, checked against the plugin
- * itself (tests/oracles/corpus/91_autopairs.txt). Pure text work: the
- * functions get the text around the cursor and return the keys the plugin
- * would have inserted; MED_vim types those keys.
+ * A port of the decisions of jiangmiao/auto-pairs 2.0.0 with its default pairs ( [ { ' " ` and the ``` """ ''' triples,
+ * checked against the plugin itself (tests/oracles/corpus/91_autopairs.txt and 92). Pure text work: the functions get the
+ * text around the cursor and return the keys to type; MEDX_autopairs asks them.
  *
  * API */
 // ---
-/*   MED_autopair.on_key(key, before, after, line_rest, row_is_return)
- *   MED_autopair.on_backspace(before, after)
- *   MED_autopair.on_space(before, after)
- *   MED_autopair.is_return_pair(previous_line, line_rest) */
+/*   MEDX_autopairs_rules.on_key(key, before, after, line_rest, is_return_row, is_row_blank)
+ *   MEDX_autopairs_rules.on_backspace(before, after)
+ *   MEDX_autopairs_rules.on_space(before, after)
+ *   MEDX_autopairs_rules.is_return_pair(before, line_rest) */
 
 /// The keys of a decision, and what else is to happen first.
 pub type Decision {
@@ -337,18 +334,18 @@ pub List<int> on_space(str before, str after) {
     return keys;
 }
 
-/** AutoPairsReturn(): whether the line before ends with an open pair and the
- * rest of this line starts with its close. */
-pub bool is_return_pair(str previous_line, str line_rest) {
+/** AutoPairsReturn(): whether <CR> splits a pair: the text before the cursor ends with its opening, the rest of the line
+ * starts with its close. */
+pub bool is_return_pair(str before, str line_rest) {
     for (Pair pair in pairs()) {
         if (pair.close == "") {
             continue;
         }
-        int stop = previous_line.size();
-        while (stop > 0 && (previous_line.byte_at(stop - 1) == 32 || previous_line.byte_at(stop - 1) == 9)) {
+        int stop = before.size();
+        while (stop > 0 && (before.byte_at(stop - 1) == 32 || before.byte_at(stop - 1) == 9)) {
             stop = stop - 1;
         }
-        if (previous_line.substr(0, stop).ends_with(pair.open) && close_after_blanks(line_rest, pair.close) != "") {
+        if (before.substr(0, stop).ends_with(pair.open) && close_after_blanks(line_rest, pair.close) != "") {
             return true;
         }
     }

@@ -18,6 +18,7 @@ import plugins.explorer.MEDX_explorer;
 import plugins.terminal.MEDX_terminal;
 import plugins.treesitter.MEDX_treesitter;
 import plugins.finder.MEDX_finder;
+import plugins.autopairs.MEDX_autopairs;
 import plugins.bracketed.MEDX_bracketed;
 
 pub void install(MED_ext.Registry api) {
@@ -33,10 +34,11 @@ pub void install(MED_ext.Registry api) {
     MEDX_terminal.register(api);
     MEDX_treesitter.register(api);
     MEDX_finder.register(api);
+    MEDX_autopairs.register(api);
     MEDX_bracketed.register(api);
 }
 
 /// What this m3 was made from, for the plugin manager (MED_pkgcfg.bundle_of).
 pub List<str> bundle() {
-    return ["m31 v0.15.0", "plugins bracketed,explorer,finder,git,harpoon,lsp,move,notify,session,statusline,terminal,todo,treesitter", "starter:default move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,treesitter,finder,bracketed", "starter:full move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,treesitter,finder,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp lsp,statusline,notify,bracketed,treesitter,finder", "starter:minimal ", "starter:ui statusline,notify,explorer,todo,finder,bracketed"];
+    return ["m31 v0.15.0", "plugins autopairs,bracketed,explorer,finder,git,harpoon,lsp,move,notify,session,statusline,terminal,todo,treesitter", "starter:default move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,treesitter,finder,autopairs,bracketed", "starter:full move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,treesitter,finder,autopairs,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp lsp,statusline,notify,bracketed,treesitter,finder", "starter:minimal ", "starter:ui statusline,notify,explorer,todo,finder,bracketed"];
 }

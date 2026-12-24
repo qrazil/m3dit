@@ -2,7 +2,7 @@
 """Differential oracle: the m31 editing engine against `nvim --headless`.
 
     python3 tests/oracles/oracle_nvim.py --runner BIN [--corpus] [--fuzz]
-                                         [--seed N] [--cases N] [--only TEXT] [-v]
+                                         [--seed N] [--cases N] [--only TEXT] [--core] [-v]
 
 A case is a starting text, a cursor and a key sequence. The same case is run
 in nvim (one process per case, in a pool, driven by nvim_driver.lua) and in
@@ -17,9 +17,10 @@ Corpus files (tests/oracles/corpus/*.txt) hold one case per line:
 TEXT uses \\n \\t \\\\ escapes; CURSOR is "row,col" (0-based) or empty; KEYS is
 Vim key notation (<Esc>, <C-v>, <CR> ...). Lines starting with # are comments,
 except `#plugins: NAME...`, which loads those vim plugins (surround, repeat,
-auto-pairs) in nvim for the cases that follow in the file (the engine has them
-built in). They are looked for in $M3D_PLUGINS (default ~/.vim/plugged); a file
-whose plugins are missing is skipped with a note.
+auto-pairs) in nvim for the cases that follow in the file (the engine has its
+own). They are looked for in $M3D_PLUGINS (default ~/.vim/plugged); a file
+whose plugins are missing is skipped with a note. With --core, the core without
+its plugins is what is compared: files with `#plugins:` are skipped.
 
 known_divergences.txt holds cases the engine knowingly does not match, each
 preceded by a `# reason` comment. A known case that starts to match is
@@ -570,6 +571,7 @@ def main():
     ap.add_argument("--vocab", default="", help="extra fuzz vocabulary: search,ex,misc")
     ap.add_argument("--only", default="", help="only corpus cases whose line contains this")
     ap.add_argument("--file", default="", help="only corpus files whose name contains this")
+    ap.add_argument("--core", action="store_true", help="the core without plugins: skip the corpus files with `#plugins:`")
     ap.add_argument("--no-shrink", action="store_true")
     ap.add_argument("--max-report", type=int, default=12, help="shrink and print at most this many fuzz failures")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -596,6 +598,9 @@ def main():
                 if args.file and args.file not in os.path.basename(path):
                     continue
                 cs, _ = load_cases_file(path)
+                if args.core and any(c.plugins for c in cs):
+                    print("skip %s: #plugins: the core has none" % os.path.basename(path))
+                    continue
                 cases += cs
             if args.only:
                 cases = [c for c in cases if args.only in c.line()]
