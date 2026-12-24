@@ -117,8 +117,8 @@ On Alpine (musl) the installer picks the `-musl` Linux asset built by `scripts/c
   `CURRENT_YEAR` ...; an unknown name is a tabstop that holds it). `<Tab>` / `<S-Tab>` jump while one is active, a
   placeholder is selected in Select mode (typing replaces it). Your own: `snippets.json` (VS Code format) and
   `snippets/LANGUAGE.json` next to the keymap file, expanded with `<Tab>` after the prefix; LSP completion items that
-  are snippets use the same engine. Expansion and jumping follow nvim's `vim.snippet` and are checked against it by
-  `tests/oracles/oracle_snippet.py`.
+  are snippets use the same engine; CTRL-Space lists your own in the popup too. Expansion and jumping follow nvim's `vim.snippet` and are checked against it by
+  `plugins/snippets/tests/oracle_snippet.py`. All of it is the default plugin `snippets`.
 - Variables: `:let x = 1`, `g:x`, `+= -= *= .=`, read by `\=` in `:s` and shown by `:echo`.
 - Syntax: all 25 token classes of the `syntax` library are drawn (properties, tags, attributes, calls, links, emphasis,
   strong, raw text, diff added / removed, builtin variables).

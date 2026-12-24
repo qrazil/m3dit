@@ -40,6 +40,10 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 - **Surround is a plugin** (`plugins/surround`), with the same keys and the option `surround`. `:set nosurround` now gives all its keys back to the editor
   at once. API 0.15.0: `OperatorSpec.option`, `Operation.is_inclusive`, an option named as its plugin, and `Ctx.did_type` while an operator waits for input
   (docs/EXTENSIONS.md section 0.13).
+- **Snippets are a plugin** (`plugins/snippets`): `<Tab>` and `<S-Tab>`, `snippets.json`, `snippets/LANGUAGE.json` and the language server's snippets work as before.
+  New: CTRL-Space lists your own snippets in the completion popup. Without the plugin a server's snippet goes in as plain text. Select mode stays in the core.
+  Golden screen re-recorded: `plugins_list`, which has one more plugin.
+  API 0.15.0: `Registry.did_follower` and `Ctx.follow`, `Ctx.select`, `Ctx.start_insert`, `MED_util.vim_pattern`, `Registry.config_directory` (docs/EXTENSIONS.md section 0.13).
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
   every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen

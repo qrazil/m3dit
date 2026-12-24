@@ -594,6 +594,23 @@ what a list holds can be a plugin's. The `finder` plugin gives `files`, `grep`, 
 | `Ctx.has_program(name)` | whether `name` is an executable on `$PATH` | finder |
 | `MED_util.matcher(query, is_fixed)`, `Matcher.find_in(text, limit)`, `MED_util.searchable(path)` | the text search of `:vimgrep`: literal or regex with smart case, the hits as `LineHit(row, column, text)`; `searchable` reads a file unless it is binary or too large | finder, the core's `:vimgrep` |
 
+**Following the user through a text.** What the tabstops of a snippet need: to know where the text went, and to have <Tab> only while there is somewhere to
+go. The `snippets` plugin is the consumer (`plugins/snippets/`, tests `plugins/snippets/tests/t_snippets.m31` and its nvim oracle).
+
+| addition | what it is | used by |
+|---|---|---|
+| `Registry.did_follower(keys, run)` | `run` is a `Follower`; `keys` (Vim notation) are the ones it is asked about in Insert and Select mode, before mappings of the mode's own and Insert-mode hooks | snippets |
+| `Follower.is_wanted(ctx, key)`, `take(ctx, key)` | whether it takes the key (nothing may change here), and the key. With several cursors it is the primary's alone | snippets |
+| `Ctx.follow()`, `Ctx.unfollow()` | from now on, in this buffer, the follower also hears of every key and change. Each buffer has one follower at a time. Undo, redo and `:PluginDisable` end it | snippets |
+| `Follower.did_key(ctx)` | a key has acted, in a macro too. Edits made here belong to the insert, or are a step of their own in Normal mode | snippets |
+| `Follower.did_change(buffer_id, from, stop, text)` | one change, by whomever, while it happens: move your positions, nothing else. `did_end(buffer_id)`: undo, redo or the switch ended it | snippets |
+| `Ctx.select(from, stop)` | Select mode over the text: a typed key replaces it, <BS> removes it, <Esc> leaves. `Ctx.is_selecting()` tells it from Visual mode | snippets |
+| `Ctx.start_insert(position)` | go on in Insert mode there. This and `select` happen when the handler returns; the last call counts | snippets |
+| `Registry.config_directory` | where the user's keymap file is, for files read beside it in `activate`; "" in a clean run | snippets |
+| `MED_util.vim_pattern(source, is_ignorecase)`, `VimPattern.find_all(text, is_global)` | the editor's own regex language on any text: `VimMatch(from, stop, groups)`, in bytes. None for a pattern that does not compile | snippets (transforms) |
+
+The host's side, not for plugins: `Registry.taker_of`, `take_key`, `did_follow`, `note_change`, `end_follow`.
+
 The service `file.visited` (`MED_service.VISITED`): a provider calls `did_count_visits(api, run)`, `run`: `(Ctx, str absolute) => void`; `Ctx.note_visit(absolute)`
 asks it. Without a provider a visit is not counted. Provider: finder; consumer: session.
 

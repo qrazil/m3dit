@@ -1,8 +1,9 @@
 # The starter `lsp`: the language server client and what one works with beside it: its counts in the status line, its messages as
-# toasts, `]d` and its relatives. Snippets join this list when their directory (plugins/snippets) exists.
+# toasts, `]d` and its relatives, and the snippets it completes with.
 lsp
 statusline
 notify
 bracketed
 treesitter
 finder
+snippets

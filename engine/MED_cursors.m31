@@ -28,7 +28,6 @@ import engine.MED_parse;
 import engine.MED_plugkeys;
 import engine.MED_register;
 import engine.MED_sel;
-import engine.MED_snipops;
 import engine.MED_text;
 import engine.MED_vim;
 
@@ -635,10 +634,9 @@ int insert_turn(MED_editor.Editor editor, int key) {
         if (key == 14 || key == 16 || key == 24 || (editor.is_completing && (key == 5 || key == 25))) {
             return MIRROR;
         }
-        if (key == MED_key.TAB || key == (MED_key.MOD_SHIFT | MED_key.TAB)) {
-            if (editor.snip.is_active || (editor.snippets.size() > 0 && MED_snipops.find_prefix(editor).size() == 2)) {
-                return PRIMARY;
-            }
+        if (editor.plugin_keys.is_follow_key(key) && (editor.follower >= 0 || editor.key_host.taker_of(editor, key) >= 0)) {
+            // a plugin follows the primary
+            return PRIMARY;
         }
     }
     return EVERY;

@@ -20,3 +20,4 @@ finder
 autopairs
 jump
 surround
+snippets

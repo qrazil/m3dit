@@ -8,6 +8,7 @@
  *   table.is_prefix(keys, index, is_visual)     the rest of `keys` begins a longer operator
  *   table.object_at(key)                        the text object `i{key}` / `a{key}`: its position, or -1
  *   table.is_insert_key(key)                    whether a hook wants the key in Insert mode
+ *   table.is_follow_key(key)                    whether a follower wants to be asked about the key
  *   table.set_owner(owner, is_on)               switch what one plugin registered off or on
  *   Area, Call, Query                           what the host is given and gives */
 
@@ -115,12 +116,20 @@ pub bool InsertHook.is_wanted(int key) {
     return keys.contains(key);
 }
 
+/// A plugin that can follow the user through a text, and the keys it may take then.
+pub type Follower {
+    pub int owner;
+    pub List<int> keys;
+    pub bool is_on = true;
+}
+
 pub type Table {
     pub List<Operator> operators = [];
     pub List<Object> objects = [];
     pub List<InsertHook> inserts = [];
     /// The options of the buffer the keys are for (`Editor.live_plugin_keys`).
     pub Map<str, str> options = {};
+    pub List<Follower> followers = [];
     /// A plugin gives folds, or indents, for some language: ask the host.
     pub bool has_folds = false;
     pub bool has_indents = false;
@@ -175,6 +184,15 @@ pub bool Table.is_insert_key(int key) {
     return false;
 }
 
+pub bool Table.is_follow_key(int key) {
+    for (Follower one in followers) {
+        if (one.is_on && one.keys.contains(key)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 pub void Table.set_owner(int owner, bool is_on) {
     for (int position in 0 .. operators.size()) {
         if (operators[position].owner == owner) {
@@ -184,6 +202,11 @@ pub void Table.set_owner(int owner, bool is_on) {
     for (int position in 0 .. objects.size()) {
         if (objects[position].owner == owner) {
             objects[position].is_on = is_on;
+        }
+    }
+    for (int position in 0 .. followers.size()) {
+        if (followers[position].owner == owner) {
+            followers[position].is_on = is_on;
         }
     }
     for (int position in 0 .. inserts.size()) {

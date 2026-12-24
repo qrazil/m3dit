@@ -11,11 +11,15 @@
  *
  *   MED_util.matcher(query, is_fixed)       a smart-case search for lines, without a program (API 0.15.0)
  *   matcher.find_in(text, limit)            the lines of `text` it matches, as LineHit(row, column, text)
+ *   MED_util.vim_pattern(source, is_ignorecase)   a Vim regex; `find_all(text, is_global)` is where it matches, with the groups
  *   MED_util.searchable(path)               the text of a file worth searching: not binary, not too big
  *
  * Generic path, process and time helpers are the standard library's business, not m3's (docs/EXTENSIONS.md lists what was asked of m31). */
 
+import engine.MED_buffer;
 import engine.MED_case;
+import engine.MED_regex;
+import engine.MED_text;
 import ext.MED_ext;
 import ext.MED_ext_proc;
 import io;
@@ -290,6 +294,60 @@ pub Matcher matcher(str query, bool is_fixed) {
         }
     }
     return built;
+}
+
+/// Where a pattern matched: bytes `from` up to `stop` of the text, and the texts of the match and of \1 to \9.
+pub type VimMatch {
+    pub int from;
+    pub int stop;
+    pub List<str> groups;
+}
+
+/// A pattern in the editor's own regex language, that of `/` and `:s` (0.15.0): look-ahead, `\{-}`, back references.
+pub type VimPattern {
+    MED_regex.Regex compiled;
+}
+
+/// The first match in `text`, with `is_global` all of them (10,000 at most), as `:s` with `g` goes through a line.
+pub List<VimMatch> VimPattern.find_all(str text, bool is_global) {
+    MED_buffer.Buffer buffer = MED_buffer.Buffer();
+    buffer.lines = text.split("\n");
+    List<int> starts = [0];
+    for (str line in buffer.lines) {
+        starts.push(starts[starts.size() - 1] + line.size() + 1);
+    }
+    List<VimMatch> found = [];
+    int row = 0;
+    int col = 0;
+    while (found.size() < 10000) {
+        MED_regex.Match one = compiled.search_line(buffer, row, col);
+        if (!one.is_ok || one.srow != row) {
+            break;
+        }
+        found.push(VimMatch(starts[one.srow] + one.scol, starts[one.erow] + one.ecol, one.groups));
+        row = one.erow;
+        col = one.ecol;
+        if (one.erow == one.srow && one.ecol == one.scol) {
+            // an empty match: step over one character
+            if (col >= buffer.line_size(row)) {
+                break;
+            }
+            col = MED_text.next_col(buffer.line(row), col);
+        }
+        if (!is_global) {
+            break;
+        }
+    }
+    return found;
+}
+
+/// None when `source` is no pattern.
+pub Option<VimPattern> vim_pattern(str source, bool is_ignorecase) {
+    MED_regex.Regex compiled = MED_regex.compile(source, is_ignorecase, false, "");
+    if (!compiled.is_ok) {
+        return Option<VimPattern>.None;
+    }
+    return Option<VimPattern>.Some(VimPattern(compiled));
 }
 
 /// The text of the file `path`; None when it cannot be read, is over 1 MB, or is not text (a NUL byte near its start, not UTF-8).

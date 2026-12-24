@@ -40,7 +40,6 @@ import ui.MED_files;
 import engine.MED_key;
 import engine.MED_listing;
 import engine.MED_hl;
-import engine.MED_snippet;
 import engine.MED_map;
 import ui.MED_keymap;
 import ui.MED_lists;
@@ -228,8 +227,6 @@ pub type App {
     int window_count = 0;
     /// The syntax language of the window being drawn ("": none).
     str syntax_lang = "";
-    /// The directory the working path of a snippet's $TM_FILEPATH is built on (read once).
-    str snip_cwd = "";
     /// Where the active window's cursor was drawn.
     pub int cursor_x = 0;
     pub int cursor_y = 0;
@@ -3807,7 +3804,6 @@ pub TUI_app.Action App.handle(term.Event event) {
     editor.view_height = current_text_rows();
     editor.file_name = path;
     editor.user_commands = ext_commands;
-    note_snippet_context();
     editor.tab_count = page_count();
     editor.tab_current = page_index + 1;
     map_ms = 0;
@@ -6879,75 +6875,9 @@ pub void App.use_profile(str name) {
     is_which_key = false;
 }
 
-/** Read the user's snippets: `snippets.json` and `snippets/LANGUAGE.json` (entries that apply to that language) next to
- * the keymap file `file`, in VS Code's snippet format. */
-pub void App.load_snippets(str file) {
-    int slash = -1;
-    for (int index in 0 .. file.size()) {
-        if (file.byte_at(index) == 47) {
-            slash = index;
-        }
-    }
-    if (slash < 0) {
-        return;
-    }
-    str directory = file.substr(0, slash);
-    List<MED_snippet.Entry> all = [];
-    match (io.read(directory + "/snippets.json")) {
-        case Ok(str content): {
-            for (MED_snippet.Entry entry in MED_snippet.parse_user_file(content)) {
-                all.push(entry);
-            }
-        }
-        case Err(io.Error error): {
-        }
-    }
-    match (fs.listdir(directory + "/snippets")) {
-        case Ok(List<str> names): {
-            for (str name in names) {
-                if (!name.ends_with(".json")) {
-                    continue;
-                }
-                match (io.read(directory + "/snippets/" + name)) {
-                    case Ok(str content): {
-                        List<MED_snippet.Entry> found = MED_snippet.parse_user_file(content);
-                        for (int position in 0 .. found.size()) {
-                            MED_snippet.Entry entry = found[position];
-                            if (entry.scopes.size() == 0) {
-                                entry.scopes = [name.substr(0, name.size() - 5)];
-                            }
-                            all.push(entry);
-                        }
-                    }
-                    case Err(io.Error error): {
-                    }
-                }
-            }
-        }
-        case Err(io.Error error): {
-        }
-    }
-    editor.snippets = all;
-    for (MED_host.Slot slot in slots) {
-        MED_editor.Editor holder = slot.editor;
-        holder.snippets = all;
-    }
-}
-
-// What a snippet reads from the world: the language, the file, the time.
-void App.note_snippet_context() {
-    if (editor.snippets.size() > 0) {
-        editor.snip_language = MED_hl.language(editor);
-    }
-    editor.snip_now = date.now();
-    if (path.size() == 0 || path.starts_with("/")) {
-        editor.snip_path = path;
-        return;
-    }
-    if (snip_cwd.size() == 0) {
-        snip_cwd = MED_projconf.absolute_path(".");
-    }
-    editor.snip_path = snip_cwd + "/" + path;
+/// The keymap file is `file`: plugins read their own files beside it (`Registry.config_directory`).
+pub void App.note_keymap_file(str file) {
+    ext.config_directory = parent_directory(file);
 }
 
 /// The problems extensions reported since the last call, as one message ("" when none).
@@ -7584,8 +7514,6 @@ bool is_recoverable(MED_host.Slot slot) {
  * <Esc> close and leave Insert mode. */
 
 // <<< completion popup -----------------------------------------------------------------------------------
-
-// ---------------------------------------------------------------- snippets (engine/MED_snippet.m31, MED_snipops.m31)
 
 // ----------------------------------------------------------------- sessions
 

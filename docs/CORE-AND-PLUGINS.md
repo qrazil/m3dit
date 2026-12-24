@@ -158,7 +158,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Indent guides | BUNDLED PLUGIN `guides` (virtual text and render hook, API 0.13) | done, in the renderer | 0.35.0 (C11) |
 | Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 0.35.0 (C11) |
 | LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done (`plugins/lsp`) | 0.36.0 (C15) |
-| Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `engine/MED_snippet.m31`, `MED_snipops.m31` | 0.36.0 (C15) |
+| Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `plugins/snippets` | moved (C15) |
 | `:LspInstall` (user-local servers) | part of the `lsp` plugin | done (`plugins/lsp`) | 0.36.0 (C16) |
 | Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | spike done | 0.37.0 (C18) |
 | Project search and replace | BUNDLED PLUGIN `search` | partial (`:ldo`, `:lfdo` on the list) | 0.38.0 (C20) |
@@ -1261,7 +1261,7 @@ the process and service half of D is 0.14.
 | S18 `trouble`, `icons`, `indentscope` | `icons` is in the plan; `trouble` and `indentscope` are not | C21 (0.38.0) |
 | new: `smooth`, `editorconfig` | open | C6 (0.34.0) |
 | new: `guides` | open: virtual text and the render hook of API 0.13 | C10, C11 (0.35.0) |
-| new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | open: the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |
+| new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | done (`plugins/lsp`, `plugins/snippets`), on the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |
 | new: `treesitter` | open (Q2 = B, grove compiled in) | C18 (0.37.0) |
 | new: `search`, `diff`, `miller` | open | C20, C21 (0.38.0) |
 
@@ -1332,8 +1332,8 @@ shipped before the first plugin that needs it.
    time next to `default`).
 2. **Unit gate.** Every core unit test passes (`tests/test_units.sh` minus the tests that moved to plugins).
 3. **Oracle gate.** All corpora whose `#plugins:` header is absent or satisfied: the engine corpus, regex corpora,
-   folds, windows. The surround corpora run `plugins/surround` (a runner built without it skips them); the autopairs corpora run on the core until they move (C8, 0.34.0) and the snippet corpus
-   until it moves (C15, 0.36.0); afterwards each carries a `#plugins:` header and is skipped on the core with the existing
+   folds, windows. The surround corpora run `plugins/surround` (a runner built without it skips them); the autopairs corpora run `plugins/autopairs` likewise; the snippet
+   corpus is the plugin's (`plugins/snippets/tests`). Each oracle corpus of a plugin carries a `#plugins:` header and is skipped on the core with the existing
    "plugin(s) not found" note, and the `default` build runs everything: **the whole corpus (about 40,000
    cases, 40,840 lines) stays green in the default build at every step.**
 4. **Behaviour gate (pty).** A scripted session on `m3-core` (re-pointed 2026-12-21 to the pure core): open a file, edit

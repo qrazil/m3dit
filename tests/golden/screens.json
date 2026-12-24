@@ -1588,17 +1588,16 @@
    ]
   },
   "plugins_list": {
-   "bytes": 4677,
+   "bytes": 4824,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "c367618f49746258215034ff80c71df4d1c6aecb",
-   "style": "fbb57d54e2efb27cbaba8ff255e3f3aa5bdd1d76",
+   "raw": "d0525079b71fe56f7d3473537468188dfe9c4ebe",
+   "style": "c263cbca4df284fde1913e557764e467037be1b3",
    "text": [
     "  1",
-    "~",
     "~",
     "~",
     "~",
@@ -1619,6 +1618,7 @@
     "  on   guides  indent guides",
     "  on   todo  highlight TODO FIXME HACK NOTE WARN",
     "  on   terminal  :terminal, <Space>t, a shell or command on a pty in a buffer",
+    "  on   snippets  Tab expands a prefix of snippets.json and jumps between the tabstops",
     "  on   session  remember the cursor position of each file",
     "  on   lsp  language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13)",
     "Compiled plugins (api 0.15.1):",

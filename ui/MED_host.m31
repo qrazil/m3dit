@@ -15,6 +15,8 @@
  *     buffers.wants(...) did_operate(...) area_of(...) typed_for(...) has_folds(...) folds_of(...) indent_of(...)
  *                                    MED_editor's KeyHost: the engine calls a plugin's operator, text object, Insert hook,
  *                                    fold or indent provider
+ *     buffers.taker_of(...) take_key(...) did_follow(...) note_change(...) end_follow(...)
+ *                                    and a plugin that follows the user through a text
  *     buffers.watch(ext, ...)        fire ModeChanged, TextChanged and CursorMoved for what happened since */
 
 import engine.MED_buffer;
@@ -98,7 +100,6 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.find = from.find;
     into.is_hexupper = from.is_hexupper;
     into.tab = from.tab;
-    into.snippets = from.snippets;
     into.shiftwidth = from.shiftwidth;
     into.textwidth = from.textwidth;
     into.view_width = from.view_width;
@@ -286,6 +287,26 @@ pub Option<List<int>> Buffers.typed_for(MED_editor.Editor editor, int key) {
         context.close_edits();
     }
     return answer;
+}
+
+pub int Buffers.taker_of(MED_editor.Editor editor, int key) {
+    return ext.taker_of(key_context(editor), key);
+}
+
+pub void Buffers.take_key(MED_editor.Editor editor, int follower, int key) {
+    ext.take_key(follower, key_context(editor), key);
+}
+
+pub bool Buffers.did_follow(MED_editor.Editor editor) {
+    return ext.did_follow(editor.follower, key_context(editor));
+}
+
+pub void Buffers.note_change(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    ext.note_change(editor.follower, editor.number, from, stop, text);
+}
+
+pub void Buffers.end_follow(MED_editor.Editor editor) {
+    ext.end_follow(editor.follower, editor.number);
 }
 
 pub bool Buffers.has_folds(MED_editor.Editor editor) {

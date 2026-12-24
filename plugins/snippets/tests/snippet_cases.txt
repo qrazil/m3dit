@@ -1,4 +1,4 @@
-# Snippet cases for tests/oracles/oracle_snippet.py: TEXT<TAB>CURSOR<TAB>BODY<TAB>KEYS (<F2> expands BODY at the cursor,
+# Snippet cases for plugins/snippets/tests/oracle_snippet.py: TEXT<TAB>CURSOR<TAB>BODY<TAB>KEYS (<F2> expands BODY at the cursor,
 # <S-Tab> is Shift-Tab). The bodies are the ones nvim's vim.snippet can parse (no nested placeholders, no transforms, no
 # file name variables). A multi-line placeholder is left out because nvim leaves the base indent out of its range. Cases where
 # nvim itself raises an error are not here either: two empty tabstops that end up at one position after Backspace removes the

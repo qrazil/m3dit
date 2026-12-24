@@ -19,7 +19,6 @@ import engine.MED_decor;
 import engine.MED_register;
 import engine.MED_text;
 import engine.MED_wrapmap;
-import engine.MED_snippet;
 import engine.MED_num;
 import engine.MED_motion;
 import engine.MED_cmdtab;
@@ -137,6 +136,21 @@ pub interface KeyHost {
     Option<List<Fold>> folds_of(Editor editor);
     /// The indent of line `row` in columns; None when no plugin says.
     Option<int> indent_of(Editor editor, int row);
+    /// The follower (`MED_plugkeys.Table.followers`) that takes `key`, typed in Insert or Select mode; -1 for none.
+    int taker_of(Editor editor, int key);
+    void take_key(Editor editor, int follower, int key);
+    /// For `Editor.follower`: a key has acted (false when it no longer follows), text changed, undo or redo ended it.
+    bool did_follow(Editor editor);
+    void note_change(Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop, str text);
+    void end_follow(Editor editor);
+}
+
+/// Where a plugin wants the cursor when its handler is done: in Insert mode at `from`, or Select mode over `from` to `stop`.
+pub type Place {
+    pub MED_buffer.Pos from;
+    /// Not included.
+    pub MED_buffer.Pos stop;
+    pub bool is_select = false;
 }
 
 type NoKeyHost {
@@ -168,6 +182,23 @@ Option<List<Fold>> NoKeyHost.folds_of(Editor editor) {
 
 Option<int> NoKeyHost.indent_of(Editor editor, int row) {
     return Option<int>.None;
+}
+
+int NoKeyHost.taker_of(Editor editor, int key) {
+    return -1;
+}
+
+void NoKeyHost.take_key(Editor editor, int follower, int key) {
+}
+
+bool NoKeyHost.did_follow(Editor editor) {
+    return false;
+}
+
+void NoKeyHost.note_change(Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+}
+
+void NoKeyHost.end_follow(Editor editor) {
 }
 
 KeyHost no_key_host() {
@@ -389,6 +420,10 @@ pub type Editor {
     pub MED_plugkeys.Table plugin_keys = MED_plugkeys.Table();
     pub KeyHost key_host = no_key_host();
     pub MED_plugkeys.Wait op_wait = MED_plugkeys.Wait();
+    /// The plugin that follows the user through this text key by key (its position in `plugin_keys.followers`), or -1.
+    pub int follower = -1;
+    /// Where a handler asked the cursor to go; at most one.
+    pub List<Place> places = [];
     /// Insert-mode hooks do not run: a paste, or the keys a hook typed.
     pub bool is_hook_off = false;
     /// The keys being fed were typed by a hook (a macro records only the user's).
@@ -536,16 +571,8 @@ pub type Editor {
     /// `O` above a line starting with `}` gave the new line one level more.
     pub bool has_si_extra = false;
     pub int si_hash_indent = 0;
-    /** The snippet being filled in (MED_snippet, driven by MED_snipops), whether the Visual selection is Select mode (a
-     * typed key replaces it), the snippets the user defined and the language they are filtered by, and the time the
-     * CURRENT_* variables read. */
-    pub MED_snippet.Session snip = MED_snippet.Session();
+    /// The Visual selection is Select mode: a typed key replaces it.
     pub bool is_select = false;
-    pub List<MED_snippet.Entry> snippets = [];
-    pub str snip_language = "";
-    pub int snip_now = 0;
-    /// The absolute path of the file, for $TM_FILEPATH and $TM_DIRECTORY.
-    pub str snip_path = "";
     /// How many tab pages there are and which is active (1-based), for ranges such as `:2tabnew` and `:$tab split`.
     pub int tab_count = 1;
     pub int tab_current = 1;
@@ -733,8 +760,8 @@ pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, 
     if (!is_adjust_off) {
         adjust_lines(from, position, replacement);
     }
-    if (snip.is_active) {
-        snip.adjust(from.row, from.col, position.row, position.col, replacement);
+    if (follower >= 0) {
+        key_host.note_change(this, from, position, replacement);
     }
     return edit;
 }
@@ -1209,6 +1236,14 @@ void Editor.swap_named(Node node, Map<str, MED_buffer.Pos> before) {
     node.namedm = kept;
 }
 
+// Undo and redo take the text away from under the plugin that follows it.
+void Editor.end_follow() {
+    if (follower >= 0) {
+        key_host.end_follow(this);
+        follower = -1;
+    }
+}
+
 /// Undo one block. False when already at the oldest change.
 pub bool Editor.did_undo() {
     if (cursor_round != NO_ROUND) {
@@ -1216,7 +1251,7 @@ pub bool Editor.did_undo() {
         return false;
     }
     close_block();
-    snip = MED_snippet.Session();
+    end_follow();
     if (current == 0) {
         return false;
     }
@@ -1242,7 +1277,7 @@ pub bool Editor.did_redo() {
         return false;
     }
     close_block();
-    snip = MED_snippet.Session();
+    end_follow();
     int child = nodes[current].redo_child;
     if (child < 0) {
         return false;

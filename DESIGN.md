@@ -395,6 +395,7 @@ MED_command.m31    command registry and dispatch
 engine/MED_editor.m31  modes, pending keys, dot, macros, jumplist
 ui/MED_fuzzy.m31  scorer: smart-case, fzf-style DP, extended syntax (^ $ ' !), highlight positions; tests/t_fuzzy.m31
 ui/MED_files.m31  project root, directory listing
+plugins/snippets/  snippets: grammar, expansion, tabstop sessions, snippets.json, the service snippet.expand
 plugins/finder/  what the finder lists (files, grep, buffers, recent, lines, commands, todos): command lines and parsers, file walk with .gitignore, search without rg, frecency
 ui/MED_picker.m31  picker state machine (prompt, ranking, selection, keys); tests/t_picker.m31
 ui/MED_picker_view.m31  picker drawing: list, highlights, preview pane
@@ -508,7 +509,7 @@ Helix 25.01 feature inventory and the v0.1.0 verdict. **Yes** = in the tag,
 | Debug adapter (DAP) | **Later** | The pipes exist now; the UI does not |
 | Embedded terminal | **Partial** (0.1.0) | `:terminal` over `proc.start_pty`; a line-oriented screen model (`ui/MED_vt.m31`), not a full VT emulator |
 | Soft wrap, rulers, indent guides, whitespace rendering | Partial | Soft wrap (with nvim's scrolling), `list` + `listchars`, `number`, `relativenumber`, `colorcolumn`, `cursorline`, `cursorcolumn`, `scrolloff`, `sidescroll(off)` and `nowrap` scrolling, indent guides (0.1.0, `:set noindentguides`), `linebreak`, `breakat`, `showbreak`, `breakindent` and `breakindentopt` (`shift`, `min`, `sbr`; `list` is not done) done |
-| Snippets | **Done** (0.8.0) | `engine/MED_snippet.m31` (grammar, expansion, transforms, tabstop ranges with extmark gravity), `engine/MED_snipops.m31` (session on an Editor), Select mode in `MED_vim`; user snippets in `snippets.json`; LSP snippet completions use it. Checked against nvim's `vim.snippet` where that can parse the snippet |
+| Snippets | **Done** (0.8.0) | the default plugin `snippets`: `MEDX_snippets_body` (grammar, expansion, transforms, tabstop ranges with extmark gravity), `MEDX_snippets_session` (sessions in the buffers); Select mode is in `MED_vim`; user snippets in `snippets.json`; LSP snippet completions use it. Checked against nvim's `vim.snippet` where that can parse the snippet |
 | Auto-reload on external change, auto-save | Partial | Poll `fs.stat` mtimes on idle tick; auto-save later |
 | Persistent undo, session restore | Yes (0.7.0) | Undo files under the state directory, buffers and cursors of a project restored, and (next release) the tab pages and window layout |
 | Increment/decrement (`<C-a>`/`<C-x>`) | Yes | Engine feature, oracle-tested |
