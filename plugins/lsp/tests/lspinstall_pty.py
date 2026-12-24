@@ -50,9 +50,10 @@ def left_over(data):
 
 
 def open_editor(binary, root, registry):
+    # wide enough for a path below the long scratch directory of the suite: a list row is cut at the edge
     data = os.path.join(root, "xdg")
     lsp_pty.write(root, "a.py", "x = 1\n\n")
-    term = lsp_pty.Term(binary, root, ["a.py"], extra_env={"XDG_DATA_HOME": data, "PATH": "/usr/bin:/bin"})
+    term = lsp_pty.Term(binary, root, ["a.py"], cols=250, extra_env={"XDG_DATA_HOME": data, "PATH": "/usr/bin:/bin"})
     term.type(":set lsp_registry=%s\r" % registry)
     return term, data
 

@@ -139,8 +139,9 @@ else
 fi
 
 # the mock big plugins that prove the API (docs/EXTENSIONS.md 15)
+# with the indent guides, which were in the core when the goldens of the marks were recorded
 mocks=mock_collab,opfixture,mock_ai,mock_dap,mock_remote
-if LANGC="$LANGC" bash scripts/build.sh --plugin-dir "$fixtures" --plugins "$mocks" -o "$WORK/m3_mocks" >"$WORK/m3_mocks.log" 2>&1; then
+if LANGC="$LANGC" bash scripts/build.sh --plugin-dir "$fixtures" --plugins "$mocks,guides" -o "$WORK/m3_mocks" >"$WORK/m3_mocks.log" 2>&1; then
     if out=$(python3 tests/plugins_pty.py --only "$mocks" --mocks "$WORK/m3_mocks" 2>&1); then
         note "mock plugins ($mocks): $(printf '%s\n' "$out" | tail -1)"
     else
