@@ -2648,7 +2648,11 @@ Step cmd_set(MED_editor.Editor editor, Cmd cmd) {
             continue;
         }
         if (spec.kind == "str") {
-            option_store(editor, spec, string_value(spec.name, option_text(editor, spec), operator, value));
+            str chosen = string_value(spec.name, option_text(editor, spec), operator, value);
+            if (spec.name == "wheel" && chosen != "cursor" && chosen != "view") {
+                return fail(editor, "E474: Invalid argument: " + token);
+            }
+            option_store(editor, spec, chosen);
             continue;
         }
         bool is_signed = value.starts_with("-") && value.size() > 1 && skip_digits(value, 1) == value.size();

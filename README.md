@@ -188,6 +188,9 @@ What moves (all of it terminal-native: cells, not pixels):
 * **Cursor shape.** Insert mode shows a bar, Replace an underline, the command line a
   bar; the terminal's own shape is put back when m3 quits. Without focus (`CSI ? 1004`)
   the cursor cell becomes an underline.
+* **Mouse wheel.** It moves the cursor three lines per notch and the window follows.
+  `:set wheellines=N` changes the lines (0: off), `:set wheel=view` scrolls the
+  window and leaves the cursor where it is.
 * **Scrollbar** (`:set scrollbar`, off by default): a thin dim thumb on each window's
   right edge; click or drag it to jump. Dragging a selection to the top or bottom edge
   autoscrolls, faster the longer it stays.

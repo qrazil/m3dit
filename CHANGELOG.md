@@ -8,6 +8,9 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
+  It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.
+  `:set wheellines=N` sets the lines per notch (0 turns the wheel off).
 - **Auto pairs are a plugin** (`plugins/autopairs`), on by default, with the keys and `:set noautopairs` as before; a build without plugins types what is typed.
   Fixed on the way: `<CR>` between a pair in the lower third of a window typed `zz` into the text instead of moving the line to the middle.
   A plugin's option may have the plugin's own name, and `Ctx.window_height` is new (API 0.15.0).

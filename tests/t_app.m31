@@ -202,7 +202,41 @@ match (MED_app.open("")) {
         check.eq_int("anchor row", app.editor.vrow, 1);
         TUI_mouse.Gesture wheel = TUI_mouse.Gesture(TUI_mouse.Kind.ScrollDown, 5, 5);
         app.handle_mouse(TUI_mouse.Routed(wheel, "", TUI_geometry.Rect(0, 0, 0, 0)));
-        check.ok("the wheel scrolls", app.editor.view_top > 0);
+        check.eq_int("the wheel moves the cursor", app.editor.row, 5);
+        check.eq_int("and keeps the selection", app.editor.vrow, 1);
+        app.handle(named(term.Code.Escape));
+        int last_row = app.editor.buffer.line_count() - 1;
+        for (int notch in 0 .. 30) {
+            app.handle_mouse(TUI_mouse.Routed(wheel, "", TUI_geometry.Rect(0, 0, 0, 0)));
+        }
+        check.eq_int("the wheel reaches the last line", app.editor.row, last_row);
+        check.ok("the window follows it", app.editor.view_top > 0);
+        TUI_mouse.Gesture back = TUI_mouse.Gesture(TUI_mouse.Kind.ScrollUp, 5, 5);
+        type_text(app, "d");
+        for (int notch in 0 .. 30) {
+            app.handle_mouse(TUI_mouse.Routed(back, "", TUI_geometry.Rect(0, 0, 0, 0)));
+        }
+        check.eq_int("the wheel reaches the first line", app.editor.row, 0);
+        check.eq_int("the window is at the top", app.editor.view_top, 0);
+        check.eq_int("a half-typed d deletes nothing", app.editor.buffer.line_count(), last_row + 1);
+        type_text(app, "i");
+        app.handle_mouse(TUI_mouse.Routed(wheel, "", TUI_geometry.Rect(0, 0, 0, 0)));
+        check.eq_int("the wheel moves in Insert mode", app.editor.row, 3);
+        check.eq_int("and stays in it", app.editor.mode, MED_editor.INSERT);
+        app.handle(named(term.Code.Escape));
+        type_text(app, ":set wheellines=1\ngg");
+        app.handle_mouse(TUI_mouse.Routed(wheel, "", TUI_geometry.Rect(0, 0, 0, 0)));
+        check.eq_int("'wheellines' 1 moves one line", app.editor.row, 1);
+        type_text(app, ":set wheellines=0\n");
+        app.handle_mouse(TUI_mouse.Routed(wheel, "", TUI_geometry.Rect(0, 0, 0, 0)));
+        check.eq_int("'wheellines' 0 turns the wheel off", app.editor.row, 1);
+        type_text(app, ":set wheel=view wheellines=2\n5Gzt");
+        int top_before = app.editor.view_top;
+        app.handle_mouse(TUI_mouse.Routed(back, "", TUI_geometry.Rect(0, 0, 0, 0)));
+        check.eq_int("'wheel' view scrolls the window", app.editor.view_top, top_before - 2);
+        check.eq_int("and leaves the cursor", app.editor.row, 4);
+        type_text(app, ":set wheel=sideways\n");
+        check.eq_str("'wheel' takes cursor or view", app.editor.opts.get("wheel").or(""), "view");
     }
 }
 // several buffers

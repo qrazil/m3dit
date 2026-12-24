@@ -120,6 +120,8 @@ const List<str> SPECS = [
     "animatefade::bool:true",
     "animateflash::bool:true",
     "scrollbar::bool:false",
+    "wheel::str:cursor",
+    "wheellines::num:3",
     "transparent::str:",
     "finderscore::bool:true",
     "finderhalflife::num:14",
