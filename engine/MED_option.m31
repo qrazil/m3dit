@@ -85,7 +85,6 @@ const List<str> SPECS = [
     "jk_escape::bool:true",
     "semantictokens::bool:true",
     "indentguides::bool:true",
-    "todohl::bool:true",
     "bufferline::bool:true",
     "comment::bool:true",
     "gitsigns::bool:true",

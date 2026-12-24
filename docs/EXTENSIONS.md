@@ -679,7 +679,7 @@ meanwhile; the host keeps the cursor row inside the window and gives a mouse cli
 | `MED_ext_frame.Screen` | the cells of the frame: `x`, `y`, `width`, `height`, `is_truecolour`, `is_transparent` (make no background up), `text_colour` and `page_colour` for the terminal's own | smooth |
 | `Screen.has_cell(x, y)`, `Screen.look_at(x, y)`, `Screen.look_under(x, y)`, `Screen.is_popup_cell(x, y)`, `Screen.scope_look(scope)`, `Screen.ink_for(paper)` | the `Look` (`ink`, `paper`) of a cell, of the cell before the popup, of a theme scope, as 0xRRGGBB or `NO_COLOUR`; whether the popup changed the cell; a text colour that can be read on `paper` | smooth |
 | `Screen.paint(x, y, ink, paper)`, `Screen.reverse(x, y)`, `Screen.dim(x, y)` | change the look of a cell, never its text | smooth |
-| `MED_ext.new_kept_option(name, kind, default, summary)` | `new_option` for an option that was the editor's before it was the plugin's: it keeps the name users have in their files | smooth (`animate`, `animatetime` ...) |
+| `MED_ext.new_kept_option(name, kind, default, summary)` | `new_option` for an option that was the editor's before it was the plugin's: it keeps the name users have in their files | smooth (`animate`, `animatetime` ...), todo (`todohl`) |
 
 All of it runs in every frame: read no file and start nothing there. The host's side: `Registry.is_animator_live`, `animator_owner_index`,
 `MED_ext_frame.view_of`, `screen_over`, `Screen.keep`.

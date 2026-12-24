@@ -45,6 +45,8 @@ match (MED_app.open("")) {
         check.ok("it has a decorator", app.ext.has_decorators());
         check.eq_int("a TODO word is a span", app.ext.decorate("x TODO: first", app.editor).size(), 1);
         check.eq_int("NOTETAKING is not a word", app.ext.decorate("NOTETAKING no word", app.editor).size(), 0);
+        type_text(app, ":set todohl?\r");
+        check.eq_str("the option is the plugin's and keeps its name", app.editor.message, "  todohl");
         type_text(app, ":set notodohl\r");
         check.eq_int("the option switches it off", app.ext.decorate("x TODO: first", app.editor).size(), 0);
         type_text(app, ":set todohl\r:PluginDisable todo\r");
