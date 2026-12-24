@@ -54,8 +54,8 @@ type Doc {
     str language;
     int tick = -1;
     str text = "";
-    List<str> lines = [];
-    /// Where each line begins in `text`.
+    /** Where each line begins in `text`. There is no list of the lines: each object of the engine is looked at when it goes to
+     * the other thread and back. */
     List<int> starts = [0];
     Option<GRV_tree.Tree> tree = Option<GRV_tree.Tree>.None;
     bool is_pending = false;
@@ -65,6 +65,14 @@ type Doc {
 
 int Doc.offset(int row, int col) {
     return smaller(start_of(starts, row, text.size()) + col, text.size());
+}
+
+int Doc.line_count() {
+    return starts.size();
+}
+
+str Doc.line(int row) {
+    return text.substr(starts[row], start_of(starts, row + 1, text.size() + 1) - 1);
 }
 
 int Doc.row_at(int position) {
@@ -227,33 +235,38 @@ pub void Engine.set_text(int id, str language, int tick, str text) {
     if (doc.tree.is_some() && doc.text == text) {
         return;
     }
-    List<str> lines = text.split("\n");
-    List<int> starts = starts_of(lines);
     match (doc.tree) {
         case Some(GRV_tree.Tree tree): {
-            // the change is what lies between the lines both texts begin with and those both end with
-            int old_count = doc.lines.size();
-            int new_count = lines.size();
-            int most = smaller(old_count, new_count);
-            int top = 0;
-            while (top < most && doc.lines[top] == lines[top]) {
-                top = top + 1;
-            }
-            int bottom = 0;
-            while (bottom < most - top && doc.lines[old_count - 1 - bottom] == lines[new_count - 1 - bottom]) {
-                bottom = bottom + 1;
-            }
+            // the change: from the line both texts are the same up to, to the line from which on they are the same again
             int old_size = doc.text.size();
-            int start = smaller(start_of(doc.starts, top, old_size), start_of(starts, top, text.size()));
-            int kept = old_size - start_of(doc.starts, old_count - bottom, old_size);
-            GRV_edit.apply(tree, start, old_size - kept, text.size() - kept);
+            int size = text.size();
+            int least = smaller(old_size, size);
+            int same = 0;
+            while (same < least && doc.text.byte_at(same) == text.byte_at(same)) {
+                same = same + 1;
+            }
+            int tail = 0;
+            while (tail < least - same && doc.text.byte_at(old_size - 1 - tail) == text.byte_at(size - 1 - tail)) {
+                tail = tail + 1;
+            }
+            int top = doc.row_at(same);
+            int start = doc.starts[top];
+            int bottom = doc.row_at(old_size - tail) + 1;
+            int stop = start_of(doc.starts, bottom, old_size);
+            GRV_edit.apply(tree, start, stop, stop + size - old_size);
+            List<int> starts = doc.starts.slice(0, top + 1);
+            add_starts(starts, text, start, stop + size - old_size);
+            for (int row in bottom + 1 .. doc.starts.size()) {
+                starts.push(doc.starts[row] + size - old_size);
+            }
+            doc.starts = starts;
         }
         case None: {
+            doc.starts = [0];
+            add_starts(doc.starts, text, 0, text.size());
         }
     }
     doc.text = text;
-    doc.lines = lines;
-    doc.starts = starts;
     doc.is_pending = true;
 }
 
@@ -339,7 +352,7 @@ pub List<int> Engine.highlights(int id, int first, int last) {
         }
         case Some(Asked subject): {
             Doc doc = subject.doc;
-            int end = smaller(last + 1, doc.lines.size());
+            int end = smaller(last + 1, doc.line_count());
             if (first < 0 || first >= end) {
                 return marks;
             }
@@ -392,7 +405,7 @@ pub List<int> Engine.highlights(int id, int first, int last) {
                 }
             }
             for (int row in first .. end) {
-                str line = doc.lines[row];
+                str line = doc.line(row);
                 int base = doc.starts[row] - from;
                 int run_from = -1;
                 int run_stop = 0;
@@ -536,7 +549,7 @@ pub List<int> Engine.indents(int id, int first, int last, int width) {
         case None: {
         }
         case Some(Asked subject): {
-            for (int row in first .. smaller(last + 1, subject.doc.lines.size())) {
+            for (int row in first .. smaller(last + 1, subject.doc.line_count())) {
                 columns.push(subject.indent(row, width));
             }
         }
@@ -595,14 +608,13 @@ int smaller(int one, int other) {
     return other;
 }
 
-List<int> starts_of(List<str> lines) {
-    List<int> starts = [];
-    int position = 0;
-    for (str line in lines) {
-        starts.push(position);
-        position = position + line.size() + 1;
+// Add where the lines begin that follow a line break in `text` from `first` up to `stop` (not included).
+void add_starts(List<int> starts, str text, int first, int stop) {
+    for (int index in first .. stop) {
+        if (text.byte_at(index) == 10) {
+            starts.push(index + 1);
+        }
     }
-    return starts;
 }
 
 int start_of(List<int> starts, int row, int size) {
@@ -673,30 +685,30 @@ GRV_query.Link Asked.node_at(int row, int col) {
 // nvim-treesitter's indent.lua, without `indent.align`.
 int Asked.indent(int row, int width) {
     int previous = row;
-    bool is_blank = doc.lines[row].trim() == "";
+    bool is_blank = doc.line(row).trim() == "";
     if (is_blank) {
-        while (previous >= 0 && doc.lines[previous].trim() == "") {
+        while (previous >= 0 && doc.line(previous).trim() == "") {
             previous = previous - 1;
         }
         if (previous < 0) {
             return 0;
         }
     }
-    Map<int, int> known = marks(doc.starts[previous], doc.starts[row] + doc.lines[row].size() + 1);
-    GRV_query.Link node = node_at(row, blanks(doc.lines[row]));
+    Map<int, int> known = marks(doc.starts[previous], doc.starts[row] + doc.line(row).size() + 1);
+    GRV_query.Link node = node_at(row, blanks(doc.line(row)));
     if (is_blank) {
         // an empty line goes by the last text above it
-        int lead = blanks(doc.lines[previous]);
-        node = node_at(previous, lead + doc.lines[previous].trim().size() - 1);
+        int lead = blanks(doc.line(previous));
+        node = node_at(previous, lead + doc.line(previous).trim().size() - 1);
         if (node.name.contains("comment")) {
             GRV_query.Link head = node_at(previous, lead);
             if (head.node != node.node) {
-                str before = doc.lines[previous].substr(0, node.start - doc.starts[previous]).trim();
+                str before = doc.line(previous).substr(0, node.start - doc.starts[previous]).trim();
                 node = node_at(previous, lead + before.size() - 1);
             }
         }
         if ((known.get(node.node).or(0) & END) != 0) {
-            node = node_at(row, blanks(doc.lines[row]));
+            node = node_at(row, blanks(doc.line(row)));
         }
     }
     List<GRV_query.Link> links = GRV_query.links_at(tree, node.start, node.stop);

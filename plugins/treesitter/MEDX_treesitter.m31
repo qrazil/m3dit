@@ -30,6 +30,12 @@ const int ASK_MS = 300;
 const int INDENT_MS = 20;
 /// The rows whose indents are fetched at once while `=` goes down the text.
 const int INDENT_ROWS = 100;
+/** A change of a text with more rows than this is parsed when no other followed for PAUSE_MS: to copy the text and to send the
+ * engine off takes the editor's thread longer the larger the file, and a key would wait for it. */
+const int LARGE_ROWS = 2000;
+const int PAUSE_MS = 150;
+/// Rows whose size is added up at once.
+const int SIZE_ROWS = 4096;
 
 /// What is known of one buffer.
 type Track {
@@ -48,6 +54,9 @@ type Track {
     /// Why there is no tree, and the text it was tried with.
     str problem = "";
     int problem_tick = -1;
+    /// The change counter seen last, and when it was new.
+    int seen_tick = -1;
+    int seen_ns = 0;
     /// The first parse was waited for once.
     bool has_waited = false;
     /// `=`: the row asked for last, the indents of the rows from `indent_first` on, and their text then without its blanks.
@@ -69,6 +78,8 @@ type Treesitter {
     /// Languages whose files changed while the engine was away.
     List<str> to_unload = [];
     bool is_coloured = true;
+    /// A change waits for the typing to pause.
+    bool is_pausing = false;
 }
 
 // ------------------------------------------------------------------ keeping up with the buffers
@@ -112,7 +123,7 @@ bool Treesitter.did_poll(MED_ext.Ctx context) {
         }
     }
     push(context);
-    return !worker.is_home() || is_installing;
+    return !worker.is_home() || is_installing || is_pausing;
 }
 
 // Put what the thread brought back on the screen.
@@ -189,6 +200,7 @@ void Treesitter.push(MED_ext.Ctx context) {
     if (!worker.is_home()) {
         return;
     }
+    is_pausing = false;
     for (int id in tracks.keys()) {
         match (tracks.get(id)) {
             case None: {
@@ -216,6 +228,11 @@ void Treesitter.order(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track) 
     if ((!is_stale && !is_folding && track.missing_first < 0) || track.problem_tick == tick) {
         return;
     }
+    bool has_text = worker.engine().tick_of(track.id) != tick || !worker.engine().is_parsed(track.id);
+    if (has_text && !is_quiet(buffer, track, tick)) {
+        is_pausing = true;
+        return;
+    }
     // the rows on the screen: those of the active window, and those drawn without marks in others
     int first = track.missing_first;
     int last = track.missing_last;
@@ -240,19 +257,31 @@ void Treesitter.order(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track) 
     int rows = buffer.line_count();
     first = limited(first - MARGIN, 0, rows - 1);
     last = limited(last + MARGIN, first, limited(first + MOST_ROWS, 0, rows - 1));
-    bool has_text = worker.engine().tick_of(track.id) != tick || !worker.engine().is_parsed(track.id);
     str text = "";
     if (has_text) {
-        text = clone(buffer.text());
-        if (text.size() > context.option_number("treesitter_maxfile")) {
+        if (is_larger_than(buffer, context.option_number("treesitter_maxfile"))) {
             track.problem = "the file is larger than treesitter_maxfile";
             track.problem_tick = tick;
             context.layer(buffer, "syntax").clear();
             worker.engine().forget(track.id);
             return;
         }
+        text = clone(buffer.text());
     }
     worker.queue.push(MEDX_treesitter_work.Order(track.id, clone(track.language), tick, has_text, text, first, last, is_folding, context.option_number("treesitter_maxline")));
+}
+
+// Whether the text may be parsed now: a small one, the first time, or when it did not change for PAUSE_MS.
+bool Treesitter.is_quiet(MED_ext_buf.Buf buffer, Track track, int tick) {
+    if (buffer.line_count() <= LARGE_ROWS || (track.problem == "" && !worker.engine().is_parsed(track.id))) {
+        return true;
+    }
+    int now = timer.monotonic_ns();
+    if (track.seen_tick != tick) {
+        track.seen_tick = tick;
+        track.seen_ns = now;
+    }
+    return now - track.seen_ns >= PAUSE_MS * 1000000;
 }
 
 /// The render hook: it draws nothing, and sees which rows are on the screen without marks.
@@ -666,6 +695,20 @@ Result<bool, str> Treesitter.activate(MED_ext.Registry api) {
     api.did_command("TSUpdate", "tree-sitter: fetch the installed grammars again, at the versions this m3 knows", (MED_ext.Ctx context, str arguments, bool is_bang) => update(context));
     api.did_complete("TSInstall", (MED_ext.Ctx context, str argument) => MEDX_treesitter_install.catalogue_names());
     return fine();
+}
+
+// Whether the text has more than `limit` bytes, without making it.
+bool is_larger_than(MED_ext_buf.Buf buffer, int limit) {
+    int size = 0;
+    int row = 0;
+    int count = buffer.line_count();
+    while (row < count && size <= limit) {
+        for (str line in buffer.lines(row, row + SIZE_ROWS)) {
+            size = size + line.size() + 1;
+        }
+        row = row + SIZE_ROWS;
+    }
+    return size - 1 > limit;
 }
 
 int limited(int value, int least, int most) {
