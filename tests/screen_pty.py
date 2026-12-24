@@ -194,8 +194,8 @@ GOLDEN_LSP = os.path.join(HERE, "fixtures", "lsp", "golden_lsp.py")
 
 
 class Term:
-    def __init__(self, binary, root, args, rows, cols, env):
-        self.ed = uxperf.Editor(binary, root, args, rows, cols, env=env)
+    def __init__(self, binary, root, args, rows, cols, env, keymap="NONE"):
+        self.ed = uxperf.Editor(binary, root, args, rows, cols, env=env, keymap=keymap)
         self.rows, self.cols = rows, cols
         self.screen = pyte.Screen(cols, rows)
         self.stream = pyte.ByteStream(self.screen)

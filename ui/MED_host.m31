@@ -43,7 +43,7 @@ pub type Slot {
     pub str title = "";
     pub str pane = "";
     pub bool is_pane_input = false;
-    /** The `:set` lines `.editorconfig` / `.m3.toml` gave this buffer; run again whenever it becomes active
+    /** The `:set` lines plugins and `.m3.toml` gave this buffer; run again whenever it becomes active
      * (options are shared between buffers, these are not). */
     pub List<str> local_lines = [];
     /// The file on disk as last read or written (MED_persist.disk_stamp), to notice an outside change.

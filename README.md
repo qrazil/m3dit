@@ -262,6 +262,7 @@ In a picker, `<C-s>` / `<C-v>` open the hit in a split below / beside.
 | surround | `ys ds cs`, Visual `S`, `<Space>sa sd sr` | vim-surround |
 | comment | `gc` `gcc` | language-aware toggle |
 | autopairs | insert mode | bracket and quote pairing |
+| editorconfig | | indent, line length, final newline and trimming from `.editorconfig` files |
 | statusline | | mode, file, git branch and hunk counts, E/W counts, filetype, position; bufferline with two or more buffers |
 | bracketed | `[b ]b [l ]l [d ]d [h ]h [t ]t` | buffers, the default list, diagnostics, hunks, TODO comments |
 | harpoon | `<Space>ha he hn hp hx` (`hd` in `nvim` and `legacy`), `<Space>1`..`9` | pinned files per project (`~/.local/state/m3`) |

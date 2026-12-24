@@ -21,7 +21,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `themes` | moves in 0.34.0 | nothing to adopt (data) | nothing | open |
 | `smooth` | moves in 0.34.0 | the timing helpers (`MED_util`) for the glide | its own timers | open |
 | `whichkey` | moves in 0.34.0 | the popup as a kit float over the core's pending-key state | the host-drawn popup | open |
-| `editorconfig` | moves in 0.34.0 | nothing to adopt | no windows of its own | open |
+| `editorconfig` | shipped | nothing to adopt (`Registry.did_file_settings`) | no windows of its own | done |
 | `jump` | moves in 0.34.0 | its label overlay through the key capture of API 0.12 | the host's jump key loop | open |
 | `autopairs` | shipped | nothing to adopt (insert hooks) | no windows of its own | done |
 | `surround` | moves in 0.34.0 | nothing to adopt (operator registry) | no windows of its own | open |

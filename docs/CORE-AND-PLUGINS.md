@@ -150,7 +150,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | The 13 extra themes | BUNDLED PLUGIN `themes` | done, in `ui/MED_theme_data.m31` | 0.34.0 (C6) |
 | Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done, in `ui/MED_glide.m31`, `ui/MED_anim.m31` | 0.34.0 (C6) |
 | Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done, in `ui/` | 0.34.0 (C6) |
-| `.editorconfig` | BUNDLED PLUGIN `editorconfig` | done, in `engine/MED_projconf.m31` | 0.34.0 (C6) |
+| `.editorconfig` | BUNDLED PLUGIN `editorconfig` (`Registry.did_file_settings`, API 0.15) | done: `plugins/editorconfig`; `.m3.toml` and `trimtrailing` stay core | moved (C6) |
 | Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done (`plugins/explorer/MEDX_explorer_listing.m31`) | - |
 | Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done, in `ui/` | 0.34.0 (C8) |
 | Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done: `plugins/autopairs` | moved (C8) |
@@ -481,7 +481,7 @@ API** is a plugin with a prerequisite step, not a core feature (todo, jump, harp
    `:source`, `:let`, command-line completion and history.
 3. Buffers, windows and tab pages (nvim frame sizes), the mouse, soft wrap, scrolling with glide, the quickfix
    list (`:copen :cnext` ...), netrw-style directory buffers (`:Explore`, `:e dir`).
-4. Files: read and write, `.editorconfig` and `.m3.toml`, undo files, outside-change reload, `autowrite`,
+4. Files: read and write, `.m3.toml`, undo files, outside-change reload, `autowrite`,
    `autosave`.
 5. Rendering: lexical syntax highlighting (`syntax` library), themes (the four default ones), minimal statusline
    and tab line, sign column (marks, diagnostics), cursor shapes, animation.
@@ -532,7 +532,7 @@ the last column of table 3.3 maps it.
 | MED_snippet (1,464), MED_snipops (309) | LSP snippet grammar, sessions, Select mode hook | C | T2 (checked against `vim.snippet`); LSP completion needs it (T1) | none |
 | MED_complete (426), MED_complete_data (152) | command-line completion, generated from nvim | C | T2 | none |
 | MED_hl (75), MED_semtok (214) | adapter to the `syntax` library; LSP semantic-token overlay | C | T1 renderer substrate; LSP half of T3 | tree-sitter (core in nox) |
-| MED_undofile (227), MED_projconf (561) | undo tree as text and back; `.editorconfig`, `.m3.toml` | C | T2 (nvim has `undofile` and EditorConfig built in) | none |
+| MED_undofile (227), MED_projconf (213) | undo tree as text and back; `.m3.toml` | C | T2 (nvim has `undofile` built in) | none |
 | **MED_surround (800)** | port of surround.vim: `ys ds cs`, Visual `S` | **E** | T4: a plugin in nvim and in nox. Oracle corpora 88 to 90 (2,155 cases) load the real plugin. Entangled: `MED_ex.drain` handles `\x04surround` sentinels, `Editor` carries `sur_*` fields | `nox-surround` |
 | **MED_autopair (356)** | port of auto-pairs 2.0.0 decisions | **E** | T4. Corpora 91 and 92 (758 cases). Called in the insert path of `MED_vim` per key (4662-4744) | none (Helix has autopairs in core) |
 | `gc` / `gcc` (inside MED_vim) | comment toggle, language aware | C | T2: nvim 0.11 has `gc` built in (corpus 62, 75 cases); stays behind `:set comment` | none |
@@ -1259,7 +1259,7 @@ the process and service half of D is 0.14.
 | S16 `colors` | not in the plan `core-1.0` (opt-in, after 1.0) | - |
 | S17 `surround`, `autopairs` | open: the operator registry and insert hooks of API 0.12, the oracle corpora 88 to 92 as the gate; surround goes last | C7, C8 (0.34.0) |
 | S18 `trouble`, `icons`, `indentscope` | `icons` is in the plan; `trouble` and `indentscope` are not | C21 (0.38.0) |
-| new: `smooth`, `editorconfig` | open | C6 (0.34.0) |
+| new: `smooth`, `editorconfig` | `editorconfig` done; `smooth` open | C6 (0.34.0) |
 | new: `guides` | open: virtual text and the render hook of API 0.13 | C10, C11 (0.35.0) |
 | new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | open: the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |
 | new: `treesitter` | open (Q2 = B, grove compiled in) | C18 (0.37.0) |

@@ -278,13 +278,13 @@ kept between handlers; when its buffer closes, `is_open` is false, reads give no
 
 | addition | what it is | used by |
 |---|---|---|
-| `Ctx.buffer()` | the active buffer as a `Buf` | mock_collab, editorconfig |
-| `Ctx.buffers()`, `Ctx.buffer_of(id)` | all of them; the one with an id (`Info.buffer_id`), None when it is closed | editorconfig, themes |
-| `Buf.buffer_id()`, `Buf.is_open()`, `Buf.name()`, `Buf.filetype()` | which buffer it is | mock_collab, editorconfig |
-| `Buf.line_count()`, `Buf.line(row)`, `Buf.lines(first, stop)`, `Buf.text()` | reading; `text()` has no line end after the last line | mock_collab, editorconfig |
+| `Ctx.buffer()` | the active buffer as a `Buf` | mock_collab, autopairs |
+| `Ctx.buffers()`, `Ctx.buffer_of(id)` | all of them; the one with an id (`Info.buffer_id`), None when it is closed | treesitter, lsp, finder |
+| `Buf.buffer_id()`, `Buf.is_open()`, `Buf.name()`, `Buf.filetype()` | which buffer it is | mock_collab, treesitter, lsp |
+| `Buf.line_count()`, `Buf.line(row)`, `Buf.lines(first, stop)`, `Buf.text()` | reading; `text()` has no line end after the last line | mock_collab, treesitter |
 | `Buf.cursor()`, `Buf.change_count()` | the buffer's cursor; a number that differs after every change | smooth |
-| `Buf.can_edit()`, `Buf.did_replace(from, stop, text)`, `Buf.did_set_lines(first, stop, lines)` | editing: all that one handler does to a buffer is one undo step there | editorconfig (final newline, trailing blanks) |
-| `Buf.data(key)`, `Buf.set_data(key, value)` | the plugin's own notes on a buffer, gone with it | editorconfig |
+| `Buf.can_edit()`, `Buf.did_replace(from, stop, text)`, `Buf.did_set_lines(first, stop, lines)` | editing: all that one handler does to a buffer is one undo step there | lsp (format on save) |
+| `Buf.data(key)`, `Buf.set_data(key, value)` | the plugin's own notes on a buffer, gone with it | autopairs |
 
 `Ctx` hands the handles out; `MED_ext_buf.handle`, `handle_on`, `transact`, `Edits.did_open` and `Edits.did_close` are the
 host's side of it (`ui/MED_host.m31`, the registry), public only because m31 modules have no other way to share.
@@ -298,7 +298,7 @@ host's side of it (`ui/MED_host.m31`, the registry), public only because m31 mod
 in the text the ones before it left, all or none, as one undo step; the cursor, the selection and the marks stay on their
 text. It gives the number of edits, or an Err that says why not (then nothing changed: try again on a later tick). With
 `TransactionOpts(is_remote: true)` the change is somebody else's: it is no undo step, `u` and `CTRL-R` go on with the user's own
-changes around it, and it is allowed while the user is typing. Used by mock_collab; without `is_remote` by editorconfig.
+changes around it, and it is allowed while the user is typing. Used by mock_collab.
 
 **Options.** `Spec.options` is a list of `MED_ext.new_option(name, kind, default, summary)`; `kind` is "bool", "num" or "str". The
 name is flat and is the plugin's name (`autopairs`), or begins with it (`collab_port`), which registration checks. `:set`, `:let &`,
@@ -316,7 +316,7 @@ writes the page with other plugins too (it reads the calls in the source, so wri
 
 | addition | what it is | used by |
 |---|---|---|
-| `CommandSpec.is_range`, `Ctx.command_rows()`, `Ctx.has_command_range()` | `:3,5Name`, `:%Name`, `:'<,'>Name`: the first and last row, the cursor row twice without a range. The editor refuses a range outside the text; one given to a command without `is_range` is ignored | editorconfig |
+| `CommandSpec.is_range`, `Ctx.command_rows()`, `Ctx.has_command_range()` | `:3,5Name`, `:%Name`, `:'<,'>Name`: the first and last row, the cursor row twice without a range. The editor refuses a range outside the text; one given to a command without `is_range` is ignored | no plugin yet |
 | `CommandSpec.complete` | what Tab offers after the name: "file", "dir", "buffer", "option", or "words" | themes |
 | `Registry.did_complete(name, function)` | the function for "words": gets what is typed of the argument, gives the words; Tab wakes a lazy plugin | themes (`:Theme`) |
 | `Registry.complete(name, context, argument)` | the host's side of it | the host |
@@ -533,7 +533,7 @@ not leave `https`. Headers and body go through a pipe, not the argument list. Us
 
 | addition | what it is | used by |
 |---|---|---|
-| `HookOpts.timeout_ms` | how long the handler may hold up the write: `WRITE_HOOK_MS` (500), at most `MAX_WRITE_HOOK_MS` (5,000). What waits in it (`run`, `run_in`, `proc_wait`, `Client.await`) is cut off then, the file is written, and the message line says `ext NAME: took longer than 500 ms before the write` | lsp (format on save), editorconfig |
+| `HookOpts.timeout_ms` | how long the handler may hold up the write: `WRITE_HOOK_MS` (500), at most `MAX_WRITE_HOOK_MS` (5,000). What waits in it (`run`, `run_in`, `proc_wait`, `Client.await`) is cut off then, the file is written, and the message line says `ext NAME: took longer than 500 ms before the write` | lsp (format on save) |
 | `Ctx.time_for(ms)` | the part of `ms` a handler may still wait | MED_rpc |
 
 A handler that computes cannot be interrupted: it holds up the write until it returns and is reported then. Each handler has its own limit.
@@ -569,12 +569,13 @@ or a text object of a plugin runs once at each cursor, so most plugins need noth
 |---|---|---|
 | `Buf.selections()` | `List<Selection>`: every cursor in the buffer, the primary first. `Selection(anchor, head, kind, is_primary)`: `head` is the cursor, `kind` a `SelectionKind` (`None`, `Char`, `Line`, `Block`); with `None` `anchor` is `head`. Both ends are included. A copy, taken when it is asked for; an empty list for a closed buffer | `mock_collab` |
 | `Layer.set_cursors(cursors)` | `List<Caret>`, `Caret(place, scope)`: show the character at `place`, or a blank cell at the end of the line, in a theme scope (`ui.cursor` by default). They replace the ones the layer had and leave its `set_texts` alone. They move with the text, and go with a deleted line, `Layer.clear` or `:PluginDisable` | `mock_collab` |
+| `api.did_file_settings(run)` | `run` is `(str path, str filetype) => FileSettings`: options for a file by its absolute path (it may not exist yet), asked when the buffer is made and when its file is read again. `FileSettings.options` are arguments of `:set` (`"shiftwidth=4"`), kept for this buffer; `FileSettings.final_newline` is whether the file ends in a newline when written, None as it was read. They come after the keymap file and before `.m3.toml`; of several plugins the last wins. Not asked under `-u NONE`, nor when the plugin is off | `editorconfig` |
 | `Ctx.poll(run)` | `run` is a `PollFn`, `bool is_waiting(Ctx context)`: called about every 16 ms until it answers false. For a plugin that computes on a thread of its own (`spawn`) and fetches the result; it must not wait. One for each plugin: a call while it runs changes nothing. An idle editor has no poll, so end it when there is nothing to fetch | `treesitter` |
 
 What such a cursor has selected is a `Layer.set_highlights` with the scope `ui.selection`. There is no event for a cursor that moved: compare `selections()`
 on `Tick`, as `mock_collab` does.
 
-The host's side, not for plugins: `Registry.has_polls`.
+The host's side, not for plugins: `Registry.has_polls`, `has_file_settings`, `settings_for`.
 
 **Named finder lists.** The prompt, the ranking, the keys, the toggles, the preview and the drawing of a finder list are the core's (`ui/MED_picker.m31`);
 what a list holds can be a plugin's. The `finder` plugin gives `files`, `grep`, `buffers`, `recent`, `lines`, `commands`, `word` and `todos` that way
@@ -697,7 +698,7 @@ methods are named `did_...` because `m31c -lint` requires it; they return false 
 | Read the buffer | `context.line_count() line(row) text() cursor() mode() file directory()` |
 | Modify the buffer | `context.did_replace(from, stop, text)`, `did_set_line(row, text)`, `set_cursor(pos)`, `did_run_ex(line)` |
 | Registers | `context.register(name)`, `context.did_set_register(name, text)` |
-| Options and config, read only | `context.option(name)`, `context.is_option_on(name)` (what `:set`, `.editorconfig`, `.m3.toml` and the keymap file produced) |
+| Options and config, read only | `context.option(name)`, `context.is_option_on(name)` (what `:set`, `.m3.toml`, the keymap file and other plugins produced) |
 | Messages | `context.say(text)` |
 | Finder, popup, prompt | `context.pick(title, entries)` opens the finder list (`MED_ext.place(text, path, line, column)` builds an entry); accepting an entry opens its file at the place |
 | Statusline | `context.set_segment(name, text)` (empty text removes it) |
@@ -895,7 +896,7 @@ above are the record.
 
 | slice | release | what it adds | used by | proven by |
 |---|---|---|---|---|
-| 0.11.0 (C5, shipped: section 0.9) | 0.34.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `editorconfig`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
+| 0.11.0 (C5, shipped: section 0.9) | 0.34.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
 | 0.12.0 (C7, shipped: section 0.10) | 0.34.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | `opfixture` (`tests/t_ext_ops.m31`), the oracle corpora 88 to 92 |
 | 0.13.0 (C10, shipped: section 0.11) | 0.35.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
 | 0.14.0 (C14, shipped: section 0.12) | 0.36.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.did_service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.did_buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |

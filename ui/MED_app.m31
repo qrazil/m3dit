@@ -199,7 +199,7 @@ pub type App {
     pub List<str> tag_match_dirs = [];
     /// Where recent files, positions and harpoon lists are kept ("" none).
     pub str state_directory = "";
-    /// Buffers read `.editorconfig` and `.m3.toml` (off for `-u NONE`, so test runs stay hermetic).
+    /// Buffers get the settings of their project: from plugins and `.m3.toml` (off for `-u NONE`, so test runs stay hermetic).
     pub bool is_project_conf = false;
     /// Time since the last disk check ('autoread') and since the last key ('autosave').
     int watch_ms = 0;
@@ -443,7 +443,7 @@ void App.run_local(MED_host.Slot slot) {
     }
 }
 
-/// Read `.editorconfig` and `.m3.toml` for `slot` and apply them (`is_project_conf`).
+/// Apply what plugins say of the file of `slot`, then its `.m3.toml` (`is_project_conf`).
 pub void App.apply_project(MED_host.Slot slot) {
     if (!is_project_conf || slot.is_listing || slot.path.size() == 0) {
         return;
@@ -453,12 +453,17 @@ pub void App.apply_project(MED_host.Slot slot) {
         return;
     }
     str language = SYN_detect.language_of(slot.path, MED_text.head(slot.editor.buffer.line(0)));
-    MED_projconf.Conf conf = MED_projconf.for_file(file, language);
-    slot.local_lines = conf.lines;
-    run_local(slot);
-    if (conf.final_newline >= 0) {
-        slot.editor.buffer.is_eol = conf.final_newline == 1;
+    MED_ext.FileSettings given = ext.settings_for(file, language);
+    List<str> lines = [];
+    for (str option in given.options) {
+        lines.push("set " + option);
     }
+    for (str line in MED_projconf.for_file(file, language)) {
+        lines.push(line);
+    }
+    slot.local_lines = lines;
+    run_local(slot);
+    slot.editor.buffer.is_eol = given.final_newline.or(slot.editor.buffer.is_eol);
 }
 
 /// Apply the project settings to every buffer opened so far (the startup files).
@@ -7437,6 +7442,12 @@ pub void App.ext_started() {
     ext.activate_eager();
     load_startup_directories();
     load_startup_sources();
+    if (ext.has_file_settings()) {
+        // the files of the command line were opened before the plugins were there
+        for (MED_host.Slot slot in slots) {
+            apply_project(slot);
+        }
+    }
     for (MED_host.Slot slot in slots) {
         if (!slot.is_listing) {
             ext_fire_slot(MED_ext.Event.BufferOpen, slot, slot.path);

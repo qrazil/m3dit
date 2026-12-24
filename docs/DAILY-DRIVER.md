@@ -28,7 +28,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | Notifications | plugin `notify` | | toasts; `:Notifications` history; `:messages` is the core ring |
 | Statusline extras, buffer line | plugin `statusline` | | branch, hunk counts, E/W, server activity |
 | Move lines, label jump, indent guides | plugin `move`; core `jump`, `guides` | | |
-| Project settings | core | `.editorconfig`, `.m3.toml` | tabstop, formatting, per-project options |
+| Project settings | core; plugin `editorconfig` | `.m3.toml`; `.editorconfig` | tabstop, formatting, per-project options |
 | Themes, transparent terminals, truecolor with fallbacks | core | theme engine (14 themes) | |
 | Clipboard, mouse, bracketed paste | core | | the system clipboard is the default register; OSC 52 / wl-copy / xclip / pbcopy detected |
 | The generic list, `:grep`, `:vimgrep`, `:make` | core (0.20.0, the list since 0.25.0) | `:l`, `:lnext`, `[l ]l`, docs/LIST.md, docs/VI-CORE.md | the finder's `<C-q>`, LSP references and hunks fill it too; `:make` output is parsed as `file:line:col: text`, `file:line: text` or `file(line,col): text`; `'errorformat'` is not read |
