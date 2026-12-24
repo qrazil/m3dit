@@ -8,7 +8,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 
 | plugin | where it is | what it would gain | what it drops | state |
 |---|---|---|---|---|
-| `notify` | shipped | one float per toast with `did_tick` for the expiry, stacked with `MED_ui.stack`/`divide`; with it the host's toast drawing (`App.draw_toasts`, `App.notify_user`) | the host-side toast list, its timers and its drawing; the plugin would own the whole feature | open |
+| `notify` | shipped | one float per toast, stacked from the corner by `Ctx.screen_size`, with a frame in the colour of the level (`Canvas.frame`); `MED_ui.stack` shares a space by weight, which boxes as high as their text are not. `App.notify_user` stays: it is the core's delivery of `Ctx.notify` to `Event.Message`, or to the message line | the host's toast list and its drawing (`Ctx.set_toasts`, `App.draw_toasts`) | done |
 | `harpoon` | shipped | its menu is `MED_ui.select` over the pinned files | its own picker-list glue (`pick_list` entries and action strings) | open |
 | `git` | shipped | `ghd` is `MED_ui.popup` (scrollable, titled), the commit message `MED_ui.prompt`; the lists are `pick_list`; `:Git show` and `:Git diff` stay scratch buffers, which can be searched and yanked | the `show_text` overlay that could not scroll; the `:Git commit ` typed command-line trick | done |
 | `explorer` | shipped | its prompts (`add`, `rename`, `copy`, `move`, `delete`, the filter) are `MED_ui.prompt`, the preview and the help `MED_ui.popup`; the tree stays a docked panel that draws itself (`TreeView` looks different) | the `begin_command` prompts of the tree that carried a path and were parsed back | done |

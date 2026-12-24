@@ -9,6 +9,8 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 ## Unreleased
 
 - The option `todohl` belongs to the plugin `todo` now, with the same name and default; a build without the plugin does not know it.
+- **The `notify` plugin draws its notification boxes itself**, as floats; the core has no toast code left. They look as before, and `:PluginDisable notify` now takes
+  the boxes on screen away too. Extension API 0.15.2: `MED_ext.ABOVE_POPUPS`, `Canvas.frame`, `Ctx.screen_size` and `MED_util.text_cells` are new, `Ctx.set_toasts` and `Toast` are gone.
 - **Indent guides are a plugin** (`plugins/guides`), on by default, with the look and `:set noindentguides` as before; a build without plugins draws none.
 - **`.editorconfig` files are read by a plugin** (`plugins/editorconfig`), on by default, with the same properties and the same order: keymap file, `.editorconfig`,
   `.m3.toml`. `:PluginDisable editorconfig` turns it off; a build without plugins reads `.m3.toml` only. API 0.15.0: `Registry.did_file_settings`.

@@ -98,7 +98,7 @@ switched off at run time with `:PluginDisable`; migrate later, when wanted; none
 | todo | TODO/FIXME highlight and list | **done, 0.18.0** (`plugins/todo`) |
 | session | cursor position, layout and buffers restored | **done, 0.19.0** (`plugins/session`: positions, recent, visits; `:Session` stays core) |
 | terminal | `:terminal` and `<Space>t` | **done, 0.29.0** (`plugins/terminal`; the host gives ptys and panes, API 0.8.0) |
-| notify (new) | toasts over the message ring | **done, 0.18.0** (`plugins/notify`; the ring stays core) |
+| notify (new) | toasts over the message ring | **done, 0.18.0** (`plugins/notify`; the ring stays core; it draws its boxes itself, as floats) |
 | autopairs | insert-mode pairing | **done** (`plugins/autopairs`): on by default, `:set noautopairs` turns it off |
 | surround | `ys ds cs`, Visual `S` | **done** (`plugins/surround`, on the operators of API 0.12; the owner reversed the decision of 0.28.0 on 2026-12-21): on by default, `:set nosurround` turns it off |
 

@@ -12,9 +12,10 @@ Toast notifications, and a history of them.
 * Every toast is also in the core's `:messages` ring (the ring is the core's; the plugin's `:Notifications` is the toast history).
 * With the plugin off or not built in, a message goes to the message line as before.
 
-API used (0.3.0): the `Message` event (`Info.text`, `Info.level`), `Ctx.notify` (for other plugins), `Ctx.set_toasts` with
-`MED_ext.Toast` (the host draws), a `Tick` handler that ages the boxes, `Ctx.pick_lines`. Lazy: it activates at the
-first message, so a session without any costs nothing but the stub.
+API used: the `Message` event (`Info.text`, `Info.level`; other plugins send with `Ctx.notify`), one float per box
+(`Ctx.float_open` in the layer `MED_ext.ABOVE_POPUPS`, `Canvas.frame`, placed by `Ctx.screen_size`), a `Tick` handler that
+ages the boxes, `Ctx.pick_lines`. Lazy: it activates at the first message, so a session without any costs nothing but the
+stub.
 
 Turn it off: `:PluginDisable notify`, `--without notify`, `--no-plugins`.
 

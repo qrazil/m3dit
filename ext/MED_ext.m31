@@ -341,15 +341,6 @@ pub interface Decorator {
     List<Span> spans(str line);
 }
 
-/** A notification box on screen (0.3.0): the title in the box's border, the lines of text, the level (0 info,
- * 1 warning, 2 error) that colours the title. The host draws the boxes in the top right corner; what to show and for how
- * long is the plugin's (`Ctx.set_toasts`). */
-pub type Toast {
-    pub str title;
-    pub int level = 0;
-    pub List<str> lines = [];
-}
-
 /** What the host knows about the active buffer for a status line (0.3.0): the git branch, the counts of added,
  * changed and removed hunks against HEAD, the language server's errors and warnings for the file, and what the
  * server is busy with ("indexing"). Empty and zero when unknown. */
@@ -1066,6 +1057,27 @@ pub void Canvas.fill(int x, int y, int columns, str scope, bool is_bold) {
     }
 }
 
+/** A rounded frame around the canvas with `title` on its top edge (0.15.2), in the colour of `scope` ("error", "info") on the
+ * background of a popup: for a float without a border of its own whose frame says something. */
+pub void Canvas.frame(str title, str scope) {
+    if (width < 2 || height < 2) {
+        return;
+    }
+    TUI_style.Style look = theme.over("ui.popup", scope);
+    int right = origin_x + width - 1;
+    int bottom = origin_y + height - 1;
+    str edge = "─".repeat(width - 2);
+    buffer.set_str(origin_x, origin_y, "╭" + edge + "╮", look);
+    for (int y in origin_y + 1 .. bottom) {
+        buffer.set_str(origin_x, y, "│", look);
+        buffer.set_str(right, y, "│", look);
+    }
+    buffer.set_str(origin_x, bottom, "╰" + edge + "╯", look);
+    if (title.size() > 0 && width > 4) {
+        buffer.set_str(origin_x + 2, origin_y, " " + title + " ", look, max: width - 4);
+    }
+}
+
 /** The part of the canvas from column `x`, row `y`, at most `columns` wide and `rows` high (0.13.0): a view draws in its own part as if
  * it had the canvas to itself. */
 pub Canvas Canvas.part(int x, int y, int columns, int rows) {
@@ -1223,6 +1235,9 @@ pub type PaneOp {
     pub bool is_on = false;
 }
 
+/// The `layer` from which a float is drawn over the finder, the key menu and the completion popup (0.15.2).
+pub const int ABOVE_POPUPS = 100;
+
 /** Where and how a floating window appears (0.9.0, the UI kit, docs/EXTENSIONS.md). Sizes and positions are cells, or percentages of the
  * editor area when `is_relative`; a `row` or `column` of -1 means "by the anchor". The host draws the border and the title and gives the
  * content a Canvas of the inside. */
@@ -1239,7 +1254,7 @@ pub type FloatSpec {
     pub int column = -1;
     /// none, single, double or rounded.
     pub str border = "rounded";
-    /// Floats are drawn in ascending layer; the first opened is below on a tie.
+    /// Floats are drawn in ascending layer; the first opened is below on a tie. From ABOVE_POPUPS on also over the finder and the menus.
     pub int layer = 50;
     /// Dim the text under it, as the finder does.
     pub bool has_backdrop = false;
@@ -1657,9 +1672,10 @@ pub type Registry {
     List<int> counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     /// Per event: how many lazy plugins wait for it.
     List<int> waiting = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    /// The notification boxes on screen (`Ctx.set_toasts`).
-    pub List<Toast> toasts = [];
-    /// Something a handler changed that the screen shows (a segment, the toasts): the next Tick redraws.
+    /// The columns and rows of the last frame that windows and floats share (`Ctx.screen_size`).
+    pub int screen_columns = 80;
+    pub int screen_rows = 24;
+    /// Something a handler changed that the screen shows (a segment, a float): the next Tick redraws.
     pub bool is_screen_dirty = false;
     pub List<str> segment_names = [];
     pub List<str> segment_texts = [];
@@ -4615,13 +4631,6 @@ pub void Ctx.notify(int level, str text) {
     note_levels.push(level);
 }
 
-/** Replace the notification boxes on screen by `toasts` (an empty list clears them). The host draws them; the plugin
- * decides what is shown and when it goes (a `Tick` handler ages them). */
-pub void Ctx.set_toasts(List<Toast> toasts) {
-    registry.toasts = toasts;
-    registry.is_screen_dirty = true;
-}
-
 /// Open the finder list on plain text lines (nothing happens when an entry is accepted).
 pub void Ctx.pick_lines(str title, List<str> lines) {
     List<MED_picker.Entry> entries = [];
@@ -5072,6 +5081,7 @@ pub void Ctx.float_open(FloatSpec spec, Float content) {
     entry.serial = registry.next_float;
     registry.next_float = registry.next_float + 1;
     registry.floats.push(entry);
+    registry.is_screen_dirty = true;
 }
 
 /// Close float `id` (0.9.0); nothing happens when it is not open.
@@ -5082,7 +5092,13 @@ pub void Ctx.float_close(str id) {
     }
     FloatEntry gone = registry.floats[known];
     registry.floats.remove_at(known);
+    registry.is_screen_dirty = true;
     gone.content.did_close(this);
+}
+
+/// The columns and rows that windows and floats share, [columns, rows], of the last frame (0.15.2): the screen without the tab line.
+pub List<int> Ctx.screen_size() {
+    return [registry.screen_columns, registry.screen_rows];
 }
 
 /// Give the keys to float `id` (0.9.0).

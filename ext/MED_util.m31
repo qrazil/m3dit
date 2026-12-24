@@ -14,6 +14,7 @@
  *   MED_util.vim_pattern(source, is_ignorecase)   a Vim regex; `find_all(text, is_global)` is where it matches, with the groups
  *   matcher.matches_in(line)                every match in one line, as LineMatch(from, stop, groups), to replace them
  *   MED_util.searchable(path)               the text of a file worth searching: not binary, not too big
+ *   MED_util.text_cells(text)               how wide a text is on the screen
  *
  * Generic path, process and time helpers are the standard library's business, not m3's (docs/EXTENSIONS.md lists what was asked of m31). */
 
@@ -211,6 +212,11 @@ str quoted(str text) {
 }
 
 // ------------------------------------------------------------------ text search (0.15.0)
+
+/// The cells `text` takes on the screen, a Tab as four (0.15.2).
+pub int text_cells(str text) {
+    return MED_text.line_width(text, 4);
+}
 
 /// Files bigger than this are not searched.
 const int MAX_SEARCHED_BYTES = 1000000;

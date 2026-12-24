@@ -81,12 +81,11 @@ changes: `Spec` defaults to `0.3`).
 | `Ctx.is_flag_on(name, default)` | a boolean option with the default the core uses | git, explorer, lsp |
 | `Event.PendingKeys` (`Info.keys`, `is_leader`, `is_help_shown`, `elapsed_ms`), `Ctx.show_key_help()` | the host reports pending keys when they change (`elapsed_ms` 0, `is_help_shown` when the help showed until then), on every tick while they wait, and once more when they end. The plugin decides when the help shows; it is a key menu (0.10) that the next key takes away, so a handler that wants it to stay asks again | whichkey |
 | `Event.Message` (`Info.text`, `Info.level`), `Ctx.notify(level, text)` | a notification: to the plugins that take `Message`, else the message line; `lsp` sends language server `window/showMessage` | notify |
-| `Toast`, `Ctx.set_toasts(list)` | boxes drawn in the top right corner in the popup style with `info` / `warning` / `error` accents | notify |
 | `Status`, `Ctx.status()` | branch, hunk counts, diagnostic counts and server activity of the active buffer | none bundled (statusline asks the services since 0.15.1) |
 | `BufferInfo`, `BarCell`, `BarFn`, `Registry.did_bar(min, option, BarFn)` | the labels of the buffer line, drawn by the host; absent without a plugin that gives it | statusline |
 
 Two behaviours changed for every plugin. A `Tick` handler no longer forces a redraw every 250 ms: the screen is redrawn when
-a segment or the toasts changed, the buffer changed, or the handler said something (before: always). `Registry.fire` still
+a segment or a float changed, the buffer changed, or the handler said something (before: always). `Registry.fire` still
 runs handlers in registration order; `fire` of an event nobody takes returns 0, which is how `notify` falls back to the
 message line.
 
@@ -705,6 +704,17 @@ All of it runs in every frame: read no file and start nothing there. The host's 
 | a command named like one of nvim's that the core does not have (`diffthis`, `terminal`) | `CommandSpec` and `did_command` take it in lower case | diff, terminal |
 
 The host's side, not for plugins: `Registry.has_binders`, `placed_windows`.
+
+Also in 0.15.2, for floats that are not dialogs. `Toast` and `Ctx.set_toasts` (0.3.0) are gone: only `notify` used them, and it now opens a float per message.
+
+| addition | what it is | used by |
+|---|---|---|
+| `MED_ext.ABOVE_POPUPS` | the `FloatSpec.layer` from which a float is drawn over the finder, the key menu and the completion popup | notify |
+| `Canvas.frame(title, scope)` | a rounded frame around the canvas in the colour of a theme scope on the popup background, for a float with `border: "none"` | notify |
+| `Ctx.screen_size()` | [columns, rows] that windows and floats share, of the last frame: to place a float by its distance from the right or the bottom, and to see in `did_tick` that the screen changed | notify |
+| `MED_util.text_cells(text)` | the cells a text takes on the screen | notify |
+
+`Ctx.float_open` and `float_close` redraw the screen from any handler, also one that no key started.
 
 ## 1. What an extension is
 
