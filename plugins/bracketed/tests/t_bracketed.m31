@@ -45,6 +45,10 @@ match (MED_app.open("")) {
         check.eq_int("disabled: [b does nothing", app.current_id, 3);
         type_text(app, ":PluginEnable bracketed\r[b");
         check.eq_int("enabled again", app.current_id, 2);
+        type_text(app, ":PluginDisable git\r:PluginDisable todo\r:PluginDisable lsp\r]h]t]d");
+        check.eq_int("the pairs of absent plugins move nothing", app.current_id, 2);
+        type_text(app, "]b");
+        check.eq_int("and the other pairs still work", app.current_id, 3);
     }
     case Err(str message): {
         print("cannot open: " + message);
