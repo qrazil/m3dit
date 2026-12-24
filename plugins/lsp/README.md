@@ -21,7 +21,7 @@ Default plugin: the language server client. It was in the core until 0.36.0; key
 | `lspformat` | off | the server formats a buffer before it is written, when no `:Formatter` did |
 | `lsp_registry` | | another `servers.toml` for `:LspInstall` |
 
-`semantictokens` and `formatonsave` are the editor's and are honoured.
+`semantictokens` (bool, on) is this plugin's; `formatonsave` is the editor's and is honoured.
 
 ## Which server runs
 

@@ -28,7 +28,7 @@ pub Result<bool, str> trim_all(MED_ext.Ctx context) {
         }
     }
     if (trimmed > 0) {
-        context.say("trimmed " + trimmed.to_str() + " line(s)");
+        context.say("Trimmed " + trimmed.to_str() + " line(s)");
     }
     return Result<bool, str>.Ok(true);
 }

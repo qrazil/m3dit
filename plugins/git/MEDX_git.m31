@@ -816,6 +816,7 @@ pub void register(MED_ext.Registry api) {
     key(spec, "<Space>gc", "Git commit", "Commit (type the message)", "default");
     key(spec, "<Space>gp", "Git pull", "Pull", "default");
     key(spec, "<Space>gP", "Git push", "Push", "default");
+    spec.options.push(MED_ext.new_kept_option("gitsigns", "bool", "true", "signs in the gutter for added, changed and removed lines"));
     api.did_plugin(spec, Git());
 }
 

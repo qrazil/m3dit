@@ -6,7 +6,7 @@ How to read it: **done+tested** has a named test; **done untested** works but no
 
 Oracle: `nvim` 0.11.5 is installed here, so `tests/oracles/oracle_nvim.py` ran live (41.7k corpus cases, all equal or listed in `known_divergences.txt`). Where nvim cannot answer (pickers, popups, buffers, the terminal) the oracle is the golden screens (`tests/screen_pty.py`, recorded from 0.15.0) and the pty scenarios.
 
-Counts: 94 rows: 73 done+tested, 2 done untested, 6 partial, 9 missing, 4 deferred.
+Counts: 94 rows: 74 done+tested, 2 done untested, 6 partial, 8 missing, 4 deferred.
 
 ## A. The core list (docs/CORE-AND-PLUGINS.md, decision record)
 
@@ -19,8 +19,8 @@ Each bullet of the CORE paragraph.
 | Renderer; animation (plugin `smooth`) | done+tested | tests/t_pace.m31, plugins/smooth/tests, frames_pty.py, screen_pty `wrap_long_lines`, bench/uxperf.py |
 | LSP client: completion popup, semantic tokens, format on save | done+tested | plugins/lsp/tests (t_lsp.m31, t_semtok.m31), tests/t_pum.m31, lsp_pty.py (popup_*, sync_*, format_on_save, semantic_tokens), e2e `lsp_client` |
 | LSP: hover, signature help, definition, references, rename, code action, inlay hints, diagnostics list | done+tested | e2e `lsp_client`, `lsp_signature_hints_close`; `:Lsp ...` in MED_app |
-| LSP: document symbols and workspace symbols from the server | missing (0.33.0) | `:Symbols` is a lexical outline (MED_sources.symbol_entries); textDocument/documentSymbol and workspace/symbol are not requested; also no typeDefinition, implementation, declaration, call hierarchy |
-| Picker primitive and core sources (help/keys, options, marks, registers, the list, themes, symbols); files, buffers, grep, lines, word, commands, recent and todos are the `finder` plugin's | done+tested | tests/t_picker.m31, t_sources.m31, plugins/finder/tests (t_finder.m31, finder_pty.py, finder_variants_pty.py), screen_pty `finder_*` `command_palette` `keys_browser`; `:Registers` is new: core_pty `registers_picker` |
+| LSP: document symbols and workspace symbols from the server | missing (not scheduled) | `:Symbols` is a lexical outline (plugins/lsp); textDocument/documentSymbol and workspace/symbol are not requested; also no typeDefinition, implementation, declaration, call hierarchy |
+| Picker primitive and core sources (help/keys, options, marks, registers, the list, themes, symbols); files, buffers, grep, lines, word, commands, recent and todos are the `finder` plugin's | done+tested | tests/t_picker.m31, plugins/finder/tests (t_finder.m31, finder_pty.py, finder_variants_pty.py), screen_pty `finder_*` `command_palette` `keys_browser`; `:Registers` is new: core_pty `registers_picker` |
 | Directory buffer (`:Explore`, `m3 DIR`; the `explorer` plugin, a core build says that DIR is a directory) | done+tested | `plugins/explorer/tests/t_explore.m31`; screen_pty `explore_directory`; core_pty `directory_argument_and_clean` (new: `m3 .` opens the listing, it used to exit 1) |
 | Generic list (was the quickfix list; docs/LIST.md) | done+tested (0.25.0) | `tests/t_list.m31`; e2e `finder_grep_and_quickfix`; core_pty `quickfix_commands` (the list commands, and the refusal of the removed `:c*` commands since 0.27.0) |
 | Location list (`:lopen` `:lnext` ...) | folded in (0.25.0) | `:lnext` `:lprev` `:lfirst` `:llast` `:lclear` work on the one list store; `:lopen` and a per-window list do not exist |
@@ -61,7 +61,7 @@ Numbers are the roadmap's.
 | 17 Semantic tokens | done+tested | t_semtok, oracle_tokens.py, lsp_pty `semantic_tokens` |
 | 18 DAP | deferred | post 1.0 by the roadmap |
 | 19 VT emulator for the terminal pane | done+tested | t_vt.m31, e2e `terminal_pane`; a plugin since 0.29.0 (`plugins/terminal`); the VT rewrite with float and split terminals is 0.32.3 |
-| 20 Multiple cursors by replay | missing | not built; the roadmap makes it optional for 1.0 and experimental |
+| 20 Multiple cursors by replay | done+tested | `engine/MED_cursors.m31`; tests/t_multicursor.m31, cursors_pty.py, oracle_multicursor.py |
 | 21 List continuation (formatoptions r o, n, a) | partial | `fo+=a` and `w` are stored only (known divergences, corpus 116); r/o/n pass the corpus 107/98 |
 | 22 Markdown preview | missing | needs the tui-markdown library release; not started |
 | 23 Spell checking | deferred | never in 1.x by the roadmap |
@@ -112,7 +112,7 @@ The brief's section (b) and (c).
 |---|---|---|
 | Buffer lifecycle: hidden, modified guards (E37, E162), :wq :x :q! :qa! ZZ ZQ, :w!, file changed on disk (W12) | done+tested | e2e `disk_watch_autosave_autowrite`; probed by pty (`:q` refuses, `:x` `:wq` `ZZ` write, `:q!` `ZQ` do not); `:w!` on a read-only file is not possible, see E below |
 | Swap, backup and recovery policy | done+tested | no swap files; new: a recovery file per modified buffer in the state directory (`recover/`), written when the user is quiet for 1.5 s, removed on `:w` and on a deliberate quit; after `kill -9` the next open says W325 and `:recover` loads it; core_pty `recovery_after_kill9`; option `recover` |
-| Atomic write (write to a temporary file, rename) | missing (1.0.0-rc1) | `:w` truncates and writes in place (as nvim with `nowritebackup` does); the recovery file covers a crash before `:w`; a crash during the write itself can still lose the file |
+| Atomic write (write to a temporary file, rename) | missing (not scheduled) | `:w` truncates and writes in place (as nvim with `nowritebackup` does); the recovery file covers a crash before `:w`; a crash during the write itself can still lose the file |
 | Encoding, line endings, BOM | done+tested | new: CRLF files stay CRLF, a UTF-8 BOM stays, non-UTF-8 files open as Latin-1 and are written back as Latin-1 (`fileformat` `fileencoding` `bomb`, `:set ff=unix`, E513 when a character does not fit); core_pty `encoding_and_line_endings`. Other encodings (UTF-16, cp1252 ...) are not converted |
 | Binary and unreadable files, directory argument, permission errors | done+tested | binary: opens as Latin-1 (was: refused, exit 1); unreadable: `m3: "f": permission denied` exit 1; read-only write: E212 reported; directory: opens the listing; core_pty `directory_argument_and_clean`, probes in this file's history |
 | Large files: a 50 MB, 1M line file opens and scrolls | done+tested | measured: opens in 0.8 s, `G` and `/pattern` under 0.3 s (bench by pty probe, not a CI test: timings do not belong in the suite) |
@@ -121,7 +121,7 @@ The brief's section (b) and (c).
 | Resize storm | done+tested | probe: 200 SIGWINCH with changing sizes, no crash, screen correct; screen_pty `narrow_*` `resize_while_split` |
 | Terminal restored on the ordinary exit paths: `:q`, `ZZ`, `:qa!` | done+tested | TUI_app leave sequence on the normal and error return paths (e2e checks the screen after exit) |
 | Terminal restored on SIGTERM, SIGHUP, SIGINT, kill, a trap | missing (waived for 1.0: NORTH-STAR section 8) | blocked by m31: the runtime has no signal handler and no `on_trap` (docs/M31-ON-TRAP-REQUEST.md); tui's own FRICTION.md section 23 says the same. Probed: SIGTERM/SIGHUP leave the terminal in the alternate screen. The recovery file above means no text is lost |
-| Crash breaker (plugins start off after an abnormal exit) | missing (1.0.0-rc1) | designed in CORE-AND-PLUGINS 4.10; needs the m31 hook for traps; not built |
+| Crash breaker (plugins start off after an abnormal exit) | missing (not scheduled) | designed in CORE-AND-PLUGINS 4.10; needs the m31 hook for traps; not built |
 | `:w!` on a read-only file you own | missing (waived for 1.0: NORTH-STAR section 8) | needs `fs.chmod` in the m31 stdlib (verified: `fs` has no chmod); `:w!` reports E212 |
 | Tabs, expandtab, shiftwidth, softtabstop, smarttab, retab, editorconfig indent keys | done+tested | corpus 79, 98, 115; t_editorconfig |
 
@@ -191,8 +191,8 @@ What to drop or change next is proposed, with a verdict and a migration for each
 
 * Signals and traps leave the terminal raw (m31 runtime: a signal handler or `on_trap`; requests below).
 * `fs.chmod` for `:w!` on read-only files (m31 stdlib request).
-* A `recover`-style atomic write needs nothing from m31 (`fs.rename` exists) but changes ownership and links semantics; it is part of the 1.0.0-rc1 hardening (NORTH-STAR section 6).
-* LSP document and workspace symbols, type definition, implementation, declaration, call hierarchy (0.33.0).
+* A `recover`-style atomic write needs nothing from m31 (`fs.rename` exists) but changes ownership and links semantics; it is not scheduled.
+* LSP document and workspace symbols, type definition, implementation, declaration, call hierarchy (not scheduled).
 * `selection=exclusive|old`, `virtualedit=all|onemore`, `formatoptions` a and w, Vimscript lists and floats in `:put =`.
 * Multi-cursor (20), markdown preview (22), help topics and man page (27), `NO_COLOR` and screenreader mode (30).
 

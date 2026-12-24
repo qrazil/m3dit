@@ -51,7 +51,6 @@ import ui.MED_picker;
 import ui.MED_plugin;
 import ui.MED_pluginmgr;
 import engine.MED_shell;
-import ui.MED_sources;
 import ui.MED_persist;
 import ui.MED_session;
 import engine.MED_projconf;
@@ -913,9 +912,9 @@ void App.autosave_idle(int elapsed_ms) {
         path = active.path;
         saved_current = active.saved_current;
         if (written == 1) {
-            notice = "autosaved 1 buffer";
+            notice = "Autosaved 1 buffer";
         } else {
-            notice = "autosaved " + written.to_str() + " buffers";
+            notice = "Autosaved " + written.to_str() + " buffers";
         }
     }
 }
@@ -1005,7 +1004,7 @@ void App.check_recovery() {
         return;
     }
     active_slot().recover_tick = editor.buffer.tick;
-    notice = "W325: unsaved text of an earlier session is kept for this file: :recover loads it, :recover! forgets it";
+    notice = "W325: Unsaved text of an earlier session is kept for this file: :recover loads it, :recover! forgets it";
 }
 
 /// `:recover` loads the recovery file into the active buffer as one undoable change; `:recover!` removes it.
@@ -1018,7 +1017,7 @@ void App.recover(bool is_forced) {
     str file = absolute_of(slot.path);
     if (is_forced) {
         MED_persist.remove_recovery(state_directory, file);
-        notice = "recovery file removed";
+        notice = "Recovery file removed";
         return;
     }
     str saved = MED_persist.read_recovery(state_directory, file);
@@ -1032,7 +1031,7 @@ void App.recover(bool is_forced) {
     editor.col = 0;
     editor.clamp();
     editor.want_from_cursor();
-    notice = "recovered the unsaved text; :w to keep it";
+    notice = "Recovered the unsaved text; :w to keep it";
 }
 
 /// `:e [file]`, `:e!`, `:e #`, `:enew`.
@@ -3320,13 +3319,6 @@ MED_ext.Status App.status_now() {
             out.removed = summary.removed;
         }
         case None: {
-            // a plugin that still uses the deprecated Ctx.set_git_summary
-            MED_ext.GitSummary summary = ext.git_summary_of(current_id);
-            out.branch = summary.branch;
-            out.has_hunks = summary.has_hunks;
-            out.added = summary.added;
-            out.changed = summary.changed;
-            out.removed = summary.removed;
         }
     }
     match (MED_service.diagnostics(context, MED_service.of_buffer(current_id))) {
@@ -5974,7 +5966,7 @@ void App.run_make(str name, str arg, bool is_forced) {
     str line = MED_errfmt.command_of(program, arg.trim());
     MED_shell.Ran ran = MED_shell.run(["sh", "-c", line + " 2>&1"], root, "", timeout_ms: 120000);
     if (ran.code < 0) {
-        notice = "E282: cannot run " + line;
+        notice = "E282: Cannot run " + line;
         return;
     }
     fill_list(MED_errfmt.parse(MED_shell.split_lines(ran.text)), is_forced, name);
@@ -6050,7 +6042,7 @@ void App.run_keywordprg() {
     }
     MED_shell.Ran ran = MED_shell.run(["sh", "-c", program + " " + word + " 2>&1"], root, "", timeout_ms: 20000);
     if (ran.code < 0) {
-        notice = "E282: cannot run " + program;
+        notice = "E282: Cannot run " + program;
         return;
     }
     overlay = MED_shell.split_lines(ran.text);
@@ -6101,7 +6093,7 @@ void App.jump_to_tag(int index) {
     edit(file, false);
     int row = MED_tags.line_of(editor.buffer.lines, one.address);
     if (row < 0) {
-        notice = "E426: tag not found: " + one.name;
+        notice = "E426: Tag not found: " + one.name;
         return;
     }
     editor.row = row;
@@ -6124,7 +6116,7 @@ void App.run_tag(str name, str arg) {
     }
     if (name == "pop") {
         if (tag_stack.size() == 0) {
-            notice = "E73: tag stack empty";
+            notice = "E73: Tag stack empty";
             return;
         }
         TagFrame back = tag_stack.pop();
@@ -6141,7 +6133,7 @@ void App.run_tag(str name, str arg) {
     }
     find_tags(arg);
     if (tag_matches.size() == 0) {
-        notice = "E426: tag not found: " + arg;
+        notice = "E426: Tag not found: " + arg;
         return;
     }
     if (editor.opts.get("tags").or("./tags;,tags") == "") {

@@ -59,5 +59,7 @@ pub List<int> guide_columns(str text, int step, int tab) {
 }
 
 pub void register(MED_ext.Registry api) {
-    api.did_plugin(MED_ext.Spec("guides", summary: "indent guides"), Guides());
+    MED_ext.Spec spec = MED_ext.Spec("guides", summary: "indent guides");
+    spec.options.push(MED_ext.new_kept_option("indentguides", "bool", "true", "draw the indent guides"));
+    api.did_plugin(spec, Guides());
 }

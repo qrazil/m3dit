@@ -59,8 +59,7 @@
  *            context.background(job, argv) (does not block; the result goes to the did_job handler) and
  *            context.proc_spawn(spec, run) (a program to talk to while it runs, ext/MED_ext_proc.m31; ext/MED_rpc.m31 on top)
  *   others   context.service(id, request) has_service(id)
- * `Ctx.editor` is deprecated: a plugin never reaches the editor's internals (`scripts/check_plugins.sh`
- * refuses it); it stays public for 0.2 so that the 0.1.0 sample keeps building and goes at 1.0.
+ * A plugin never reaches the editor's internals: `Ctx` keeps them to itself, and `scripts/check_plugins.sh` checks the imports.
  *
  * A handler returns Result<bool, str>: Ok(true) it ran, Ok(false) it ran and no later handler of the same
  * event or command runs, Err(text) it failed (shown as `ext NAME: text`; after FAILURE_LIMIT failures in a row
@@ -102,12 +101,11 @@ import ui.MED_picker;
 import ui.MED_state;
 import ui.MED_theme;
 
-/** The API version: major.minor.patch. While the major is 0 a plugin built for 0.M.p runs on a host 0.M.q with
- * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
-pub const int API_MAJOR = 0;
-pub const int API_MINOR = 15;
-pub const int API_PATCH = 2;
-pub const str API_VERSION = "0.15.2";
+/** The API version: major.minor.patch (docs/STABILITY.md). Only a new major may break a plugin, a minor adds, a patch changes nothing a
+ * plugin sees; so a plugin written for 1.M runs on every host 1.N with M <= N. */
+pub const int API_MAJOR = 1;
+pub const int API_MINOR = 0;
+pub const str API_VERSION = "1.0.0-rc1";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 pub const int MODE_INSERT = 1;
@@ -131,20 +129,9 @@ pub str version() {
     return API_VERSION;
 }
 
-/// Whether an extension written for API `want_major`.`want_minor` (patch 0) can run on this one.
+/// Whether a plugin written for API `want_major`.`want_minor` can run on this one.
 pub bool is_compatible(int want_major, int want_minor) {
-    return is_compatible_with(want_major, want_minor, 0);
-}
-
-/// Whether a plugin written for API `want_major`.`want_minor`.`want_patch` can run on this one.
-pub bool is_compatible_with(int want_major, int want_minor, int want_patch) {
-    if (want_major != API_MAJOR) {
-        return false;
-    }
-    if (API_MAJOR == 0) {
-        return want_minor == API_MINOR && want_patch >= 0 && want_patch <= API_PATCH;
-    }
-    return want_minor <= API_MINOR;
+    return want_major == API_MAJOR && want_minor >= 0 && want_minor <= API_MINOR;
 }
 
 /** What happened. The names are nox's (docs/CORE-AND-PLUGINS.md 4.3); `event_name` is the stable string used in
@@ -894,16 +881,6 @@ pub type Sign {
     pub bool is_bold = false;
 }
 
-/** What a plugin tells the status line about the repository of a buffer (0.5.0, `Ctx.set_git_summary`): the branch
- * and the counts of added, changed and removed hunks against the index. `Ctx.status` answers with it. */
-pub type GitSummary {
-    pub str branch = "";
-    pub bool has_hunks = false;
-    pub int added = 0;
-    pub int changed = 0;
-    pub int removed = 0;
-}
-
 /** One row of a finder list a plugin builds (0.5.0, `Ctx.pick_list`): the text shown and matched, the file and
  * 0-based line and column it opens, a `detail` the plugin's preview provider (`did_preview`) understands, and an
  * `action` row run on Enter (`ex:LINE`, `picker:NAME`, `keys:KEYS`). In a list of buffers `buffer_id` is what it shows and opens;
@@ -1404,9 +1381,8 @@ pub type CommandSpec {
 pub type Spec {
     pub str name;
     pub str summary = "";
-    pub int api_major = 0;
-    pub int api_minor = 15;
-    pub int api_patch = 0;
+    pub int api_major = 1;
+    pub int api_minor = 0;
     /// Not registered unless every one of these is built in and on.
     pub List<str> requires = [];
     /// Soft: activated first when present.
@@ -1695,10 +1671,8 @@ pub type Registry {
     pub str config_directory = "";
     pub str root = ".";
     pub str abs_root = "";
-    /** Gutter signs per buffer number (`Ctx.set_signs`), the git summaries (`Ctx.set_git_summary`) and the preview
-     * providers (`did_preview`), all 0.5.0. */
+    /// Gutter signs per buffer number (`Ctx.set_signs`, 0.5.0).
     Map<int, List<SignSet>> sign_sets = {};
-    pub Map<str, GitSummary> git_summaries = {};
     /// The key profile (`minimal`, `default`, `nvim`, `legacy`); the maps of other profiles are not installed.
     pub str profile = "default";
     /// The open floats (0.9.0), in the order they were opened.
@@ -1825,8 +1799,8 @@ pub bool Registry.did_plugin(Spec spec, Plugin plugin) {
             return false;
         }
     }
-    if (!is_compatible_with(spec.api_major, spec.api_minor, spec.api_patch)) {
-        problem("plugin " + name + " needs API " + spec.api_major.to_str() + "." + spec.api_minor.to_str() + "." + spec.api_patch.to_str() + " and this is " + API_VERSION);
+    if (!is_compatible(spec.api_major, spec.api_minor)) {
+        problem("plugin " + name + " needs API " + spec.api_major.to_str() + "." + spec.api_minor.to_str() + " and this is " + API_VERSION);
         return false;
     }
     str why = spec_problem(spec);
@@ -1851,7 +1825,7 @@ pub int Registry.find_plugin(str name) {
 }
 
 /// The plugin's spec (a Spec with an empty name when `owner` is not a plugin).
-pub Spec Registry.spec_of(int owner) {
+Spec Registry.spec_of(int owner) {
     for (PluginEntry entry in plugins) {
         if (entry.owner == owner) {
             return entry.spec;
@@ -2235,7 +2209,6 @@ pub void Registry.set_off(int owner, bool is_off) {
             }
             sign_sets.set(number, kept);
         }
-        git_summaries = {};
         drop_layers(owner);
         drop_procs(owner);
         is_screen_dirty = true;
@@ -3007,7 +2980,7 @@ pub void Registry.close_picker(str name, Ctx context) {
 }
 
 /// Replace the signs plugin `owner` gave buffer `buffer_id` (0.5.0).
-pub void Registry.put_signs(int owner, int buffer_id, List<Sign> signs, bool is_reserved) {
+void Registry.put_signs(int owner, int buffer_id, List<Sign> signs, bool is_reserved) {
     SignSet fresh = SignSet(owner, is_reserved: is_reserved);
     List<str> parts = [];
     for (Sign one in signs) {
@@ -3077,18 +3050,6 @@ bool Registry.has_signs_of(int owner, int buffer_id) {
         }
     }
     return false;
-}
-
-/// Deprecated since 0.14.0, gone in 1.0: `MED_service.vcs`.
-pub GitSummary Registry.git_summary_of(int buffer_id) {
-    match (git_summaries.get(buffer_id.to_str())) {
-        case Some(GitSummary known): {
-            return known;
-        }
-        case None: {
-            return GitSummary();
-        }
-    }
 }
 
 /// Run `run` when a job started with `context.background(job, ...)` ends.
@@ -4083,9 +4044,8 @@ pub bool is_valid_plugin_name(str name) {
 
 /// What a handler may do. One per dispatch; it lives only while handlers run.
 pub type Ctx {
-    /** Deprecated: the editor's internals are not API (a plugin never touches them; scripts/check_plugins.sh
-     * refuses `context.editor`). Public for 0.2 so that 0.1.0 code builds; removed at 1.0. */
-    pub MED_editor.Editor editor;
+    /// The editor's internals, for the calls below; not API.
+    MED_editor.Editor editor;
     pub Registry registry;
     pub str file = "";
     /// What `say` collected: the App shows it.
@@ -4868,24 +4828,6 @@ pub bool Ctx.has_signs() {
     return registry.has_signs_of(owner, buffer_id);
 }
 
-/// Deprecated since 0.14.0, gone in 1.0: `MED_service.did_provide_vcs`.
-pub void Ctx.set_git_summary(GitSummary summary) {
-    if (buffer_id <= 0) {
-        return;
-    }
-    GitSummary before = registry.git_summary_of(buffer_id);
-    if (before.branch == summary.branch && before.has_hunks == summary.has_hunks && before.added == summary.added && before.changed == summary.changed && before.removed == summary.removed) {
-        return;
-    }
-    registry.git_summaries.set(buffer_id.to_str(), summary);
-    registry.is_screen_dirty = true;
-}
-
-/// Deprecated since 0.14.0, gone in 1.0: `Registry.did_text_object` for `ih` and `ah`, `MED_service.did_provide_hunks` for others.
-pub void Ctx.set_hunk_spans(List<int> spans) {
-    editor.hunk_spans = spans;
-}
-
 /// Show `lines` over the windows until a key is typed (0.5.0): a hunk preview, a blame line list.
 pub void Ctx.show_text(List<str> lines) {
     has_overlay = true;
@@ -5320,7 +5262,8 @@ pub str scheme_of(str name) {
 
 /// A new context for `editor` and `file`.
 pub Ctx context(Registry registry, MED_editor.Editor editor, str file) {
-    return Ctx(editor, registry, file: file);
+    MED_editor.Editor target = editor;
+    return Ctx(target, registry, file: file);
 }
 
 /// A finder entry for a place in a file (`line` and `column` 0-based).

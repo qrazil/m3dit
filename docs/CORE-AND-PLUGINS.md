@@ -144,28 +144,28 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | The theme engine with one default theme, transparency | CORE | done | - |
 | `:Session` (layout), `:Keys`, `:Plugins`, key help (`<Space>?`) | CORE | done | - |
 | Picker primitive (`MED_picker`, `MED_picker_view`, `MED_fuzzy`) and its API (`Ctx.pick_files`, `pick_lines`, `pick_list`) | CORE (UI kit) | done | - |
-| Extension API | CORE | 0.15.0; 1.0.0 planned (docs/EXTENSIONS.md section 15) | - |
-| Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | done (docs/PLUGIN-MANAGER.md) | 0.33.0 MVP (C3), complete 0.39.0 (C24) |
-| Multiple cursors | CORE (D1; plugins read selections in API 0.15) | done (`engine/MED_cursors.m31`) | 0.39.0 (C23) |
+| Extension API | CORE | done: 1.0, frozen (docs/EXTENSIONS.md, docs/STABILITY.md) | - |
+| Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | done (docs/PLUGIN-MANAGER.md) | 1.0.0-rc1 (C3, C24) |
+| Multiple cursors | CORE (D1; plugins read selections in API 0.15) | done (`engine/MED_cursors.m31`) | 1.0.0-rc1 (C23) |
 | The 13 extra themes | BUNDLED PLUGIN `themes` | done (`plugins/themes`, `Spec.themes`) | - |
 | Smooth scroll and animation (glide) | BUNDLED PLUGIN `smooth` | done (`plugins/smooth`) | - |
-| Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done: `plugins/whichkey` | 0.34.0 (C6) |
-| `.editorconfig` | BUNDLED PLUGIN `editorconfig` (`Registry.did_file_settings`, API 0.15) | done: `plugins/editorconfig`; `.m3.toml` and `trimtrailing` stay core | moved (C6) |
+| Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done: `plugins/whichkey` | 1.0.0-rc1 (C6) |
+| `.editorconfig` | BUNDLED PLUGIN `editorconfig` (`Registry.did_file_settings`, API 0.15) | done: `plugins/editorconfig`; `.m3.toml` and `trimtrailing` stay core | 1.0.0-rc1 (C6) |
 | Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done (`plugins/explorer/MEDX_explorer_listing.m31`) | - |
-| Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done: `plugins/autopairs` | moved (C8) |
-| Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done: `plugins/jump` | 0.34.0 (C8) |
-| Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing): `plugins/surround` | 0.34.0 (C8) |
-| Indent guides | BUNDLED PLUGIN `guides` (render hook, API 0.13; `'indentguides'` still switches it off) | done: `plugins/guides` | moved (C11) |
-| Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 0.35.0 (C11) |
-| LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done (`plugins/lsp`) | 0.36.0 (C15) |
-| Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `plugins/snippets` | moved (C15) |
-| `:LspInstall` (user-local servers) | part of the `lsp` plugin | done (`plugins/lsp`) | 0.36.0 (C16) |
-| Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | spike done | 0.37.0 (C18) |
+| Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done: `plugins/autopairs` | 1.0.0-rc1 (C8) |
+| Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done: `plugins/jump` | 1.0.0-rc1 (C8) |
+| Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing): `plugins/surround` | 1.0.0-rc1 (C8) |
+| Indent guides | BUNDLED PLUGIN `guides` (render hook, API 0.13; `'indentguides'` still switches it off) | done: `plugins/guides` | 1.0.0-rc1 (C11) |
+| Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 1.0.0-rc1 (C11) |
+| LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done (`plugins/lsp`) | 1.0.0-rc1 (C15) |
+| Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `plugins/snippets` | 1.0.0-rc1 (C15) |
+| `:LspInstall` (user-local servers) | part of the `lsp` plugin | done (`plugins/lsp`) | 1.0.0-rc1 (C16) |
+| Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | done for c, lua and json (`plugins/treesitter`); python, javascript, typescript and tsx wait for grove | 1.0.0-rc1 (C18) |
 | Project search and replace | BUNDLED PLUGIN `search` | done: `plugins/search` (`:Search`, `:Replace`, `<Space>sr`) | - |
-| Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | done (`plugins/diff`) | 0.38.0 (C20) |
-| Miller columns (`<Space>E`) | BUNDLED PLUGIN `miller` | done (`plugins/miller`) | 0.38.0 (C21) |
-| File icons (`:set icons=auto\|nerd\|unicode\|ascii`, docs/FONTS.md) | BUNDLED PLUGIN `icons`, off until `:set icons` | done (`plugins/icons`) | 0.38.0 (C21) |
-| Statusline extras (branch, hunks, diagnostics, server activity) and the buffer line | BUNDLED PLUGIN `statusline` (service slots from API 0.14) | done, through the services `vcs.summary`, `diagnostics.summary` and `icon` | 0.38.0 (C21) |
+| Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | done (`plugins/diff`) | 1.0.0-rc1 (C20) |
+| Miller columns (`<Space>E`) | BUNDLED PLUGIN `miller` | done (`plugins/miller`) | 1.0.0-rc1 (C21) |
+| File icons (`:set icons=auto\|nerd\|unicode\|ascii`, docs/FONTS.md) | BUNDLED PLUGIN `icons`, off until `:set icons` | done (`plugins/icons`) | 1.0.0-rc1 (C21) |
+| Statusline extras (branch, hunks, diagnostics, server activity) and the buffer line | BUNDLED PLUGIN `statusline` (service slots from API 0.14) | done, through the services `vcs.summary`, `diagnostics.summary` and `icon` | 1.0.0-rc1 (C21) |
 | Git: gutter signs, hunks, `:Git log show diff blame`, branch | BUNDLED PLUGIN `git` | done (0.21.0, API 0.5.0) | - |
 | Bracketed pairs, harpoon, TODO, notifications, session positions, move | BUNDLED PLUGINS `bracketed`, `harpoon`, `todo`, `notify`, `session`, `move` | done | - |
 | File tree sidebar (`<Space>e`, `:Neotree`) | BUNDLED PLUGIN `explorer` | done (0.24.0) | - |
@@ -502,7 +502,7 @@ hunk counts in the statusline; and, at the end state, surround and autopairs.
 |---|---|
 | R1 Core never imports a plugin; plugin builds put `plugins/` out of the compiler's reach for `--no-plugins` | The minimal build runs on a scratch tree without `plugins/` (5.2): an import from core is a compile error |
 | R2 A plugin imports only `ext.*`, `engine.*` **value types** (`MED_buffer.Pos`, `MED_key`), the m31 stdlib minus `proc`/`os`/`term`, and its own modules | `scripts/check_plugins.sh` greps imports; part of the gate |
-| R3 A plugin never reaches `App` internals or `context.editor` | Same script; `Ctx.editor` stays public for 0.1.0 compatibility but is deprecated in 0.2 |
+| R3 A plugin never reaches `App` internals or `context.editor` | Same script; `Ctx.editor` was public until API 0.15 and is gone in 1.0 |
 | R4 First-party plugins have no private API; need something, add it to `ext/` first | Review rule (N1, N10) |
 | R5 A migration step changes no behaviour of the default build | Golden screens, oracle, pty suites, `uxperf` bytes (7.4) |
 | R6 Each plugin owns its tests and docs; core tests do not import a plugin | 6.1 |
@@ -1248,24 +1248,24 @@ the process and service half of D is 0.14.
 | S0 foundation, S1 `<Cmd>`/`<buffer>` maps, S2 `move` | done (0.16.0) | - |
 | S3 `themes` (the 13 extra themes; the 2026-10-24 "all themes in core" is superseded) | done (`plugins/themes`, `Spec.themes`) | - |
 | S4 `bracketed`, S5 `harpoon`, S6 decorations and `todo`, S12 `notify` | done (0.18.0) | - |
-| S7 `statusline` | done (0.18.0); the extras move onto service slots | C14 (API 0.14), C21 (0.38.0) |
-| S8 `jump` | done: `:Jump` on key capture and the key menu | C7 (API 0.12), C8 (0.34.0) |
-| S9 `whichkey` | done: a plugin again (it was one in 0.18.0 and core from 0.22.0); the pending-key state and the key tree stay core | C6 (0.34.0) |
-| S10 `finder` | done: the sources, commands, palette and frecency moved; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (0.35.0) |
+| S7 `statusline` | done (0.18.0); the extras move onto service slots | C14 (API 0.14), C21 (1.0.0-rc1) |
+| S8 `jump` | done: `:Jump` on key capture and the key menu | C7 (API 0.12), C8 (1.0.0-rc1) |
+| S9 `whichkey` | done: a plugin again (it was one in 0.18.0 and core from 0.22.0); the pending-key state and the key tree stay core | C6 (1.0.0-rc1) |
+| S10 `finder` | done: the sources, commands, palette and frecency moved; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (1.0.0-rc1) |
 | S11 `git` | done (0.21.0); the branch, commit and changed-file pickers joined it, and the leaky git calls are service slots | C11, C14 |
 | S13 `explorer` | done (0.24.0), with `:Explore`, `:Sexplore`, `:Vexplore` since C6 | - |
 | S14 `terminal` | done (0.29.0, 0.32.3) | - |
 | S15 `session` | done (0.19.0); `:Session` stays core | - |
 | S16 `colors` | not in the plan `core-1.0` (opt-in, after 1.0) | - |
-| S17 `surround`, `autopairs` | `surround` done (`plugins/surround`; corpora 88 to 90 run the plugin in `tests/t_oracle_run.m31`); `autopairs` done (`plugins/autopairs`; corpora 91 and 92 likewise) | C7, C8 (0.34.0) |
-| S18 `trouble`, `icons`, `indentscope` | `icons` done (`plugins/icons`); `trouble` and `indentscope` are not in the plan | C21 (0.38.0) |
+| S17 `surround`, `autopairs` | `surround` done (`plugins/surround`; corpora 88 to 90 run the plugin in `tests/t_oracle_run.m31`); `autopairs` done (`plugins/autopairs`; corpora 91 and 92 likewise) | C7, C8 (1.0.0-rc1) |
+| S18 `trouble`, `icons`, `indentscope` | `icons` done (`plugins/icons`); `trouble` and `indentscope` are not in the plan | C21 (1.0.0-rc1) |
 | new: `smooth` | done: `plugins/smooth` over `Registry.did_animate` (API 0.15.2) | - |
 | new: `editorconfig` | done: `plugins/editorconfig` over `Registry.did_file_settings` (API 0.15) | - |
 | new: `guides` | done, on the render hook of API 0.13 | C10, C11 |
-| new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | done (`plugins/lsp`, `plugins/snippets`), on the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |
-| new: `treesitter` | open (Q2 = B, grove compiled in) | C18 (0.37.0) |
-| new: `search`, `diff` | done (`plugins/search`, `plugins/diff`) | C20 (0.38.0) |
-| new: `miller` | done (`plugins/miller`), on the views of API 0.13 | C21 (0.38.0) |
+| new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | done (`plugins/lsp`, `plugins/snippets`), on the process service and JSON-RPC of API 0.14 | C14, C15, C16 (1.0.0-rc1) |
+| new: `treesitter` | done for c, lua and json (`plugins/treesitter`, Q2 = B, grove compiled in) | C18 (1.0.0-rc1) |
+| new: `search`, `diff` | done (`plugins/search`, `plugins/diff`) | C20 (1.0.0-rc1) |
+| new: `miller` | done (`plugins/miller`), on the views of API 0.13 | C21 (1.0.0-rc1) |
 
 The old table, as written on 2026-10-23:
 

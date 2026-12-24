@@ -182,7 +182,7 @@ void tint(MED_ext_frame.Screen screen, int x, int y, int mark, int strength) {
 }
 
 pub void register(MED_ext.Registry api) {
-    MED_ext.Spec spec = MED_ext.Spec("smooth", summary: "scrolling glides, a yank flashes, a popup fades in", api_patch: 2);
+    MED_ext.Spec spec = MED_ext.Spec("smooth", summary: "scrolling glides, a yank flashes, a popup fades in");
     spec.options.push(MED_ext.new_kept_option("animate", "bool", "true", "animate at all: scrolling, the yank flash, popups"));
     spec.options.push(MED_ext.new_kept_option("animatetime", "num", "100", "about how long a scroll takes to settle, in ms"));
     spec.options.push(MED_ext.new_kept_option("animatescroll", "bool", "true", "scrolling of two lines or more glides"));

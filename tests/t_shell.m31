@@ -1,10 +1,7 @@
-/* Unit checks for MED_sources (parsers of what the pickers list) and
- * MED_shell (the child-process helpers). */
+/* Unit checks for MED_shell (the child-process helpers). */
 
 import tests.MED_check;
-import ui.MED_picker;
 import engine.MED_shell;
-import ui.MED_sources;
 
 MED_check.Check check = MED_check.Check();
 // shell
@@ -29,4 +26,4 @@ while (!stream.is_done && rounds < 2000000) {
 check.eq_str("stream lines, last one unterminated", got.join(","), "a,b,c");
 MED_shell.Stream missing = MED_shell.start(["m3-no-such-program"], "");
 check.ok("a program that is not there is a finished stream", missing.is_done);
-check.finish("t_sources");
+check.finish("t_shell");

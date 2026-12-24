@@ -8,6 +8,15 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **The extension API is 1.0** (docs/EXTENSIONS.md section 0.16) and frozen: within 1.x it only grows, and a plugin written for API 1.M runs on every m3 with API 1.N,
+  M <= N. docs/STABILITY.md says what else stays as it is until 2.0: the keymap file, the command line, the state directory, sessions, `.m3.toml`, `.editorconfig`,
+  `plugins.toml`, `m3.lock` and theme files. Gone from the API: `Ctx.editor`, `Ctx.set_git_summary`, `Registry.git_summary_of`, `Ctx.set_hunk_spans`, `Spec.api_patch`.
+- docs/PLUGIN-GUIDE.md has a chapter on big plugins: a program that answers late, text that streams in, files that are elsewhere, two people in one text.
+- The options `semantictokens` (`lsp`), `indentguides` (`guides`), `bufferline` (`statusline`), `gitsigns` (`git`), `treeglyphs`, `treewidth`, `treehidden` (`explorer`) and
+  `finderhalflife` (`finder`) belong to those plugins now, with the same names and defaults; a build without the plugin does not know them.
+- Fixed: **`:set foldmethod=marker` ended m3** in a file with a character outside ASCII, and unsaved text was lost up to the last recovery file.
+- Fixed: a search after a block selection whose lines were shortened or deleted since could end m3.
+- Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.
   `:set wheellines=N` sets the lines per notch (0 turns the wheel off).
@@ -106,8 +115,8 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
   (`Ctx.proc_spawn`, with restarts), JSON-RPC over them (`MED_rpc`), HTTP through `curl` (`MED_util.fetch`), services by which plugins ask
   each other (`MED_service`: icons, diagnostics, version control, snippets), buffers that are not files (`did_buffer_source`: `:e SCHEME://NAME`),
   and a time limit for what a plugin does before a write: 500 ms, then the file is written and the message names the plugin. The fixture plugins `mock_dap`
-  (a debugger) and `mock_remote` (files of another host) prove it. `Ctx.set_git_summary`, `git_summary_of`, `set_hunk_spans` and `Ctx.editor` are
-  deprecated. Nothing changes for a user of the bundled plugins, except that what a plugin reports during `:w` is shown after the message of the write.
+  (a debugger) and `mock_remote` (files of another host) prove it. `Ctx.set_git_summary`, `git_summary_of`, `set_hunk_spans` and `Ctx.editor` were
+  deprecated here and are gone in 1.0. Nothing changes for a user of the bundled plugins, except that what a plugin reports during `:w` is shown after the message of the write.
 - **Extension API 0.13.0** (docs/EXTENSIONS.md section 0.11); plugins built for 0.12 must be rebuilt. Marks on a buffer that move with its text
   (`Ctx.layer`: highlights, text after, between and over the characters, lines between the lines), a hook on each line as it is drawn
   (`did_render`), providers of folds (`:set foldmethod=expr`), indents (`=`, `o`, `O`, <CR>) and rows of the completion popup, and views for floats and

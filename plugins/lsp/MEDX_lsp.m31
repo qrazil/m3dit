@@ -158,7 +158,7 @@ void command(MED_ext.Spec spec, str name, str summary, str complete) {
 }
 
 pub void register(MED_ext.Registry api) {
-    MED_ext.Spec spec = MED_ext.Spec("lsp", summary: "language servers: diagnostics, K gd grr grn gra, completion, :Lsp, :LspInstall, :Formatter, :Symbols", api_patch: 1);
+    MED_ext.Spec spec = MED_ext.Spec("lsp", summary: "language servers: diagnostics, K gd grr grn gra, completion, :Lsp, :LspInstall, :Formatter, :Symbols");
     command(spec, "Lsp", "hover, definition, references, rename, format, action, diagnostics, info ... of the language server", "words");
     command(spec, "Symbols", "the declarations of this file", "");
     command(spec, "Formatter", "LANGUAGE COMMAND: a filter for buffers of that language, run before a write", "");
@@ -175,5 +175,6 @@ pub void register(MED_ext.Registry api) {
     for (str line in NVIM_FORMATTERS) {
         spec.lines.push(MED_ext.ProfileLine("nvim", "Formatter " + line));
     }
+    spec.options.push(MED_ext.new_kept_option("semantictokens", "bool", "true", "the language server's highlighting on top of the editor's"));
     api.did_plugin(spec, Lsp());
 }

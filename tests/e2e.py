@@ -2,16 +2,23 @@
 """End-to-end checks of the real m3 binary in a pty.
 
     python3 tests/e2e.py ./m3 [--only NAME]
+    python3 tests/e2e.py ./m3 --fuzz [--minutes N] [--seed S] [--session K]
 
 The screen is rebuilt with pyte (skipped with a note when pyte is missing).
 Each scenario starts a fresh editor in a temporary project directory, types
 keys and waits for text on the screen.
+
+--fuzz types random keys and commands instead, one short session after another, for N minutes (1). It fails a session
+that ends with a status other than 0, that does not quit when told to, or that leaves a child process behind, prints
+its keys, and ends with `fuzz: N failures`. The keys of session K depend on the seed and K only, so `--session K` types
+them again. The editor gets an empty PATH and no `!`, so nothing it is told to run exists.
 """
 import fcntl
 import os
 import atexit
 import itertools
 import pty
+import random
 import re
 import select
 import shutil
@@ -966,7 +973,7 @@ def disk_watch_autosave_autowrite(binary, root):
         # 'autosave': written after the quiet time
         s.send(":set autosave=1\r", settle=0.3)
         s.send("x", settle=0.2)
-        assert s.wait_for("autosaved", timeout=6), s.text()
+        assert s.wait_for("Autosaved", timeout=6), s.text()
         with open(path) as f:
             assert f.read().startswith("hanged outside the editor"), "autosave wrote the buffer"
         s.send(":set autosave=0\r", settle=0.3)
@@ -1061,8 +1068,117 @@ def snippets_tab_select(binary, root):
         s.close()
 
 
+FUZZ_KEYS = list("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,;'`\"/?*#%$^&()[]{}<>=+-_~|@ ")
+FUZZ_CHORDS = ["\x1b", "\x1b", "\r", "\t", "\x7f", "\x17", "\x16", "\x0f", "\x12", "\x04", "\x15", "\x06", "\x02", "\x0e", "\x10", "\x18",
+               "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D", "\x1b[<64;20;8M", "\x1b[<65;20;8M", "\x1b[<0;12;5M\x1b[<0;12;5m", "\u00e9", "\u6f22", "\U0001f642"]
+FUZZ_LINES = ["%s/o/0/g", "g/i/m0", "v/e/d", "sp", "vs", "tabnew", "only", "bn", "e hello.txt", "e! hello.txt", "e main.py", "set wrap!", "set list!", "set nu!", "set rnu!",
+              "set fdm=indent", "set fdm=marker", "set tw=20", "set cuc!", "set wheel=scroll", "1,3>", "2,4m0", "%j", "undo", "redo", "normal! 3dwp", "sort", "retab",
+              "Explorer", "Neotree", "Files", "Grep", "Keys", "Plugins", "messages", "reg", "marks", "copen", "cclose", "diffthis", "Term float /bin/cat", "w", "earlier 5",
+              "Outline", "Miller", "help", "help dw", "PluginDisable finder", "PluginEnable finder", "theme tokyonight", "mksession! s.vim", "Search o", "999"]
+
+
+def children(pid):
+    """The processes below `pid`."""
+    parents = {}
+    for line in subprocess.run(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE, text=True).stdout.splitlines():
+        child, parent = line.split()
+        parents.setdefault(int(parent), []).append(int(child))
+    out, todo = [], [pid]
+    while todo:
+        below = parents.get(todo.pop(), [])
+        out += below
+        todo += below
+    return out
+
+
+def is_running(pid):
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE, text=True).stdout.strip()
+    return state != "" and not state.startswith("Z")
+
+
+def fuzz_session(binary, seed, number):
+    """Type the keys of session `number`; returns (what went wrong or "", the keys)."""
+    rng = random.Random("%d/%d" % (seed, number))
+    root = project()
+    empty = os.path.join(root, ".bin")
+    os.mkdir(empty)
+    typed = []
+    s = Session(binary, root, [rng.choice(["hello.txt", "main.py", "new.txt"])], env={"PATH": empty, "SHELL": "/bin/false"},
+                rows=rng.choice([30, 30, 8]), cols=rng.choice([100, 100, 24]))
+    try:
+        s.pump(0.3)
+        for _ in range(rng.randint(10, 60)):
+            kind = rng.random()
+            if kind < 0.2:
+                keys = "\x1b:" + rng.choice(FUZZ_LINES) + "\r"
+            elif kind < 0.4:
+                keys = rng.choice(FUZZ_CHORDS)
+            else:
+                # no ":" here: what a command line runs comes from FUZZ_LINES
+                keys = "".join(rng.choice(FUZZ_KEYS) for _ in range(rng.randint(1, 8)))
+            typed.append(keys)
+            try:
+                s.send(keys, settle=0.02)
+            except OSError:
+                pass
+            if s.proc.poll() is not None:
+                break
+        below = children(s.proc.pid)
+        tries = 0
+        while s.proc.poll() is None and tries < 8:
+            tries += 1
+            try:
+                # out of a terminal, a list, a prompt; then quit
+                s.send("\x1c\x0e\x1b\x1b\x1b", settle=0.3)
+                s.send(":qa!\r", settle=1.0)
+            except OSError:
+                break
+        try:
+            status = s.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            return "it does not quit; the screen:\n" + s.text(), typed
+        if status != 0:
+            return "it ended with status %d; the screen:\n%s" % (status, s.text()), typed
+        time.sleep(0.1)
+        left = [pid for pid in below if is_running(pid)]
+        if left:
+            time.sleep(1)
+            left = [pid for pid in left if is_running(pid)]
+        return ("processes are left: %s" % left if left else ""), typed
+    finally:
+        if s.proc.poll() is None:
+            s.proc.kill()
+            s.proc.wait()
+        os.close(s.master)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def fuzz(binary, minutes, seed, only):
+    end = time.time() + minutes * 60
+    number = only or 0
+    failed = 0
+    while True:
+        wrong, typed = fuzz_session(binary, seed, number)
+        if wrong:
+            failed += 1
+            print("FAIL session %d (--seed %d --session %d): %s\nkeys: %r" % (number, seed, number, wrong, typed), flush=True)
+        number += 1
+        if only is not None or time.time() >= end:
+            break
+    print("fuzz: %d sessions with seed %d" % (1 if only is not None else number, seed))
+    print("fuzz: %d failures" % failed)
+    return 1 if failed else 0
+
+
+def argument(name, default):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
+    if "--fuzz" in sys.argv:
+        only = argument("--session", None)
+        sys.exit(fuzz(binary, float(argument("--minutes", "1")), int(argument("--seed", "1")), None if only is None else int(only)))
     only = None
     if "--only" in sys.argv:
         only = sys.argv[sys.argv.index("--only") + 1]

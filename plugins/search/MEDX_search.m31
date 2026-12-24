@@ -420,7 +420,6 @@ const str REPLACE_SUMMARY = "replace the matches of :Search, file by file; ! ask
 
 pub void register(MED_ext.Registry api) {
     MED_ext.Spec spec = MED_ext.Spec("search", summary: "search the project, replace after a look at each file");
-    spec.api_patch = 1;
     spec.commands.push(MED_ext.CommandSpec("Search", summary: SEARCH_SUMMARY, is_bang: true));
     spec.commands.push(MED_ext.CommandSpec("Replace", summary: REPLACE_SUMMARY, is_bang: true));
     spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>sr", "Replace!", "Search and replace (project)", "default"));

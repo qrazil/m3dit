@@ -352,7 +352,8 @@ pub int display_col(str line, int col, int tab) {
     int spot = 0;
     int offset = 0;
     if (is_ascii(line)) {
-        for (int i in 0 .. col) {
+        // a position kept from before an edit can be past the end
+        for (int i in 0 .. MED_num.smaller(col, line.size())) {
             int byte = line.byte_at(i);
             if (byte == 9) {
                 spot = spot + tab - (spot % tab);

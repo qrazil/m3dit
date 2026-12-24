@@ -49,12 +49,10 @@ MED_check.Check check = MED_check.Check();
 MED_ext.Registry api = MED_ext.Registry();
 // version and compatibility
 check.eq_str("version", MED_ext.version(), MED_ext.API_VERSION);
-check.ok("same version is compatible", MED_ext.is_compatible(0, MED_ext.API_MINOR));
-check.ok("0.x: another minor is not", !MED_ext.is_compatible(0, 1) && !MED_ext.is_compatible(0, MED_ext.API_MINOR - 1) && !MED_ext.is_compatible(0, MED_ext.API_MINOR + 1));
-check.ok("another major is not", !MED_ext.is_compatible(1, 0));
-check.ok("0.x: an older patch runs", MED_ext.is_compatible_with(0, MED_ext.API_MINOR, 0));
-check.ok("0.x: a newer patch than the host does not", !MED_ext.is_compatible_with(0, MED_ext.API_MINOR, MED_ext.API_PATCH + 1));
-check.ok("0.x: a negative patch does not", !MED_ext.is_compatible_with(0, MED_ext.API_MINOR, -1));
+check.ok("the same version is compatible", MED_ext.is_compatible(MED_ext.API_MAJOR, MED_ext.API_MINOR));
+check.ok("an older minor runs", MED_ext.is_compatible(MED_ext.API_MAJOR, 0));
+check.ok("a newer minor does not", !MED_ext.is_compatible(MED_ext.API_MAJOR, MED_ext.API_MINOR + 1) && !MED_ext.is_compatible(MED_ext.API_MAJOR, -1));
+check.ok("another major does not", !MED_ext.is_compatible(0, 15) && !MED_ext.is_compatible(MED_ext.API_MAJOR + 1, 0));
 // the default build has no extension
 MED_ext.Registry none = MED_ext.Registry();
 MED_ext_enabled.install(none);
@@ -63,8 +61,8 @@ check.ok("the default build registers plugins only (the default profile), no 0.1
 check.ok("and none of them listens to a write or a tick", !none.has_handler(MED_ext.Event.BufferWritePre) && !none.is_tick_wanted());
 // registration rules
 check.ok("handler before declare is refused", !api.did_hook(MED_ext.Event.Tick, (MED_ext.Ctx context, MED_ext.Info info) => Result<bool, str>.Ok(true)));
-check.ok("bad name refused", !api.did_declare("lower", "x", 0, 4));
-check.ok("wrong api refused", !api.did_declare("Wrong", "x", 0, MED_ext.API_MINOR + 1));
+check.ok("bad name refused", !api.did_declare("lower", "x", MED_ext.API_MAJOR, MED_ext.API_MINOR));
+check.ok("wrong api refused", !api.did_declare("Wrong", "x", MED_ext.API_MAJOR, MED_ext.API_MINOR + 1));
 check.ok("declare", api.did_declare("First", "one", MED_ext.API_MAJOR, MED_ext.API_MINOR));
 check.ok("declare twice refused", !api.did_declare("First", "one", MED_ext.API_MAJOR, MED_ext.API_MINOR));
 check.ok("a failed declare leaves no current extension", !api.has_current());

@@ -6,7 +6,8 @@ Status: derivation, 2026-12-15, against m3 0.32.1 (ns2/main) and the owner's `~/
 
 This is the "owner's own nvim keymap and plugin list" row of docs/NORTH-STAR.md section 5. The accepted `add-core` and `add-plugin` rows that no earlier
 release covers ship in 0.40.x (NORTH-STAR section 6). docs/KEYMAP-REVIEW.md (0.20.0) is the key-by-key review this table builds on; where they disagree,
-this table is newer and the owner's veto (section 7) is newest.
+this table is newer and the owner's veto (section 7) is newest. The release numbers 0.33.0 to 0.41.0 below are the plan of 2026-12-15: those releases were
+dropped and what they had is in 1.0.0-rc1 only where the row says `done`; the other accepted rows are not scheduled.
 
 ## 1. How this table is made and checked
 

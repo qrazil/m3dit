@@ -109,5 +109,6 @@ Result<bool, str> Statusline.activate(MED_ext.Registry api) {
 
 pub void register(MED_ext.Registry api) {
     MED_ext.Spec spec = MED_ext.Spec("statusline", summary: "mode, file, branch, diagnostics, filetype, position; tabline");
+    spec.options.push(MED_ext.new_kept_option("bufferline", "bool", "true", "a line of buffers at the top with two or more of them"));
     api.did_plugin(spec, Statusline());
 }

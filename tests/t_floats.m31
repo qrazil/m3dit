@@ -84,7 +84,7 @@ MED_check.Check check = MED_check.Check();
 Seen seen = Seen();
 match (MED_app.open("")) {
     case Ok(MED_app.App app): {
-        app.ext.did_declare("Floaty", "floats", 0, MED_ext.API_MINOR);
+        app.ext.did_declare("Floaty", "floats", MED_ext.API_MAJOR, MED_ext.API_MINOR);
         app.ext.did_command("Pop", "popup", (MED_ext.Ctx context, str arguments, bool is_bang) => open_popup(context));
         app.ext.did_command("Ask", "prompt", (MED_ext.Ctx context, str arguments, bool is_bang) => open_prompt(context, seen));
         app.ext.did_command("Pick", "select", (MED_ext.Ctx context, str arguments, bool is_bang) => open_select(context, seen));

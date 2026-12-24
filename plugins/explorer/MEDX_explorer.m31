@@ -676,5 +676,8 @@ pub void register(MED_ext.Registry api) {
     for (MED_ext.CommandSpec one in MEDX_explorer_listing.commands()) {
         spec.commands.push(one);
     }
+    spec.options.push(MED_ext.new_kept_option("treewidth", "num", "32", "columns of the file tree"));
+    spec.options.push(MED_ext.new_kept_option("treeglyphs", "bool", "false", "Nerd Font symbols for folders and files in the tree"));
+    spec.options.push(MED_ext.new_kept_option("treehidden", "bool", "false", "show hidden and ignored files in the tree"));
     api.did_plugin(spec, Explorer());
 }

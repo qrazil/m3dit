@@ -122,6 +122,22 @@ else
     bad "options_doc.py --plugin-dir" "$out"
 fi
 
+# what docs/PLUGIN-GUIDE.md shows of m31 stands word for word in a fixture plugin, which is built here
+if out=$(python3 -I - docs/PLUGIN-GUIDE.md "$fixtures" 2>&1 <<'EOF'
+import glob, re, sys
+code = "\n".join(open(path).read() for path in glob.glob(sys.argv[2] + "/**/*.m31", recursive=True))
+known = {line.strip() for line in code.split("\n")}
+blocks = re.findall(r"^```m31\n(.*?)^```", open(sys.argv[1]).read(), re.S | re.M)
+missing = [line for block in blocks for line in block.split("\n") if line.strip() not in known]
+print("\n".join(missing) if missing else "%d examples" % len(blocks))
+sys.exit(1 if missing or not blocks else 0)
+EOF
+); then
+    note "docs/PLUGIN-GUIDE.md: $out are in the fixture plugins"
+else
+    bad "docs/PLUGIN-GUIDE.md shows code that no fixture plugin has" "$out"
+fi
+
 # the mock big plugins that prove the API (docs/EXTENSIONS.md 15)
 mocks=mock_collab,opfixture,mock_ai,mock_dap,mock_remote
 if LANGC="$LANGC" bash scripts/build.sh --plugin-dir "$fixtures" --plugins "$mocks" -o "$WORK/m3_mocks" >"$WORK/m3_mocks.log" 2>&1; then

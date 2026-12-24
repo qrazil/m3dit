@@ -341,5 +341,6 @@ pub void register(MED_ext.Registry api) {
     for (MED_ext.CommandSpec one in commands()) {
         spec.commands.push(one);
     }
+    spec.options.push(MED_ext.new_kept_option("finderhalflife", "num", "14", "days after which a visit counts half in the order of files"));
     api.did_plugin(spec, Plugin(Finder()));
 }

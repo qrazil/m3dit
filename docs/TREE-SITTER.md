@@ -97,10 +97,10 @@ Re-planned 2026-12-21 (docs/NORTH-STAR.md section 6); the rows of 2026-12-15 put
 
 | version | content |
 |---|---|
-| 0.34.0 | API 0.12: the operator and text-object registries the plugin's text objects use (C7) |
-| 0.35.0 | API 0.13: highlight namespaces, fold and indent providers (C10) |
-| 0.36.0 | API 0.14: background jobs and service slots (C14) |
-| 0.37.0 | the `treesitter` plugin (C18): grove behind the `MED_ts` seam, the core grammars, parse and incremental re-parse in a background job, highlights with injections, text objects, indent, folds and incremental selection, the lexical first frame and fallback, `treesitter_maxfile` / `treesitter_maxline`, `:TSInstall`, `:TSUpdate`, `:TSInfo`; budgets in `bench/budgets.toml` |
+| 1.0.0-rc1 | API 0.12: the operator and text-object registries the plugin's text objects use (C7) |
+| 1.0.0-rc1 | API 0.13: highlight namespaces, fold and indent providers (C10) |
+| 1.0.0-rc1 | API 0.14: background jobs and service slots (C14) |
+| 1.0.0-rc1 | the `treesitter` plugin (C18): grove behind the `MED_ts` seam, the core grammars, parse and incremental re-parse in a background job, highlights with injections, text objects, indent, folds and incremental selection, the lexical first frame and fallback, `treesitter_maxfile` / `treesitter_maxline`, `:TSInstall`, `:TSUpdate`, `:TSInfo`; budgets in `bench/budgets.toml` |
 
 ## 6. Questions for the owner (answered 2026-12: section 7)
 
@@ -253,7 +253,7 @@ job, off the key path, and the first frame of a file is lexical. **There is no `
 stays one binary per target, the plugin manager has nothing extra to rebuild, and the CI and release workflows need no
 second asset. This replaces the design-B decision of section 8; the spike's numbers stand.
 
-- **Where it lives.** `plugins/treesitter/` (from 0.37.0, milestone C18): grove behind the `MED_ts` seam (the spike's
+- **Where it lives.** `plugins/treesitter/` (from 1.0.0-rc1, milestone C18): grove behind the `MED_ts` seam (the spike's
   `engine/MED_ts.m31` and `MED_ts_grove.m31` are the reference, branch `ns2/ts-spike`, commit `fd0d85a`); highlights
   through the highlight namespaces of API 0.13; text objects through the registry of API 0.12; fold and indent providers
   (API 0.13); the background job and service slots of API 0.14. The plugin never imports `engine/` or `ui/`.

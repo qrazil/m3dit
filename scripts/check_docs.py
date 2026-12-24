@@ -3,7 +3,7 @@
 
     python3 scripts/check_docs.py [ROOT]        check the docs of ROOT
     python3 scripts/check_docs.py --self-test   every fixture of tests/fixtures/check_docs is caught, the real docs pass
-    python3 scripts/check_docs.py --api [ROOT]  report the pub functions of the API that docs/EXTENSIONS.md does not name
+    python3 scripts/check_docs.py --api [ROOT]  fail when docs/EXTENSIONS.md does not name a pub function of the API
 
 ROOT defaults to the repository root. Exit 0 when every check passes, 1 with one line per finding, 2 on a usage error.
 tests/test_core.sh runs it on the repository (must pass), with --self-test, and on tests/fixtures/docs_bad (must fail with
@@ -27,9 +27,9 @@ Checks:
 
 --self-test: each tests/fixtures/check_docs/RULE.md holds lines that start with "bad: " (each must be reported as a stale
 claim of RULE) and lines that start with "ok: " (none may be reported); then the repository itself must have 0 findings.
---api: the inventory of 1.0 bar row 8 (docs/NORTH-STAR.md section 8). It lists every pub function and method of
-ext/MED_ext.m31, ext/MED_ui.m31 and ext/MED_util.m31 whose name appears as a whole word in no code span of
-docs/EXTENSIONS.md (`Ctx.name(...)`, `api.name`, `name`), and prints the count. A report: it exits 0 whatever the count (a gate from 1.0.0-rc1).
+--api: 1.0 bar row 8 (docs/NORTH-STAR.md section 8). It lists every pub function and method of the API files (API_FILES)
+whose name appears as a whole word in no code span of
+docs/EXTENSIONS.md (`Ctx.name(...)`, `api.name`, `name`), and prints the count; exit 1 when there is one.
 """
 
 import os
@@ -45,7 +45,7 @@ STALE = [
     ("gh-motion", re.compile(r"g[hH]\{motion\}"),
      "the hunk operators gh{motion} / gH{motion} were removed in 0.31.0: Visual + ghs / ghr"),
     ("miller-declined", re.compile(r"(?i)miller.*(declined|not planned|never)|(declined|not planned|never).*miller"),
-     "miller columns are planned (0.38.0, docs/NORTH-STAR.md section 6)"),
+     "miller columns are planned (1.0.0-rc1, docs/NORTH-STAR.md section 6)"),
     ("treesitter-declined", re.compile(r"(?i)tree-sitter.*(declined|never in scope|not planned|non-goal)|(declined|never in scope|not planned|non-goal).*tree-sitter"),
      "tree-sitter is required before 1.0 (docs/TREE-SITTER.md)"),
     ("plugin-planned", re.compile(r"planned plugin `?(explorer|terminal|git|statusline)\b"),
@@ -56,11 +56,11 @@ STALE = [
     ("builtins-core", re.compile(r"(?i)\b(which-?key|surround|auto-?pairs?|indent guides|label jump)\b" + NEAR + r"\b(are|is|stays?|remains?|kept)\s+(in\s+)?(the\s+)?core\b"),
      "which-key, surround, autopairs, guides and jump are bundled plugins since 2026-12-21 (docs/NORTH-STAR.md section 2)"),
     ("lsp-core", re.compile(r"(?i)\bLSP\b" + NEAR + r"(\b(in|is|stays?|remains?|lives in)\s+(the\s+)?core\b)|\bLSP\b.*\bdone \(core\)"),
-     "LSP is the bundled plugin `lsp` (0.36.0, docs/NORTH-STAR.md section 5)"),
+     "LSP is the bundled plugin `lsp` (1.0.0-rc1, docs/NORTH-STAR.md section 5)"),
     ("finder-core", re.compile(r"(?i)\bfinder\b" + NEAR + r"\b(do|does|will) not move\b|\b(do|does) not move\b" + NEAR + r"\bfinder\b|\bfinder\b" + NEAR + r"\b(is|stays?|remains?)\s+(in\s+)?(the\s+)?core\b"),
-     "the finder sources and commands are the bundled plugin `finder` (0.35.0); only the picker primitive is core"),
+     "the finder sources and commands are the bundled plugin `finder` (1.0.0-rc1); only the picker primitive is core"),
     ("treesitter-core", re.compile(r"(?i)\btree-sitter\s+((is|stays?|in)\s+)?(the\s+)?core\b(?!\s+(grammars?|set|six|static|tables?))|\btree-sitter\b" + NEAR + r"\b(is|stays?|lives)\s+in\s+(the\s+)?core\b"),
-     "tree-sitter is the bundled plugin `treesitter` (grove compiled in, 0.37.0, docs/TREE-SITTER.md section 9)"),
+     "tree-sitter is the bundled plugin `treesitter` (grove compiled in, 1.0.0-rc1, docs/TREE-SITTER.md section 9)"),
 ]
 # words that make a line history instead of a claim
 HISTORY = re.compile(r"(?i)\b(removed|gone|refused|dropped|replaced|replaces|instead|no longer|until|reversed|withdrew|withdrawn|used to|renamed|earlier|superseded|were planned|is planned|are planned|planned for|planned \(|moves (out|to|into)|moved (out|to|into)|old split)")
@@ -298,7 +298,7 @@ CODE_SPAN = re.compile(r"`([^`\n]+)`")
 
 
 def api_report(root):
-    """List the pub functions of the API files that docs/EXTENSIONS.md does not name; always exit 0 (a report)."""
+    """List the pub functions of the API files that docs/EXTENSIONS.md does not name; exit 1 when there is one."""
     doc = os.path.join(root, "docs", "EXTENSIONS.md")
     spans = CODE_SPAN.findall(read(doc)) if os.path.isfile(doc) else []
     total = 0
@@ -322,7 +322,7 @@ def api_report(root):
     for line in missing:
         print(f"undocumented: {line}")
     print(f"check_docs --api: {len(missing)} of {total} pub functions in {', '.join(API_FILES)} are not named in docs/EXTENSIONS.md")
-    return 0
+    return 1 if missing or total == 0 else 0
 
 
 def main(argv):

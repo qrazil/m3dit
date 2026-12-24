@@ -34,4 +34,6 @@ check.eq_int("width cjk", MED_text.line_width("日本", 8), 4);
 check.eq_int("display col", MED_text.display_col("a日b", 4, 8), 3);
 check.eq_int("col at display", MED_text.col_at_display("a日b", 2, 8), 1);
 check.eq_int("first nonblank", MED_text.first_nonblank("  \tx"), 3);
+// a position from before an edit (the last Visual area) can be past the end: a trap in 0.32.3
+check.eq_int("display col past the end", MED_text.display_col("ab", 9, 8), 2);
 check.finish("t_text");

@@ -111,7 +111,7 @@ check.eq_int("a click half way down", MED_pace.line_at(10, 20, 1000), 500);
 Fixture fixture = Fixture();
 match (MED_app.open("")) {
     case Ok(MED_app.App app): {
-        app.ext.did_plugin(MED_ext.Spec("moving", api_patch: 2), Moving(check, fixture));
+        app.ext.did_plugin(MED_ext.Spec("moving"), Moving(check, fixture));
         app.ext_install();
         app.ext_started();
         List<str> lines = [];

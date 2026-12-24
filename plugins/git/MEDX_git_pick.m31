@@ -90,7 +90,7 @@ void ask(MED_ext.Ctx context, List<str> argv, Asked asked) {
         int left = (deadline - timer.monotonic_ns()) / NANOSECONDS_IN_MS;
         if (left <= 0) {
             asked.is_late = true;
-            context.say("git is still running...");
+            context.say("Git is still running...");
             return;
         }
         for (MED_ext_proc.ProcEvent event in context.proc_wait(process, left)) {

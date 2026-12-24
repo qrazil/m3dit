@@ -2,8 +2,8 @@
 
 The UI kit (floats, `MED_ui`, `MED_util`, docs/EXTENSIONS.md 0.7) lets a plugin stop writing its own drawing, key loop and open / close bookkeeping. Under the scope of
 2026-12-21 (docs/NORTH-STAR.md section 2) every feature outside the pure core is a bundled plugin, so every bundled plugin is listed here, the shipped ones and the ones that
-move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden screens and the plugin tests stay green (`python3 tests/screen_pty.py ./m3` with no re-record,
-`bash tests/test_plugins.sh`). The ports are milestone C26 of the plan `core-1.0` (0.39.0); a moved plugin that is written on the kit from the start reads `done` when it lands.
+move out of the core in 1.0.0-rc1. A port is done only while the golden screens and the plugin tests stay green (`python3 tests/screen_pty.py ./m3` with no re-record,
+`bash tests/test_plugins.sh`). The ports are milestone C26 of the plan `core-1.0` (1.0.0-rc1); a moved plugin that is written on the kit from the start reads `done` when it lands.
 1.0 bar row 9 needs every row to read `done`. One row per plugin directory, so the rows that read `done` can be counted against `ls plugins`.
 
 | plugin | where it is | what it would gain | what it drops | state |
@@ -29,14 +29,14 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `finder` | shipped | its lists are `Registry.did_picker` rows, its programs run through `Ctx.proc_spawn`, its icons come from the `icon` service; the picker primitive with its preview is core and is itself the widget | the host's sources, streaming and frecency code | done |
 | `lsp` | shipped | `:LspInstall` chooses with `MED_ui.select`, `:LspInstallInfo` is a `MED_ui.popup`, downloads are `MED_util.fetch`; the completion popup is the core's and `lsp` is a source of it; hover, signatures and code actions look as before the move (`Ctx.show_text`, `Ctx.pick_list`), which the golden screens hold it to | its own pipes, framing and JSON-RPC (`MED_rpc`), its drawing in the renderer (layers and signs) | done |
 | `snippets` | shipped | nothing to adopt: the popup it gives rows to is the core's | the host's key handling and file reading | done |
-| `treesitter` | new in 0.37.0 | `:TSInfo` is a `MED_ui.popup`, `:TSInstall` fetches with `MED_util.fetch` | nothing | done |
+| `treesitter` | new in 1.0.0-rc1 | `:TSInfo` is a `MED_ui.popup`, `:TSInstall` fetches with `MED_util.fetch` | nothing | done |
 | `search` | shipped | its prompts are `MED_ui.prompt`, the review is a float with a `MED_ui.ListView`, the results are the generic list | nothing | done |
 | `diff` | shipped | nothing to adopt: it has no window of its own; its colours, filler lines and the following window are layers and `Registry.did_bind_windows` | nothing | done |
 | `miller` | shipped | one float with three `MED_ui.ListView`s in the parts of its canvas (`MED_ui.divide`); its help is a `MED_ui.popup` | nothing | done |
 | `icons` | shipped | nothing to adopt: it answers the service `icon` and draws nothing | no windows of its own | done |
 
 The completion popup (the pum widget) and the picker primitive are core by the owner's decision of 2026-12-21 (Q1 = A); they are part of the UI kit that plugins use, not
-plugins to port. The finder itself is a plugin from 0.35.0 on, and its preview goes with it.
+plugins to port. The finder itself is a plugin from 1.0.0-rc1 on, and its preview goes with it.
 
 Order of work: notify, harpoon, git, explorer prompts, then the plugins that moved, in the order of the table. Each is its own commit with its own golden screens checked, so that a regression has one
 suspect.

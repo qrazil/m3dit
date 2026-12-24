@@ -56,7 +56,7 @@ def plugin_section(folders):
     if not declared:
         return ""
     out = ["", "## Options of plugins", "", "Declared by the plugin (`Spec.options`), known to `:set` while the plugin is built in, whether or not it has "
-           "started. The names begin with the plugin's name."]
+           "started. A name begins with the plugin's name, or is one the editor had before the plugin (`MED_ext.new_kept_option`)."]
     for plugin, options in declared:
         out += ["", "### %s" % plugin, "", "| option | kind | default | what it does |", "|---|---|---|---|"]
         for name, kind, default, summary in options:

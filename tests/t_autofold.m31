@@ -61,4 +61,6 @@ editor.change(MED_buffer.Pos(6, 0), MED_buffer.Pos(6, 1), "");
 MED_autofold.sync(editor);
 check.ok("the marker went: the fold runs to the end", editor.folds[0].end == 7);
 check.ok("and is still open", !editor.folds[0].is_closed);
+// characters of more than one byte around the markers (a trap in 0.32.3)
+check.eq_str("characters of more than one byte", view_of(["\u{e9} {{{ \u{6f22}\u{e9}", "\u{1f642}", "\u{e9}}}}"]), "0:1-3");
 check.finish("t_autofold");

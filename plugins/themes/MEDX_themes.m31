@@ -13,7 +13,7 @@ Result<bool, str> Themes.activate(MED_ext.Registry api) {
 }
 
 pub void register(MED_ext.Registry api) {
-    MED_ext.Spec spec = MED_ext.Spec("themes", summary: "13 colour themes besides default", api_patch: 1);
+    MED_ext.Spec spec = MED_ext.Spec("themes", summary: "13 colour themes besides default");
     for (str name in MEDX_themes_data.NAMES) {
         spec.themes.push(MED_ext.theme(name, (str wanted) => MEDX_themes_data.source_of(wanted)));
     }
