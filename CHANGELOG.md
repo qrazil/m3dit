@@ -8,6 +8,8 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **The `notify` plugin draws its notification boxes itself**, as floats; the core has no toast code left. They look as before, and `:PluginDisable notify` now takes
+  the boxes on screen away too. Extension API 0.15.2: `MED_ext.ABOVE_POPUPS`, `Canvas.frame`, `Ctx.screen_size` and `MED_util.text_cells` are new, `Ctx.set_toasts` and `Toast` are gone.
 - **Indent guides are a plugin** (`plugins/guides`), on by default, with the look and `:set noindentguides` as before; a build without plugins draws none.
 - **Auto pairs are a plugin** (`plugins/autopairs`), on by default, with the keys and `:set noautopairs` as before; a build without plugins types what is typed.
   Fixed on the way: `<CR>` between a pair in the lower third of a window typed `zz` into the text instead of moving the line to the middle.

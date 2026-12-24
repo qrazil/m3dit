@@ -3332,7 +3332,7 @@ MED_ext.Status App.status_now() {
     return out;
 }
 
-/** Tell the user something. A plugin that takes `Message` (the notification boxes) gets it; otherwise it goes to the message
+/** Tell the user something. A plugin that takes `Message` gets it; otherwise it goes to the message
  * line (when `is_fallback`). `level` is 0 (info), 1 (warning) or 2 (error). */
 pub void App.notify_user(int level, str text, bool is_fallback) {
     if (ext.has_handler(MED_ext.Event.Message)) {
@@ -3340,7 +3340,7 @@ pub void App.notify_user(int level, str text, bool is_fallback) {
         context.buffer_id = current_id;
         int ran = ext.fire(MED_ext.Event.Message, context, MED_ext.Info(file: path, buffer_id: current_id, text: text, level: level));
         if (ran > 0) {
-            // a toast is still a message: `:messages` keeps it
+            // `:messages` keeps what a plugin shows
             editor.log_text(text);
             editor.log_text("");
             ext_finish(context);
@@ -4629,45 +4629,6 @@ void App.draw_status(TUI_buffer.Buffer buffer, MED_window.Placed frame, MED_edit
     }
 }
 
-/// The notification boxes a plugin asked for (`Ctx.set_toasts`), stacked from the top right corner of the text area.
-void App.draw_toasts(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int rows) {
-    TUI_style.Style box = theme.look("ui.popup");
-    int y = area.y;
-    for (MED_ext.Toast toast in ext.toasts) {
-        int width = MED_text.line_width(" " + toast.title + " ", 4) + 4;
-        for (str line in toast.lines) {
-            int need = MED_text.line_width(line, 4) + 4;
-            if (need > width) {
-                width = need;
-            }
-        }
-        if (width > area.width - 2) {
-            width = area.width - 2;
-        }
-        int height = toast.lines.size() + 2;
-        if (width < 8 || y + height > area.y + rows) {
-            break;
-        }
-        int x = area.x + area.width - width - 1;
-        TUI_style.Style accent = theme.over("ui.popup", "info");
-        if (toast.level == 1) {
-            accent = theme.over("ui.popup", "warning");
-        } else if (toast.level >= 2) {
-            accent = theme.over("ui.popup", "error");
-        }
-        buffer.fill(TUI_geometry.Rect(x, y, width, height), " ", box);
-        buffer.set_str(x, y, "╭" + "─".repeat(width - 2) + "╮", accent);
-        buffer.set_str(x + 2, y, " " + toast.title + " ", accent, max: width - 4);
-        for (int index in 0 .. toast.lines.size()) {
-            buffer.set_str(x, y + 1 + index, "│", accent);
-            buffer.set_str(x + 2, y + 1 + index, toast.lines[index], box, max: width - 4);
-            buffer.set_str(x + width - 1, y + 1 + index, "│", accent);
-        }
-        buffer.set_str(x, y + height - 1, "╰" + "─".repeat(width - 2) + "╯", accent);
-        y = y + height;
-    }
-}
-
 /// The command line (while typing `:` or `/`) or the message.
 void App.draw_message(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int y) {
     TUI_style.Style plain = theme.look("ui.text");
@@ -5145,6 +5106,8 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
         draw_tabline(buffer, full);
         area = TUI_geometry.Rect(full.x, full.y + top, full.width, full.height - top);
     }
+    ext.screen_columns = area.width;
+    ext.screen_rows = area.height;
     MED_window.Layout placed = layout_in(area);
     for (MED_window.Placed one in placed.windows) {
         draw_window(buffer, one, one.win_id == current_win);
@@ -5163,7 +5126,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
     if (rows < 1) {
         rows = 1;
     }
-    draw_floats(buffer, area);
+    draw_floats(buffer, area, false);
     if (editor.mode == MED_editor.CMDLINE && editor.comp_items.size() > 1) {
         draw_wildmenu(buffer, area);
     }
@@ -5206,9 +5169,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
         MED_picker_view.render(buffer, area, picker, preview, theme);
     }
     pace.after_popup(ext);
-    if (ext.toasts.size() > 0) {
-        draw_toasts(buffer, area, rows);
-    }
+    draw_floats(buffer, area, true);
     int message_y = area.y + area.height - 1;
     draw_message(buffer, area, message_y);
     TUI_style.Style cursor_style = pace.cursor_style(theme.cursor(cursor_mode()));
@@ -6319,14 +6280,14 @@ bool App.has_float_backdrop() {
     return false;
 }
 
-/// Draw the floats of the live plugins, lowest z first.
-void App.draw_floats(TUI_buffer.Buffer buffer, TUI_geometry.Rect area) {
+/// Draw the floats of the live plugins, lowest z first: those over the finder and the menus (`is_above`), or the others.
+void App.draw_floats(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, bool is_above) {
     if (!ext.has_floats()) {
         return;
     }
     List<int> order = [];
     for (int position in 0 .. ext.floats.size()) {
-        if (ext.is_extension_off(ext.floats[position].owner)) {
+        if (ext.is_extension_off(ext.floats[position].owner) || (ext.floats[position].spec.layer >= MED_ext.ABOVE_POPUPS) != is_above) {
             continue;
         }
         int spot = order.size();

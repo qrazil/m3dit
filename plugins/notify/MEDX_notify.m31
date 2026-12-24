@@ -1,23 +1,85 @@
 /* The `notify` plugin: toast notifications. Language server messages (`window/showMessage`) and what other plugins `notify`
- * come to it as `Message` events (the editor's own errors stay in the message line); it keeps them as boxes in the
- * top right corner for a few seconds (a Tick handler ages them; the host draws what `set_toasts` gives it) and in a
+ * come to it as `Message` events (the editor's own errors stay in the message line). It shows each as a float in the top right
+ * corner for a few seconds, one under the other, over everything else and without taking a key, and keeps them in a
  * history that `:Notifications` lists in the finder. `:Notify [info|warn|error] TEXT` sends one by hand, `:NotifyClear`
- * dismisses the boxes. With the plugin off (or not built in) a message goes to the message line, as before. Lazy:
- * nothing exists until the first message. Behaviour follows nox-notify (timeout 3000 ms, width 48, at most five boxes). */
+ * dismisses the boxes. With the plugin off (or not built in) a message goes to the message line. Lazy:
+ * nothing exists until the first message. Behaviour follows nox-notify (timeout 3000 ms, at most five boxes). */
 
 import ext.MED_ext;
+import ext.MED_util;
 
 const int TIMEOUT_MS = 3000;
 const int ERROR_TIMEOUT_MS = 6000;
 const int MAX_BOXES = 5;
 const int WIDTH = 44;
 const int HISTORY_LIMIT = 200;
+/// A narrower box says nothing.
+const int MIN_WIDTH = 8;
+/// The status line and the message line stay free.
+const int FOOTER_ROWS = 2;
 
-/// What the plugin keeps between events: the boxes (text, level, time left) and the history, newest last.
+/// One message on screen: a float that draws its own frame, in the colour of its level.
+type Toast {
+    str id;
+    int level;
+    List<str> lines;
+    /// The milliseconds it has left.
+    int left;
+    Boxes boxes;
+}
+
+void Toast.draw(MED_ext.Canvas canvas, bool is_focused) {
+    canvas.frame(title_of(level), scope_of(level));
+    for (int index in 0 .. lines.size()) {
+        canvas.text(2, 1 + index, lines[index], "ui.popup", false, canvas.width - 4);
+    }
+}
+
+bool Toast.did_key(MED_ext.Ctx context, int key) {
+    return false;
+}
+
+/// The time is counted by `tick`, for the boxes that found no room too; here the boxes follow a change of the screen's size.
+bool Toast.did_tick(MED_ext.Ctx context, int elapsed_ms) {
+    if (!is_misplaced(boxes, context)) {
+        return false;
+    }
+    place(boxes, context);
+    return true;
+}
+
+void Toast.did_close(MED_ext.Ctx context) {
+}
+
+/// The columns of the box: its longest line or its title, and the frame.
+int Toast.width() {
+    int widest = MED_util.text_cells(title_of(level)) + 2;
+    for (str line in lines) {
+        int cells = MED_util.text_cells(line);
+        if (cells > widest) {
+            widest = cells;
+        }
+    }
+    return widest + 4;
+}
+
+/// What the plugin keeps between events: the boxes, oldest first, and the history, newest last.
 type Boxes {
-    List<MED_ext.Toast> toasts = [];
-    List<int> left = [];
+    List<Toast> toasts = [];
     List<str> history = [];
+    int next_id = 0;
+    /// The `Ctx.screen_size` the boxes were placed for.
+    List<int> placed_for = [0, 0];
+}
+
+str scope_of(int level) {
+    if (level >= 2) {
+        return "error";
+    }
+    if (level == 1) {
+        return "warning";
+    }
+    return "info";
 }
 
 str title_of(int level) {
@@ -42,8 +104,13 @@ List<str> wrap(str text, int width) {
                     lines.push(current);
                     current = "";
                 }
-                lines.push(rest.substr(0, width));
-                rest = rest.substr(width, rest.size());
+                int cut = width;
+                while (cut > 1 && rest.byte_at(cut) >= 128 && rest.byte_at(cut) < 192) {
+                    // not in the middle of a character
+                    cut = cut - 1;
+                }
+                lines.push(rest.substr(0, cut));
+                rest = rest.substr(cut, rest.size());
             }
             if (current.size() == 0) {
                 current = rest;
@@ -59,8 +126,33 @@ List<str> wrap(str text, int width) {
     return lines;
 }
 
-void show(Boxes boxes, MED_ext.Ctx context) {
-    context.set_toasts(boxes.toasts);
+bool is_misplaced(Boxes boxes, MED_ext.Ctx context) {
+    List<int> size = context.screen_size();
+    return size[0] != boxes.placed_for[0] || size[1] != boxes.placed_for[1];
+}
+
+/// Stack the boxes from the top right corner, a column from the edge; from the first that finds no room on they are not shown.
+void place(Boxes boxes, MED_ext.Ctx context) {
+    List<int> size = context.screen_size();
+    boxes.placed_for = size;
+    int y = 0;
+    bool has_room = true;
+    for (Toast toast in boxes.toasts) {
+        int width = toast.width();
+        if (width > size[0] - 2) {
+            width = size[0] - 2;
+        }
+        int height = toast.lines.size() + 2;
+        if (width < MIN_WIDTH || y + height > size[1] - FOOTER_ROWS) {
+            has_room = false;
+        }
+        if (has_room) {
+            context.float_open(MED_ext.FloatSpec(toast.id, width: width, height: height, row: y, column: size[0] - width - 1, border: "none", layer: MED_ext.ABOVE_POPUPS, has_focus: false), toast);
+            y = y + height;
+        } else {
+            context.float_close(toast.id);
+        }
+    }
 }
 
 void add(Boxes boxes, MED_ext.Ctx context, int level, str text) {
@@ -72,13 +164,13 @@ void add(Boxes boxes, MED_ext.Ctx context, int level, str text) {
     if (level >= 2) {
         time = ERROR_TIMEOUT_MS;
     }
-    boxes.toasts.push(MED_ext.Toast(title_of(level), level: level, lines: wrap(text, WIDTH)));
-    boxes.left.push(time);
+    boxes.next_id = boxes.next_id + 1;
+    boxes.toasts.push(Toast("notify-" + boxes.next_id.to_str(), level, wrap(text, WIDTH), time, boxes));
     while (boxes.toasts.size() > MAX_BOXES) {
+        context.float_close(boxes.toasts[0].id);
         boxes.toasts.remove_at(0);
-        boxes.left.remove_at(0);
     }
-    show(boxes, context);
+    place(boxes, context);
 }
 
 Result<bool, str> message(Boxes boxes, MED_ext.Ctx context, MED_ext.Info info) {
@@ -87,26 +179,20 @@ Result<bool, str> message(Boxes boxes, MED_ext.Ctx context, MED_ext.Info info) {
 }
 
 Result<bool, str> tick(Boxes boxes, MED_ext.Ctx context, MED_ext.Info info) {
-    if (boxes.toasts.size() == 0) {
-        return Result<bool, str>.Ok(true);
-    }
-    List<MED_ext.Toast> kept = [];
-    List<int> kept_left = [];
+    List<Toast> kept = [];
     for (int index in 0 .. boxes.toasts.size()) {
-        int remaining = boxes.left[index] - info.elapsed_ms;
-        if (remaining > 0) {
-            kept.push(boxes.toasts[index]);
-            kept_left.push(remaining);
+        Toast toast = boxes.toasts[index];
+        toast.left = toast.left - info.elapsed_ms;
+        if (toast.left > 0) {
+            kept.push(toast);
+        } else {
+            context.float_close(toast.id);
         }
     }
-    if (kept.size() != boxes.toasts.size()) {
+    if (kept.size() != boxes.toasts.size() || (kept.size() > 0 && is_misplaced(boxes, context))) {
         boxes.toasts = kept;
-        boxes.left = kept_left;
-    } else {
-        boxes.left = kept_left;
-        return Result<bool, str>.Ok(true);
+        place(boxes, context);
     }
-    show(boxes, context);
     return Result<bool, str>.Ok(true);
 }
 
@@ -145,9 +231,10 @@ Result<bool, str> history(Boxes boxes, MED_ext.Ctx context) {
 }
 
 Result<bool, str> clear(Boxes boxes, MED_ext.Ctx context) {
+    for (Toast toast in boxes.toasts) {
+        context.float_close(toast.id);
+    }
     boxes.toasts = [];
-    boxes.left = [];
-    show(boxes, context);
     return Result<bool, str>.Ok(true);
 }
 
