@@ -15,7 +15,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `todo` | shipped | the `Todo` list as a float with the kit's select menu where a finder is more than needed | little; it is mostly decorations | open |
 | `terminal` | shipped | the float and split variants are built on the kit from 0.32 on | nothing: it is the first user; the row is closed once the rest of its host glue is checked | open |
 | `session` | shipped | nothing to adopt | no windows of its own | open |
-| `move` | shipped | nothing to adopt | no windows of its own | open |
+| `move` | shipped | nothing to adopt: it is eight key maps | no windows of its own | done |
 | `bracketed` | shipped | nothing to adopt | no windows of its own | open |
 | `statusline` | shipped | nothing to adopt (the extras read service slots from 0.38.0) | no windows of its own | open |
 | `themes` | shipped | nothing to adopt: it is data | no windows of its own | done |
