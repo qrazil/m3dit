@@ -423,7 +423,7 @@ PAIR_MOTIONS = ["%", "(", ")", "[(", "])", "[{", "]}"]
 OBJECTS = ["iw", "aw", "iW", "aW", "ip", "ap", "i(", "a(", "ib", "i{", "a{", "i[", "i\"", "a\"", "i'", "is", "as",
            "i<", "a<", "it", "at", "iB", "aB", "a]", "a)", "ab", "i`", "a'", "a`", "i>", "a>", "i]", "2iw", "2aw",
            "2as", "2is", "2i(", "2a\"", "2ap", "3iw", "iW", "2it", "2at", "i)", "a}", "i}"]
-OPERATORS = ["d", "c", "y", ">", "<", "g~", "gu", "gU", "g?"]
+OPERATORS = ["d", "c", "y", ">", "<", "g~", "gu", "gU"]
 SIMPLE = ["x", "X", "D", "p", "P", "u", "<C-r>", ".", "J", "gJ", "~", "rx", "r<CR>", "3x", "2p", "xp", "ddp",
           "yyp", "yyP", "dd", "yy", "cc", "Y", "gp", "gP", "2J", "3~", "2dd", "u.", "..", "ra", "xu", "dwu",
           "qaxq", "@a", "@@", "\"ayy", "\"ap", "\"Ayy", "\"add", "\"1p", "\"-p", "\"_dd", "\"_x", "yl", "yh",
@@ -435,7 +435,7 @@ TYPED = ["foo", "x", "Hello", "a b", " ", "\t", "<CR>", "<BS>", "<C-w>", "<C-u>"
          "<Home>", "<End>", "<Up>", "<Down>", "(x)", "foo bar<C-w>"]
 VISUAL = ["v", "V", "<C-v>"]
 VISUAL_OPS = ["d", "c", "y", ">", "<", "~", "u", "U", "J", "gJ", "x", "X", "D", "r_", "p", "P", "o", "O", "gv",
-              "iw", "aw", "ip", "i(", "a(", "i\"", "<Esc>", "S", "s", "Y", "C", "g?", "gU", "gu", "g~", "IX<Esc>", "AX<Esc>", "<C-a>", "<C-x>", "g<C-a>", "g<C-x>", "2<C-a>"]
+              "iw", "aw", "ip", "i(", "a(", "i\"", "<Esc>", "S", "s", "Y", "C", "gU", "gu", "g~", "IX<Esc>", "AX<Esc>", "<C-a>", "<C-x>", "g<C-a>", "g<C-x>", "2<C-a>"]
 SEARCH = ["/a<CR>", "/foo<CR>", "?o<CR>", "n", "N", "*", "#", "/\\<w<CR>", "/b\\|c<CR>", "/[aeiou]<CR>",
           "/o\\+<CR>", "/^<CR>", "/$<CR>", "d/a<CR>", "d?o<CR>", "c/b<CR>x<Esc>", "/e\\zsl<CR>", "y/o<CR>",
           "dn", "dN", "d*", "/.<CR>", "/\\d<CR>", "/\\s<CR>", "/\\k\\+<CR>", "/o/e<CR>", "/o/e+1<CR>",

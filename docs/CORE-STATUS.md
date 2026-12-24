@@ -82,7 +82,7 @@ m3 is held to nvim by the corpus, not by the table; every row of VIM_PARITY's Im
 |---|---|---|
 | Motions: hjkl w b e W B E ge 0 $ ^ + - \| { } gg G H M L % f t F T ; , CTRL-D U F B E Y O I, zz zt zb | done+tested | corpus 00, 10, 70-73, 81, 93-96 |
 | Search: / ? n N * # g* g#, offsets e s b +-N, `;` chains, `//`, wrapscan, ignorecase/smartcase | done+tested | corpus 40, 77, 85; new cases in 115 (60 search cases) |
-| Operators d c y gu gU g~ g? > < = gq gw ! with counts, forced v V and CTRL-V (o_CTRL-V) | done+tested | corpus 73, 107; o_CTRL-V is new (corpus 115) |
+| Operators d c y gu gU g~ > < = gq gw ! with counts, forced v V and CTRL-V (o_CTRL-V) | done+tested | corpus 73, 107; o_CTRL-V is new (corpus 115) |
 | Registers: named, append, numbered shift, small delete, `"_`, `"=`, `"%`, `":`, `"/`, `".`, CTRL-R forms | done+tested | corpus 74, 106, 115 |
 | Marks: a-z A-Z, `'` `` ` `` `[ ] < > . ^ "`, :marks, :delmarks, mark adjustment on line edits | done+tested | corpus 43, 106; the `"` mark default is new |
 | Macros and `@:`, `@@`, recursive, with counts, `:normal @a`, `:let @a` | done+tested | corpus 51, 80, 115, 116 |
