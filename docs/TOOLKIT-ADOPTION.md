@@ -33,7 +33,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `search` | new in 0.38.0 | its review list on the kit | nothing | open |
 | `diff` | new in 0.38.0 | written on the kit from the start | nothing | open |
 | `miller` | new in 0.38.0 | its three columns on the API 0.13 widgets | nothing | open |
-| `icons` | new in 0.38.0 | nothing to adopt (a service slot) | nothing | open |
+| `icons` | shipped | nothing to adopt: it answers the service `icon` and draws nothing | no windows of its own | done |
 
 The completion popup (the pum widget) and the picker primitive are core by the owner's decision of 2026-12-21 (Q1 = A); they are part of the UI kit that plugins use, not
 plugins to port. The finder itself is a plugin from 0.35.0 on, and its preview goes with it.

@@ -160,6 +160,8 @@ match (MED_app.open_all([side + "/main.txt"])) {
         check.eq_str("and selects the current file", app.notice, side + "/main.txt");
         app.render(screen, screen.area());
         check.ok("no gap without a provider of icons", screen.row_text(1).starts_with("v lib/") || screen.row_text(1).starts_with("> lib/"));
+        // the test's own icons in place of the plugin's
+        type_text(app, ":PluginDisable icons\n");
         app.ext.did_declare("Provider", "icons and problems", MED_ext.API_MAJOR, MED_ext.API_MINOR);
         MED_service.did_provide_icons(app.ext, (MED_ext.Ctx context, str name, str kind) => Option<MED_service.Icon>.Some(MED_service.Icon(kind.substr(0, 1).to_upper(), scope: "ui.tree.directory")));
         MED_service.did_provide_diagnostics(app.ext, (MED_ext.Ctx context, MED_service.Subject subject) => Option<MED_service.Diagnostics>.Some(MED_service.Diagnostics(errors: subject.path.size())));

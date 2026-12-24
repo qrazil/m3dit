@@ -170,6 +170,7 @@ SCENARIOS = [
     ("indent_guides_on", ["indent.txt"], ROWS, COLS, False, [":set shiftwidth=4 indentguides\r", "3j"]),
     ("statusline_full", ["main.py"], ROWS, COLS, True, [LSP]),
     ("terminal_split", ["main.py"], ROWS, COLS, False, [":Term bottom echo golden_split\r"]),
+    ("explorer_icons", ["main.py"], ROWS, COLS, False, [":set icons\r", LEADER + "e"]),
     ("ts_highlight_c", ["ts.c"], ROWS, COLS, False, [(WAIT, 0.6)]),
     ("ts_fold_c", ["ts.c"], ROWS, COLS, False, [":set foldmethod=expr\r", (WAIT, 0.6), "zM", "9G"]),
 ]
@@ -189,7 +190,9 @@ TS_C = ("#include <stdio.h>\n\n/* one item */\nstruct item {\n    int size;\n   
         "    printf(\"%s\\n\", it->name);\n    return sum;\n}\n")
 EXTRA_FILES.update({name: {"ts.c": TS_C} for name in ("ts_highlight_c", "ts_fold_c")})
 # Environment a scenario adds: the terminal runs its command with a known shell.
-EXTRA_ENV = {"terminal_split": {"SHELL": "/bin/sh", "PS1": "$ "}}
+EXTRA_ENV = {"terminal_split": {"SHELL": "/bin/sh", "PS1": "$ "},
+             # `:set icons` looks at the terminal and the locale to choose the symbols
+             "explorer_icons": {"TERM_PROGRAM": "", "LC_ALL": "C.UTF-8"}}
 GOLDEN_LSP = os.path.join(HERE, "fixtures", "lsp", "golden_lsp.py")
 
 

@@ -1,0 +1,102 @@
+/* The `icons` plugin through the App: off by default, `:set icons` and its values, which symbol a name gets, that every symbol
+ * is one cell wide, the file tree with and without them, and :PluginDisable. */
+
+import fs;
+import io;
+import os;
+import engine.MED_text;
+import plugins.icons.MEDX_icons_table;
+import term;
+import tests.MED_check;
+import tui.core.TUI_buffer;
+import ui.MED_app;
+
+void type_text(MED_app.App app, str text) {
+    for (int code in text.chars()) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+const List<str> SETS = ["nerd", "unicode", "ascii"];
+
+/// The text of the screen after `keys`.
+str after(MED_app.App app, str keys) {
+    type_text(app, keys);
+    app.tick(300);
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(80, 12);
+    app.render(screen, screen.area());
+    app.tick(300);
+    app.render(screen, screen.area());
+    return screen.to_str();
+}
+
+MED_check.Check check = MED_check.Check();
+// the table
+MEDX_icons_table.Table table = MEDX_icons_table.Table();
+check.eq_str("an extension", table.find("src/main.c", "file", "ascii").text, "*");
+check.eq_str("whatever its case", table.find("PHOTO.JPG", "file", "ascii").text, "@");
+check.eq_str("a whole name", table.find("/a/b/Makefile", "file", "ascii").text, "%");
+check.eq_str("a dot file", table.find(".gitignore", "file", "ascii").text, "%");
+check.eq_str("a name without a row", table.find("strange.thing", "file", "ascii").text, ".");
+check.eq_str("no name", table.find("", "file", "ascii").text, ".");
+check.eq_str("a folder called like a file", table.find("main.c", "directory", "ascii").text, "+");
+check.eq_str("an open folder", table.find("src", "open", "ascii").text, "-");
+check.eq_str("the colour", table.find("src", "open", "ascii").scope, "ui.tree.directory");
+check.ok("a language has its own symbol", table.find("a.c", "file", "nerd").text != table.find("a.py", "file", "nerd").text);
+int bad = 0;
+List<str> names = table.row_of.keys();
+for (str name in names) {
+    for (str set in SETS) {
+        if (MED_text.line_width(table.find(name, "file", set).text, 1) != 1) {
+            bad = bad + 1;
+        }
+    }
+}
+check.ok("the table has names", names.size() > 100);
+check.eq_int("every symbol is one cell", bad, 0);
+// the option and the file tree
+str directory = os.env("M3_TEST_TMP").or("/tmp") + "/icons";
+match (fs.makedirs(directory)) {
+    case Ok(bool did_make): {
+    }
+    case Err(io.Error error): {
+    }
+}
+match (io.write(directory + "/icons_test.c", "int x;\n")) {
+    case Ok(int count): {
+    }
+    case Err(io.Error error): {
+    }
+}
+match (MED_app.open(directory + "/icons_test.c")) {
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        app.ext_started();
+        check.eq_str("active", app.ext.state_text(app.ext.find_plugin("icons")), "active");
+        type_text(app, ":set icons?\r");
+        check.ok("off by default", app.editor.message.contains("icons=off"));
+        check.ok("no icon, no gap", after(app, ":Neotree " + directory + "\r").contains("  icons_test.c"));
+        check.ok("icons=ascii", after(app, ":set icons=ascii\r").contains("  * icons_test.c"));
+        check.ok("icons=unicode", after(app, ":set icons=unicode\r").contains("  ◆ icons_test.c"));
+        check.ok("icons=nerd", after(app, ":set icons=nerd\r").contains("  " + str.from_chars([58910]) + " icons_test.c"));
+        str without = after(app, ":set noicons\r");
+        check.ok(":set noicons", without.contains("  icons_test.c") && !without.contains(str.from_chars([58910])));
+        type_text(app, ":set icons\r:set icons?\r");
+        check.ok(":set icons is auto", app.editor.message.contains("icons=auto"));
+        check.ok("which shows some", !after(app, "").contains("   icons_test.c"));
+        type_text(app, ":set icons!\r:set icons?\r");
+        check.ok(":set icons! flips", app.editor.message.contains("icons=off"));
+        type_text(app, ":set icons=ascii\r:PluginDisable icons\r");
+        check.ok(":PluginDisable takes them away", !after(app, "").contains("* icons_test.c"));
+        type_text(app, ":PluginEnable icons\r");
+        check.ok("and :PluginEnable brings them back", after(app, "").contains("* icons_test.c"));
+    }
+    case Err(str message): {
+        check.ok("cannot open: " + message, false);
+    }
+}
+check.finish("t_icons");

@@ -1,0 +1,60 @@
+/* The `icons` plugin: a symbol in front of file names. It draws nothing: it answers the service `icon` (docs/EXTENSIONS.md 0.12),
+ * which the file tree, the finder and others ask. `:set icons` turns it on; the symbols are in MEDX_icons_table. */
+
+import ext.MED_ext;
+import ext.MED_service;
+import plugins.icons.MEDX_icons_table;
+
+/// Terminals that bring the symbols of the set `nerd` with them, as $TERM or $TERM_PROGRAM names them.
+const List<str> EQUIPPED = ["kitty", "ghostty", "wezterm"];
+/// Where the locale is, the first one that is set.
+const List<str> LOCALES = ["LC_ALL", "LC_CTYPE", "LANG"];
+
+type Icons {
+    MEDX_icons_table.Table table = MEDX_icons_table.Table();
+}
+
+Result<bool, str> Icons.activate(MED_ext.Registry api) {
+    MED_service.did_provide_icons(api, (MED_ext.Ctx context, str name, str kind) => icon_for(this, context, name, kind));
+    return Result<bool, str>.Ok(true);
+}
+
+Option<MED_service.Icon> icon_for(Icons icons, MED_ext.Ctx context, str name, str kind) {
+    str set = context.option("icons");
+    if (set == "auto") {
+        set = guess(context);
+    }
+    if (set != "nerd" && set != "unicode" && set != "ascii") {
+        return Option<MED_service.Icon>.None;
+    }
+    return Option<MED_service.Icon>.Some(icons.table.find(name, kind, set));
+}
+
+/** The set for `icons=auto`. No terminal tells which symbols it can draw, but some always have the `nerd` ones; for the rest it
+ * is `unicode`, and `ascii` when the locale is not UTF-8. */
+str guess(MED_ext.Ctx context) {
+    str locale = "";
+    for (str name in LOCALES) {
+        if (locale.size() == 0) {
+            locale = context.environment(name).to_lower();
+        }
+    }
+    if (locale.size() > 0 && !locale.contains("utf-8") && !locale.contains("utf8")) {
+        return "ascii";
+    }
+    str terminal = (context.environment("TERM") + " " + context.environment("TERM_PROGRAM")).to_lower();
+    for (str name in EQUIPPED) {
+        if (terminal.contains(name)) {
+            return "nerd";
+        }
+    }
+    return "unicode";
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("icons", summary: "a symbol in front of file names");
+    MED_ext.OptionSpec option = MED_ext.new_option("icons", "str", "off", "a symbol in front of file names: off, auto (:set icons), nerd (needs a Nerd Font), unicode, ascii");
+    option.flag = "auto";
+    spec.options.push(option);
+    api.did_plugin(spec, Icons());
+}

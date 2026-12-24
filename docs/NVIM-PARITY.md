@@ -81,7 +81,7 @@ and since 0.22.0 the profile REPLACES the leader tree (it is the `legacy` tree p
 | nvim-lspconfig | servers via mason | `lsp`: diagnostics, hover, definition, references, rename, code action, completion, semantic tokens, format | done |
 | nvim-notify | | `notify` plugin | done |
 | nvim-ufo | `zR zM`, folds from treesitter/indent, open by default | core folds and `autofold`; `zR zM` same; `foldlevelstart=99` is the default | done |
-| nvim-web-devicons | icons | not built (optional plugin in the order) | missing |
+| nvim-web-devicons | icons | the plugin `icons` (`:set icons`, docs/FONTS.md) | done |
 | THEME.lua | transparent themes | themes and `transparent_style` (docs/TRANSPARENCY.md) | done |
 | todo-comments | | `todo` plugin | done |
 | nvim-treesitter | highlight, indent | m3 has its own `syntax` library (no tree-sitter); indent is the core's | done |

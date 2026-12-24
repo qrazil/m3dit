@@ -164,7 +164,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Project search and replace | BUNDLED PLUGIN `search` | partial (`:ldo`, `:lfdo` on the list) | 0.38.0 (C20) |
 | Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | missing | 0.38.0 (C20) |
 | Miller columns (`<Space>E`) | BUNDLED PLUGIN `miller` | missing | 0.38.0 (C21) |
-| File icons (`:set icons=auto\|nerd\|unicode\|ascii`, docs/FONTS.md) | BUNDLED PLUGIN `icons` | missing | 0.38.0 (C21) |
+| File icons (`:set icons=auto\|nerd\|unicode\|ascii`, docs/FONTS.md) | BUNDLED PLUGIN `icons`, off until `:set icons` | done (`plugins/icons`) | 0.38.0 (C21) |
 | Statusline extras (branch, hunks, diagnostics, server activity) and the buffer line | BUNDLED PLUGIN `statusline` (service slots from API 0.14) | done | - (slots in 0.38.0, C21) |
 | Git: gutter signs, hunks, `:Git log show diff blame`, branch | BUNDLED PLUGIN `git` | done (0.21.0, API 0.5.0) | - |
 | Bracketed pairs, harpoon, TODO, notifications, session positions, move | BUNDLED PLUGINS `bracketed`, `harpoon`, `todo`, `notify`, `session`, `move` | done | - |
@@ -1119,7 +1119,7 @@ test (`t_plugins`) checks that it equals the m31 `Spec`, so the two cannot drift
 | Profile | Contents | Use |
 |---|---|---|
 | `default` | every first-party plugin except the optional ones | releases (`install.sh`), what `bash scripts/build.sh` builds, CI default |
-| `full` | `default` plus `colors`, `icons`, `trouble`, `indentscope` | the owner's daily driver and the all-plugins CI leg |
+| `full` | `default` plus `colors`, `trouble`, `indentscope` | the owner's daily driver and the all-plugins CI leg |
 | `minimal` | empty | the core gate (same as `--no-plugins`) |
 | `lsp`, `git`, `ui` | small sets by subject | starters of the plugin manager (docs/PLUGIN-MANAGER.md) |
 
@@ -1258,7 +1258,7 @@ the process and service half of D is 0.14.
 | S15 `session` | done (0.19.0); `:Session` stays core | - |
 | S16 `colors` | not in the plan `core-1.0` (opt-in, after 1.0) | - |
 | S17 `surround`, `autopairs` | `surround` done (`plugins/surround`; corpora 88 to 90 run the plugin in `tests/t_oracle_run.m31`); `autopairs` done (`plugins/autopairs`; corpora 91 and 92 likewise) | C7, C8 (0.34.0) |
-| S18 `trouble`, `icons`, `indentscope` | `icons` is in the plan; `trouble` and `indentscope` are not | C21 (0.38.0) |
+| S18 `trouble`, `icons`, `indentscope` | `icons` done (`plugins/icons`); `trouble` and `indentscope` are not in the plan | C21 (0.38.0) |
 | new: `smooth`, `editorconfig` | open | C6 (0.34.0) |
 | new: `guides` | open: virtual text and the render hook of API 0.13 | C10, C11 (0.35.0) |
 | new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | done (`plugins/lsp`, `plugins/snippets`), on the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |

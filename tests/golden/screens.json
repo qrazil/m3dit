@@ -297,6 +297,48 @@
     ""
    ]
   },
+  "explorer_icons": {
+   "bytes": 5123,
+   "cursor": [
+    28,
+    49,
+    true
+   ],
+   "raw": "bd583b2aa30abb0d17486953fe4f633e9af0a049",
+   "style": "da8f78b357449a10ee4fd1b19851f787393f2c6a",
+   "text": [
+    " explorer_icons                 |  1 import os",
+    "> ■ docs/                       |  2",
+    "> ■ src/                        |  3 # TODO: handle errors",
+    "  ≡ README                      |  4 def main(argv):",
+    "  ≡ indent.txt                  |  5 │   names = [a.upper() for a in argv]",
+    "  ≡ long.txt                    |  6 │   for name in names:",
+    "  ◆ main.py                     |  7 │       print(name, 'ok')  # FIXME later",
+    "  ≡ notes.md                    |  8 │   return 0",
+    "  ≡ numbers.txt                 |  9",
+    "                                | 10",
+    "                                | 11 if __name__ == '__main__':",
+    "                                | 12 │   main(os.sys.argv)",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    "                                |~",
+    " TREE *                         | NORMAL  main.py                                   python  1:1  8%",
+    ""
+   ]
+  },
   "file_tree": {
    "bytes": 4824,
    "cursor": [
@@ -1588,17 +1630,16 @@
    ]
   },
   "plugins_list": {
-   "bytes": 4824,
+   "bytes": 4971,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "d0525079b71fe56f7d3473537468188dfe9c4ebe",
-   "style": "c263cbca4df284fde1913e557764e467037be1b3",
+   "raw": "4c0940ad6f59bc6b01c33d1f5d87ea1f35d96eb9",
+   "style": "12bee4a6c8e29c833af1498915c8fe3633ec2fe7",
    "text": [
     "  1",
-    "~",
     "~",
     "~",
     "Built-in plugins (:PluginDisable NAME / :PluginEnable NAME):",
@@ -1624,6 +1665,7 @@
     "Compiled plugins (api 0.15.1):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
+    "  active  icons  a symbol in front of file names",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",
     ""

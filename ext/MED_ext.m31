@@ -1310,6 +1310,9 @@ pub type OptionSpec {
     pub str kind;
     pub str default;
     pub str summary = "";
+    /** For a "str" that is a switch too: the value of `:set NAME`; `:set noNAME` gives "off", `:set NAME!` flips.
+     * "": `:set NAME` shows the value (0.15.0). */
+    pub str flag = "";
 }
 
 /** An ex line that runs when one of `profiles` (space separated) comes into force, after the maps (0.15.1): options and the plugin's own
@@ -1851,7 +1854,7 @@ void Registry.install_data(PluginEntry entry) {
         }
     }
     for (OptionSpec one in spec.options) {
-        options.push(MED_option.Spec(name: one.name, kind: one.kind, default: one.default));
+        options.push(MED_option.Spec(name: one.name, kind: one.kind, default: one.default, flag: one.flag));
     }
     if (spec.triggers.size() > 0) {
         extensions[owner].state = STATE_LAZY;
