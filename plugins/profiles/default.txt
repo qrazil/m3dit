@@ -9,6 +9,7 @@ bracketed
 harpoon
 todo
 notify
+lsp
 statusline
 session
 git

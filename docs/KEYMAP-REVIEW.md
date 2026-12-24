@@ -357,7 +357,7 @@ Top-level leaves and groups first, then each group.
 | `cf` (n, x) | format | lsp | yes | |
 | `cd` | diagnostic at the cursor (float) | lsp | yes | `ll` (LV `cd`) |
 | `cl` | language server info (`:Lsp`) | lsp | no | new (LV `cl`) |
-| `cm` | language servers: install (the planned installer) | lsp | planned | new (LV `cm` Mason) |
+| `cm` | language servers: install (`:LspInstall`) | lsp | done | new (LV `cm` Mason) |
 | `co` | organize imports | lsp | no | new (LV) |
 | `cA` | source action | lsp | no | new (LV) |
 | `cs` | symbols (same as `ss`) | finder | yes | (kept for the old muscle memory; documented as alias) |
@@ -550,7 +550,7 @@ Active means not `enabled = false` in his spec.
 | `jk` (i) | Esc | built in | ok |
 | `<leader>ll` `]]` `[[` | diag float, next, prev | ok | ok |
 | `<leader>sv sh se sc` | splits | ok | ok (**collides with his own `sh` surround highlight**: gitsigns-style first loaded wins; m3 takes splits) |
-| `<leader>ps` `ms` | Lazy / Mason | `<Space>ps` (the plugin manager) | `ps` done; the installer lands as `cm` |
+| `<leader>ps` `ms` | Lazy / Mason | `<Space>ps` (the plugin manager) | `ps` done; `cm` in `default`, `ms` in `nvim` |
 | `<leader>cc` `ca` | CodeCompanion | not mapped | out. **Collides with default `ca` code action**: in `nvim` profile `ca` is not code action; `gra` is |
 | `<leader>b` | buffer manager | `:Buffers` | partial (no in-place editing of the list) |
 | `<leader>gn` `gr` | new / rename branch | typed `:!git ...` | ok |

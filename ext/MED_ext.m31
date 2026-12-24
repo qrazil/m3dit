@@ -99,8 +99,8 @@ import ui.MED_theme;
  * p <= q (a patch only adds) and another minor is refused; from 1.0 only the major breaks and a minor adds. */
 pub const int API_MAJOR = 0;
 pub const int API_MINOR = 15;
-pub const int API_PATCH = 0;
-pub const str API_VERSION = "0.15.0";
+pub const int API_PATCH = 1;
+pub const str API_VERSION = "0.15.1";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 pub const int MODE_INSERT = 1;
@@ -345,7 +345,7 @@ pub type Toast {
 
 /** What the host knows about the active buffer for a status line (0.3.0): the git branch, the counts of added,
  * changed and removed hunks against HEAD, the language server's errors and warnings for the file, and what the
- * server is busy with ("LSP: indexing"). Empty and zero when unknown. */
+ * server is busy with ("indexing"). Empty and zero when unknown. */
 pub type Status {
     pub str branch = "";
     pub bool has_hunks = false;
@@ -357,11 +357,14 @@ pub type Status {
     pub str busy = "";
 }
 
-/// Where `Ctx.status`, `Ctx.buffer_list` and `Ctx.palette` get their answers; the App provides it.
+/// What `Ctx.status`, `Ctx.buffer_list`, `Ctx.palette`, `Ctx.load_buffer` and `Ctx.rename_buffer` need of the App, which provides it.
 pub interface StatusFeed {
     Status status();
     List<BufferInfo> buffer_list();
     List<PickEntry> palette();
+    /// `Ctx.load_buffer`; 0 when the file cannot be read.
+    int load_buffer(str absolute);
+    void rename_buffer(str from, str target);
 }
 
 type NoFeed {
@@ -377,6 +380,13 @@ List<BufferInfo> NoFeed.buffer_list() {
 
 List<PickEntry> NoFeed.palette() {
     return [];
+}
+
+int NoFeed.load_buffer(str absolute) {
+    return 0;
+}
+
+void NoFeed.rename_buffer(str from, str target) {
 }
 
 StatusFeed no_feed() {
@@ -675,6 +685,10 @@ pub type SourceSpec {
     pub str triggers = "";
     /// A letter of a word opens the popup too.
     pub bool is_auto = false;
+    /// Ask only when the typing has rested this long (0.15.1): for a source that asks a program. CTRL-Space does not wait.
+    pub int debounce_ms = 0;
+    /// The plugin may turn it off while it has nothing to offer in the active buffer (0.15.1): the keys are then the editor's.
+    pub bool is_on = true;
     pub AcceptFn accept = plain_accept();
     pub SelectedFn selected = plain_selected();
 }
@@ -701,6 +715,17 @@ type SourceEntry {
     int owner;
     SourceSpec spec;
     CompletionFn run;
+}
+
+bool SourceEntry.is_for(str filetype) {
+    return spec.is_on && (spec.filetype.size() == 0 || spec.filetype == filetype);
+}
+
+bool SourceEntry.is_opened_by(str trigger) {
+    if (trigger.size() == 0) {
+        return spec.is_auto;
+    }
+    return spec.triggers.contains(trigger);
 }
 
 /// An answer of source `source` for the popup `serial` (the host takes them).
@@ -787,6 +812,9 @@ pub type Sign {
     pub int row;
     pub str text;
     pub str scope;
+    /// Of the signs several plugins give one row the highest is drawn (0.15.1); 0 for signs that tell what changed.
+    pub int priority = 0;
+    pub bool is_bold = false;
 }
 
 /** What a plugin tells the status line about the repository of a buffer (0.5.0, `Ctx.set_git_summary`): the branch
@@ -893,12 +921,13 @@ type PreviewEntry {
     PreviewFn run;
 }
 
-/// The signs of one buffer: one slot per row, "" for none.
+/// The signs one plugin gave one buffer, by row.
 type SignSet {
     int owner;
     bool is_reserved = false;
-    List<str> texts = [];
-    List<str> scopes = [];
+    Map<int, Sign> signs = {};
+    /// All of them as text, to tell whether anything changed.
+    str key = "";
 }
 
 /** A drawing surface for a docked panel (0.6.0): the panel's rectangle. A scope is a theme scope name ("ui.text",
@@ -1241,6 +1270,8 @@ pub type Spec {
     pub List<GroupSpec> groups = [];
     /// The plugin's own options, for `:set` and `Ctx.option` (0.11.0).
     pub List<OptionSpec> options = [];
+    /// (0.15.1)
+    pub List<ProfileLine> lines = [];
 }
 
 /** An option of a plugin (0.11.0): `name` begins with the plugin's name and `_` (`collab_port`), `kind` is "bool", "num" or
@@ -1251,6 +1282,13 @@ pub type OptionSpec {
     pub str kind;
     pub str default;
     pub str summary = "";
+}
+
+/** An ex line that runs when one of `profiles` (space separated) comes into force, after the maps (0.15.1): options and the plugin's own
+ * commands that belong to a profile. The user's keymap file comes later and has the last word. */
+pub type ProfileLine {
+    pub str profiles;
+    pub str line;
 }
 
 /// A label for the keys that begin with `prefix`.
@@ -1486,7 +1524,7 @@ pub type Registry {
     pub str abs_root = "";
     /** Gutter signs per buffer number (`Ctx.set_signs`), the git summaries (`Ctx.set_git_summary`) and the preview
      * providers (`did_preview`), all 0.5.0. */
-    Map<str, SignSet> sign_sets = {};
+    Map<int, List<SignSet>> sign_sets = {};
     pub Map<str, GitSummary> git_summaries = {};
     /// The key profile (`minimal`, `default`, `nvim`, `legacy`); the maps of other profiles are not installed.
     pub str profile = "default";
@@ -1988,10 +2026,14 @@ pub void Registry.set_off(int owner, bool is_off) {
         if (capture_owner == owner) {
             end_capture();
         }
-        for (str key in sign_sets.keys()) {
-            if (sign_sets.get(key).or(SignSet(-1)).owner == owner) {
-                sign_sets.remove(key);
+        for (int number in sign_sets.keys()) {
+            List<SignSet> kept = [];
+            for (SignSet one in sign_sets.get(number).or([])) {
+                if (one.owner != owner) {
+                    kept.push(one);
+                }
             }
+            sign_sets.set(number, kept);
         }
         git_summaries = {};
         drop_layers(owner);
@@ -2367,11 +2409,23 @@ pub bool Registry.did_completion_source(SourceSpec spec, CompletionFn run) {
 /// Whether a live source is there for `filetype` (the host calls it).
 pub bool Registry.has_source_for(str filetype) {
     for (SourceEntry one in sources) {
-        if ((one.spec.filetype.size() == 0 || one.spec.filetype == filetype) && !extensions[one.owner].is_off) {
+        if (one.is_for(filetype) && !extensions[one.owner].is_off) {
             return true;
         }
     }
     return false;
+}
+
+/** How long the typing must rest before the sources of `filetype` that want `trigger` ("": a letter of a word) are asked, -1 when
+ * none does (the host calls it). */
+pub int Registry.source_wait(str filetype, str trigger) {
+    int wait_ms = -1;
+    for (SourceEntry one in sources) {
+        if (one.is_for(filetype) && !extensions[one.owner].is_off && one.is_opened_by(trigger) && one.spec.debounce_ms > wait_ms) {
+            wait_ms = one.spec.debounce_ms;
+        }
+    }
+    return wait_ms;
 }
 
 /** Ask the sources of `filetype` that want `query` (the host calls it): with `again` not empty only those, for the rest of a list.
@@ -2379,10 +2433,10 @@ pub bool Registry.has_source_for(str filetype) {
 pub void Registry.ask_sources(str filetype, Ctx context, MED_ext_complete.Query query, List<int> again) {
     for (int position in 0 .. sources.size()) {
         SourceEntry one = sources[position];
-        if ((one.spec.filetype.size() > 0 && one.spec.filetype != filetype) || extensions[one.owner].is_off) {
+        if (!one.is_for(filetype) || extensions[one.owner].is_off) {
             continue;
         }
-        bool is_wanted = query.is_manual || (query.trigger.size() == 0 && one.spec.is_auto) || (query.trigger.size() > 0 && one.spec.triggers.contains(query.trigger));
+        bool is_wanted = query.is_manual || one.is_opened_by(query.trigger);
         if (again.size() > 0) {
             is_wanted = again.contains(position);
         }
@@ -2654,64 +2708,54 @@ pub void Registry.close_picker(str name, Ctx context) {
     }
 }
 
-/// Replace the signs of buffer `buffer_id` (0.5.0).
+/// Replace the signs plugin `owner` gave buffer `buffer_id` (0.5.0).
 pub void Registry.put_signs(int owner, int buffer_id, List<Sign> signs, bool is_reserved) {
-    SignSet set = SignSet(owner, is_reserved: is_reserved);
+    SignSet fresh = SignSet(owner, is_reserved: is_reserved);
+    List<str> parts = [];
     for (Sign one in signs) {
-        if (one.row < 0 || one.row > 1000000) {
+        if (one.row < 0) {
             continue;
         }
-        while (set.texts.size() <= one.row) {
-            set.texts.push("");
-            set.scopes.push("");
-        }
-        set.texts[one.row] = one.text;
-        set.scopes[one.row] = one.scope;
+        fresh.signs.set(one.row, one);
+        parts.push(one.row.to_str() + " " + one.priority.to_str() + " " + one.scope + " " + one.text);
     }
-    match (sign_sets.get(buffer_id.to_str())) {
-        case Some(SignSet before): {
-            if (before.owner == owner && before.is_reserved == is_reserved && before.texts.join("\n") == set.texts.join("\n") && before.scopes.join("\n") == set.scopes.join("\n")) {
-                return;
-            }
-        }
-        case None: {
+    fresh.key = parts.join("\n");
+    List<SignSet> kept = [];
+    for (SignSet one in sign_sets.get(buffer_id).or([])) {
+        if (one.owner != owner) {
+            kept.push(one);
+        } else if (one.is_reserved == is_reserved && one.key == fresh.key) {
+            return;
         }
     }
-    sign_sets.set(buffer_id.to_str(), set);
+    kept.push(fresh);
+    sign_sets.set(buffer_id, kept);
     is_screen_dirty = true;
 }
 
-/// The sign text a live plugin gives row `row` of buffer `buffer_id`, "" for none.
-pub str Registry.sign_text(int buffer_id, int row) {
+/// The sign to draw in row `row` of buffer `buffer_id`: of those the live plugins gave the one with the highest priority.
+pub Option<Sign> Registry.sign_at(int buffer_id, int row) {
+    Option<Sign> best = Option<Sign>.None;
     if (sign_sets.size() == 0) {
-        return "";
+        return best;
     }
-    match (sign_sets.get(buffer_id.to_str())) {
-        case Some(SignSet set): {
-            if (row < 0 || row >= set.texts.size() || extensions[set.owner].is_off) {
-                return "";
+    int priority = 0;
+    for (SignSet set in sign_sets.get(buffer_id).or([])) {
+        if (extensions[set.owner].is_off) {
+            continue;
+        }
+        match (set.signs.get(row)) {
+            case Some(Sign one): {
+                if (best.is_none() || one.priority > priority) {
+                    best = Option<Sign>.Some(one);
+                    priority = one.priority;
+                }
             }
-            return set.texts[row];
-        }
-        case None: {
-            return "";
-        }
-    }
-}
-
-/// The theme scope of that sign.
-pub str Registry.sign_scope(int buffer_id, int row) {
-    match (sign_sets.get(buffer_id.to_str())) {
-        case Some(SignSet set): {
-            if (row < 0 || row >= set.scopes.size()) {
-                return "";
+            case None: {
             }
-            return set.scopes[row];
-        }
-        case None: {
-            return "";
         }
     }
+    return best;
 }
 
 /// Whether a live plugin keeps the sign column of buffer `buffer_id` open (even with no sign in it).
@@ -2719,14 +2763,22 @@ pub bool Registry.is_sign_column_wanted(int buffer_id) {
     if (sign_sets.size() == 0) {
         return false;
     }
-    match (sign_sets.get(buffer_id.to_str())) {
-        case Some(SignSet set): {
-            return !extensions[set.owner].is_off && (set.is_reserved || set.texts.size() > 0);
-        }
-        case None: {
-            return false;
+    for (SignSet set in sign_sets.get(buffer_id).or([])) {
+        if (!extensions[set.owner].is_off && (set.is_reserved || set.signs.size() > 0)) {
+            return true;
         }
     }
+    return false;
+}
+
+// Whether plugin `owner` has signs, or the column, in buffer `buffer_id`.
+bool Registry.has_signs_of(int owner, int buffer_id) {
+    for (SignSet set in sign_sets.get(buffer_id).or([])) {
+        if (set.owner == owner && !extensions[owner].is_off && (set.is_reserved || set.signs.size() > 0)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Deprecated since 0.14.0, gone in 1.0: `MED_service.vcs`.
@@ -3305,6 +3357,22 @@ pub List<str> Registry.map_lines() {
     return lines;
 }
 
+/// The ex lines the live plugins want run in the profile in force.
+pub List<str> Registry.profile_lines() {
+    List<str> lines = [];
+    for (PluginEntry entry in plugins) {
+        if (extensions[entry.owner].is_off || extensions[entry.owner].state == STATE_REFUSED) {
+            continue;
+        }
+        for (ProfileLine one in entry.spec.lines) {
+            if (one.profiles.split(" ").contains(profile)) {
+                lines.push(one.line);
+            }
+        }
+    }
+    return lines;
+}
+
 /// The unmap lines of every live plugin map of the profile in force (before another profile is mapped).
 pub List<str> Registry.unmap_lines() {
     List<str> lines = [];
@@ -3705,9 +3773,12 @@ pub type Ctx {
     /// `focus_panel` / `blur_panel` were called (0.6.0).
     pub bool has_panel_focus = false;
     pub bool has_panel_blur = false;
-    /// `rename_buffer` was called (0.6.0): the file the buffer had and the one it has now.
-    pub str rename_from = "";
-    pub str rename_to = "";
+    /// `jump_to` (0.15.1): the file and the position in it.
+    pub bool has_jump = false;
+    pub str jump_file = "";
+    pub MED_buffer.Pos jump_position = MED_buffer.Pos(0, 0);
+    /// What is typed in the finder of `pick_list` already (0.15.1).
+    pub str pick_list_query = "";
 }
 
 pub int Ctx.line_count() {
@@ -4354,8 +4425,8 @@ pub Ran Ctx.run(List<str> argv, int timeout_ms) {
 }
 
 /** Replace the signs of this buffer in the gutter (0.5.0). `is_reserved` keeps the sign column open even when `signs`
- * is empty (the file is tracked, so a sign may appear). Marks and diagnostics have the column first; a plugin's sign
- * shows on a row they leave free. One plugin gives the signs of a buffer; the last call wins. */
+ * is empty (the file is tracked, so a sign may appear). Marks have the column first; a plugin's sign
+ * shows on a row they leave free. Each plugin has its own signs in a buffer; `Sign.priority` says whose is drawn. */
 pub void Ctx.set_signs(List<Sign> signs, bool is_reserved) {
     if (buffer_id <= 0) {
         return;
@@ -4363,9 +4434,14 @@ pub void Ctx.set_signs(List<Sign> signs, bool is_reserved) {
     registry.put_signs(owner, buffer_id, signs, is_reserved);
 }
 
-/// Whether a plugin has given this buffer signs (and the signs were not removed since: switching the plugin off removes them).
+/// `set_signs` for a buffer that is not the one the handler runs for (0.15.1).
+pub void Ctx.set_buffer_signs(MED_ext_buf.Buf buffer, List<Sign> signs, bool is_reserved) {
+    registry.put_signs(owner, buffer.buffer_id(), signs, is_reserved);
+}
+
+/// Whether this plugin has given this buffer signs (and the signs were not removed since: switching the plugin off removes them).
 pub bool Ctx.has_signs() {
-    return registry.is_sign_column_wanted(buffer_id);
+    return registry.has_signs_of(owner, buffer_id);
 }
 
 /// Deprecated since 0.14.0, gone in 1.0: `MED_service.did_provide_vcs`.
@@ -4406,6 +4482,26 @@ pub void Ctx.pick_list(str title, List<PickEntry> entries, int selected_line) {
     pick_list_title = title;
     pick_list_entries = entries;
     pick_list_line = selected_line;
+    pick_list_query = "";
+}
+
+/// `pick_list` with `query` typed already (0.15.1); every entry is listed when none is like it.
+pub void Ctx.pick_list_for(str title, List<PickEntry> entries, str query) {
+    pick_list(title, entries, -1);
+    pick_list_query = query;
+}
+
+/// Go to `position` in the file `absolute`, opened in the active window when it is not there (0.15.1).
+pub void Ctx.jump_to(str absolute, MED_buffer.Pos position) {
+    has_jump = true;
+    jump_file = openable(absolute);
+    jump_position = position;
+}
+
+/** The buffer of the file `absolute`, read into a buffer that no window shows when there is none (0.15.1): to change a file the user has
+ * not opened, so that he can look at it, undo it and write it. None when it cannot be read. */
+pub Option<MED_ext_buf.Buf> Ctx.load_buffer(str absolute) {
+    return buffer_of(registry.feed.load_buffer(absolute));
 }
 
 /// Give the generic list `name` (empty: the default one, the one `:cnext` and `]l` walk) new rows, none of them current (0.7.0).
@@ -4735,8 +4831,7 @@ pub void Ctx.open_directory(str directory, str focus, int how) {
 
 /// The buffer of `from` is now the file `to` (the file was renamed on disk) (0.6.0).
 pub void Ctx.rename_buffer(str from, str target) {
-    rename_from = from;
-    rename_to = target;
+    registry.feed.rename_buffer(from, target);
 }
 
 /// How many times the text of this buffer has changed (0.5.0): equal numbers mean equal text.

@@ -1,0 +1,260 @@
+/* Unit checks for the language server client's own parts: URIs, UTF-16 columns, text edits, the change events, capabilities and
+ * registration, completion items, `:Symbols`, the registry of `:LspInstall`. (Framing, requests and cancelling are MED_rpc:
+ * tests/t_ext_rpc.m31; the plugin at work is lsp_pty.py and lspinstall_pty.py.) */
+
+import encoding.json;
+import ext.MED_ext;
+import ext.MED_ext_complete;
+import ext.MED_rpc;
+import plugins.lsp.MEDX_lsp_complete;
+import plugins.lsp.MEDX_lsp_proto;
+import plugins.lsp.MEDX_lsp_registry;
+import plugins.lsp.MEDX_lsp_server;
+import plugins.lsp.MEDX_lsp_symbols;
+import plugins.lsp.MEDX_lspinstall;
+import tests.MED_check;
+
+MED_check.Check check = MED_check.Check();
+
+json.Value parsed_json(str body) {
+    match (json.parse(body)) {
+        case Ok(json.Value value): {
+            return value;
+        }
+        case Err(json.Error error): {
+            return json.Value.Null;
+        }
+    }
+}
+
+// decoding
+List<MEDX_lsp_proto.Diagnostic> found = MEDX_lsp_proto.diagnostics_of(parsed_json("{\"uri\":\"file:///tmp/a.txt\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":5}},\"severity\":2,\"message\":\"bad\"}]}"));
+check.eq_int("one diagnostic", found.size(), 1);
+check.eq_int("diagnostic line", found[0].row, 1);
+check.eq_int("diagnostic severity", found[0].severity, 2);
+check.eq_str("diagnostic message", found[0].message, "bad");
+// URIs and columns
+check.eq_str("uri", MEDX_lsp_proto.uri_of("/tmp/my file.txt"), "file:///tmp/my%20file.txt");
+check.eq_str("path", MEDX_lsp_proto.path_of("file:///tmp/my%20file.txt"), "/tmp/my file.txt");
+check.eq_str("not a file uri", MEDX_lsp_proto.path_of("http://x"), "");
+check.eq_int("ascii column", MEDX_lsp_proto.byte_of("hello", 3), 3);
+check.eq_int("two-byte char", MEDX_lsp_proto.byte_of("h\u{e9}llo", 2), 3);
+check.eq_int("astral char is two units", MEDX_lsp_proto.byte_of("a\u{1f600}b", 3), 5);
+check.eq_int("units of bytes", MEDX_lsp_proto.units_of("a\u{1f600}b", 5), 3);
+// edits
+List<MEDX_lsp_proto.TextEdit> edits = [MEDX_lsp_proto.TextEdit(0, 0, 0, 5, "HELLO"), MEDX_lsp_proto.TextEdit(1, 0, 1, 0, "new\n")];
+List<str> edited = MEDX_lsp_proto.apply_edits(["hello world", "second"], edits);
+check.eq_str("replace", edited[0], "HELLO world");
+check.eq_str("insert a line", edited[1], "new");
+check.eq_str("rest follows", edited[2], "second");
+List<str> joined = MEDX_lsp_proto.apply_edits(["a", "b", "c"], [MEDX_lsp_proto.TextEdit(0, 1, 2, 0, "-")]);
+check.eq_int("multi-line replace", joined.size(), 1);
+check.eq_str("multi-line result", joined[0], "a-c");
+// languageId
+check.eq_str("typescript id", MEDX_lsp_proto.language_id_of("/p/a.ts", "javascript"), "typescript");
+check.eq_str("tsx id", MEDX_lsp_proto.language_id_of("/p/a.tsx", "javascript"), "typescriptreact");
+check.eq_str("jsx id", MEDX_lsp_proto.language_id_of("/p/a.jsx", "javascript"), "javascriptreact");
+check.eq_str("js id", MEDX_lsp_proto.language_id_of("/p/a.js", "javascript"), "javascript");
+check.eq_str("shell id", MEDX_lsp_proto.language_id_of("/p/a.sh", "sh"), "shellscript");
+check.eq_str("lua by extension", MEDX_lsp_proto.language_of_extension("/p/a.lua"), "lua");
+check.eq_str("no language by extension", MEDX_lsp_proto.language_of_extension("/p/a.txt"), "");
+check.ok("capabilities unknown: everything is tried", MEDX_lsp_server.Server("x", "", "/").can_do("renameProvider"));
+check.eq_str("snippet placeholder", MEDX_lsp_proto.plain_snippet("f(${1:arg}, ${2:other})$0"), "f(arg, other)");
+check.eq_str("bare tab stops", MEDX_lsp_proto.plain_snippet("a$1b${2}c$0"), "abc");
+check.eq_str("choice", MEDX_lsp_proto.plain_snippet("${1|one,two|}"), "one");
+check.eq_str("escaped dollar", MEDX_lsp_proto.plain_snippet("\\$x"), "$x");
+check.eq_str("nested placeholder", MEDX_lsp_proto.plain_snippet("${1:a${2:b}}"), "ab");
+check.ok("order a < b", MEDX_lsp_complete.is_before("a", "b"));
+check.ok("prefix sorts first", MEDX_lsp_complete.is_before("ab", "abc"));
+check.ok("equal is not before", !MEDX_lsp_complete.is_before("x", "x"));
+// signature help and inlay hints
+json.Value signature = parsed_json("{\"signatures\":[{\"label\":\"greet(name, greeting)\",\"parameters\":[{\"label\":\"name\"},{\"label\":[12,20],\"documentation\":\"the words\"}],\"documentation\":{\"kind\":\"markdown\",\"value\":\"Say hello\"}}],\"activeSignature\":0,\"activeParameter\":1}");
+List<str> signature_lines = MEDX_lsp_proto.signature_lines(signature);
+check.eq_int("signature lines", signature_lines.size(), 4);
+check.eq_str("the label", signature_lines[0], "greet(name, greeting)");
+check.eq_str("the active parameter by offsets", signature_lines[1], "-> greeting");
+check.eq_str("the parameter documentation", signature_lines[2], "the words");
+check.eq_str("the documentation", signature_lines[3], "Say hello");
+check.eq_int("no signatures", MEDX_lsp_proto.signature_lines(MED_rpc.member(signature, "nothing")).size(), 0);
+json.Value hints = parsed_json("[{\"position\":{\"line\":1,\"character\":2},\"label\":\"x:\"},{\"position\":{\"line\":2,\"character\":0},\"label\":[{\"value\":\"a\"},{\"value\":\": int\"}]}]");
+List<json.Value> hint_items = MED_rpc.items_of(hints);
+check.eq_str("a string label", MEDX_lsp_proto.inlay_label(hint_items[0]), "x:");
+check.eq_str("a label of parts", MEDX_lsp_proto.inlay_label(hint_items[1]), "a: int");
+// positions moved by edits made elsewhere (additionalTextEdits of a completion)
+List<int> moved = MEDX_lsp_proto.map_point([MEDX_lsp_proto.TextEdit(0, 0, 0, 0, "import x\n")], 4, 7);
+check.eq_int("an import above moves the line", moved[0], 5);
+check.eq_int("and leaves the column", moved[1], 7);
+moved = MEDX_lsp_proto.map_point([MEDX_lsp_proto.TextEdit(3, 0, 3, 0, "a\nb\n")], 3, 4);
+check.eq_int("an insert at the same row start", moved[0], 5);
+check.eq_int("moves the column to the new last line", moved[1], 4);
+moved = MEDX_lsp_proto.map_point([MEDX_lsp_proto.TextEdit(2, 1, 2, 3, "xxxx")], 2, 6);
+check.eq_int("same line, before the point", moved[0], 2);
+check.eq_int("column grows by the difference", moved[1], 8);
+moved = MEDX_lsp_proto.map_point([MEDX_lsp_proto.TextEdit(5, 0, 6, 0, "")], 8, 1);
+check.eq_int("a deleted line moves it up", moved[0], 7);
+moved = MEDX_lsp_proto.map_point([MEDX_lsp_proto.TextEdit(9, 0, 9, 0, "late\n")], 4, 2);
+check.eq_int("an edit after the point does nothing", moved[0], 4);
+check.eq_int("utf16 size of an astral char", MEDX_lsp_proto.utf16_size("a\u{1f600}"), 3);
+
+/// Incremental changes: whether the event applied to `before` (rows plus the empty row after the final line break) gives `after`
+bool is_equivalent(List<str> before, List<str> after) {
+    json.Value event = MEDX_lsp_proto.change_of(before, after);
+    if (MED_rpc.is_null(event)) {
+        return before.join("\n") == after.join("\n");
+    }
+    json.Value range = MED_rpc.member(event, "range");
+    json.Value start = MED_rpc.member(range, "start");
+    json.Value finish = MED_rpc.member(range, "end");
+    MEDX_lsp_proto.TextEdit edit = MEDX_lsp_proto.TextEdit(MED_rpc.int_of(MED_rpc.member(start, "line"), 0), MED_rpc.int_of(MED_rpc.member(start, "character"), 0), MED_rpc.int_of(MED_rpc.member(finish, "line"), 0), MED_rpc.int_of(MED_rpc.member(finish, "character"), 0), MED_rpc.text_of(MED_rpc.member(event, "text")));
+    List<str> padded_before = before.slice(0, before.size());
+    padded_before.push("");
+    List<str> padded_after = after.slice(0, after.size());
+    padded_after.push("");
+    return MEDX_lsp_proto.apply_edits(padded_before, [edit]).join("\n") == padded_after.join("\n");
+}
+
+json.Value one_event = MEDX_lsp_proto.change_of(["hello world", "second"], ["hello there", "second"]);
+check.eq_str("a character change is a ranged text", MED_rpc.text_of(MED_rpc.member(one_event, "text")), "there");
+check.eq_int("it starts after the common prefix", MED_rpc.int_of(MED_rpc.member(MED_rpc.member(MED_rpc.member(one_event, "range"), "start"), "character"), -1), 6);
+check.eq_int("it ends before the common suffix", MED_rpc.int_of(MED_rpc.member(MED_rpc.member(MED_rpc.member(one_event, "range"), "end"), "character"), -1), 11);
+check.ok("no change is null", MED_rpc.is_null(MEDX_lsp_proto.change_of(["a", "b"], ["a", "b"])));
+json.Value inserted_rows = MEDX_lsp_proto.change_of(["a", "d"], ["a", "b", "c", "d"]);
+check.eq_str("inserted rows are the rows and a line break", MED_rpc.text_of(MED_rpc.member(inserted_rows, "text")), "b\nc\n");
+check.eq_int("at the start of the next row", MED_rpc.int_of(MED_rpc.member(MED_rpc.member(MED_rpc.member(inserted_rows, "range"), "start"), "line"), -1), 1);
+json.Value deleted_rows = MEDX_lsp_proto.change_of(["a", "b", "c", "d"], ["a", "d"]);
+check.eq_str("deleted rows have no text", MED_rpc.text_of(MED_rpc.member(deleted_rows, "text")), "");
+check.eq_int("the range ends at the start of the row after", MED_rpc.int_of(MED_rpc.member(MED_rpc.member(MED_rpc.member(deleted_rows, "range"), "end"), "line"), -1), 3);
+json.Value wide = MEDX_lsp_proto.change_of(["a\u{1f600}b"], ["a\u{1f600}c"]);
+check.eq_int("columns are UTF-16 units", MED_rpc.int_of(MED_rpc.member(MED_rpc.member(MED_rpc.member(wide, "range"), "start"), "character"), -1), 3);
+check.ok("append at the end of the document", is_equivalent(["a"], ["a", "b"]));
+check.ok("remove the last line", is_equivalent(["a", "b"], ["a"]));
+check.ok("empty document grows", is_equivalent([], ["x"]));
+check.ok("document is emptied", is_equivalent(["x"], []));
+check.ok("one line becomes two", is_equivalent(["ab"], ["a", "b"]));
+check.ok("two lines are joined", is_equivalent(["a", "b"], ["ab"]));
+// a deterministic pile of random edits: every pair of documents round-trips
+List<str> alphabet = ["", "a", "ab", "b", "\u{e9}", "\u{1f600}x", "xyz", "  ", "a b"];
+int seed = 12345;
+int bad_pairs = 0;
+for (int round in 0 .. 400) {
+    List<str> old_doc = [];
+    int old_count = 0;
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    old_count = (seed / 65536) % 6;
+    for (int row in 0 .. old_count) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        old_doc.push(alphabet[(seed / 65536) % alphabet.size()]);
+    }
+    List<str> new_doc = old_doc.slice(0, old_doc.size());
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    int edit_count = 1 + (seed / 65536) % 3;
+    for (int one in 0 .. edit_count) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        int kind = (seed / 65536) % 4;
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        int place = 0;
+        if (new_doc.size() > 0) {
+            place = (seed / 65536) % new_doc.size();
+        }
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        str piece = alphabet[(seed / 65536) % alphabet.size()];
+        if (kind == 0) {
+            new_doc.insert(place, piece);
+        } else if (kind == 1 && new_doc.size() > 0) {
+            new_doc.remove_at(place);
+        } else if (kind == 2 && new_doc.size() > 0) {
+            new_doc[place] = new_doc[place] + piece;
+        } else if (kind == 3 && new_doc.size() > 0) {
+            new_doc[place] = piece;
+        }
+    }
+    if (!is_equivalent(old_doc, new_doc)) {
+        bad_pairs = bad_pairs + 1;
+        print("pair fails: [" + old_doc.join("|") + "] -> [" + new_doc.join("|") + "]");
+    }
+}
+check.eq_int("400 random edits all round-trip through change_of", bad_pairs, 0);
+// sync kind and dynamic registration
+MEDX_lsp_server.Server plain_server = MEDX_lsp_server.Server("x", "", "/");
+plain_server.capabilities = parsed_json("{\"textDocumentSync\":2}");
+check.eq_int("incremental announced as a number", plain_server.sync_kind(), 2);
+plain_server.capabilities = parsed_json("{\"textDocumentSync\":{\"openClose\":true,\"change\":2}}");
+check.eq_int("incremental announced in an object", plain_server.sync_kind(), 2);
+plain_server.capabilities = parsed_json("{\"textDocumentSync\":1}");
+check.eq_int("full sync stays full", plain_server.sync_kind(), 1);
+plain_server.capabilities = parsed_json("{}");
+check.eq_int("silent servers get the whole text (as before)", plain_server.sync_kind(), 1);
+check.ok("not announced yet", !plain_server.can_do("completionProvider"));
+plain_server.register(parsed_json("{\"registrations\":[{\"id\":\"1\",\"method\":\"textDocument/completion\",\"registerOptions\":{\"triggerCharacters\":[\".\"]}},{\"id\":\"2\",\"method\":\"textDocument/didChange\",\"registerOptions\":{\"syncKind\":2}},{\"id\":\"3\",\"method\":\"workspace/didChangeWatchedFiles\",\"registerOptions\":{\"watchers\":[]}},{\"id\":\"4\",\"method\":\"textDocument/formatting\"},{\"id\":\"5\",\"method\":\"unknown/method\"}]}"));
+check.ok("a registered capability can be used", plain_server.can_do("completionProvider"));
+check.eq_str("its options are seen", plain_server.trigger_characters().join(""), ".");
+check.eq_int("a registered sync kind", plain_server.sync_kind(), 2);
+check.ok("a registration without options is true", plain_server.can_do("documentFormattingProvider"));
+check.eq_int("watchers are remembered", plain_server.watchers.size(), 1);
+plain_server.unregister(parsed_json("{\"unregisterations\":[{\"id\":\"1\",\"method\":\"textDocument/completion\"},{\"id\":\"2\",\"method\":\"textDocument/didChange\"},{\"id\":\"3\",\"method\":\"workspace/didChangeWatchedFiles\"},{\"id\":\"9\",\"method\":\"x\"}]}"));
+check.ok("unregistered: gone again", !plain_server.can_do("completionProvider"));
+check.eq_int("the sync kind is back", plain_server.sync_kind(), 1);
+check.eq_int("no watchers", plain_server.watchers.size(), 0);
+check.ok("the other registration stays", plain_server.can_do("documentFormattingProvider"));
+// WorkspaceEdit steps, in order
+List<MEDX_lsp_proto.FileOp> ops = MEDX_lsp_proto.workspace_ops(parsed_json("{\"documentChanges\":[{\"kind\":\"create\",\"uri\":\"file:///p/new.txt\",\"options\":{\"ignoreIfExists\":true}},{\"textDocument\":{\"uri\":\"file:///p/a.py\",\"version\":4},\"edits\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}},\"newText\":\"X\"}]},{\"kind\":\"rename\",\"oldUri\":\"file:///p/new.txt\",\"newUri\":\"file:///p/moved.txt\"},{\"kind\":\"delete\",\"uri\":\"file:///p/old.txt\",\"options\":{\"ignoreIfNotExists\":true}}]}"));
+check.eq_int("four steps", ops.size(), 4);
+check.eq_str("create", ops[0].kind, "create");
+check.ok("create option", ops[0].is_ignored);
+check.eq_str("edit", ops[1].kind, "edit");
+check.eq_int("edit version", ops[1].version, 4);
+check.eq_int("edit count", ops[1].edits.size(), 1);
+check.eq_str("rename from", ops[2].path, "/p/new.txt");
+check.eq_str("rename to", ops[2].target, "/p/moved.txt");
+check.eq_str("delete", ops[3].kind, "delete");
+List<MEDX_lsp_proto.FileOp> plain_ops = MEDX_lsp_proto.workspace_ops(parsed_json("{\"changes\":{\"file:///p/a.py\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}},\"newText\":\"x\"}]}}"));
+check.eq_int("`changes` is one edit step per file", plain_ops.size(), 1);
+check.eq_int("unversioned", plain_ops[0].version, -1);
+// characters that take a completion
+MEDX_lsp_server.Server completing = MEDX_lsp_server.Server("x", "", "/");
+completing.capabilities = parsed_json("{\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"],\"allCommitCharacters\":[\";\"]}}");
+check.eq_str("trigger characters", completing.trigger_characters().join(""), ".:");
+check.eq_str("the server's commit characters", completing.commit_characters(json.Value.Null), ";");
+check.eq_str("an item's own win", completing.commit_characters(parsed_json("{\"commitCharacters\":[\"(\"]}")), "(");
+// completion items
+MED_ext_complete.Item item = MEDX_lsp_complete.item_of(parsed_json("{\"label\":\"help\",\"kind\":3,\"sortText\":\"a\",\"filterText\":\"he\",\"preselect\":true,\"labelDetails\":{\"detail\":\"(x)\",\"description\":\"mod\"},\"documentation\":{\"kind\":\"markdown\",\"value\":\"Show help\"}}"), ";", 4);
+check.eq_str("label", item.label, "help");
+check.eq_int("kind", item.kind, 3);
+check.eq_str("what is matched", item.filter, "he");
+check.eq_str("what sorts it", item.sort, "a");
+check.eq_str("signature and origin", item.detail, "(x) mod");
+check.eq_str("documentation of markup", item.doc, "Show help");
+check.ok("preselect", item.is_preselect);
+check.eq_str("its place in the answer", item.data, "4");
+// :Symbols
+List<MED_ext.PickEntry> symbols = MEDX_lsp_symbols.entries_of(["import os", "def main():", "    return 1", "class A:", "    def m(self):"], "f.py", "python");
+check.eq_int("three symbols", symbols.size(), 3);
+check.eq_int("symbol row", symbols[1].line, 3);
+check.eq_int("symbol column", symbols[2].column, 4);
+check.eq_int("headings", MEDX_lsp_symbols.entries_of(["# Title", "text", "## Sub"], "r.md", "markdown").size(), 2);
+// the registry of :LspInstall
+List<MEDX_lspinstall.Entry> servers = MEDX_lspinstall.parse(["# a comment", "[a-server]", "version = \"1.2\"", "languages = [\"c\", \"cpp\"]", "args = []", "", "[a-server.linux-x86_64]", "url = \"https://host/a.gz\"", "sha256 = \"00\"", "[other]", "kind = \"npm\""]);
+check.eq_int("two servers", servers.size(), 2);
+check.eq_str("a string", servers[0].text("version"), "1.2");
+check.eq_str("a list", servers[0].lists.get("languages").or([]).join("|"), "c|cpp");
+check.eq_int("an empty list", servers[0].lists.get("args").or(["?"]).size(), 0);
+check.eq_str("the download of a system", servers[0].downloads.get("linux-x86_64.url").or(""), "https://host/a.gz");
+check.eq_str("the next server", servers[1].text("kind"), "npm");
+check.eq_str("linux", MEDX_lspinstall.system_of("Linux x86_64\n"), "linux-x86_64");
+check.eq_str("linux on arm", MEDX_lspinstall.system_of("Linux aarch64"), "linux-aarch64");
+check.eq_str("macOS", MEDX_lspinstall.system_of("Darwin arm64"), "macos-arm64");
+for (MEDX_lspinstall.Entry one in MEDX_lspinstall.parse(MEDX_lsp_registry.LINES)) {
+    check.ok(one.name + " is complete", one.text("bin").size() > 0 && one.text("version").size() > 0 && one.lists.get("languages").or([]).size() > 0);
+    str kind = one.text("kind");
+    if (kind == "npm" || kind == "go") {
+        check.ok(one.name + " names its packages", one.lists.get("packages").or([]).size() > 0);
+        continue;
+    }
+    check.ok(one.name + " has downloads", one.downloads.get("linux-x86_64.url").or("").starts_with("https://"));
+    for (str key in one.downloads.keys()) {
+        if (key.ends_with(".sha256")) {
+            check.eq_int(one.name + " " + key, one.downloads.get(key).or("").size(), 64);
+        }
+    }
+}
+check.finish("t_lsp");

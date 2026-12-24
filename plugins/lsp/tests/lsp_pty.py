@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The language server popups of m3, driven through a pty (docs/DESIGN.md section 13).
 
-    python3 tests/lsp_pty.py ./m3 [--quick] [--only NAME,NAME] [--real]
+    python3 plugins/lsp/tests/lsp_pty.py ./m3 [--quick] [--only NAME,NAME] [--real]
 
-A scripted server (tests/fake_lsp_complete.py, Python 3 over stdio) answers; with --real (or M3_LSP_REAL=1) the
+A scripted server (plugins/lsp/tests/fake_lsp_complete.py, Python 3 over stdio) answers; with --real (or M3_LSP_REAL=1) the
 scenarios that need a real language server run too, against whichever of pyright-langserver /
 rust-analyzer / lua-language-server / clangd / typescript-language-server is installed (PATH or nvim's mason bin
 directory); a missing server skips its scenario. The screen is read through pyte, and after every step the screen
@@ -27,7 +27,7 @@ except ImportError:
     sys.exit(0)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bench"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "bench"))
 import uxperf  # noqa: E402
 
 FAKE = os.path.join(HERE, "fake_lsp_complete.py")
@@ -676,7 +676,7 @@ def find_server(*names):
 @scenario
 def real_clangd(binary, root, rep, quick):
     """A real server: the popup follows typing; every label it shows is one nvim's own LSP client gets for the same
-    request (tests/oracle_lsp.py; the shape cross-check, not a rendering one)."""
+    request (plugins/lsp/tests/oracle_lsp.py; the shape cross-check, not a rendering one)."""
     cmd = find_server("clangd")
     term = start(binary, root, "#include <stdio.h>\nint main(void) {\n    \n}\n", name="a.c", auto=True)
     try:
@@ -789,7 +789,7 @@ def semantic_tokens(binary, root, rep, quick):
 
 @scenario
 def real_clangd_tokens(binary, root, rep, quick):
-    """A real server's tokens, against what nvim's own client shows for the same positions (tests/oracle_tokens.py)."""
+    """A real server's tokens, against what nvim's own client shows for the same positions (plugins/lsp/tests/oracle_tokens.py)."""
     cmd = find_server("clangd")
     source = "int add(int a, int b) { return a + b; }\nint main(void) { int y = add(1, 2); return y; }\n"
     term = start(binary, root, source, name="a.c", auto=False)

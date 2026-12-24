@@ -26,6 +26,13 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
   `<Space>g` keys. New: Enter on a row of `:Commits` shows the commit, `:Branches remote`, `:Git checkout [--track] BRANCH`. `ghd` opens a popup that scrolls and
   closes with `q` or Escape (it was an overlay that any key closed), and `<Space>gc` asks for the commit message in a prompt. Golden screens re-recorded in rows
   already allowed: `which_key_leader`, `keys_browser`, `command_palette`.
+- **The language server client is a plugin** (`plugins/lsp`, in the default profile): diagnostics, `K gd grr grn gra`, completion, semantic tokens, inlay hints,
+  format on save, `:Lsp`, `:Formatter` and `:Symbols` look and work as before; `m3 --no-plugins` has none of it, and `:PluginDisable lsp` switches it off.
+- **`:LspInstall NAME`** (`<Space>cm`; `<Space>ms` in the `nvim` profile) installs a language server below `~/.local/share/m3/lsp`, checked against the SHA-256
+  in `plugins/lsp/servers.toml`: rust-analyzer, clangd, lua-language-server, marksman, and through `npm` or `go` pyright, typescript-language-server,
+  bash-language-server and gopls. `:LspInstallInfo` lists them, `:LspUninstall NAME` removes one. An installed server goes before one on `$PATH`.
+- **Extension API 0.15.1** (docs/EXTENSIONS.md section 0.14), additive: signs of several plugins with priorities, completion sources with a pause and an off
+  switch, files edited without a window, `Ctx.jump_to`, lines for a keymap profile. What a plugin does in the answer of a program is drawn at once.
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
   every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen

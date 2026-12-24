@@ -18,6 +18,8 @@ pub type Item {
     pub str doc = "";
     /// Characters that take the selected row and are then typed.
     pub str commit = "";
+    /// Selected from the start when nothing is typed yet (0.15.1).
+    pub bool is_preselect = false;
     /// The source's own note, given back when the row is taken.
     pub str data = "";
     /// The popup's number for it, 0 before it has one.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A scripted language server for the completion popup tests (tests/lsp_pty.py).
+"""A scripted language server for the completion popup tests (plugins/lsp/tests/lsp_pty.py).
 
 Full-document sync. Completion answers depend on the text before the cursor:
 

@@ -27,7 +27,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `surround` | moves in 0.34.0 | nothing to adopt (operator registry) | no windows of its own | open |
 | `guides` | moves in 0.35.0 | virtual text of API 0.13 | the renderer's guide drawing | open |
 | `finder` | shipped | its lists are `Registry.did_picker` rows, its programs run through `Ctx.proc_spawn`, its icons come from the `icon` service; the picker primitive with its preview is core and is itself the widget | the host's sources, streaming and frecency code | done |
-| `lsp` | moves in 0.36.0 | hover, signature and code actions as kit floats and `MED_ui.select`; the completion popup stays core and `lsp` adds a source | the host-drawn hover and signature floats | open |
+| `lsp` | shipped | `:LspInstall` chooses with `MED_ui.select`, `:LspInstallInfo` is a `MED_ui.popup`, downloads are `MED_util.fetch`; the completion popup is the core's and `lsp` is a source of it; hover, signatures and code actions look as before the move (`Ctx.show_text`, `Ctx.pick_list`), which the golden screens hold it to | its own pipes, framing and JSON-RPC (`MED_rpc`), its drawing in the renderer (layers and signs) | done |
 | `snippets` | moves in 0.36.0 | nothing to adopt | no windows of its own | open |
 | `treesitter` | new in 0.37.0 | `:TSInfo` is a `MED_ui.popup`, `:TSInstall` fetches with `MED_util.fetch` | nothing | done |
 | `search` | new in 0.38.0 | its review list on the kit | nothing | open |

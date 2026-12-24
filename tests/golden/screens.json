@@ -94,10 +94,10 @@
     98,
     true
    ],
-   "raw": "531f949915d7cb71adbcff54d1a30c4f0f608dce",
+   "raw": "953f6c013b094dbd2812193794e0f653dd5dee8e",
    "style": "b2af250fda1413ceb1dc97cfa0c42d4d5931d0b1",
    "text": [
-    "  ╭ Commands 87/87 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Commands 88/88 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > All keys  (<Space>?)                                                                       │",
@@ -934,10 +934,10 @@
     98,
     true
    ],
-   "raw": "ed88d51e197906bae0da0b25bb741fc0fdde18fa",
+   "raw": "0a90bf3bec2cda250849703a560f72a6b68eee1d",
    "style": "9b479b723f41f563a0e6ec94519f7014eeb3126c",
    "text": [
-    "  ╭ Keymap 303/303 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Keymap 304/304 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > <Space>?  All keys                                                                         │",
@@ -1594,7 +1594,7 @@
     100,
     true
    ],
-   "raw": "9de9da4279a23d3c25e2dd5d2e82dfcf60d4542c",
+   "raw": "c367618f49746258215034ff80c71df4d1c6aecb",
    "style": "fbb57d54e2efb27cbaba8ff255e3f3aa5bdd1d76",
    "text": [
     "  1",
@@ -1621,7 +1621,7 @@
     "  on   terminal  :terminal, <Space>t, a shell or command on a pty in a buffer",
     "  on   session  remember the cursor position of each file",
     "  on   lsp  language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13)",
-    "Compiled plugins (api 0.15.0):",
+    "Compiled plugins (api 0.15.1):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
     "Press ENTER or type command to continue",

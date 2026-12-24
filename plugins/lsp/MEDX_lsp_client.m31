@@ -1,0 +1,828 @@
+/* The language servers of the session: which one a buffer has, starting and stopping them, keeping their copy of every document in
+ * step, what they send on their own, and the edits they ask for. The commands (MEDX_lsp_actions), the completion source
+ * (MEDX_lsp_complete) and the write hook (MEDX_lsp_format) all work on this `State`. */
+
+import encoding.json;
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+import ext.MED_ext_proc;
+import ext.MED_ext_vt;
+import ext.MED_rpc;
+import fs;
+import io;
+import plugins.lsp.MEDX_lspinstall;
+import plugins.lsp.MEDX_lsp_proto;
+import plugins.lsp.MEDX_lsp_semtok;
+import plugins.lsp.MEDX_lsp_server;
+
+/// `MED_editor.NORMAL` and `INSERT` as `Ctx.mode` gives them.
+const int INSERT = 1;
+/// How long the text rests before the server is asked for tokens again.
+const int TOKENS_MS = 400;
+/// Drawn above the signs that tell what changed.
+const int SIGN_PRIORITY = 10;
+/// The length of the text the status line shows.
+const int BUSY_WIDTH = 28;
+/// The keys a buffer with a server has: mode, keys, ex line, label.
+const List<List<str>> KEYS = [["n", "K", "Lsp hover", "hover documentation"], ["n", "gd", "Lsp definition", "go to definition"], ["n", "gK", "Lsp signature", "signature help"], ["n", "grr", "Lsp references", "references"], ["n", "grn", "Lsp rename", "rename symbol"], ["n", "gra", "Lsp action", "code action"], ["i", "<C-s>", "Lsp signature", "signature help"]];
+
+/// A buffer with a file on disk, as the servers know it.
+pub type Doc {
+    pub int id;
+    /// The name it had when it was looked at, the absolute path ("" for none) and the language ("" for none).
+    pub str name = "";
+    pub str key = "";
+    pub str language = "";
+    /// The change count the server has.
+    int sent = -1;
+    // what was last shown on it: the signs, and the change count of the tokens and of the hints
+    str signed = "";
+    int tokens_of = -1;
+    int hints_of = -1;
+    int hints_top = -1;
+    bool has_keys = false;
+    pub MEDX_lsp_semtok.Tokens tokens = MEDX_lsp_semtok.Tokens();
+}
+
+pub type State {
+    pub List<MEDX_lsp_server.Server> servers = [];
+    /// Languages without a server to start: not looked for again until `:Lsp start`, `:Lsp server` or an install.
+    pub Map<str, bool> missing = {};
+    /// `:Lsp server LANGUAGE COMMAND`
+    pub Map<str, str> commands = {};
+    /// Absolute path -> what the servers say about the file, with byte columns.
+    pub Map<str, List<MEDX_lsp_proto.Diagnostic>> diagnostics = {};
+    int diagnostics_version = 0;
+    // what the status line was told last
+    str busy_shown = "";
+    pub Map<int, Doc> docs = {};
+    pub bool is_hints_on = false;
+    int tokens_wait = 0;
+    /// The code actions and the completions on offer in the finder.
+    pub List<json.Value> actions = [];
+    pub List<json.Value> completions = [];
+    pub int completion_row = 0;
+    pub int completion_start = 0;
+    /// `:Formatter`: language or extension, and the command.
+    pub List<str> formatter_keys = [];
+    pub List<str> formatter_commands = [];
+    /// What the last workspace edit changed.
+    pub int edited_files = 0;
+    pub int edit_count = 0;
+    /// The completion source, on while the active buffer has a server.
+    pub MED_ext.SourceSpec source = MED_ext.SourceSpec("lsp");
+    pub MEDX_lspinstall.Installer installer = MEDX_lspinstall.Installer();
+}
+
+/// What is known of `buffer`; its `key` is "" when no server can have it (no file, a directory, `ssh://`).
+pub Doc State.doc_of(MED_ext_buf.Buf buffer) {
+    int id = buffer.buffer_id();
+    str name = buffer.name();
+    match (docs.get(id)) {
+        case Some(Doc known): {
+            if (known.name == name && known.key.size() > 0) {
+                known.language = served_language(buffer.filetype(), name);
+                return known;
+            }
+        }
+        case None: {
+        }
+    }
+    Doc fresh = Doc(id, name: name);
+    if (name.size() > 0 && MED_ext.scheme_of(name).size() == 0 && !fs.is_directory(name)) {
+        fresh.key = absolute_of(name);
+        fresh.language = served_language(buffer.filetype(), name);
+    }
+    docs.set(id, fresh);
+    return fresh;
+}
+
+pub Doc State.doc_here(MED_ext.Ctx context) {
+    return doc_of(context.buffer());
+}
+
+/// The open buffer of file `key`.
+pub Option<MED_ext_buf.Buf> State.buffer_of(MED_ext.Ctx context, str key) {
+    for (MED_ext_buf.Buf one in context.buffers()) {
+        if (doc_of(one).key == key) {
+            return Option<MED_ext_buf.Buf>.Some(one);
+        }
+    }
+    return Option<MED_ext_buf.Buf>.None;
+}
+
+/// The live server of `language`.
+pub Option<MEDX_lsp_server.Server> State.server_of(str language) {
+    for (MEDX_lsp_server.Server one in servers) {
+        if (one.language == language && !one.is_dead) {
+            return Option<MEDX_lsp_server.Server>.Some(one);
+        }
+    }
+    return Option<MEDX_lsp_server.Server>.None;
+}
+
+/// The live server of the buffer in front, which may still be starting.
+pub Option<MEDX_lsp_server.Server> State.server_here(MED_ext.Ctx context) {
+    Doc doc = doc_here(context);
+    if (doc.key.size() == 0 || doc.language.size() == 0) {
+        return Option<MEDX_lsp_server.Server>.None;
+    }
+    return server_of(doc.language);
+}
+
+/** The command to run for `language` ([]: none is configured or installed): `:Lsp server`, else what `:LspInstall` put there, else the
+ * usual program on PATH or in the directory of nvim's mason. */
+List<str> State.command_of(MED_ext.Ctx context, str language) {
+    str custom = commands.get(language).or("");
+    if (custom.size() > 0) {
+        List<str> argv = [];
+        for (str word in custom.split(" ")) {
+            if (word.size() > 0) {
+                argv.push(word);
+            }
+        }
+        if (argv.size() > 0 && which(context, argv[0]).size() > 0) {
+            return argv;
+        }
+        return [];
+    }
+    List<str> installed = installer.command_of(context, language);
+    if (installed.size() > 0) {
+        return installed;
+    }
+    str home = context.environment("HOME");
+    for (List<str> candidate in default_servers(language)) {
+        if (which(context, candidate[0]).size() > 0) {
+            return candidate;
+        }
+        str mason = home + "/.local/share/nvim/mason/bin/" + candidate[0];
+        if (home.size() > 0 && fs.is_file(mason)) {
+            List<str> argv = [mason];
+            for (str word in candidate.slice(1, candidate.size())) {
+                argv.push(word);
+            }
+            return argv;
+        }
+    }
+    return [];
+}
+
+/// Start the server of `language`; false when there is none.
+pub bool State.did_start(MED_ext.Ctx context, str language) {
+    List<str> argv = command_of(context, language);
+    if (argv.size() == 0) {
+        missing.set(language, true);
+        return false;
+    }
+    MEDX_lsp_server.Server server = MEDX_lsp_server.Server(argv[0], language, context.project_root());
+    State state = this;
+    MED_ext_proc.ProcSpec process = MED_ext_proc.ProcSpec(argv[0], argv, directory: server.root);
+    server.attach(MED_rpc.start(context, MED_rpc.ClientSpec(process), (MED_ext.Ctx later, MED_rpc.Client client, MED_rpc.Message message) => state.received(later, server, message)));
+    // a stopped server of this language is replaced, not listed twice
+    List<MEDX_lsp_server.Server> kept = [];
+    for (MEDX_lsp_server.Server one in servers) {
+        if (one.language != language) {
+            kept.push(one);
+        }
+    }
+    kept.push(server);
+    servers = kept;
+    forget_language(language);
+    return true;
+}
+
+// The documents of `language` are unknown to its server.
+void State.forget_language(str language) {
+    for (int id in docs.keys()) {
+        Doc doc = docs.get(id).or(Doc(id));
+        if (doc.language == language) {
+            doc.sent = -1;
+            doc.tokens_of = -1;
+            doc.hints_of = -1;
+        }
+    }
+}
+
+/// `:Lsp stop`, and the end of the session.
+pub void State.stop_all(MED_ext.Ctx context) {
+    for (MEDX_lsp_server.Server one in servers) {
+        one.stop();
+    }
+    servers = [];
+    diagnostics = {};
+    diagnostics_version = diagnostics_version + 1;
+    for (int id in docs.keys()) {
+        Doc doc = docs.get(id).or(Doc(id));
+        doc.sent = -1;
+    }
+    refresh(context);
+}
+
+/// Every tick of the plugins: start what the buffer in front wants, bring the servers' documents up to date, ask for tokens and hints.
+pub Result<bool, str> State.ticked(MED_ext.Ctx context, MED_ext.Info info) {
+    Doc doc = doc_here(context);
+    if (doc.key.size() > 0 && doc.language.size() > 0 && !missing.contains(doc.language) && context.is_option_on("lsp") && !has_server_for(doc.language)) {
+        did_start(context, doc.language);
+    }
+    if (servers.size() > 0) {
+        sync(context, false);
+        tokens_wait = tokens_wait + info.elapsed_ms;
+        if (context.mode() != INSERT) {
+            ask_tokens(context, doc);
+            ask_hints(context, doc);
+        }
+    }
+    refresh(context);
+    return done();
+}
+
+// Whether a server was started for `language`, also one that ended: it stays ended until `:Lsp start`.
+bool State.has_server_for(str language) {
+    for (MEDX_lsp_server.Server one in servers) {
+        if (one.language == language) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Tell the servers about every buffer of theirs that is new or changed. While the user types in the buffer in front it waits, unless
+ * `is_now`: a request for a position needs the text up to the cursor. */
+pub void State.sync(MED_ext.Ctx context, bool is_now) {
+    for (MED_ext_buf.Buf buffer in context.buffers()) {
+        Doc doc = doc_of(buffer);
+        if (doc.key.size() == 0 || doc.sent == buffer.change_count()) {
+            continue;
+        }
+        match (server_of(doc.language)) {
+            case Some(MEDX_lsp_server.Server server): {
+                if (!server.is_ready) {
+                    continue;
+                }
+                bool is_known = server.versions.contains(doc.key);
+                if (is_known && !is_now && context.mode() == INSERT && buffer.buffer_id() == context.buffer_id) {
+                    continue;
+                }
+                doc.sent = buffer.change_count();
+                if (is_known) {
+                    server.did_change(doc.key, buffer.lines(0, -1));
+                } else {
+                    server.did_open(doc.key, MEDX_lsp_proto.language_id_of(doc.key, doc.language), buffer.lines(0, -1));
+                }
+            }
+            case None: {
+            }
+        }
+    }
+}
+
+/// Bring what hangs on "this buffer has a server" up to date: its keys, the completion source, the signs of every buffer.
+pub void State.refresh(MED_ext.Ctx context) {
+    Doc here = doc_here(context);
+    bool is_served = here.key.size() > 0 && here.language.size() > 0 && server_of(here.language).is_some();
+    source.is_on = is_served;
+    str busy = busy_text(here.language);
+    if (busy != busy_shown) {
+        busy_shown = busy;
+        context.buffer().repaint();
+    }
+    if (is_served != here.has_keys) {
+        here.has_keys = is_served;
+        for (List<str> one in KEYS) {
+            MED_ext.MapMode mode = MED_ext.MapMode.Normal;
+            if (one[0] == "i") {
+                mode = MED_ext.MapMode.Insert;
+            }
+            if (is_served) {
+                context.did_map(MED_ext.MapSpec(mode, one[1], MED_ext.Action.Command(one[2]), desc: one[3], buffer: context.buffer_id));
+            } else {
+                context.did_unmap(mode, one[1], context.buffer_id);
+            }
+        }
+    }
+    // a running server keeps the column open: the first diagnostic does not move the text
+    bool is_reserved = servers.size() > 0 && context.is_option_on("lsp");
+    str stamp = diagnostics_version.to_str() + is_reserved.to_str();
+    for (MED_ext_buf.Buf buffer in context.buffers()) {
+        Doc doc = doc_of(buffer);
+        if (doc.signed != stamp) {
+            doc.signed = stamp;
+            context.set_buffer_signs(buffer, signs_of(diagnostics.get(doc.key).or([])), is_reserved && doc.key.size() > 0);
+        }
+    }
+}
+
+/// "LSP: ..." while the server of `language` starts or reports progress; "" when it is idle or there is none.
+pub str State.busy_text(str language) {
+    match (server_of(language)) {
+        case Some(MEDX_lsp_server.Server server): {
+            if (!server.is_ready) {
+                return "LSP: starting";
+            }
+            if (server.progress.size() == 0) {
+                return "";
+            }
+            if (server.progress.size() > BUSY_WIDTH) {
+                return "LSP: " + server.progress.substr(0, BUSY_WIDTH);
+            }
+            return "LSP: " + server.progress;
+        }
+        case None: {
+            return "";
+        }
+    }
+}
+
+void State.ask_tokens(MED_ext.Ctx context, Doc doc) {
+    MED_ext_buf.Buf buffer = context.buffer();
+    if (tokens_wait < TOKENS_MS || doc.key.size() == 0 || doc.tokens_of == buffer.change_count() || !context.is_flag_on("semantictokens", true)) {
+        return;
+    }
+    match (server_of(doc.language)) {
+        case Some(MEDX_lsp_server.Server server): {
+            json.Value provider = MED_rpc.member(server.capabilities, "semanticTokensProvider");
+            if (!server.versions.contains(doc.key) || server.is_asked("tokens") || MED_rpc.is_null(MED_rpc.member(provider, "full"))) {
+                return;
+            }
+            tokens_wait = 0;
+            int count = buffer.change_count();
+            List<str> lines = buffer.lines(0, -1);
+            server.ask("tokens", "textDocument/semanticTokens/full", MEDX_lsp_server.document_of(doc.key), (MED_ext.Ctx later, MED_rpc.Message message) => show_tokens(later, server, doc, buffer, count, lines, message));
+        }
+        case None: {
+        }
+    }
+}
+
+/// Lines were edited: what the tokens said of them is outdated, the editor's own colours show until the next answer.
+pub Result<bool, str> State.changed(MED_ext.Ctx context, MED_ext.Info info) {
+    if (docs.get(info.buffer_id).or(Doc(0)).tokens.count > 0) {
+        match (context.buffer_of(info.buffer_id)) {
+            case Some(MED_ext_buf.Buf buffer): {
+                context.layer(buffer, "tokens").clear_highlights(info.start_row, info.new_end);
+            }
+            case None: {
+            }
+        }
+    }
+    return done();
+}
+
+void State.ask_hints(MED_ext.Ctx context, Doc doc) {
+    if (!is_hints_on || doc.key.size() == 0) {
+        return;
+    }
+    MED_ext_buf.Buf buffer = context.buffer();
+    List<int> shown = context.shown_rows();
+    if (doc.hints_of == buffer.change_count() && doc.hints_top == shown[0]) {
+        return;
+    }
+    match (server_of(doc.language)) {
+        case Some(MEDX_lsp_server.Server server): {
+            if (!server.versions.contains(doc.key) || !server.can_do("inlayHintProvider")) {
+                return;
+            }
+            doc.hints_of = buffer.change_count();
+            doc.hints_top = shown[0];
+            int last = shown[1] + 2;
+            if (last > buffer.line_count()) {
+                last = buffer.line_count();
+            }
+            json.Value range = MED_rpc.object(["start", "end"], [MEDX_lsp_proto.position_value(shown[0], 0), MEDX_lsp_proto.position_value(last, 0)]);
+            State state = this;
+            server.ask("hints", "textDocument/inlayHint", MED_rpc.object(["textDocument", "range"], [MEDX_lsp_server.identifier_of(doc.key), range]), (MED_ext.Ctx later, MED_rpc.Message message) => state.show_hints(later, buffer, message));
+        }
+        case None: {
+        }
+    }
+}
+
+Result<bool, str> State.show_hints(MED_ext.Ctx context, MED_ext_buf.Buf buffer, MED_rpc.Message message) {
+    if (message.is_error || !is_hints_on) {
+        return done();
+    }
+    Map<int, str> by_row = {};
+    for (json.Value hint in MED_rpc.items_of(message.body)) {
+        int row = MED_rpc.int_of(MED_rpc.member(MED_rpc.member(hint, "position"), "line"), -1);
+        str label = MEDX_lsp_proto.inlay_label(hint).trim();
+        if (row >= 0 && label.size() > 0) {
+            by_row.set(row, by_row.get(row).or("") + " " + label);
+        }
+    }
+    List<MED_ext_vt.VirtualText> texts = [];
+    for (int row in by_row.keys()) {
+        texts.push(MED_ext_vt.VirtualText(row, 0, [MED_ext_vt.Chunk(by_row.get(row).or("").trim(), scope: "ui.virtual.inlay-hint")]));
+    }
+    context.layer(buffer, "hints").set_texts(texts);
+    return done();
+}
+
+/// `:Lsp hints [on|off]`
+pub void State.set_hints(MED_ext.Ctx context, bool is_on) {
+    is_hints_on = is_on;
+    for (MED_ext_buf.Buf buffer in context.buffers()) {
+        doc_of(buffer).hints_of = -1;
+        if (!is_on) {
+            context.layer(buffer, "hints").clear();
+        }
+    }
+}
+
+/// One message `server` sent on its own.
+Result<bool, str> State.received(MED_ext.Ctx context, MEDX_lsp_server.Server server, MED_rpc.Message message) {
+    if (message.kind == "started") {
+        State state = this;
+        server.ask("initialize", "initialize", MEDX_lsp_proto.initialize_parameters(server.root), (MED_ext.Ctx later, MED_rpc.Message answer) => state.initialized(later, server, answer));
+    } else if (message.kind == "failed") {
+        server.is_dead = true;
+        context.say("LSP: could not start " + server.name);
+        refresh(context);
+    } else if (message.kind == "exited") {
+        server.is_dead = true;
+        server.is_ready = false;
+        refresh(context);
+    } else if (message.kind == "notification") {
+        notified(context, server, message);
+    } else if (message.kind == "request") {
+        asked(context, server, message);
+    }
+    return done();
+}
+
+Result<bool, str> State.initialized(MED_ext.Ctx context, MEDX_lsp_server.Server server, MED_rpc.Message answer) {
+    if (server.is_dead) {
+        return done();
+    }
+    if (answer.is_error) {
+        context.say("LSP: " + server.name + ": " + answer.error_text);
+        server.stop();
+        return done();
+    }
+    server.is_ready = true;
+    server.capabilities = MED_rpc.member(answer.body, "capabilities");
+    server.notify("initialized", MED_rpc.object([], []));
+    sync(context, false);
+    return done();
+}
+
+void State.notified(MED_ext.Ctx context, MEDX_lsp_server.Server server, MED_rpc.Message message) {
+    if (message.method == "textDocument/publishDiagnostics") {
+        published(context, server, message.body);
+    } else if (message.method == "window/showMessage") {
+        // the protocol counts 1 error, 2 warning; `notify` 2 error, 1 warning
+        int level = 3 - MED_rpc.int_of(MED_rpc.member(message.body, "type"), 3);
+        if (level < 0) {
+            level = 0;
+        }
+        context.notify(level, MED_rpc.text_of(MED_rpc.member(message.body, "message")));
+    } else if (message.method == "$/progress") {
+        server.note_progress(message.body);
+        refresh(context);
+    }
+}
+
+void State.published(MED_ext.Ctx context, MEDX_lsp_server.Server server, json.Value body) {
+    str file = MEDX_lsp_proto.path_of(MED_rpc.text_of(MED_rpc.member(body, "uri")));
+    int version = MED_rpc.int_of(MED_rpc.member(body, "version"), -1);
+    if (file.size() == 0 || (version >= 0 && version < server.versions.get(file).or(0))) {
+        // no file, or computed for a text that has since changed: a newer set follows
+        return;
+    }
+    List<MEDX_lsp_proto.Diagnostic> found = MEDX_lsp_proto.diagnostics_of(body);
+    match (buffer_of(context, file)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            int count = buffer.line_count();
+            for (int position in 0 .. found.size()) {
+                MEDX_lsp_proto.Diagnostic one = found[position];
+                if (one.row < count) {
+                    one.col = MEDX_lsp_proto.byte_of(buffer.line(one.row), one.col);
+                }
+                if (one.end_row < count) {
+                    one.end_col = MEDX_lsp_proto.byte_of(buffer.line(one.end_row), one.end_col);
+                }
+            }
+        }
+        case None: {
+        }
+    }
+    diagnostics.set(file, found);
+    diagnostics_version = diagnostics_version + 1;
+    refresh(context);
+}
+
+// Every request gets an answer, or the server waits for ever.
+void State.asked(MED_ext.Ctx context, MEDX_lsp_server.Server server, MED_rpc.Message message) {
+    json.Value answer = json.Value.Null;
+    if (message.method == "workspace/applyEdit") {
+        str failure = apply_workspace_edit(context, MED_rpc.member(message.body, "edit"));
+        answer = MED_rpc.object(["applied"], [MED_rpc.flag(failure.size() == 0)]);
+        if (failure.size() > 0) {
+            answer = MED_rpc.object(["applied", "failureReason"], [MED_rpc.flag(false), MED_rpc.text(failure)]);
+            context.say("LSP: " + failure);
+        }
+    } else if (message.method == "workspace/configuration") {
+        // one answer per item; null means "no setting, use your default"
+        List<json.Value> answers = [];
+        for (json.Value item in MED_rpc.items_of(MED_rpc.member(message.body, "items"))) {
+            answers.push(json.Value.Null);
+        }
+        answer = MED_rpc.array(answers);
+    } else if (message.method == "workspace/workspaceFolders") {
+        answer = MED_rpc.array([MED_rpc.object(["uri", "name"], [MED_rpc.text(MEDX_lsp_proto.uri_of(server.root)), MED_rpc.text(server.root)])]);
+    } else if (message.method == "client/registerCapability") {
+        server.register(message.body);
+    } else if (message.method == "client/unregisterCapability") {
+        server.unregister(message.body);
+    } else if (message.method == "window/workDoneProgress/create") {
+        server.expect_progress(message.body);
+    }
+    server.respond(message, answer);
+}
+
+pub Result<bool, str> State.saved(MED_ext.Ctx context, MED_ext.Info info) {
+    str key = absolute_of(info.file);
+    for (MEDX_lsp_server.Server one in servers) {
+        one.did_save(key);
+    }
+    return done();
+}
+
+pub Result<bool, str> State.closed(MED_ext.Ctx context, MED_ext.Info info) {
+    str key = docs.get(info.buffer_id).or(Doc(info.buffer_id)).key;
+    docs.remove(info.buffer_id);
+    if (key.size() > 0) {
+        forget_file(key);
+    }
+    return done();
+}
+
+/// The document is gone; it is opened again, with a new version, if it comes back.
+void State.forget_file(str key) {
+    for (MEDX_lsp_server.Server one in servers) {
+        one.did_close(key);
+    }
+    if (diagnostics.contains(key)) {
+        diagnostics.remove(key);
+        diagnostics_version = diagnostics_version + 1;
+    }
+}
+
+/** Apply `edits` to the buffer of file `key`, which is opened hidden when it is not; only the rows that differ are touched. "" or why not. */
+pub str State.edit_file(MED_ext.Ctx context, str key, List<MEDX_lsp_proto.TextEdit> edits) {
+    Option<MED_ext_buf.Buf> target = buffer_of(context, key);
+    if (target.is_none()) {
+        target = context.load_buffer(key);
+    }
+    match (target) {
+        case Some(MED_ext_buf.Buf buffer): {
+            MED_buffer.Pos cursor = context.cursor();
+            if (!buffer.did_set_lines(0, -1, MEDX_lsp_proto.apply_edits(buffer.lines(0, -1), edits))) {
+                return "could not edit " + key;
+            }
+            if (buffer.buffer_id() == context.buffer_id) {
+                put_cursor(context, cursor);
+            }
+            return "";
+        }
+        case None: {
+            return "could not edit " + key;
+        }
+    }
+}
+
+/** Carry out a WorkspaceEdit step by step, in the server's order: text edits (refused when the server saw another version of the
+ * document), create, rename and delete files. "" when all went through, else why it stopped (the steps before it stay done). The
+ * servers are told about the files that came and went. */
+pub str State.apply_workspace_edit(MED_ext.Ctx context, json.Value edit) {
+    List<str> touched = [];
+    List<int> kinds = [];
+    str problem = "";
+    edited_files = 0;
+    edit_count = 0;
+    for (MEDX_lsp_proto.FileOp step in MEDX_lsp_proto.workspace_ops(edit)) {
+        if (step.kind == "edit") {
+            problem = edit_step(context, step);
+        } else if (step.kind == "create" || step.kind == "rename") {
+            str made = step.path;
+            if (step.kind == "rename") {
+                made = step.target;
+            }
+            if (fs.is_present(made) && !step.is_overwrite) {
+                if (step.is_ignored) {
+                    continue;
+                }
+                problem = made + " exists";
+                break;
+            }
+            if (step.kind == "create") {
+                if (io.write(made, "").is_err()) {
+                    problem = "could not create " + made;
+                }
+            } else {
+                problem = rename_step(context, step);
+                if (problem.size() == 0) {
+                    touched.push(step.path);
+                    kinds.push(3);
+                }
+            }
+            if (problem.size() == 0) {
+                touched.push(made);
+                kinds.push(1);
+            }
+        } else if (step.kind == "delete") {
+            if (!fs.is_present(step.path)) {
+                if (step.is_ignored) {
+                    continue;
+                }
+                problem = step.path + " does not exist";
+                break;
+            }
+            bool is_gone = false;
+            if (fs.is_directory(step.path)) {
+                is_gone = fs.rmdir(step.path).is_ok();
+            } else {
+                is_gone = fs.remove(step.path).is_ok();
+            }
+            if (is_gone) {
+                forget_file(step.path);
+                touched.push(step.path);
+                kinds.push(3);
+            } else {
+                problem = "could not delete " + step.path;
+            }
+        }
+        if (problem.size() > 0) {
+            break;
+        }
+    }
+    if (touched.size() > 0) {
+        for (MEDX_lsp_server.Server server in servers) {
+            server.report_files(touched, kinds);
+        }
+    }
+    return problem;
+}
+
+str State.edit_step(MED_ext.Ctx context, MEDX_lsp_proto.FileOp step) {
+    for (MEDX_lsp_server.Server server in servers) {
+        if (step.version >= 0 && server.versions.get(step.path).or(step.version) != step.version) {
+            return "the server's edit is for an older version of " + step.path;
+        }
+    }
+    str failure = edit_file(context, step.path, step.edits);
+    if (failure.size() == 0) {
+        edited_files = edited_files + 1;
+        edit_count = edit_count + step.edits.size();
+    }
+    return failure;
+}
+
+str State.rename_step(MED_ext.Ctx context, MEDX_lsp_proto.FileOp step) {
+    str open_as = "";
+    match (buffer_of(context, step.path)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            open_as = buffer.name();
+        }
+        case None: {
+        }
+    }
+    if (fs.rename(step.path, step.target).is_err()) {
+        return "could not rename " + step.path;
+    }
+    forget_file(step.path);
+    if (open_as.size() > 0) {
+        context.rename_buffer(open_as, step.target);
+    }
+    return "";
+}
+
+pub Result<bool, str> done() {
+    return Result<bool, str>.Ok(true);
+}
+
+// ------------------------------------------------------------------ buffers and languages
+
+/// The language a buffer is served in: the highlighter's, with TypeScript folded onto JavaScript (one server has both), else by extension.
+str served_language(str filetype, str path) {
+    if (filetype == "typescript") {
+        return "javascript";
+    }
+    if (filetype.size() > 0) {
+        return filetype;
+    }
+    return MEDX_lsp_proto.language_of_extension(path);
+}
+
+/// `name` as an absolute path without links; "" for a file that is not there yet.
+pub str absolute_of(str name) {
+    if (name.starts_with("/")) {
+        return name;
+    }
+    return MEDX_lsp_proto.real_path(name);
+}
+
+// ------------------------------------------------------------------ starting and stopping
+
+/// Where `program` is on PATH ("" nowhere).
+pub str which(MED_ext.Ctx context, str program) {
+    if (program.contains("/")) {
+        if (fs.is_file(program)) {
+            return program;
+        }
+        return "";
+    }
+    for (str directory in context.environment("PATH").split(":")) {
+        if (directory.size() > 0 && fs.is_file(directory + "/" + program)) {
+            return directory + "/" + program;
+        }
+    }
+    return "";
+}
+
+/// The commands tried for a language, the first one installed wins.
+List<List<str>> default_servers(str language) {
+    if (language == "rust") {
+        return [["rust-analyzer"]];
+    }
+    if (language == "go") {
+        return [["gopls"]];
+    }
+    if (language == "python") {
+        return [["pyright-langserver", "--stdio"], ["pylsp"], ["jedi-language-server"]];
+    }
+    if (language == "c" || language == "cpp") {
+        return [["clangd"]];
+    }
+    if (language == "javascript") {
+        return [["typescript-language-server", "--stdio"]];
+    }
+    if (language == "lua") {
+        return [["lua-language-server"]];
+    }
+    if (language == "markdown") {
+        return [["marksman", "server"]];
+    }
+    if (language == "sh") {
+        return [["bash-language-server", "start"]];
+    }
+    return [];
+}
+
+// ------------------------------------------------------------------ the tick
+
+/// One sign for each row with a diagnostic, that of the worst.
+pub List<MED_ext.Sign> signs_of(List<MEDX_lsp_proto.Diagnostic> found) {
+    Map<int, int> worst = {};
+    for (MEDX_lsp_proto.Diagnostic one in found) {
+        int known = worst.get(one.row).or(9);
+        if (one.severity < known) {
+            worst.set(one.row, one.severity);
+        }
+    }
+    List<MED_ext.Sign> signs = [];
+    for (int row in worst.keys()) {
+        int severity = worst.get(row).or(3);
+        if (severity == 1) {
+            signs.push(MED_ext.Sign(row, "E", "error", priority: SIGN_PRIORITY, is_bold: true));
+        } else if (severity == 2) {
+            signs.push(MED_ext.Sign(row, "W", "warning", priority: SIGN_PRIORITY, is_bold: true));
+        } else {
+            signs.push(MED_ext.Sign(row, "I", "info", priority: SIGN_PRIORITY));
+        }
+    }
+    return signs;
+}
+
+// ------------------------------------------------------------------ semantic tokens and inlay hints
+
+Result<bool, str> show_tokens(MED_ext.Ctx context, MEDX_lsp_server.Server server, Doc doc, MED_ext_buf.Buf buffer, int count, List<str> lines, MED_rpc.Message message) {
+    // an outdated request is no news, and tokens of an older text would stand in the wrong place
+    if (message.is_error || MED_rpc.is_null(message.body) || buffer.change_count() != count) {
+        return done();
+    }
+    json.Value provider = MED_rpc.member(server.capabilities, "semanticTokensProvider");
+    doc.tokens = MEDX_lsp_semtok.decode(MEDX_lsp_proto.ints_of(MED_rpc.member(message.body, "data")), MEDX_lsp_proto.legend_of(provider, "tokenTypes"), MEDX_lsp_proto.legend_of(provider, "tokenModifiers"), lines);
+    doc.tokens_of = count;
+    context.layer(buffer, "tokens").set_highlights(MEDX_lsp_semtok.highlights_of(doc.tokens));
+    return done();
+}
+
+// ------------------------------------------------------------------ what the servers send
+
+// ------------------------------------------------------------------ files saved and closed
+
+// ------------------------------------------------------------------ edits
+
+/// The cursor at `wanted`, or as near as the text goes.
+pub void put_cursor(MED_ext.Ctx context, MED_buffer.Pos wanted) {
+    int row = wanted.row;
+    if (row >= context.line_count()) {
+        row = context.line_count() - 1;
+    }
+    int col = wanted.col;
+    if (col > context.line(row).size()) {
+        col = context.line(row).size();
+    }
+    context.set_cursor(MED_buffer.Pos(row, col));
+}

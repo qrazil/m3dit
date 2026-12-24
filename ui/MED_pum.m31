@@ -1,31 +1,29 @@
-/* The completion popup that follows the cursor (nvim's pum, blink.cmp's menu): the items a language
- * server offered, narrowed and ranked by what is typed after the anchor, one selected row, a scroll
+/* The completion popup that follows the cursor (nvim's pum, blink.cmp's menu): the items the plugins'
+ * sources offered, narrowed and ranked by what is typed after the anchor, one selected row, a scroll
  * window, a documentation panel beside the list, and the drawing of both.
  *
- * Everything here is plain data and drawing: no server, no editor. `ui/MED_app.m31` owns the state
- * (one `Pum`), feeds it the items of a `textDocument/completion` answer and the text typed since,
+ * Everything here is plain data and drawing: no plugin, no editor. `ui/MED_app.m31` owns the state
+ * (one `Pum`), feeds it the items of an answer and the text typed since,
  * and calls `draw` from `render`. Cells only ever get text that went through `clean`, so a label or
  * a documentation string with a control character in it can never reach the terminal as one.
  *
  * API */
 // ---
-/*   MED_pum.parse(list)                     List<Item> of a completion result (an array)
+/*   MED_pum.item_from(given, source, index)  the Item for what a plugin's source gave
  *   MED_pum.fit(prefix, text)               Match: score (-1 none) and the matched byte offsets
- *   MED_pum.open(items, row, anchor, prefix, is_incomplete)    Pum
+ *   MED_pum.open(items, row, anchor, prefix)    Pum
  *   pum.refilter(prefix)                    narrow and rank for the text typed so far
  *   pum.move(delta)                         the selection (-1 is none; it wraps through none)
  *   pum.item()                              the selected Item (label "" when none)
  *   MED_pum.place(pum, anchor_x, cursor_y, bounds, doc_lines)    Layout
  *   MED_pum.draw(buffer, pum, layout, styles ...) */
 
-import encoding.json;
 import engine.MED_num;
 import ext.MED_ext_complete;
 import tui.core.TUI_buffer;
 import tui.core.TUI_geometry;
 import tui.core.TUI_style;
 import tui.core.TUI_text;
-import ui.MED_lsp;
 
 const int DOC_STEP = 3;
 /// Rows of the list position most, and the width bounds of list and documentation panel.
@@ -38,24 +36,20 @@ pub const int DOC_ROWS = 14;
 /// Items kept from one answer.
 pub const int MAX_ITEMS = 3000;
 
-/// One completion item of a server's answer.
+/// One completion item.
 pub type Item {
     pub str label;
-    /// What the typed text is matched against (`filterText`, else the label).
+    /// What the typed text is matched against (the label when the source says nothing).
     pub str filter;
-    /// What orders equal matches (`sortText`, else the label).
+    /// What orders equal matches (the label when the source says nothing).
     pub str sort;
     pub int kind = 0;
     pub str detail = "";
     pub str doc = "";
-    /// Its place in the server's list (the tie-break of last resort).
+    /// Its place in the source's answer (the tie-break of last resort).
     pub int index = 0;
     pub bool is_preselect = false;
-    pub bool is_snippet = false;
-    /// `completionItem/resolve` has been answered for it (or was not needed).
-    pub bool is_resolved = false;
-    pub json.Value raw = json.Value.Null;
-    /// The plugin source it came from (-1: the language server), and the item as the source gave it.
+    /// The plugin source it came from, and the item as the source gave it.
     pub int source = -1;
     pub MED_ext_complete.Item given = MED_ext_complete.Item("");
 }
@@ -86,7 +80,6 @@ pub type Pum {
     pub int row = 0;
     pub int anchor = 0;
     pub str prefix = "";
-    pub bool is_incomplete = false;
     /// The documentation panel: switched off, on the screen now, and the first of its lines that is shown.
     pub bool is_doc_hidden = false;
     pub bool is_doc_shown = false;
@@ -123,13 +116,13 @@ pub void Pum.scroll_doc(bool is_down) {
 
 /** Narrow and rank for `typed` (the text from the anchor to the cursor). A prefix that only grew narrows the
  * rows already shown (a longer prefix never matches more); anything else rescans every item. The selection is
- * kept on the same item when it is still shown, else cleared; an item the server preselected starts selected. */
+ * kept on the same item when it is still shown, else cleared; an item its source preselected starts selected. */
 pub void Pum.refilter(str typed) {
     str kept = "";
     if (selected >= 0 && selected < shown.size()) {
         kept = all[shown[selected].position].label;
     }
-    bool is_narrowing = prefix != "\u{1}" && typed.starts_with(prefix) && !is_incomplete;
+    bool is_narrowing = prefix != "\u{1}" && typed.starts_with(prefix);
     List<Ranked> source = [];
     if (is_narrowing) {
         source = shown;
@@ -242,7 +235,7 @@ pub Item Pum.item() {
     return all[shown[selected].position];
 }
 
-/// Replace the item at position `position` of `all` (its `completionItem/resolve` answer).
+/// Replace the item at position `position` of `all` (its source knows more now).
 pub void Pum.update(int position, Item fresh) {
     if (position >= 0 && position < all.size()) {
         all[position] = fresh;
@@ -322,23 +315,6 @@ pub str clean(str text) {
 
 // ---------------------------------------------------------------- parsing
 
-/// The Items of a completion result's item array (position most MAX_ITEMS; items without a label are dropped).
-pub List<Item> parse(List<json.Value> raw_items) {
-    List<Item> out = [];
-    for (int index in 0 .. raw_items.size()) {
-        if (out.size() >= MAX_ITEMS) {
-            break;
-        }
-        json.Value one = raw_items[index];
-        str label = clean(MED_lsp.text_of(MED_lsp.member(one, "label")));
-        if (label.size() == 0) {
-            continue;
-        }
-        out.push(item_of(one, label, index));
-    }
-    return out;
-}
-
 /// The Item for `given` of plugin source `source`, the `index`th of its answer.
 pub Item item_from(MED_ext_complete.Item given, int source, int index) {
     str label = clean(given.label);
@@ -353,40 +329,9 @@ pub Item item_from(MED_ext_complete.Item given, int source, int index) {
     item.detail = clean(given.detail);
     item.doc = given.doc;
     item.index = index;
+    item.is_preselect = given.is_preselect;
     item.source = source;
     item.given = given;
-    return item;
-}
-
-/// The Item of one raw completion item (`label` already cleaned).
-pub Item item_of(json.Value one, str label, int index) {
-    str filter = clean(MED_lsp.text_of(MED_lsp.member(one, "filterText")));
-    if (filter.size() == 0) {
-        filter = label;
-    }
-    str sort = MED_lsp.text_of(MED_lsp.member(one, "sortText"));
-    if (sort.size() == 0) {
-        sort = label;
-    }
-    Item item = Item(label, filter, sort);
-    item.kind = MED_lsp.int_of(MED_lsp.member(one, "kind"), 0);
-    // the signature part of the label (`labelDetails.detail`), then the item's own detail
-    json.Value extra = MED_lsp.member(one, "labelDetails");
-    item.detail = clean(MED_lsp.text_of(MED_lsp.member(extra, "detail")).trim());
-    str own = clean(MED_lsp.text_of(MED_lsp.member(one, "detail")));
-    if (own.size() == 0) {
-        own = clean(MED_lsp.text_of(MED_lsp.member(extra, "description")));
-    }
-    if (item.detail.size() > 0 && own.size() > 0) {
-        item.detail = item.detail + " " + own;
-    } else if (own.size() > 0) {
-        item.detail = own;
-    }
-    item.doc = MED_lsp.documentation_text(MED_lsp.member(one, "documentation"));
-    item.index = index;
-    item.is_preselect = MED_lsp.is_true(MED_lsp.member(one, "preselect"));
-    item.is_snippet = MED_lsp.int_of(MED_lsp.member(one, "insertTextFormat"), 1) == 2;
-    item.raw = one;
     return item;
 }
 
@@ -550,18 +495,17 @@ bool is_better(List<Item> all, Ranked one, Ranked other) {
     Item left = all[one.position];
     Item right = all[other.position];
     if (left.sort != right.sort) {
-        return MED_lsp.is_before(left.sort, right.sort);
+        return is_before(left.sort, right.sort);
     }
     return left.index < right.index;
 }
 
 /// A Pum showing `items`, narrowed by `prefix`.
-pub Pum open(List<Item> items, int row, int anchor, str prefix, bool is_incomplete) {
+pub Pum open(List<Item> items, int row, int anchor, str prefix) {
     Pum pum = Pum();
     pum.all = items;
     pum.row = row;
     pum.anchor = anchor;
-    pum.is_incomplete = is_incomplete;
     pum.prefix = "\u{1}";
     pum.refilter(prefix);
     pum.is_open = pum.shown.size() > 0;
@@ -843,4 +787,17 @@ bool is_marked(List<int> marks, int offset, int size) {
         }
     }
     return false;
+}
+
+// Whether `left` sorts before `right` (byte order).
+bool is_before(str left, str right) {
+    int length = MED_num.smaller(left.size(), right.size());
+    for (int index in 0 .. length) {
+        int one = left.byte_at(index);
+        int other = right.byte_at(index);
+        if (one != other) {
+            return one < other;
+        }
+    }
+    return left.size() < right.size();
 }

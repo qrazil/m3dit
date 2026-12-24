@@ -17,7 +17,7 @@ Each bullet of the CORE paragraph.
 | Vim engine and ex subset | done+tested | tests/oracles corpus (70 files, 41.7k cases against nvim 0.11.5), `oracle_nvim.py --fuzz`, known_divergences.txt lists 54 cases, each with its reason |
 | Window, buffer and tab-page model | done+tested | tests/oracles/oracle_windows.py, tests/t_window.m31, t_split_run, e2e `tab_pages`, `tab_click_and_modifier`, screen_pty `split_*` |
 | Renderer, animation, glide, indent guides | done+tested | tests/t_anim.m31, anim_pty.py, frames_pty.py, screen_pty `indent_guides` `wrap_long_lines`, bench/uxperf.py |
-| LSP client: completion popup, semantic tokens, format on save | done+tested | tests/t_lsp.m31, t_pum.m31, t_semtok.m31, lsp_pty.py (popup_*, sync_*, format_on_save, semantic_tokens), e2e `lsp_client` |
+| LSP client: completion popup, semantic tokens, format on save | done+tested | plugins/lsp/tests (t_lsp.m31, t_semtok.m31), tests/t_pum.m31, lsp_pty.py (popup_*, sync_*, format_on_save, semantic_tokens), e2e `lsp_client` |
 | LSP: hover, signature help, definition, references, rename, code action, inlay hints, diagnostics list | done+tested | e2e `lsp_client`, `lsp_signature_hints_close`; `:Lsp ...` in MED_app |
 | LSP: document symbols and workspace symbols from the server | missing (0.33.0) | `:Symbols` is a lexical outline (MED_sources.symbol_entries); textDocument/documentSymbol and workspace/symbol are not requested; also no typeDefinition, implementation, declaration, call hierarchy |
 | Picker primitive and core sources (help/keys, options, marks, registers, the list, themes, symbols); files, buffers, grep, lines, word, commands, recent and todos are the `finder` plugin's | done+tested | tests/t_picker.m31, t_sources.m31, plugins/finder/tests (t_finder.m31, finder_pty.py, finder_variants_pty.py), screen_pty `finder_*` `command_palette` `keys_browser`; `:Registers` is new: core_pty `registers_picker` |
@@ -56,7 +56,7 @@ Numbers are the roadmap's.
 | 12 m31git in process | done+tested | t_git, t_gitlib, git_pty; a plugin since 0.21.0 (`plugins/git`) |
 | 13 `:Git` read commands | done+tested | git_pty, e2e `git_signs_and_pickers` |
 | 14 Hunk objects and `:Hunk` | done+tested | t_git, e2e `git_hunk_jumps_and_no_repo` |
-| 15 Completion popup | done+tested | t_pum, lsp_pty `popup_*`, fake_lsp_complete.py |
+| 15 Completion popup | done+tested | t_pum, plugins/lsp/tests/lsp_pty.py `popup_*` |
 | 16 Incremental didChange, dynamic registration, format on save, cancel | done+tested | lsp_pty `sync_*`, `dynamic_registration`, `cancel_*`, `format_on_save` |
 | 17 Semantic tokens | done+tested | t_semtok, oracle_tokens.py, lsp_pty `semantic_tokens` |
 | 18 DAP | deferred | post 1.0 by the roadmap |

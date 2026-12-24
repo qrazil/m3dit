@@ -272,7 +272,7 @@ In a picker, `<C-s>` / `<C-v>` open the hit in a split below / beside.
 | todo | `<Space>ft`, `]t` `[t`, `:Todo` | highlight, list and jump between TODO FIXME HACK XXX NOTE WARN PERF BUG |
 | terminal | `<Space>t`, `:terminal [cmd]` | a shell on a pty; `<C-\><C-n>` leaves to Normal mode, `i` goes back |
 | session | | last cursor position of each file, recent files, frecency visits |
-| lsp | `K gd grr grn gra`, `<Space>cr ca cf ll xx`, `:Lsp ...` | diagnostics, hover, definition, references, rename, code action, format |
+| lsp | `K gd grr grn gra`, `<Space>cr ca cf cm ll xx`, `:Lsp ...`, `:LspInstall` | diagnostics, hover, definition, references, rename, code action, format |
 
 `:Plugins` lists them, `:PluginDisable NAME` / `:PluginEnable NAME` switch one (put the lines in the keymap file).
 These are the features of the core that have a switch; as each one moves into a compiled-in plugin
@@ -289,7 +289,8 @@ Visual `!` start the filter command line; `%` is the file name and `!` the previ
 (corpus 103) for commands that do not need a terminal; use `:terminal` for interactive programs.
 
 LSP: servers are found on `$PATH` by file type (rust-analyzer, gopls, pyright-langserver or pylsp, clangd,
-typescript-language-server, lua-language-server, marksman, bash-language-server) and started on demand;
+typescript-language-server, lua-language-server, marksman, bash-language-server) and started on demand; `:LspInstall` (`<Space>cm`, `<Space>ms` in
+the `nvim` profile) installs one below `~/.local/share/m3/lsp`, `:LspInstallInfo` lists them, `:LspUninstall NAME` removes one;
 `:Lsp server LANGUAGE COMMAND...` sets one, `:Lsp info|start|stop|hover|definition|references|rename NAME|format|action`.
 Servers that are not on `$PATH` are also looked for in Neovim's mason directory
 (`~/.local/share/nvim/mason/bin`). Tested against real servers (pty scenarios in `tests/e2e.py`, skipped when a

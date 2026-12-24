@@ -41,13 +41,8 @@ import engine.MED_key;
 import engine.MED_listing;
 import engine.MED_hl;
 import engine.MED_snippet;
-import engine.MED_semtok;
 import engine.MED_map;
 import ui.MED_keymap;
-import encoding.json;
-import proc;
-import timer;
-import ui.MED_lsp;
 import ui.MED_lists;
 import ui.MED_pum;
 import ui.MED_render;
@@ -163,60 +158,20 @@ pub type App {
     /// How long (ms) a pending prefix (g, z, [, CTRL-W, an operator) has waited.
     pub int prefix_ms = 0;
     pub bool is_prefix_help = false;
-    /** Running language servers, the language each one serves, and the
-     * commands the user set (`:Lsp server LANG CMD...`). */
-    pub List<MED_lsp.Server> servers = [];
-    pub List<str> server_languages = [];
-    pub Map<str, str> server_commands = {};
-    /// Diagnostics by absolute file path, as (row, byte column) positions.
-    pub Map<str, List<MED_lsp.Diagnostic>> diagnostics = {};
-    /// Requests in flight: "SERVER#ID" -> "purpose|path".
-    Map<str, str> lsp_pending = {};
-    /// The edits of the code actions last offered.
-    List<json.Value> lsp_actions = [];
-    /// The completion items offered, and where the word being completed began.
-    List<json.Value> lsp_completions = [];
-    int lsp_completion_row = 0;
-    int lsp_completion_byte = 0;
-    /// Per document: the buffer tick last sent and the document version.
-    Map<str, int> lsp_ticks = {};
-    int lsp_quiet_ms = 0;
     // >>> completion popup state (ui/MED_pum.m31; the methods are in the "completion popup" section)
     pub MED_pum.Pum pum = MED_pum.Pum();
-    int pum_request = 0;
-    int pum_row = 0;
-    int pum_word = 0;
+    /** Typing rests before the sources are asked (`SourceSpec.debounce_ms`): how long it has (-1: nobody waits), how long it must,
+     * and what to ask then. */
     int pum_wait_ms = -1;
-    int pum_kind = 1;
+    int pum_wait_for = 0;
     str pum_char = "";
-    int pum_resolve_id = 0;
-    int pum_resolve_at = -1;
+    bool is_pum_rest = false;
     int pum_resolve_wait = -1;
     int pum_shown_at = -2;
     /// The plugins' sources that have more items than they gave, and the last number an item of theirs got.
     List<int> pum_again = [];
     int pum_item_id = 0;
     // <<< completion popup state
-    /// What the last WorkspaceEdit changed (files, edits).
-    int lsp_edit_files = 0;
-    int lsp_edit_count = 0;
-    // >>> semantic tokens state (engine/MED_semtok.m31; the methods are in the "semantic tokens" section)
-    Map<str, int> sem_ticks = {};
-    List<str> sem_lines = [];
-    str sem_file = "";
-    int sem_sent_tick = 0;
-    int sem_request = 0;
-    int sem_wait_ms = 1000;
-    // <<< semantic tokens state
-    /** Inlay hints: by absolute file path, row -> the hints of that row as one
-     * text; shown after the end of the line while `is_hints_on`. */
-    pub Map<str, Map<str, str>> hints = {};
-    pub bool is_hints_on = false;
-    int hints_tick = -1;
-    int hints_top = -1;
-    str hints_for = "";
-    /// Rows with a diagnostic in the window being drawn (severity, 0 none).
-    List<int> diagnostic_rows = [];
     /** The plugin's list the open picker shows ("" for the core's own), what it was opened with, the last question put to
      * its source, and the time since its rows were last ranked. */
     str picker_source = "";
@@ -237,10 +192,7 @@ pub type App {
     /// The argument list (`:args`, `:next`, `:argdo`): the files named on the command line, and where `:next` is.
     pub List<str> arglist = [];
     pub int arg_index = 0;
-    /** Ex mode (`gQ`, `m3 -e`): the command line comes back after each command, until `:visual`.
-     * External formatters (`:Formatter LANGUAGE COMMAND`), tried in order for a buffer of that language or extension. */
-    pub List<str> formatter_keys = [];
-    pub List<str> formatter_commands = [];
+    /** Ex mode (`gQ`, `m3 -e`): the command line comes back after each command, until `:visual`. */
     /// The tag stack (`:tag`, CTRL-], `:pop`, CTRL-T) and the matches of the last `:tag`.
     pub List<TagFrame> tag_stack = [];
     pub List<MED_tags.Tag> tag_matches = [];
@@ -255,8 +207,6 @@ pub type App {
     int recover_ms = 0;
     /// The mode the last key left, to tell InsertEnter and InsertLeave autocommands.
     int autocmd_mode = 0;
-    str lsp_failed_for = "";
-    bool is_lsp_gr = false;
     /// Label jump: 0 off, 1 waiting for the character to look for, 2 for a label.
     int jump_stage = 0;
     List<int> jump_rows = [];
@@ -431,9 +381,6 @@ void App.write_file(str target) {
     saved_current = slot.saved_current;
     if (!notice.starts_with("E")) {
         save_undo(slot);
-    }
-    if (servers.size() > 0 && !notice.starts_with("E")) {
-        lsp_did_save(slot.path);
     }
 }
 
@@ -1139,6 +1086,40 @@ void App.edit(str target, bool is_forced) {
     }
 }
 
+/// `Ctx.rename_buffer`: the file `from` is `target` now.
+void App.rename_file(str from, str target) {
+    save_active();
+    for (int position in 0 .. slots.size()) {
+        if (slots[position].path == from) {
+            slots[position].path = target;
+            slots[position].editor.buffer.path = target;
+        }
+    }
+    if (path == from) {
+        path = target;
+    }
+}
+
+/// `Ctx.load_buffer`: the number of the buffer of `file`, read into a buffer nobody sees when there is none; 0 when it cannot be read.
+int App.load_hidden(str file) {
+    for (MED_host.Slot known in slots) {
+        if (known.path.size() > 0 && known.pane.size() == 0 && absolute_of(known.path) == file) {
+            return known.id;
+        }
+    }
+    match (load_slot(next_id, openable(file))) {
+        case Ok(MED_host.Slot fresh): {
+            slots.push(fresh);
+            next_id = fresh.id + 1;
+            return fresh.id;
+        }
+        case Err(str message): {
+            notice = message;
+            return 0;
+        }
+    }
+}
+
 /// `:enew`: a buffer with no name.
 void App.new_buffer() {
     match (read_slot(next_id, "")) {
@@ -1286,7 +1267,6 @@ void App.delete_buffer(str arg, bool is_forced) {
         activate(target);
     }
     ext_fire_slot(MED_ext.Event.BufferClose, victim, victim.path);
-    lsp_did_close(slot_key(slots[index_of(id)]));
     slots.remove_at(index_of(id));
     if (alternate_id == id) {
         alternate_id = 0;
@@ -1340,7 +1320,12 @@ void App.run_request(str request) {
         context.range_rows = ranged.rows;
         ext.pane_rows = current_text_rows();
         ext.pane_columns = MED_num.larger(screen_rect().width, 20);
-        ext.did_run_command(name, context, arg.trim(), is_forced);
+        if (editor.mode == MED_editor.INSERT) {
+            // what it changes belongs to the insert's undo step
+            MED_vim.did_in_insert(editor, (MED_editor.Editor subject) => ext.did_run_command(name, context, arg.trim(), is_forced));
+        } else {
+            ext.did_run_command(name, context, arg.trim(), is_forced);
+        }
         ext_finish(context);
         return;
     }
@@ -1412,14 +1397,8 @@ void App.run_request(str request) {
         source_file(arg.trim());
     } else if (name == "Registers") {
         open_picker("registers", arg);
-    } else if (name == "Symbols") {
-        open_picker("symbols", arg);
     } else if (name == "help") {
         open_picker("help", arg);
-    } else if (name == "Lsp") {
-        str word = arg.trim();
-        int space = word.index_of(" ").or(word.size());
-        run_lsp_command(word.substr(0, space), word.substr(space, word.size()).trim());
     } else if (name == "Keys") {
         open_picker("help", "");
     } else if (name == "list" || name == "List") {
@@ -1446,8 +1425,6 @@ void App.run_request(str request) {
         run_make(name, arg, is_forced);
     } else if (name == "Profile") {
         run_profile(arg.trim());
-    } else if (name == "Formatter") {
-        add_formatter(arg.trim());
     } else if (name == "file") {
         run_file_command(arg.trim());
     } else if (name == "preserve") {
@@ -1793,18 +1770,12 @@ void App.run_app_action(str spec) {
         action = spec.substr(0, space);
         arg = spec.substr(space + 1, spec.size()).trim();
     }
-    if (action.starts_with("lsp_")) {
-        run_lsp_command(action.substr(4, action.size()), arg);
-    } else if (action == "jump") {
+    if (action == "jump") {
         if (is_plugin_on("jump")) {
             jump_stage = 1;
             jump_rows = [];
             jump_columns = [];
         }
-    } else if (action == "diag_float") {
-        show_diagnostic_here();
-    } else if (action == "diag_next" || action == "diag_prev") {
-        go_diagnostic(action == "diag_next");
     } else {
         notice = "Not supported yet: " + action;
     }
@@ -3027,6 +2998,11 @@ bool App.should_quit_after_action(str action) {
         return did_finish();
     }
     if (action.starts_with("ex:")) {
+        if (editor.mode == MED_editor.INSERT) {
+            // a row of a finder that was opened while typing: Insert mode goes on
+            MED_ex.did_run_line(editor, action.substr(3, action.size()));
+            return did_finish();
+        }
         MED_ex.feed(editor, 58);
         for (int code_point in action.substr(3, action.size()).chars()) {
             MED_ex.feed(editor, code_point);
@@ -3419,7 +3395,7 @@ List<MED_keymap.Binding> App.prefix_table(str typed) {
 pub TUI_app.Action App.tick(int elapsed_ms) {
     stream_quiet_ms = stream_quiet_ms + elapsed_ms;
     motion.is_streaming = (ext.is_pane_busy && stream_quiet_ms < MED_glide.STREAM_KEEP_MS) || ext.has_polls();
-    motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || servers.size() > 0 || is_lsp_wanted() || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
+    motion.is_app_busy = has_picker || is_leader || is_prefix_help || prefix_ms > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || pum_wait_ms >= 0 || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
     bool is_frame_due = motion.did_tick(elapsed_ms);
     if (did_autoscroll(elapsed_ms)) {
         is_frame_due = true;
@@ -3455,13 +3431,14 @@ MED_ext.Status App.status_now() {
             out.removed = summary.removed;
         }
     }
-    if (diagnostics.size() > 0) {
-        List<int> counts = diagnostic_counts();
-        out.errors = counts[0];
-        out.warnings = counts[1];
-    }
-    if (servers.size() > 0) {
-        out.busy = lsp_status_text();
+    match (MED_service.diagnostics(context, MED_service.of_buffer(current_id))) {
+        case Some(MED_service.Diagnostics found): {
+            out.errors = found.errors;
+            out.warnings = found.warnings;
+            out.busy = found.busy;
+        }
+        case None: {
+        }
     }
     return out;
 }
@@ -3614,11 +3591,7 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
     }
     // a yank or delete reaches the system clipboard here, not in the key that made it (no process is started per keystroke)
     flush_clipboard(true);
-    if (servers.size() > 0 || is_lsp_wanted()) {
-        if (did_tick_lsp(elapsed_ms)) {
-            return TUI_app.Action.Redraw;
-        }
-    } else if (pum_resolve_wait >= 0) {
+    if (pum_wait_ms >= 0 || pum_resolve_wait >= 0) {
         pum_tick(elapsed_ms);
     }
     if (!has_picker) {
@@ -3740,21 +3713,8 @@ bool App.should_quit_after(int key) {
         return did_finish();
     }
     // <<<
-    if (editor.mode == MED_editor.INSERT && (key == MED_key.NUL || key == (MED_key.MOD_CTRL | 32)) && has_server_here()) {
-        // CTRL-Space: language server completion
-        lsp_complete_key();
-        if (is_pum_auto()) {
-            source_ask("", true, []);
-        }
-        return did_finish();
-    }
     if (editor.mode == MED_editor.INSERT && (key == MED_key.NUL || key == (MED_key.MOD_CTRL | 32)) && ext.has_source_for(buffers.filetype_of(current_id))) {
         source_ask("", true, []);
-        return did_finish();
-    }
-    if (editor.mode == MED_editor.INSERT && key == 19 && has_server_here()) {
-        // CTRL-S: signature help for the call under the cursor
-        run_lsp_command("signature", "");
         return did_finish();
     }
     if (editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.ta_keys.size() == 0 && (key == 29 || key == 20) && !editor.maps.has_prefix("n", key) && !editor.local_maps.has_prefix("n", key)) {
@@ -3771,49 +3731,10 @@ bool App.should_quit_after(int key) {
         }
         return did_finish();
     }
-    if (editor.mode == MED_editor.NORMAL && editor.ta_keys.size() == 0 && key == 75 && editor.pending.size() == 0 && !has_server_here() && !editor.maps.has_prefix("n", 75)) {
-        // K without a language server: 'keywordprg' (a program, or an ex command when it starts with a colon) on the word
+    if (editor.mode == MED_editor.NORMAL && editor.ta_keys.size() == 0 && key == 75 && editor.pending.size() == 0 && !editor.maps.has_prefix("n", 75) && !editor.local_maps.has_prefix("n", 75)) {
+        // K: 'keywordprg' (a program, or an ex command when it starts with a colon) on the word
         run_keywordprg();
         return did_finish();
-    }
-    if (editor.mode == MED_editor.NORMAL && editor.ta_keys.size() == 0 && has_server_here() && is_lsp_key(key)) {
-        if (key == 75 && editor.pending.size() == 0) {
-            run_lsp_command("hover", "");
-            return did_finish();
-        }
-        if (key == 100 && editor.pending.size() == 1 && editor.pending[0] == 103) {
-            editor.pending = [];
-            run_lsp_command("definition", "");
-            return did_finish();
-        }
-        if (key == 75 && editor.pending.size() == 1 && editor.pending[0] == 103) {
-            // gK: signature help (the `default` profile's key; Insert mode has <C-s>)
-            editor.pending = [];
-            run_lsp_command("signature", "");
-            return did_finish();
-        }
-    }
-    if (is_lsp_gr) {
-        // `gr` was held back: grr references, grn rename, gra code action
-        is_lsp_gr = false;
-        if (key == 114) {
-            run_lsp_command("references", "");
-            return did_finish();
-        }
-        if (key == 110) {
-            run_lsp_command("rename", "");
-            return did_finish();
-        }
-        if (key == 97) {
-            run_lsp_command("action", "");
-            return did_finish();
-        }
-        MED_ex.feed(editor, 103);
-        MED_ex.feed(editor, 114);
-    } else if (editor.mode == MED_editor.NORMAL && editor.ta_keys.size() == 0 && key == 114 && editor.pending.size() == 1 && editor.pending[0] == 103 && has_server_here()) {
-        editor.pending = [];
-        is_lsp_gr = true;
-        return false;
     }
     if ((editor.mode == MED_editor.NORMAL || editor.mode == MED_editor.VISUAL) && key == MED_key.SPACE && editor.pending.size() == 0 && editor.ta_keys.size() == 0 && profile != "minimal") {
         is_leader = true;
@@ -3855,9 +3776,6 @@ bool App.should_quit_after(int key) {
     pum_typed(sent, was_insert);
     if (is_in_listing()) {
         keep_listing_read_only();
-    }
-    if (editor.mode == MED_editor.INSERT && (sent == 40 || sent == 44) && is_signature_trigger(sent)) {
-        run_lsp_command("signature", "");
     }
     return did_finish();
 }
@@ -4026,7 +3944,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         if (editor.mode == MED_editor.CMDLINE && (editor.cmdline.starts_with("theme ") || editor.cmdline.starts_with("colo"))) {
             editor.theme_names = MED_theme.available(theme_directory);
         }
-        editor.extra_commands = ["theme", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Lsp", "Registers", "Symbols", "Session", "checktime", "recover"];
+        editor.extra_commands = ["theme", "Keys", "Plugins", "PluginEnable", "PluginDisable", "PluginSync", "PluginUpdate", "PluginStatus", "PluginRollback", "terminal", "Registers", "Session", "checktime", "recover"];
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }
@@ -4471,7 +4389,7 @@ int App.gutter_width() {
     return gutter_of(editor);
 }
 
-/// The sign of one row: a mark's letter, a diagnostic, else the sign a plugin gave (git).
+/// The sign of one row: a mark's letter, else the sign a plugin gave.
 void App.draw_sign(TUI_buffer.Buffer buffer, MED_editor.Editor shown, int buffer_id, int row, int x, int y) {
     for (int code in 97 .. 123) {
         match (shown.marks.get(str.from_chars([code]))) {
@@ -4485,20 +4403,16 @@ void App.draw_sign(TUI_buffer.Buffer buffer, MED_editor.Editor shown, int buffer
             }
         }
     }
-    if (row < diagnostic_rows.size() && diagnostic_rows[row] > 0) {
-        int severity = diagnostic_rows[row];
-        if (severity == 1) {
-            buffer.set_str(x, y, "E", theme.over("ui.gutter", "error").with_attrs(TUI_style.BOLD));
-        } else if (severity == 2) {
-            buffer.set_str(x, y, "W", theme.over("ui.gutter", "warning").with_attrs(TUI_style.BOLD));
-        } else {
-            buffer.set_str(x, y, "I", theme.over("ui.gutter", "info"));
+    match (ext.sign_at(buffer_id, row)) {
+        case Some(MED_ext.Sign given): {
+            TUI_style.Style look = theme.over("ui.gutter", given.scope);
+            if (given.is_bold) {
+                look = look.with_attrs(TUI_style.BOLD);
+            }
+            buffer.set_str(x, y, given.text, look);
         }
-        return;
-    }
-    str given = ext.sign_text(buffer_id, row);
-    if (given.size() > 0) {
-        buffer.set_str(x, y, given, theme.over("ui.gutter", ext.sign_scope(buffer_id, row)));
+        case None: {
+        }
     }
 }
 
@@ -4798,21 +4712,6 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
             buffer.set_str(x_start + end_spot - left, y, list_chars.eol, special);
         }
     }
-    if (hints_for.size() > 0 && stop_at >= line.size()) {
-        Map<str, str> by_row = hints.get(hints_for).or({});
-        str hint_text = by_row.get(row.to_str()).or("");
-        if (hint_text.size() > 0) {
-            int end_spot = line_end_spot + 1;
-            line_end_spot = end_spot + MED_text.line_width(hint_text, subject.tab);
-            int room = left + text_width - end_spot;
-            if (end_spot >= left && room > 0) {
-                if (hint_text.size() > room) {
-                    hint_text = hint_text.substr(0, room);
-                }
-                buffer.set_str(x_start + end_spot - left, y, hint_text, theme.look("ui.virtual.inlay-hint"));
-            }
-        }
-    }
     if (dress.texts.size() > 0 && stop_at >= line.size()) {
         MED_render.draw_after(buffer, theme, dress, x_start, y, left, text_width, line_end_spot);
     }
@@ -5012,15 +4911,9 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
     }
     subject.view_height = rows;
     syntax_lang = MED_hl.language(subject);
-    hints_for = "";
-    if (is_hints_on && hints.size() > 0 && file.size() > 0) {
-        hints_for = absolute_of(file);
-    }
     subject.sign_columns = 0;
-    diagnostic_rows = diagnostic_rows_of(file, subject.buffer.line_count());
     str sign_mode = subject.opts.get("signcolumn").or("auto");
-    if (sign_mode != "no" && (sign_mode == "yes" || ext.is_sign_column_wanted(win.buffer_id) || has_marks(subject) || diagnostic_rows.size() > 0 || (servers.size() > 0 && file.size() > 0 && subject.is_option_on("lsp", true)))) {
-        // (a running language server reserves the column before its first diagnostic)
+    if (sign_mode != "no" && (sign_mode == "yes" || ext.is_sign_column_wanted(win.buffer_id) || has_marks(subject))) {
         subject.sign_columns = 1;
     }
     // the gutter only grows: a diagnostic clearing does not shift the text back
@@ -5908,7 +5801,6 @@ bool App.did_open_list_picker(str name, str arg) {
     List<MED_picker.Entry> entries = [];
     str title = "";
     root = MED_files.project_root();
-    str lang = server_language_of(path, editor.buffer.line(0));
     if (name == "quickfix" || name == "list") {
         str which = MED_lists.named(arg);
         title = list_title(which);
@@ -5919,9 +5811,6 @@ bool App.did_open_list_picker(str name, str arg) {
             notice = "The list " + which + " is empty";
             return false;
         }
-    } else if (name == "symbols") {
-        title = "Symbols";
-        entries = MED_sources.symbol_entries(editor.buffer.lines, path, lang);
     } else if (name == "registers") {
         title = "Registers";
         List<str> shown_registers = MED_listing.registers(editor, "");
@@ -5970,15 +5859,6 @@ bool App.did_open_list_picker(str name, str arg) {
     } else if (name == "manager") {
         title = "Plugin manager (Enter runs a row, switches a plugin)";
         entries = manager_entries();
-    } else if (name == "diagnostics" || name == "buffer_diagnostics") {
-        entries = diagnostic_entries(name == "buffer_diagnostics");
-        if (entries.size() == 0) {
-            notice = "No diagnostics";
-            return false;
-        }
-        lists.replace("diagnostics", entries);
-        open_picker("list", "diagnostics");
-        return false;
     } else {
         notice = "Not supported yet: " + name;
         return false;
@@ -6739,883 +6619,13 @@ void App.apply_pane_op(MED_ext.PaneOp operation) {
     }
 }
 
-/// The command to run for `lang` (empty when none is configured or installed).
-List<str> App.server_command(str lang) {
-    str custom = server_commands.get(lang).or("");
-    if (custom.size() > 0) {
-        List<str> argv = [];
-        for (str word in custom.split(" ")) {
-            if (word.size() > 0) {
-                argv.push(word);
-            }
-        }
-        if (argv.size() > 0 && MED_shell.which(argv[0]).is_some()) {
-            return argv;
-        }
-        return [];
-    }
-    for (List<str> candidate in default_servers(lang)) {
-        if (MED_shell.which(candidate[0]).is_some()) {
-            return candidate;
-        }
-        // not on PATH: Neovim's mason keeps its servers in one directory
-        str home = os.env("HOME").or("");
-        if (home.size() > 0) {
-            str mason = home + "/.local/share/nvim/mason/bin/" + candidate[0];
-            if (fs.is_file(mason)) {
-                List<str> resolved = [mason];
-                for (int index in 1 .. candidate.size()) {
-                    resolved.push(candidate[index]);
-                }
-                return resolved;
-            }
-        }
-    }
-    return [];
-}
-
-/// The language of the active buffer ("" for a scratch buffer or a directory).
-str App.language_here() {
-    if (path.size() == 0 || is_in_listing() || pane_of(current_id).size() > 0) {
-        return "";
-    }
-    return server_language_of(path, editor.buffer.line(0));
-}
-
-/** The language the language server of the active buffer serves: the
- * highlighter's, else one the LSP layer knows by extension (lua). */
-str App.lsp_language_here() {
-    str lang = language_here();
-    if (lang.size() > 0) {
-        return lang;
-    }
-    if (path.size() == 0 || is_in_listing() || pane_of(current_id).size() > 0) {
-        return "";
-    }
-    return MED_lsp.language_of_extension(path);
-}
-
-/** "LSP: ..." for the status line while the server of this buffer reports
- * progress ("" when idle or there is none). */
-str App.lsp_status_text() {
-    int found = server_for(lsp_language_here());
-    if (found < 0 || servers[found].is_dead) {
-        return "";
-    }
-    if (!servers[found].is_ready) {
-        return "LSP: starting";
-    }
-    str busy = servers[found].progress;
-    if (busy.size() == 0) {
-        return "";
-    }
-    if (busy.size() > 28) {
-        busy = busy.substr(0, 28);
-    }
-    return "LSP: " + busy;
-}
-
-/// Where the server of `lang` is in `servers`, or -1.
-int App.server_for(str lang) {
-    for (int position in 0 .. servers.size()) {
-        if (server_languages[position] == lang) {
-            return position;
-        }
-    }
-    return -1;
-}
-
-/// A server is running and ready for the active buffer.
-bool App.has_server_here() {
-    if (servers.size() == 0 || !is_plugin_on("lsp")) {
-        return false;
-    }
-    int found = server_for(lsp_language_here());
-    return found >= 0 && !servers[found].is_dead;
-}
-
-/// A server could be started for the active buffer (checked on the tick).
-bool App.is_lsp_wanted() {
-    if (!is_plugin_on("lsp") || !editor.is_option_on("lsp", true)) {
-        return false;
-    }
-    str lang = lsp_language_here();
-    if (lang.size() == 0 || server_for(lang) >= 0 || lsp_failed_for == lang) {
-        return false;
-    }
-    if (server_command(lang).size() == 0) {
-        // not configured or not installed: do not look again every tick
-        lsp_failed_for = lang;
-        return false;
-    }
-    return true;
-}
-
-/// Start the server for the active buffer's language.
-void App.start_server(str lang) {
-    List<str> argv = server_command(lang);
-    if (argv.size() == 0) {
-        lsp_failed_for = lang;
-        return;
-    }
-    str base = absolute_root();
-    MED_lsp.Server fresh = MED_lsp.start(argv[0], argv, base);
-    if (fresh.is_dead) {
-        lsp_failed_for = lang;
-        notice = "LSP: could not start " + argv[0];
-        return;
-    }
-    int dead = server_for(lang);
-    if (dead >= 0) {
-        // a stopped server of this language is replaced, not listed twice
-        servers[dead].stop();
-        servers[dead] = fresh;
-        return;
-    }
-    servers.push(fresh);
-    server_languages.push(lang);
-}
-
-/// The path key of buffer slot `slot` (absolute), "" when it has no file.
-str App.slot_key(MED_host.Slot slot) {
-    if (slot.path.size() == 0 || slot.is_listing || slot.title.size() > 0 || MED_ext.scheme_of(slot.path).size() > 0) {
-        return "";
-    }
-    return absolute_of(slot.path);
-}
-
-/// The slot with absolute path `file`, or -1.
-int App.slot_with_path(str file) {
-    for (int position in 0 .. slots.size()) {
-        if (slot_key(slots[position]) == file) {
-            return position;
-        }
-    }
-    return -1;
-}
-
-str App.text_of_slot(MED_host.Slot slot) {
-    return slot.editor.buffer.lines.join("\n") + "\n";
-}
-
-/** One tick of language server work: start, poll, sync. True when the screen
- * changed. */
-bool App.did_tick_lsp(int elapsed_ms) {
-    bool is_changed = false;
-    pum_tick(elapsed_ms);
-    str lang_here = lsp_language_here();
-    if (lang_here.size() > 0 && server_for(lang_here) < 0 && is_lsp_wanted()) {
-        start_server(lang_here);
-    }
-    lsp_quiet_ms = lsp_quiet_ms + elapsed_ms;
-    for (int position in 0 .. servers.size()) {
-        MED_lsp.Server server = servers[position];
-        if (server.is_dead) {
-            continue;
-        }
-        for (MED_lsp.Message message in server.poll()) {
-            if (did_handle_server_message(position, message)) {
-                is_changed = true;
-            }
-        }
-        if (!server.is_ready || lsp_quiet_ms < 250) {
-            continue;
-        }
-        lsp_semantic_tick(position, lang_here, elapsed_ms);
-        if (is_hints_on && server_languages[position] == lang_here && server.can_do("inlayHintProvider") && path.size() > 0) {
-            int hint_tick = editor.buffer.tick;
-            if ((hint_tick != hints_tick || editor.view_top != hints_top) && server.versions.contains(absolute_of(path)) && editor.mode != MED_editor.INSERT) {
-                hints_tick = hint_tick;
-                hints_top = editor.view_top;
-                int first = editor.view_top;
-                int last = editor.view_top + editor.view_height + 1;
-                if (last > editor.buffer.line_count()) {
-                    last = editor.buffer.line_count();
-                }
-                json.Value range = MED_lsp.object(["start", "end"], [MED_lsp.position_value(first, 0), MED_lsp.position_value(last, 0)]);
-                lsp_flush_document();
-                lsp_request("textDocument/inlayHint", "hints", MED_lsp.object(["textDocument", "range"], [MED_lsp.object(["uri"], [MED_lsp.text(MED_lsp.uri_of(absolute_of(path)))]), range]));
-            }
-        }
-        // open and change: full-text sync of every buffer of this language
-        str lang = server_languages[position];
-        for (int index in 0 .. slots.size()) {
-            MED_host.Slot slot = slots[index];
-            str key = slot_key(slot);
-            if (key.size() == 0) {
-                continue;
-            }
-            str slot_lang = server_language_of(slot.path, slot.editor.buffer.line(0));
-            if (slot_lang.size() == 0) {
-                slot_lang = MED_lsp.language_of_extension(slot.path);
-            }
-            if (slot_lang != lang) {
-                continue;
-            }
-            int stamp = slot.editor.buffer.tick;
-            str ticks_key = lang + "|" + key;
-            if (!server.versions.contains(key)) {
-                lsp_ticks.set(ticks_key, stamp);
-                server.did_open(key, MED_lsp.language_id_of(key, lang), slot.editor.buffer.lines);
-            } else if (lsp_ticks.get(ticks_key).or(-1) != stamp && slot.editor.mode != MED_editor.INSERT) {
-                lsp_ticks.set(ticks_key, stamp);
-                server.did_change(key, slot.editor.buffer.lines);
-            }
-        }
-    }
-    return is_changed;
-}
-
-/** Send the active buffer's current text to its server now (didChange), as
- * completion needs the text up to the cursor. */
-void App.lsp_flush_document() {
-    int found = server_for(lsp_language_here());
-    if (found < 0 || servers[found].is_dead || !servers[found].is_ready) {
-        return;
-    }
-    MED_lsp.Server server = servers[found];
-    str key = absolute_of(path);
-    if (!server.versions.contains(key)) {
-        return;
-    }
-    lsp_ticks.set(lsp_language_here() + "|" + key, editor.buffer.tick);
-    server.did_change(key, editor.buffer.lines);
-}
-
-/// Whether the server of this buffer asks for signature help after typing `code`.
-bool App.is_signature_trigger(int code) {
-    int found = server_for(lsp_language_here());
-    if (found < 0 || servers[found].is_dead || !servers[found].is_ready) {
-        return false;
-    }
-    json.Value provider = MED_lsp.member(servers[found].capabilities, "signatureHelpProvider");
-    for (json.Value one in MED_lsp.items_of(MED_lsp.member(provider, "triggerCharacters"))) {
-        if (MED_lsp.text_of(one) == str.from_chars([code])) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/** Tell the servers a document was closed (its buffer was deleted); it is
- * opened again, with a new version, if it comes back. */
-void App.lsp_did_close(str key) {
-    if (key.size() == 0) {
-        return;
-    }
-    for (int position in 0 .. servers.size()) {
-        MED_lsp.Server server = servers[position];
-        if (!server.is_dead && server.versions.contains(key)) {
-            server.notify("textDocument/didClose", MED_lsp.object(["textDocument"], [MED_lsp.object(["uri"], [MED_lsp.text(MED_lsp.uri_of(key))])]));
-            server.versions.remove(key);
-            lsp_ticks.remove(server_languages[position] + "|" + key);
-        }
-    }
-    diagnostics.remove(key);
-    hints.remove(key);
-}
-
-/// Tell the servers a file was saved.
-void App.lsp_did_save(str file) {
-    str key = absolute_of(file);
-    for (int position in 0 .. servers.size()) {
-        if (!servers[position].is_dead && servers[position].versions.contains(key)) {
-            servers[position].notify("textDocument/didSave", MED_lsp.object(["textDocument"], [MED_lsp.object(["uri"], [MED_lsp.text(MED_lsp.uri_of(key))])]));
-            servers[position].report_files([key], [2]);
-        }
-    }
-}
-
-/// One message from server `position`. True when something visible changed.
-bool App.did_handle_server_message(int position, MED_lsp.Message message) {
-    MED_lsp.Server server = servers[position];
-    if (message.kind == "response") {
-        if (message.id == server.initialize_id) {
-            if (!message.is_error) {
-                server.is_ready = true;
-                server.capabilities = MED_lsp.member(message.body, "capabilities");
-                server.notify("initialized", MED_lsp.object([], []));
-                lsp_quiet_ms = 1000;
-            } else {
-                notice = "LSP: " + server.name + ": " + message.error_text;
-                server.stop();
-            }
-            return true;
-        }
-        str key = server.name + "#" + message.id.to_str();
-        str purpose = lsp_pending.get(key).or("");
-        if (purpose.size() == 0) {
-            return false;
-        }
-        lsp_pending.remove(key);
-        if (purpose == "semtok") {
-            sem_request = 0;
-        }
-        if (message.is_error && (purpose.starts_with("pum") || purpose == "semtok")) {
-            // a cancelled or outdated completion or token request is no news
-            return false;
-        }
-        if (message.is_error) {
-            if (message.error_code == -32801 || message.error_code == -32800) {
-                notice = "LSP: the server was busy, try again";
-            } else {
-                notice = "LSP: " + message.error_text;
-            }
-            return true;
-        }
-        handle_lsp_result(purpose, message.body);
-        return true;
-    }
-    if (message.kind == "notification") {
-        if (message.method == "textDocument/publishDiagnostics") {
-            str file = MED_lsp.path_of(MED_lsp.text_of(MED_lsp.member(message.body, "uri")));
-            if (file.size() == 0) {
-                return false;
-            }
-            int sent_version = MED_lsp.int_of(MED_lsp.member(message.body, "version"), -1);
-            if (sent_version >= 0 && sent_version < server.versions.get(file).or(0)) {
-                // computed for text that has since changed: a newer set follows
-                return false;
-            }
-            List<MED_lsp.Diagnostic> raw = MED_lsp.diagnostics_of(message.body);
-            List<MED_lsp.Diagnostic> fixed = [];
-            int found = slot_with_path(file);
-            for (MED_lsp.Diagnostic one in raw) {
-                int col = one.col;
-                int end_col = one.end_col;
-                if (found >= 0) {
-                    MED_host.Slot slot = slots[found];
-                    if (one.row < slot.editor.buffer.line_count()) {
-                        col = MED_lsp.byte_of(slot.editor.buffer.line(one.row), one.col);
-                    }
-                    if (one.end_row < slot.editor.buffer.line_count()) {
-                        end_col = MED_lsp.byte_of(slot.editor.buffer.line(one.end_row), one.end_col);
-                    }
-                }
-                fixed.push(MED_lsp.Diagnostic(one.row, col, one.end_row, end_col, one.severity, one.message));
-            }
-            diagnostics.set(file, fixed);
-            return true;
-        }
-        if (message.method == "window/showMessage") {
-            int kind = MED_lsp.int_of(MED_lsp.member(message.body, "type"), 3);
-            int level = 0;
-            if (kind == 1) {
-                level = 2;
-            } else if (kind == 2) {
-                level = 1;
-            }
-            notify_user(level, MED_lsp.text_of(MED_lsp.member(message.body, "message")), true);
-            return true;
-        }
-        if (message.method == "$/progress") {
-            return did_note_progress(server, message.body);
-        }
-        return false;
-    }
-    if (message.kind == "request") {
-        if (message.method == "workspace/applyEdit") {
-            str failure = apply_workspace_edit(MED_lsp.member(message.body, "edit"));
-            if (failure.size() > 0) {
-                server.respond_to(message, MED_lsp.object(["applied", "failureReason"], [json.Value.Bool(false), MED_lsp.text(failure)]));
-                notice = "LSP: " + failure;
-                return true;
-            }
-            server.respond_to(message, MED_lsp.object(["applied"], [json.Value.Bool(true)]));
-            return true;
-        }
-        if (message.method == "workspace/configuration") {
-            // one answer per requested item; null means "no setting, use your default"
-            List<json.Value> answers = [];
-            for (json.Value item in MED_lsp.items_of(MED_lsp.member(message.body, "items"))) {
-                answers.push(json.Value.Null);
-            }
-            server.respond_to(message, json.Value.Array(answers));
-            return false;
-        }
-        if (message.method == "workspace/workspaceFolders") {
-            json.Value folder = MED_lsp.object(["uri", "name"], [MED_lsp.text(MED_lsp.uri_of(server.root)), MED_lsp.text(server.root)]);
-            server.respond_to(message, json.Value.Array([folder]));
-            return false;
-        }
-        if (message.method == "client/registerCapability" || message.method == "client/unregisterCapability") {
-            if (message.method == "client/registerCapability") {
-                server.register(message.body);
-            } else {
-                server.unregister(message.body);
-            }
-            server.respond_to(message, json.Value.Null);
-            return false;
-        }
-        if (message.method == "window/workDoneProgress/create") {
-            str token = MED_lsp.text_of(MED_lsp.member(message.body, "token"));
-            if (token.size() == 0) {
-                token = MED_lsp.int_of(MED_lsp.member(message.body, "token"), 0).to_str();
-            }
-            server.tokens.set(token, "");
-            server.respond_to(message, json.Value.Null);
-            return false;
-        }
-        /* client/registerCapability, client/unregisterCapability,
-         * window/showMessageRequest, window/showDocument and anything else:
-         * every request gets an answer or the server waits for ever */
-        server.respond_to(message, json.Value.Null);
-    }
-    return false;
-}
-
-/** A `$/progress` notification: keep what the server is busy with. True when
- * the status line text changed. */
-bool App.did_note_progress(MED_lsp.Server server, json.Value body) {
-    str token = MED_lsp.text_of(MED_lsp.member(body, "token"));
-    if (token.size() == 0) {
-        token = MED_lsp.int_of(MED_lsp.member(body, "token"), 0).to_str();
-    }
-    json.Value value = MED_lsp.member(body, "value");
-    str kind = MED_lsp.text_of(MED_lsp.member(value, "kind"));
-    str before = server.progress;
-    if (kind == "end") {
-        server.tokens.remove(token);
-        server.progress = "";
-        for (str other in server.tokens.keys()) {
-            if (server.tokens.get(other).or("").size() > 0) {
-                server.progress = server.tokens.get(other).or("");
-            }
-        }
-        return before != server.progress;
-    }
-    str title = MED_lsp.text_of(MED_lsp.member(value, "title"));
-    if (title.size() == 0) {
-        title = server.tokens.get(token).or("");
-    }
-    str detail = MED_lsp.text_of(MED_lsp.member(value, "message"));
-    str progress_text = title;
-    if (detail.size() > 0) {
-        progress_text = progress_text + " " + detail;
-    }
-    int percentage = MED_lsp.int_of(MED_lsp.member(value, "percentage"), -1);
-    if (percentage >= 0) {
-        progress_text = progress_text + " " + percentage.to_str() + "%";
-    }
-    if (kind == "begin" || kind == "report") {
-        server.tokens.set(token, progress_text);
-        server.progress = progress_text;
-    }
-    return before != server.progress;
-}
-
-/// Send a request for the active buffer; remember what it was for.
-void App.lsp_request(str method, str purpose, json.Value parameters) {
-    int found = server_for(lsp_language_here());
-    if (found < 0 || servers[found].is_dead || !servers[found].is_ready) {
-        notice = "LSP: no language server is ready for this buffer";
-        return;
-    }
-    // a newer request of the same kind overtakes an older one still in flight: tell the server ($/cancelRequest)
-    List<str> overtaken = [];
-    for (str waiting in lsp_pending.keys()) {
-        if (waiting.starts_with(servers[found].name + "#") && lsp_pending.get(waiting).or("").starts_with(purpose + "|")) {
-            overtaken.push(waiting);
-        }
-    }
-    for (str waiting in overtaken) {
-        int old_id = waiting.substr(servers[found].name.size() + 1, waiting.size()).parse_int().or(0);
-        if (old_id > 0) {
-            servers[found].cancel(old_id);
-        }
-        lsp_pending.remove(waiting);
-    }
-    int id = servers[found].request(method, parameters);
-    lsp_pending.set(servers[found].name + "#" + id.to_str(), purpose + "|" + absolute_of(path));
-}
-
-/// The cursor as a TextDocumentPositionSettings value.
-json.Value App.lsp_position_parameters() {
-    int units = MED_lsp.units_of(editor.buffer.line(editor.row), editor.col);
-    return MED_lsp.object(["textDocument", "position"], [MED_lsp.object(["uri"], [MED_lsp.text(MED_lsp.uri_of(absolute_of(path)))]), MED_lsp.position_value(editor.row, units)]);
-}
-
-/// `:Lsp SUBCOMMAND ...` and the `app:lsp_*` actions.
-void App.run_lsp_command(str sub, str arg) {
-    if (sub == "next_diag" || sub == "prev_diag") {
-        go_diagnostic(sub == "next_diag");
-        return;
-    }
-    if (!is_plugin_on("lsp")) {
-        notice = "The lsp plugin is off (:PluginEnable lsp)";
-        return;
-    }
-    if (sub == "info") {
-        List<str> lines = ["Language servers:"];
-        if (servers.size() == 0) {
-            lines.push("  none running");
-        }
-        for (int position in 0 .. servers.size()) {
-            str state = "ready";
-            if (servers[position].is_dead) {
-                state = "stopped";
-            } else if (!servers[position].is_ready) {
-                state = "starting";
-            }
-            str extra = "";
-            if (servers[position].progress.size() > 0) {
-                extra = ", " + servers[position].progress;
-            }
-            lines.push("  " + server_languages[position] + ": " + servers[position].name + " (" + state + extra + ")");
-            if (servers[position].is_dead && servers[position].log.size() > 0) {
-                List<str> log_lines = servers[position].log.trim().split("\n");
-                int first = log_lines.size() - 3;
-                if (first < 0) {
-                    first = 0;
-                }
-                for (int index in first .. log_lines.size()) {
-                    lines.push("      " + log_lines[index]);
-                }
-            }
-        }
-        overlay = lines;
-        return;
-    }
-    if (sub == "server") {
-        int space = arg.index_of(" ").or(-1);
-        if (space < 0) {
-            notice = "E471: Argument required (:Lsp server LANGUAGE COMMAND...)";
-            return;
-        }
-        server_commands.set(arg.substr(0, space), arg.substr(space + 1, arg.size()).trim());
-        lsp_failed_for = "";
-        return;
-    }
-    if (sub == "start") {
-        lsp_failed_for = "";
-        str lang = lsp_language_here();
-        if (lang.size() == 0) {
-            notice = "LSP: no language for this buffer";
-        } else if (server_for(lang) >= 0 && !servers[server_for(lang)].is_dead) {
-            notice = "LSP: already running";
-        } else {
-            start_server(lang);
-        }
-        return;
-    }
-    if (sub == "stop") {
-        for (int position in 0 .. servers.size()) {
-            servers[position].stop();
-        }
-        servers = [];
-        server_languages = [];
-        diagnostics = {};
-        lsp_pending = {};
-        lsp_ticks = {};
-        return;
-    }
-    if (!has_server_here()) {
-        notice = "LSP: no language server for this buffer (:Lsp info)";
-        return;
-    }
-    str needed = lsp_capability_for(sub);
-    int active = server_for(lsp_language_here());
-    if (needed.size() > 0 && active >= 0 && !servers[active].can_do(needed)) {
-        notice = "LSP: " + servers[active].name + " does not support " + sub;
-        return;
-    }
-    if (sub == "hover") {
-        lsp_request("textDocument/hover", "hover", lsp_position_parameters());
-    } else if (sub == "signature") {
-        lsp_flush_document();
-        lsp_request("textDocument/signatureHelp", "signature", lsp_position_parameters());
-    } else if (sub == "tokens") {
-        lsp_tokens_info();
-    } else if (sub == "hints") {
-        if (arg == "on") {
-            is_hints_on = true;
-        } else if (arg == "off") {
-            is_hints_on = false;
-        } else {
-            is_hints_on = !is_hints_on;
-        }
-        hints_tick = -1;
-        if (is_hints_on) {
-            notice = "LSP: inlay hints on";
-        } else {
-            hints = {};
-            notice = "LSP: inlay hints off";
-        }
-    } else if (sub == "definition") {
-        lsp_request("textDocument/definition", "definition", lsp_position_parameters());
-    } else if (sub == "references") {
-        json.Value parameters = lsp_position_parameters();
-        json.Value context = MED_lsp.object(["includeDeclaration"], [json.Value.Bool(true)]);
-        lsp_request("textDocument/references", "references", MED_lsp.object(["textDocument", "position", "context"], [MED_lsp.member(parameters, "textDocument"), MED_lsp.member(parameters, "position"), context]));
-    } else if (sub == "rename") {
-        if (arg.size() == 0) {
-            begin_command("Lsp rename ");
-            return;
-        }
-        json.Value parameters = lsp_position_parameters();
-        lsp_request("textDocument/rename", "rename", MED_lsp.object(["textDocument", "position", "newName"], [MED_lsp.member(parameters, "textDocument"), MED_lsp.member(parameters, "position"), MED_lsp.text(arg)]));
-    } else if (sub == "format") {
-        json.Value options = MED_lsp.object(["tabSize", "insertSpaces"], [MED_lsp.number(editor.tab), json.Value.Bool(editor.is_expandtab)]);
-        lsp_request("textDocument/formatting", "format", MED_lsp.object(["textDocument", "options"], [MED_lsp.object(["uri"], [MED_lsp.text(MED_lsp.uri_of(absolute_of(path)))]), options]));
-    } else if (sub == "action") {
-        int units = MED_lsp.units_of(editor.buffer.line(editor.row), editor.col);
-        json.Value spot = MED_lsp.position_value(editor.row, units);
-        json.Value range = MED_lsp.object(["start", "end"], [spot, spot]);
-        // the diagnostics on this line go along: quick fixes are offered for them
-        List<json.Value> here = [];
-        for (MED_lsp.Diagnostic one in diagnostics.get(absolute_of(path)).or([])) {
-            if (one.row == editor.row) {
-                int start_units = MED_lsp.units_of(editor.buffer.line(one.row), one.col);
-                int end_units = start_units;
-                if (one.end_row < editor.buffer.line_count()) {
-                    end_units = MED_lsp.units_of(editor.buffer.line(one.end_row), one.end_col);
-                }
-                json.Value one_range = MED_lsp.object(["start", "end"], [MED_lsp.position_value(one.row, start_units), MED_lsp.position_value(one.end_row, end_units)]);
-                here.push(MED_lsp.object(["range", "severity", "message"], [one_range, MED_lsp.number(one.severity), MED_lsp.text(one.message)]));
-            }
-        }
-        lsp_request("textDocument/codeAction", "action", MED_lsp.object(["textDocument", "range", "context"], [MED_lsp.object(["uri"], [MED_lsp.text(MED_lsp.uri_of(absolute_of(path)))]), range, MED_lsp.object(["diagnostics"], [json.Value.Array(here)])]));
-    } else if (sub == "complete") {
-        if (arg.size() > 0) {
-            accept_completion(arg.parse_int().or(-1));
-            return;
-        }
-        int word_start = editor.col;
-        str line_text = editor.buffer.line(editor.row);
-        while (word_start > 0 && is_completion_byte(line_text.byte_at(word_start - 1))) {
-            word_start = word_start - 1;
-        }
-        lsp_completion_row = editor.row;
-        lsp_completion_byte = word_start;
-        // Insert mode holds back didChange: the server must see what was typed
-        lsp_flush_document();
-        json.Value parameters = lsp_position_parameters();
-        lsp_request("textDocument/completion", "complete", MED_lsp.object(["textDocument", "position", "context"], [MED_lsp.member(parameters, "textDocument"), MED_lsp.member(parameters, "position"), MED_lsp.object(["triggerKind"], [MED_lsp.number(1)])]));
-    } else if (sub.starts_with("apply")) {
-        int which = arg.parse_int().or(-1);
-        if (which >= 0 && which < lsp_actions.size()) {
-            run_code_action(lsp_actions[which]);
-        }
-    } else {
-        notice = "E474: Unknown :Lsp subcommand: " + sub;
-    }
-}
-
-/// The answer to request `purpose|file` is `result`.
-void App.handle_lsp_result(str purpose_and_file, json.Value result) {
-    int bar = purpose_and_file.index_of("|").or(purpose_and_file.size());
-    str purpose = purpose_and_file.substr(0, bar);
-    str file = purpose_and_file.substr(bar + 1, purpose_and_file.size());
-    if (purpose.starts_with("pum")) {
-        pum_answer(purpose, result);
-        return;
-    }
-    if (purpose == "semtok") {
-        lsp_semantic_answer(result);
-        return;
-    }
-    if (purpose == "hover") {
-        str text_value = MED_lsp.hover_text(result).trim();
-        if (text_value.size() == 0) {
-            notice = "LSP: no hover information";
-            return;
-        }
-        List<str> lines = [];
-        for (str line in text_value.split("\n")) {
-            if (!line.starts_with("```")) {
-                lines.push(line);
-            }
-        }
-        overlay = lines;
-    } else if (purpose == "signature") {
-        List<str> lines = MED_lsp.signature_lines(result);
-        if (lines.size() == 0) {
-            notice = "LSP: no signature help";
-            return;
-        }
-        overlay = lines;
-    } else if (purpose == "hints") {
-        Map<str, str> by_row = {};
-        int found_slot = slot_with_path(file);
-        for (json.Value hint in MED_lsp.items_of(result)) {
-            json.Value spot = MED_lsp.member(hint, "position");
-            int row = MED_lsp.int_of(MED_lsp.member(spot, "line"), -1);
-            str label = MED_lsp.inlay_label(hint).trim();
-            if (row < 0 || label.size() == 0) {
-                continue;
-            }
-            if (found_slot >= 0 && row >= slots[found_slot].editor.buffer.line_count()) {
-                continue;
-            }
-            by_row.set(row.to_str(), by_row.get(row.to_str()).or("") + " " + label);
-        }
-        hints.set(file, by_row);
-    } else if (purpose == "definition" || purpose == "references") {
-        List<MED_lsp.Place> places = MED_lsp.places_of(result);
-        if (places.size() == 0) {
-            notice = "LSP: nothing found";
-            return;
-        }
-        if (places.size() == 1 && purpose == "definition") {
-            jump_to_place(places[0]);
-            return;
-        }
-        List<MED_picker.Entry> entries = [];
-        for (MED_lsp.Place one in places) {
-            entries.push(place_entry(one));
-        }
-        root = MED_files.project_root();
-        if (purpose == "references") {
-            lists.replace(MED_lists.DEFAULT_NAME, entries);
-            open_picker("list", "");
-            picker.title = "References";
-            notice = entries.size().to_str() + " references in the list";
-            return;
-        }
-        picker = MED_picker.make(MED_picker.KIND_LIST, "Definitions");
-        picker.set_entries(entries);
-        has_picker = true;
-        update_preview();
-    } else if (purpose == "rename") {
-        str failure = apply_workspace_edit(result);
-        if (failure.size() > 0) {
-            notice = "LSP: " + failure;
-        } else {
-            notice = "Renamed in " + lsp_edit_files.to_str() + " file(s), " + lsp_edit_count.to_str() + " edit(s)";
-        }
-    } else if (purpose == "format") {
-        List<MED_lsp.TextEdit> edits = MED_lsp.edits_of(result);
-        if (edits.size() == 0) {
-            notice = "LSP: nothing to format";
-            return;
-        }
-        did_apply_file_edits(file, edits);
-        notice = "Formatted";
-    } else if (purpose == "complete") {
-        json.Value list = result;
-        if (!MED_lsp.is_null(MED_lsp.member(result, "items"))) {
-            list = MED_lsp.member(result, "items");
-        }
-        lsp_completions = [];
-        List<MED_picker.Entry> entries = [];
-        // by the server's sortText (label when it has none), stable
-        List<str> sort_keys = [];
-        List<json.Value> sorted = [];
-        for (json.Value item in MED_lsp.items_of(list)) {
-            str label = MED_lsp.text_of(MED_lsp.member(item, "label"));
-            if (label.size() == 0 || sorted.size() >= 5000) {
-                continue;
-            }
-            str sort_key = MED_lsp.text_of(MED_lsp.member(item, "sortText"));
-            if (sort_key.size() == 0) {
-                sort_key = label;
-            }
-            int low = 0;
-            int high = sort_keys.size();
-            while (low < high) {
-                int middle = (low + high) / 2;
-                if (MED_lsp.is_before(sort_key, sort_keys[middle])) {
-                    high = middle;
-                } else {
-                    low = middle + 1;
-                }
-            }
-            sort_keys.insert(low, sort_key);
-            sorted.insert(low, item);
-        }
-        for (json.Value item in sorted) {
-            str label = MED_lsp.text_of(MED_lsp.member(item, "label"));
-            str detail = MED_lsp.text_of(MED_lsp.member(item, "detail"));
-            if (detail.size() > 0) {
-                label = label + "  " + detail;
-            }
-            entries.push(MED_picker.Entry(label, action: "app:lsp_complete " + lsp_completions.size().to_str()));
-            lsp_completions.push(item);
-        }
-        if (entries.size() == 0) {
-            notice = "LSP: no completions";
-            return;
-        }
-        picker = MED_picker.make(MED_picker.KIND_LIST, "Completion");
-        picker.set_entries(entries);
-        // servers send everything that fits; the typed prefix narrows it here
-        str typed = "";
-        if (lsp_completion_row < editor.buffer.line_count() && lsp_completion_byte <= editor.col) {
-            typed = editor.buffer.line(lsp_completion_row).substr(lsp_completion_byte, editor.col);
-        }
-        if (typed.size() > 0) {
-            picker.query = typed;
-            picker.refilter();
-            if (picker.shown.size() == 0) {
-                picker.query = "";
-                picker.refilter();
-            }
-        }
-        has_picker = true;
-    } else if (purpose == "resolved_action") {
-        run_resolved_action(result);
-    } else if (purpose == "action") {
-        lsp_actions = [];
-        List<MED_picker.Entry> entries = [];
-        for (json.Value item in MED_lsp.items_of(result)) {
-            str title = MED_lsp.text_of(MED_lsp.member(item, "title"));
-            if (title.size() == 0) {
-                continue;
-            }
-            entries.push(MED_picker.Entry(title, action: "app:lsp_apply " + lsp_actions.size().to_str()));
-            lsp_actions.push(item);
-        }
-        if (entries.size() == 0) {
-            notice = "LSP: no code actions";
-            return;
-        }
-        picker = MED_picker.make(MED_picker.KIND_LIST, "Code actions");
-        picker.set_entries(entries);
-        has_picker = true;
-    }
-}
-
-/// `:set lspcomplete=auto`: the popup follows the typing.
-bool App.is_pum_auto() {
-    return editor.opts.get("lspcomplete").or("manual") == "auto";
-}
-
-/// The server of the active buffer when it can complete, else -1.
-int App.pum_server() {
-    if (!has_server_here()) {
-        return -1;
-    }
-    int found = server_for(lsp_language_here());
-    if (found < 0 || !servers[found].is_ready || !servers[found].can_do("completionProvider")) {
-        return -1;
-    }
-    return found;
-}
-
-/// CTRL-Space in Insert mode.
-void App.lsp_complete_key() {
-    if (is_pum_auto() && pum_server() >= 0) {
-        pum_send(1, "");
-        return;
-    }
-    run_lsp_command("complete", "");
-}
-
-/// Close the popup and drop a request still in flight (the server is told: `$/cancelRequest`).
+/// Close the popup.
 void App.pum_close() {
     // an answer still under way is for this popup
     ext.completion_serial = ext.completion_serial + 1;
     pum_again = [];
-    if (!pum.is_open && pum_request == 0 && pum_wait_ms < 0 && pum_resolve_wait < 0) {
+    if (!pum.is_open && pum_wait_ms < 0 && pum_resolve_wait < 0) {
         return;
-    }
-    if (pum_request > 0) {
-        int found = server_for(lsp_language_here());
-        if (found >= 0 && !servers[found].is_dead) {
-            servers[found].cancel(pum_request);
-            lsp_pending.remove(servers[found].name + "#" + pum_request.to_str());
-        }
-        pum_request = 0;
     }
     pum = MED_pum.Pum();
     pum_wait_ms = -1;
@@ -7623,105 +6633,7 @@ void App.pum_close() {
     pum_shown_at = -2;
 }
 
-/// Ask for completions at the cursor now (`kind` 1 invoked, 2 trigger character, 3 incomplete list).
-void App.pum_send(int kind, str trigger) {
-    int found = pum_server();
-    if (found < 0) {
-        return;
-    }
-    MED_lsp.Server server = servers[found];
-    if (pum_request > 0) {
-        server.cancel(pum_request);
-        lsp_pending.remove(server.name + "#" + pum_request.to_str());
-        pum_request = 0;
-    }
-    str line_text = editor.buffer.line(editor.row);
-    int word_start = editor.col;
-    while (word_start > 0 && is_completion_byte(line_text.byte_at(word_start - 1))) {
-        word_start = word_start - 1;
-    }
-    pum_row = editor.row;
-    pum_word = word_start;
-    // Insert mode holds back didChange: the server must see what was typed
-    lsp_flush_document();
-    json.Value base = lsp_position_parameters();
-    json.Value context = MED_lsp.object(["triggerKind"], [MED_lsp.number(kind)]);
-    if (kind == 2) {
-        context = MED_lsp.object(["triggerKind", "triggerCharacter"], [MED_lsp.number(2), MED_lsp.text(trigger)]);
-    }
-    int id = server.request("textDocument/completion", MED_lsp.object(["textDocument", "position", "context"], [MED_lsp.member(base, "textDocument"), MED_lsp.member(base, "position"), context]));
-    pum_request = id;
-    lsp_pending.set(server.name + "#" + id.to_str(), "pum:" + id.to_str() + "|" + absolute_of(path));
-}
-
-/// The answer to a completion request ("pum:ID") or a resolve request ("pumr:ID").
-void App.pum_answer(str purpose, json.Value result) {
-    int colon = purpose.index_of(":").or(purpose.size() - 1);
-    int id = purpose.substr(colon + 1, purpose.size()).parse_int().or(0);
-    if (purpose.starts_with("pumr:")) {
-        if (id == pum_resolve_id && pum.is_open && pum_resolve_at >= 0 && pum_resolve_at < pum.all.size() && !MED_lsp.is_null(result)) {
-            MED_pum.Item old = pum.all[pum_resolve_at];
-            MED_pum.Item fresh = MED_pum.item_of(result, old.label, old.index);
-            fresh.is_resolved = true;
-            pum.update(pum_resolve_at, fresh);
-        }
-        return;
-    }
-    if (id != pum_request) {
-        return;
-    }
-    pum_request = 0;
-    if (editor.mode != MED_editor.INSERT || editor.row != pum_row || editor.col < pum_word) {
-        return;
-    }
-    json.Value list = result;
-    bool is_incomplete = false;
-    if (!MED_lsp.is_null(MED_lsp.member(result, "items"))) {
-        list = MED_lsp.member(result, "items");
-        is_incomplete = MED_lsp.is_true(MED_lsp.member(result, "isIncomplete"));
-    }
-    List<MED_pum.Item> items = MED_pum.parse(MED_lsp.items_of(list));
-    if (items.size() == 0) {
-        pum = MED_pum.Pum();
-        return;
-    }
-    str line_text = editor.buffer.line(editor.row);
-    int anchor = pum_word;
-    // an item's own edit range says where the text it filters on begins
-    int look = items.size();
-    if (look > 20) {
-        look = 20;
-    }
-    for (int index in 0 .. look) {
-        json.Value edit = MED_lsp.member(items[index].raw, "textEdit");
-        json.Value range = MED_lsp.member(edit, "range");
-        if (MED_lsp.is_null(range)) {
-            range = MED_lsp.member(edit, "insert");
-        }
-        json.Value start = MED_lsp.member(range, "start");
-        if (MED_lsp.int_of(MED_lsp.member(start, "line"), -1) == editor.row) {
-            int from = MED_lsp.byte_of(line_text, MED_lsp.int_of(MED_lsp.member(start, "character"), 0));
-            if (from <= editor.col) {
-                anchor = from;
-            }
-            break;
-        }
-    }
-    for (MED_pum.Item other in pum.all) {
-        if (other.source >= 0 && pum.is_open && pum.row == editor.row && pum.anchor == anchor) {
-            items.push(other);
-        }
-    }
-    pum = MED_pum.open(items, editor.row, anchor, line_text.substr(anchor, editor.col), is_incomplete);
-    int limit = editor.opts.get("pumheight").or("").parse_int().or(0);
-    if (limit > 0) {
-        pum.row_limit = limit;
-    }
-    pum_shown_at = -2;
-    pum_note_selection();
-}
-
-/// A new selection wants its documentation: `completionItem/resolve` goes out after a short pause.
+/// A new selection wants its documentation: the source is asked after a short pause.
 void App.pum_note_selection() {
     int spot = pum.selected_at();
     if (spot == pum_shown_at) {
@@ -7729,19 +6641,23 @@ void App.pum_note_selection() {
     }
     pum_shown_at = spot;
     pum_resolve_wait = -1;
-    if (spot >= 0 && (pum.all[spot].source >= 0 || !pum.all[spot].is_resolved)) {
+    if (spot >= 0) {
         pum_resolve_wait = 0;
     }
 }
 
-/// The debounced work: a due completion request, a due resolve request.
+/// The debounced work: sources to ask, a selected item to tell its source.
 void App.pum_tick(int elapsed_ms) {
     if (pum_wait_ms >= 0) {
         pum_wait_ms = pum_wait_ms + elapsed_ms;
-        if (pum_wait_ms >= 25) {
+        if (pum_wait_ms >= pum_wait_for) {
             pum_wait_ms = -1;
             if (editor.mode == MED_editor.INSERT) {
-                pum_send(pum_kind, pum_char);
+                List<int> again = [];
+                if (is_pum_rest) {
+                    again = pum_again;
+                }
+                source_ask(pum_char, false, again);
             }
         }
     }
@@ -7749,20 +6665,12 @@ void App.pum_tick(int elapsed_ms) {
         pum_resolve_wait = pum_resolve_wait + elapsed_ms;
         if (pum_resolve_wait >= 80) {
             pum_resolve_wait = -1;
-            int found = pum_server();
             int spot = pum.selected_at();
-            if (spot >= 0 && pum.is_open && pum.all[spot].source >= 0) {
+            if (spot >= 0 && pum.is_open) {
                 MED_ext.Ctx context = MED_ext.context(ext, editor, path);
                 context.buffer_id = current_id;
                 ext.note_selected(pum.all[spot].source, context, pum.all[spot].given);
                 ext_finish(context);
-                return;
-            }
-            if (found >= 0 && spot >= 0 && pum.is_open && MED_lsp.is_true(MED_lsp.member(MED_lsp.member(servers[found].capabilities, "completionProvider"), "resolveProvider"))) {
-                int id = servers[found].request("completionItem/resolve", pum.all[spot].raw);
-                pum_resolve_id = id;
-                pum_resolve_at = spot;
-                lsp_pending.set(servers[found].name + "#" + id.to_str(), "pumr:" + id.to_str() + "|" + absolute_of(path));
             }
         }
     }
@@ -7844,18 +6752,9 @@ bool App.did_use_pum_key(int key) {
         pum_close();
         return false;
     }
-    if (pum.selected >= 0 && pum.item().source >= 0) {
-        if (key > 32 && key < 127 && pum.item().given.commit.contains(str.from_chars([key]))) {
-            pum_accept();
-        }
-        return false;
-    }
-    if (pum.selected >= 0 && key > 32 && key < 127) {
-        int found = pum_server();
-        if (found >= 0 && servers[found].is_commit_character(pum.item().raw, str.from_chars([key]))) {
-            // a commit character takes the selected item, then is typed
-            pum_accept();
-        }
+    if (pum.selected >= 0 && key > 32 && key < 127 && pum.item().given.commit.contains(str.from_chars([key]))) {
+        // a commit character takes the selected item, then is typed
+        pum_accept();
     }
     return false;
 }
@@ -7875,7 +6774,7 @@ void App.pum_typed(int key, bool was_insert) {
         bool is_char = key > 32 && key != MED_key.BACKSPACE && key < 63000;
         if (is_char && !is_completion_byte(key) && key < 128) {
             pum_close();
-            pum_wanted(key);
+            source_wanted(key);
             return;
         }
         if (key == MED_key.SPACE || key == MED_key.CARRIAGE_RETURN || key == MED_key.TAB || key == MED_key.LEFT || key == MED_key.RIGHT || key == MED_key.HOME || key == MED_key.END) {
@@ -7889,108 +6788,64 @@ void App.pum_typed(int key, bool was_insert) {
             List<int> again = pum_again;
             pum_close();
             if (again.size() > 0) {
-                source_ask("", false, again);
+                pum_again = again;
+                source_rest();
             } else {
                 source_wanted(key);
             }
             return;
         }
         if (pum_again.size() > 0 && pum.prefix != before) {
-            source_ask("", false, pum_again);
+            source_rest();
         }
         pum_note_selection();
-        if (pum.is_incomplete && pum.prefix != before) {
-            pum_wait_ms = 0;
-            pum_kind = 3;
-            pum_char = "";
-        }
         return;
     }
-    pum_wanted(key);
-}
-
-// With the popup closed, a typed character may ask for one: after `lspcomplete=auto` only.
-void App.pum_wanted(int key) {
     source_wanted(key);
-    if (!is_pum_auto() || key < 33 || key >= 63000 || pum_server() < 0) {
-        return;
-    }
-    int found = pum_server();
-    str typed = str.from_chars([key]);
-    for (str one in servers[found].trigger_characters()) {
-        if (one == typed) {
-            pum_wait_ms = 0;
-            pum_kind = 2;
-            pum_char = typed;
-            return;
-        }
-    }
-    if (is_completion_byte(key) || key >= 128) {
-        pum_wait_ms = 0;
-        pum_kind = 1;
-        pum_char = "";
-    }
 }
 
-/** The raw item with what `completionItem/resolve` adds (its documentation, `additionalTextEdits`): the answer
- * already in hand, else one asked for now and waited for a moment. */
-json.Value App.pum_resolved(MED_pum.Item item) {
-    int found = pum_server();
-    if (item.is_resolved || found < 0 || !MED_lsp.is_true(MED_lsp.member(MED_lsp.member(servers[found].capabilities, "completionProvider"), "resolveProvider"))) {
-        return item.raw;
-    }
-    int id = servers[found].request("completionItem/resolve", item.raw);
-    match (servers[found].await(id, 300)) {
-        case Some(MED_lsp.Message reply): {
-            if (!reply.is_error && !MED_lsp.is_null(reply.body)) {
-                return reply.body;
-            }
-        }
-        case None: {
-            servers[found].cancel(id);
-        }
-    }
-    return item.raw;
-}
-
-/** Take the selected item: its edit (or its text over the typed word), additional edits, a snippet through the
- * snippet engine, then the command it names when the server announced it. */
+/// Take the selected item.
 void App.pum_accept() {
     MED_pum.Item item = pum.item();
-    if (item.label.size() == 0) {
-        return;
-    }
-    if (item.source >= 0) {
+    if (item.label.size() > 0) {
         source_accept(item);
-        return;
-    }
-    json.Value raw = pum_resolved(item);
-    lsp_completion_row = pum.row;
-    lsp_completion_byte = pum.anchor;
-    pum_close();
-    accept_completion_item(raw);
-    json.Value command = MED_lsp.member(raw, "command");
-    str name = MED_lsp.text_of(MED_lsp.member(command, "command"));
-    int found = server_for(lsp_language_here());
-    if (name.size() > 0 && found >= 0) {
-        for (json.Value known in MED_lsp.items_of(MED_lsp.member(MED_lsp.member(servers[found].capabilities, "executeCommandProvider"), "commands"))) {
-            if (MED_lsp.text_of(known) == name) {
-                run_action_command(raw);
-            }
-        }
     }
 }
 
 // A typed character may open the popup for the plugins' sources.
 void App.source_wanted(int key) {
-    if (key < 33 || key == MED_key.BACKSPACE || key >= 63000 || !ext.has_source_for(buffers.filetype_of(current_id))) {
+    if (key < 33 || key == MED_key.BACKSPACE || key >= 63000) {
         return;
     }
-    if (is_completion_byte(key) || key >= 128) {
-        source_ask("", false, []);
-    } else {
-        source_ask(str.from_chars([key]), false, []);
+    str trigger = "";
+    if (!is_completion_byte(key) && key < 128) {
+        trigger = str.from_chars([key]);
     }
+    source_soon(trigger, false, ext.source_wait(buffers.filetype_of(current_id), trigger));
+}
+
+// The rest of a list that was not complete, for the longer word.
+void App.source_rest() {
+    source_soon("", true, MED_num.larger(ext.source_wait(buffers.filetype_of(current_id), ""), 0));
+}
+
+// Ask the sources now, or when the typing has rested for `wait_ms`; -1: none of them wants it.
+void App.source_soon(str trigger, bool is_rest, int wait_ms) {
+    if (wait_ms < 0) {
+        return;
+    }
+    if (wait_ms > 0) {
+        pum_wait_ms = 0;
+        pum_wait_for = wait_ms;
+        pum_char = trigger;
+        is_pum_rest = is_rest;
+        return;
+    }
+    List<int> again = [];
+    if (is_rest) {
+        again = pum_again;
+    }
+    source_ask(trigger, false, again);
 }
 
 /// Ask the plugins' completion sources (`again`: only those) for the word before the cursor.
@@ -8043,7 +6898,7 @@ void App.source_take() {
         if (pum.is_open) {
             pum.replace_items(items);
         } else {
-            pum = MED_pum.open(items, editor.row, start, line_text.substr(start, editor.col), false);
+            pum = MED_pum.open(items, editor.row, start, line_text.substr(start, editor.col));
             int limit = editor.opts.get("pumheight").or("").parse_int().or(0);
             if (limit > 0) {
                 pum.row_limit = limit;
@@ -8066,7 +6921,7 @@ void App.source_take() {
     for (MED_ext_complete.Item fresh in updates) {
         for (int position in 0 .. pum.all.size()) {
             MED_pum.Item known = pum.all[position];
-            if (known.source >= 0 && known.given.id == fresh.id) {
+            if (known.given.id == fresh.id) {
                 pum.update(position, MED_pum.item_from(fresh, known.source, known.index));
                 ext.edits.is_repaint = true;
             }
@@ -8109,185 +6964,6 @@ void App.draw_pum(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int rows) {
     MED_pum.draw(buffer, pum, spot, doc, styles);
 }
 
-/** Ask the server of the active buffer for its semantic tokens once the text has settled (not in Insert mode, and
- * not more often than every 400 ms). */
-void App.lsp_semantic_tick(int position, str lang_here, int elapsed_ms) {
-    sem_wait_ms = sem_wait_ms + elapsed_ms;
-    MED_lsp.Server server = servers[position];
-    if (sem_request != 0 || sem_wait_ms < 400 || server_languages[position] != lang_here || path.size() == 0 || editor.mode == MED_editor.INSERT || !editor.is_option_on("semantictokens", true)) {
-        return;
-    }
-    json.Value provider = MED_lsp.member(server.capabilities, "semanticTokensProvider");
-    if (MED_lsp.is_null(provider) || MED_lsp.is_null(MED_lsp.member(provider, "full"))) {
-        return;
-    }
-    str key = absolute_of(path);
-    if (!server.versions.contains(key) || sem_ticks.get(key).or(-1) == editor.buffer.tick) {
-        return;
-    }
-    sem_wait_ms = 0;
-    sem_file = key;
-    sem_sent_tick = editor.buffer.tick;
-    sem_lines = editor.buffer.lines.slice(0, editor.buffer.lines.size());
-    lsp_flush_document();
-    lsp_request("textDocument/semanticTokens/full", "semtok", MED_lsp.object(["textDocument"], [MED_lsp.object(["uri"], [MED_lsp.text(MED_lsp.uri_of(key))])]));
-    sem_request = 1;
-}
-
-/// The answer to `textDocument/semanticTokens/full`: decode it against the text it was asked for.
-void App.lsp_semantic_answer(json.Value result) {
-    sem_request = 0;
-    int found = slot_with_path(sem_file);
-    int owner = server_for(lsp_language_here());
-    if (found < 0 || owner < 0 || MED_lsp.is_null(result)) {
-        return;
-    }
-    json.Value provider = MED_lsp.member(servers[owner].capabilities, "semanticTokensProvider");
-    MED_semtok.Tokens tokens = MED_semtok.decode(MED_lsp.ints_of(MED_lsp.member(result, "data")), MED_lsp.legend_of(provider, "tokenTypes"), MED_lsp.legend_of(provider, "tokenModifiers"), sem_lines);
-    slots[found].editor.sem = tokens;
-    sem_ticks.set(sem_file, sem_sent_tick);
-}
-
-/// `:Lsp tokens`: how many tokens the buffer has and the one under the cursor.
-void App.lsp_tokens_info() {
-    str here = MED_semtok.describe(editor.sem, editor.row, editor.col);
-    if (editor.sem.count == 0) {
-        notice = "LSP: no semantic tokens (yet) for this buffer";
-        return;
-    }
-    if (here.size() == 0) {
-        here = "none";
-    }
-    notice = "LSP: " + editor.sem.count.to_str() + " semantic tokens; under the cursor: " + here;
-}
-
-/// Say why a WorkspaceEdit stopped, when it did.
-void App.notice_edit_failure(str failure) {
-    if (failure.size() > 0) {
-        notice = "LSP: " + failure;
-    }
-}
-
-/** Carry out a WorkspaceEdit step by step, in the server's order: text edits (refused when the server saw another
- * version of the document), create, rename and delete files. "" when all went through, else why it stopped (the
- * steps before it stay done). The servers are told about the files that came and went
- * (`workspace/didChangeWatchedFiles`, when they registered for it). */
-str App.apply_workspace_edit(json.Value edit) {
-    List<str> touched = [];
-    List<int> kinds = [];
-    str problem = "";
-    lsp_edit_files = 0;
-    lsp_edit_count = 0;
-    for (MED_lsp.FileOp step in MED_lsp.workspace_ops(edit)) {
-        if (step.kind == "edit") {
-            bool is_stale = false;
-            for (MED_lsp.Server server in servers) {
-                if (step.version >= 0 && server.versions.contains(step.path) && server.versions.get(step.path).or(step.version) != step.version) {
-                    is_stale = true;
-                }
-            }
-            if (is_stale) {
-                problem = "the server's edit is for an older version of " + step.path;
-                break;
-            }
-            if (!did_apply_file_edits(step.path, step.edits)) {
-                problem = "could not edit " + step.path;
-                break;
-            }
-            lsp_edit_files = lsp_edit_files + 1;
-            lsp_edit_count = lsp_edit_count + step.edits.size();
-        } else if (step.kind == "create") {
-            if (fs.is_present(step.path) && !step.is_overwrite) {
-                if (step.is_ignored) {
-                    continue;
-                }
-                problem = step.path + " exists";
-                break;
-            }
-            match (io.write(step.path, "")) {
-                case Ok(int count): {
-                    touched.push(step.path);
-                    kinds.push(1);
-                }
-                case Err(io.Error error): {
-                    problem = "could not create " + step.path;
-                }
-            }
-        } else if (step.kind == "rename") {
-            if (fs.is_present(step.target) && !step.is_overwrite) {
-                if (step.is_ignored) {
-                    continue;
-                }
-                problem = step.target + " exists";
-                break;
-            }
-            match (fs.rename(step.path, step.target)) {
-                case Ok(bool is_renamed): {
-                    int open_slot = slot_with_path(step.path);
-                    lsp_did_close(step.path);
-                    if (open_slot >= 0) {
-                        slots[open_slot].path = step.target;
-                        slots[open_slot].editor.buffer.path = step.target;
-                        if (open_slot == index_of(current_id)) {
-                            path = step.target;
-                        }
-                    }
-                    touched.push(step.path);
-                    kinds.push(3);
-                    touched.push(step.target);
-                    kinds.push(1);
-                }
-                case Err(io.Error error): {
-                    problem = "could not rename " + step.path;
-                }
-            }
-        } else if (step.kind == "delete") {
-            if (!fs.is_present(step.path)) {
-                if (step.is_ignored) {
-                    continue;
-                }
-                problem = step.path + " does not exist";
-                break;
-            }
-            bool is_removed = false;
-            if (fs.is_directory(step.path)) {
-                match (fs.rmdir(step.path)) {
-                    case Ok(bool done): {
-                        is_removed = done;
-                    }
-                    case Err(io.Error error): {
-                    }
-                }
-            } else {
-                match (fs.remove(step.path)) {
-                    case Ok(bool done): {
-                        is_removed = done;
-                    }
-                    case Err(io.Error error): {
-                    }
-                }
-            }
-            if (!is_removed) {
-                problem = "could not delete " + step.path;
-            } else {
-                lsp_did_close(step.path);
-                touched.push(step.path);
-                kinds.push(3);
-            }
-        }
-        if (problem.size() > 0) {
-            break;
-        }
-    }
-    save_active();
-    if (touched.size() > 0) {
-        for (MED_lsp.Server server in servers) {
-            server.report_files(touched, kinds);
-        }
-    }
-    return problem;
-}
-
 /// `:Profile NAME`: the ex lines of a built-in profile (MED_profile) run as a keymap file would.
 void App.run_profile(str name) {
     if (!MED_profile.is_known(name)) {
@@ -8295,6 +6971,15 @@ void App.run_profile(str name) {
         return;
     }
     use_profile(name);
+}
+
+// The ex lines of the profile in force: its own and the plugins'.
+str App.profile_script() {
+    List<str> lines = MED_profile.lines_of(profile);
+    for (str line in ext.profile_lines()) {
+        lines.push(line);
+    }
+    return lines.join("\n");
 }
 
 /** Swap the key profile: the old profile's own maps and the plugins' maps go, the leader tree changes, the new profile's
@@ -8315,103 +7000,11 @@ pub void App.use_profile(str name) {
             MED_ex.did_run_line(editor, line);
         }
     }
-    str failure = run_script(MED_profile.lines_of(name).join("\n"), "profile " + name);
+    str failure = run_script(profile_script(), "profile " + name);
     editor.message = "";
     notice = failure;
     is_leader = false;
     is_which_key = false;
-}
-
-/** `:Formatter LANGUAGE COMMAND...`: a filter (text in on standard input, formatted text out) for buffers of that
- * language (`rust`) or file extension (`tsx`), run before every write (`:set noformatonsave` turns it off). Several
- * for one language are tried in order and the first whose program is on PATH wins, like conform.nvim's lists.
- * `$FILE` in the command is the buffer's file name. `:Formatter` alone lists them. */
-void App.add_formatter(str arg) {
-    int space = arg.index_of(" ").or(-1);
-    if (space < 0) {
-        List<str> lines = [];
-        for (int index in 0 .. formatter_keys.size()) {
-            lines.push(formatter_keys[index] + ": " + formatter_commands[index]);
-        }
-        notice = lines.join("; ");
-        return;
-    }
-    formatter_keys.push(arg.substr(0, space));
-    formatter_commands.push(arg.substr(space + 1, arg.size()).trim());
-}
-
-/** Run the first usable formatter of `slot` over the whole buffer (as `:%!COMMAND` does, so it is one undo step).
- * True when one ran and succeeded. */
-bool App.did_format_externally(MED_host.Slot slot) {
-    if (formatter_keys.size() == 0 || slot.is_listing || slot.path.size() == 0 || !slot.editor.is_option_on("formatonsave", true)) {
-        return false;
-    }
-    str language = SYN_detect.language_of(slot.path, MED_text.head(slot.editor.buffer.line(0)));
-    str extension = "";
-    List<str> dotted = slot.path.split(".");
-    if (dotted.size() > 1) {
-        extension = dotted[dotted.size() - 1];
-    }
-    for (int index in 0 .. formatter_keys.size()) {
-        str key = formatter_keys[index];
-        if (key != language && key != extension) {
-            continue;
-        }
-        str command = formatter_commands[index];
-        str program = command.split(" ")[0];
-        if (MED_shell.which(program).is_none()) {
-            continue;
-        }
-        int row = slot.editor.row;
-        int col = slot.editor.col;
-        bool did_run = MED_ex.did_run_line(slot.editor, "%!" + command.split("$FILE").join(slot.path));
-        bool is_failed = !did_run || is_error_text(slot.editor.message);
-        slot.editor.message = "";
-        if (is_failed) {
-            continue;
-        }
-        slot.editor.row = row;
-        slot.editor.col = col;
-        slot.editor.clamp();
-        slot.editor.want_from_cursor();
-        return true;
-    }
-    return false;
-}
-
-/** `:set lspformat`: before a buffer is written, its language server formats it (`textDocument/formatting`; a
- * short wait for the answer, then the write goes on either way). */
-void App.lsp_format_before_write(MED_host.Slot slot) {
-    if (servers.size() == 0 || slot.is_listing || slot.path.size() == 0 || !slot.editor.is_option_on("lspformat", false) || !is_plugin_on("lsp")) {
-        return;
-    }
-    str key = slot_key(slot);
-    str lang = server_language_of(slot.path, slot.editor.buffer.line(0));
-    if (lang.size() == 0) {
-        lang = MED_lsp.language_of_extension(slot.path);
-    }
-    int found = server_for(lang);
-    if (key.size() == 0 || found < 0 || servers[found].is_dead || !servers[found].is_ready || !servers[found].can_do("documentFormattingProvider") || !servers[found].versions.contains(key)) {
-        return;
-    }
-    MED_lsp.Server server = servers[found];
-    lsp_ticks.set(lang + "|" + key, slot.editor.buffer.tick);
-    server.did_change(key, slot.editor.buffer.lines);
-    json.Value options = MED_lsp.object(["tabSize", "insertSpaces"], [MED_lsp.number(slot.editor.tab), json.Value.Bool(slot.editor.is_expandtab)]);
-    int id = server.request("textDocument/formatting", MED_lsp.object(["textDocument", "options"], [MED_lsp.object(["uri"], [MED_lsp.text(MED_lsp.uri_of(key))]), options]));
-    match (server.await(id, 1500)) {
-        case Some(MED_lsp.Message reply): {
-            if (!reply.is_error) {
-                List<MED_lsp.TextEdit> edits = MED_lsp.edits_of(reply.body);
-                if (edits.size() > 0) {
-                    did_apply_file_edits(key, edits);
-                }
-            }
-        }
-        case None: {
-            server.cancel(id);
-        }
-    }
 }
 
 /** Read the user's snippets: `snippets.json` and `snippets/LANGUAGE.json` (entries that apply to that language) next to
@@ -8485,361 +7078,6 @@ void App.note_snippet_context() {
     editor.snip_path = snip_cwd + "/" + path;
 }
 
-/** Insert completion item `which` in place of the word before the cursor
- * (or over the item's own `textEdit` range), cursor after the text. */
-void App.accept_completion(int which) {
-    if (which < 0 || which >= lsp_completions.size()) {
-        return;
-    }
-    accept_completion_item(lsp_completions[which]);
-}
-
-/// Insert one completion item where `lsp_completion_row` / `lsp_completion_byte` say the word began.
-void App.accept_completion_item(json.Value item) {
-    if (lsp_completion_row >= editor.buffer.line_count()) {
-        return;
-    }
-    str line_text = editor.buffer.line(lsp_completion_row);
-    int from_units = MED_lsp.units_of(line_text, lsp_completion_byte);
-    int to_units = MED_lsp.units_of(line_text, editor.col);
-    str inserted = MED_lsp.text_of(MED_lsp.member(item, "insertText"));
-    if (inserted.size() == 0) {
-        inserted = MED_lsp.text_of(MED_lsp.member(item, "label"));
-    }
-    json.Value edit = MED_lsp.member(item, "textEdit");
-    int row_from = lsp_completion_row;
-    int row_to = lsp_completion_row;
-    if (!MED_lsp.is_null(edit)) {
-        json.Value range = MED_lsp.member(edit, "range");
-        if (MED_lsp.is_null(range)) {
-            range = MED_lsp.member(edit, "replace");
-        }
-        if (MED_lsp.is_null(range)) {
-            range = MED_lsp.member(edit, "insert");
-        }
-        json.Value start = MED_lsp.member(range, "start");
-        json.Value finish = MED_lsp.member(range, "end");
-        row_from = MED_lsp.int_of(MED_lsp.member(start, "line"), lsp_completion_row);
-        row_to = MED_lsp.int_of(MED_lsp.member(finish, "line"), lsp_completion_row);
-        from_units = MED_lsp.int_of(MED_lsp.member(start, "character"), from_units);
-        to_units = MED_lsp.int_of(MED_lsp.member(finish, "character"), to_units);
-        str edited = MED_lsp.text_of(MED_lsp.member(edit, "newText"));
-        if (edited.size() > 0) {
-            inserted = edited;
-        }
-    }
-    bool is_snippet = MED_lsp.int_of(MED_lsp.member(item, "insertTextFormat"), 1) == 2;
-    str snippet_body = "";
-    if (is_snippet) {
-        // the snippet engine expands it where the range was (tabstops, placeholders, mirrors)
-        snippet_body = inserted;
-        inserted = "";
-    }
-    List<MED_lsp.TextEdit> edits = [MED_lsp.TextEdit(row_from, from_units, row_to, to_units, inserted)];
-    List<MED_lsp.TextEdit> extras = MED_lsp.edits_of(MED_lsp.member(item, "additionalTextEdits"));
-    for (MED_lsp.TextEdit extra in extras) {
-        edits.push(extra);
-    }
-    if (!did_apply_file_edits(absolute_of(path), edits)) {
-        return;
-    }
-    // the cursor goes after the inserted text (an import added above moves it down)
-    List<int> moved = MED_lsp.map_point(extras, row_from, from_units);
-    row_from = moved[0];
-    int start_byte = MED_lsp.byte_of(editor.buffer.line(row_from), moved[1]);
-    if (is_snippet) {
-        editor.row = row_from;
-        editor.col = start_byte;
-        editor.clamp();
-        MED_vim.expand_snippet(editor, snippet_body);
-        return;
-    }
-    List<str> pieces = inserted.split("\n");
-    editor.row = row_from + pieces.size() - 1;
-    if (pieces.size() == 1) {
-        editor.col = start_byte + inserted.size();
-    } else {
-        editor.col = pieces[pieces.size() - 1].size();
-    }
-    editor.clamp();
-    editor.want_from_cursor();
-}
-
-/** Carry out a code action the user picked: its edit, else its command, else
- * resolve it first (servers send the edit lazily in `data`). */
-void App.run_code_action(json.Value item) {
-    if (!MED_lsp.is_null(MED_lsp.member(item, "edit"))) {
-        notice_edit_failure(apply_workspace_edit(MED_lsp.member(item, "edit")));
-        run_action_command(item);
-        return;
-    }
-    int found = server_for(lsp_language_here());
-    if (found >= 0 && !MED_lsp.is_null(MED_lsp.member(item, "data")) && MED_lsp.is_null(MED_lsp.member(item, "command"))) {
-        lsp_request("codeAction/resolve", "resolved_action", item);
-        return;
-    }
-    run_action_command(item);
-}
-
-/// The result of `codeAction/resolve`.
-void App.run_resolved_action(json.Value item) {
-    if (!MED_lsp.is_null(MED_lsp.member(item, "edit"))) {
-        notice_edit_failure(apply_workspace_edit(MED_lsp.member(item, "edit")));
-    }
-    run_action_command(item);
-}
-
-/* Send the `command` of a code action (or the action itself, when it is a
- * bare Command) as workspace/executeCommand. */
-void App.run_action_command(json.Value item) {
-    json.Value command = MED_lsp.member(item, "command");
-    json.Value spec = command;
-    if (MED_lsp.text_of(command).size() > 0) {
-        // the item is itself a Command: {title, command: "name", arguments}
-        spec = item;
-    }
-    if (MED_lsp.is_null(spec) || MED_lsp.text_of(MED_lsp.member(spec, "command")).size() == 0) {
-        return;
-    }
-    json.Value arguments = MED_lsp.member(spec, "arguments");
-    if (MED_lsp.is_null(arguments)) {
-        arguments = json.Value.Array([]);
-    }
-    lsp_request("workspace/executeCommand", "command", MED_lsp.object(["command", "arguments"], [MED_lsp.member(spec, "command"), arguments]));
-}
-
-/// The server capability a `:Lsp` subcommand needs ("" for none).
-str App.lsp_capability_for(str sub) {
-    if (sub == "hover") {
-        return "hoverProvider";
-    }
-    if (sub == "definition") {
-        return "definitionProvider";
-    }
-    if (sub == "references") {
-        return "referencesProvider";
-    }
-    if (sub == "rename") {
-        return "renameProvider";
-    }
-    if (sub == "format") {
-        return "documentFormattingProvider";
-    }
-    if (sub == "action") {
-        return "codeActionProvider";
-    }
-    if (sub == "complete") {
-        return "completionProvider";
-    }
-    if (sub == "signature") {
-        return "signatureHelpProvider";
-    }
-    if (sub == "hints") {
-        return "inlayHintProvider";
-    }
-    if (sub == "tokens") {
-        return "semanticTokensProvider";
-    }
-    return "";
-}
-
-/// The text of line `row` of `file` (from an open buffer, else from disk).
-str App.line_of_file(str file, int row) {
-    int found = slot_with_path(file);
-    if (found >= 0) {
-        MED_host.Slot slot = slots[found];
-        if (row < slot.editor.buffer.line_count()) {
-            return slot.editor.buffer.line(row);
-        }
-        return "";
-    }
-    match (io.read(file)) {
-        case Ok(str text_value): {
-            List<str> lines = text_value.split("\n");
-            if (row < lines.size()) {
-                return lines[row];
-            }
-            return "";
-        }
-        case Err(io.Error error): {
-            return "";
-        }
-    }
-}
-
-MED_picker.Entry App.place_entry(MED_lsp.Place one) {
-    str line = line_of_file(one.path, one.line);
-    int column = MED_lsp.byte_of(line, one.character);
-    str base = absolute_root();
-    str shown_path = one.path;
-    if (shown_path.starts_with(base + "/")) {
-        shown_path = shown_path.substr(base.size() + 1, shown_path.size());
-    }
-    return MED_picker.Entry(shown_path + ":" + (one.line + 1).to_str() + ": " + line.trim(), path: openable(one.path), line: one.line, column: column);
-}
-
-void App.jump_to_place(MED_lsp.Place one) {
-    str line = line_of_file(one.path, one.line);
-    jump_to(openable(one.path), one.line, MED_lsp.byte_of(line, one.character));
-}
-
-/** Apply TextEdits to the buffer of `file` (opened hidden when needed) as one
- * undoable change. False when the file could not be read. */
-bool App.did_apply_file_edits(str file, List<MED_lsp.TextEdit> edits) {
-    int found = slot_with_path(file);
-    if (found < 0) {
-        match (load_slot(next_id, openable(file))) {
-            case Ok(MED_host.Slot fresh): {
-                slots.push(fresh);
-                next_id = fresh.id + 1;
-                found = slots.size() - 1;
-            }
-            case Err(str message): {
-                notice = message;
-                return false;
-            }
-        }
-    }
-    MED_host.Slot slot = slots[found];
-    List<str> before = slot.editor.buffer.lines;
-    List<str> after = MED_lsp.apply_edits(before, edits);
-    if (after.join("\n") == before.join("\n")) {
-        return true;
-    }
-    int last = before.size() - 1;
-    slot.editor.open_block();
-    slot.editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(last, before[last].size()), after.join("\n"));
-    slot.editor.end_block();
-    slot.editor.clamp();
-    return true;
-}
-
-/** The severity of each row of `file` that has a diagnostic (0 for none);
- * empty when the file has no diagnostics. */
-List<int> App.diagnostic_rows_of(str file, int rows) {
-    List<int> out = [];
-    if (diagnostics.size() == 0 || file.size() == 0) {
-        return out;
-    }
-    List<MED_lsp.Diagnostic> found = diagnostics.get(absolute_of(file)).or([]);
-    if (found.size() == 0) {
-        return out;
-    }
-    for (int row in 0 .. rows) {
-        out.push(0);
-    }
-    for (MED_lsp.Diagnostic one in found) {
-        if (one.row < rows && (out[one.row] == 0 || one.severity < out[one.row])) {
-            out[one.row] = one.severity;
-        }
-    }
-    return out;
-}
-
-/// The diagnostics of the active buffer, as (error, warning) counts.
-List<int> App.diagnostic_counts() {
-    int errors = 0;
-    int warnings = 0;
-    if (diagnostics.size() > 0 && path.size() > 0) {
-        for (MED_lsp.Diagnostic one in diagnostics.get(absolute_of(path)).or([])) {
-            if (one.severity == 1) {
-                errors = errors + 1;
-            } else if (one.severity == 2) {
-                warnings = warnings + 1;
-            }
-        }
-    }
-    return [errors, warnings];
-}
-
-/// `<Space>ll`: the diagnostics on the cursor line.
-void App.show_diagnostic_here() {
-    List<str> lines = [];
-    if (path.size() > 0) {
-        for (MED_lsp.Diagnostic one in diagnostics.get(absolute_of(path)).or([])) {
-            if (one.row == editor.row) {
-                lines.push(severity_name(one.severity) + ": " + one.message);
-            }
-        }
-    }
-    if (lines.size() == 0) {
-        notice = "No diagnostics on this line";
-    } else if (lines.size() == 1) {
-        notice = lines[0];
-    } else {
-        overlay = lines;
-    }
-}
-
-/** `]d` `[d` `<Space>]]` `<Space>[[`: the next or previous diagnostic of this
- * buffer (wrapping). */
-void App.go_diagnostic(bool is_forward) {
-    if (path.size() == 0) {
-        notice = "No diagnostics";
-        return;
-    }
-    List<MED_lsp.Diagnostic> found = diagnostics.get(absolute_of(path)).or([]);
-    if (found.size() == 0) {
-        notice = "No diagnostics";
-        return;
-    }
-    int best = -1;
-    int wrap = -1;
-    for (int index in 0 .. found.size()) {
-        MED_lsp.Diagnostic one = found[index];
-        bool is_after = one.row > editor.row || (one.row == editor.row && one.col > editor.col);
-        bool is_before = one.row < editor.row || (one.row == editor.row && one.col < editor.col);
-        if (is_forward) {
-            if (is_after && (best < 0 || one.row < found[best].row || (one.row == found[best].row && one.col < found[best].col))) {
-                best = index;
-            }
-            if (wrap < 0 || one.row < found[wrap].row || (one.row == found[wrap].row && one.col < found[wrap].col)) {
-                wrap = index;
-            }
-        } else {
-            if (is_before && (best < 0 || one.row > found[best].row || (one.row == found[best].row && one.col > found[best].col))) {
-                best = index;
-            }
-            if (wrap < 0 || one.row > found[wrap].row || (one.row == found[wrap].row && one.col > found[wrap].col)) {
-                wrap = index;
-            }
-        }
-    }
-    if (best < 0) {
-        best = wrap;
-    }
-    MED_lsp.Diagnostic target = found[best];
-    editor.set_pcmark(MED_buffer.Pos(editor.row, editor.col));
-    editor.row = target.row;
-    editor.col = target.col;
-    editor.clamp();
-    editor.want_from_cursor();
-    notice = severity_name(target.severity) + ": " + target.message;
-}
-
-/// Diagnostics as picker entries (this buffer's, or every file's).
-List<MED_picker.Entry> App.diagnostic_entries(bool is_buffer_only) {
-    List<MED_picker.Entry> out = [];
-    str here = "";
-    if (path.size() > 0) {
-        here = absolute_of(path);
-    }
-    str base = absolute_root();
-    for (str file in diagnostics.keys()) {
-        if (is_buffer_only && file != here) {
-            continue;
-        }
-        str shown_path = file;
-        if (shown_path.starts_with(base + "/")) {
-            shown_path = shown_path.substr(base.size() + 1, shown_path.size());
-        }
-        for (MED_lsp.Diagnostic one in diagnostics.get(file).or([])) {
-            out.push(MED_picker.Entry(shown_path + ":" + (one.row + 1).to_str() + ": " + severity_name(one.severity) + ": " + one.message, path: openable(file), line: one.row, column: one.col));
-        }
-    }
-    return out;
-}
-
 /// The problems extensions reported since the last call, as one message ("" when none).
 str App.ext_problem_text() {
     List<str> taken = ext.take_problems();
@@ -8906,17 +7144,6 @@ void App.ext_finish(MED_ext.Ctx context) {
         context.has_panel_blur = false;
         ext.is_panel_focused = false;
     }
-    if (context.rename_to.size() > 0) {
-        str renamed_from = context.rename_from;
-        str renamed_to = context.rename_to;
-        context.rename_from = "";
-        context.rename_to = "";
-        if (path == renamed_from) {
-            path = renamed_to;
-            editor.buffer.path = renamed_to;
-            save_active();
-        }
-    }
     if (context.has_overlay) {
         context.has_overlay = false;
         overlay = context.overlay_lines;
@@ -8951,6 +7178,15 @@ void App.ext_finish(MED_ext.Ctx context) {
         }
         picker = MED_picker.make(MED_picker.KIND_LIST, context.pick_list_title);
         picker.set_entries(listed);
+        if (context.pick_list_query.size() > 0) {
+            picker.query = context.pick_list_query;
+            picker.refilter();
+            if (picker.shown.size() == 0) {
+                // nothing is like it: all of them
+                picker.query = "";
+                picker.refilter();
+            }
+        }
         if (context.pick_list_line >= 0) {
             for (int rank in 0 .. picker.shown.size()) {
                 if (picker.entries[picker.shown[rank]].line == context.pick_list_line) {
@@ -8961,6 +7197,10 @@ void App.ext_finish(MED_ext.Ctx context) {
         has_picker = true;
         picker.is_deferred = true;
         update_preview();
+    }
+    if (context.has_jump) {
+        context.has_jump = false;
+        jump_to(context.jump_file, context.jump_position.row, context.jump_position.col);
     }
     if (context.picker_name.size() > 0) {
         str wanted = context.picker_name;
@@ -9122,9 +7362,6 @@ str App.write_hooked(MED_host.Slot slot, str target) {
 }
 
 str App.write_hooked_inner(MED_host.Slot slot, str target) {
-    if (!did_format_externally(slot)) {
-        lsp_format_before_write(slot);
-    }
     if (!ext.has_handler(MED_ext.Event.BufferWritePre) && !ext.has_handler(MED_ext.Event.BufferWritePost)) {
         return store_slot(slot, target);
     }
@@ -9190,7 +7427,7 @@ pub void App.ext_install() {
     for (str line in ext.map_lines()) {
         MED_ex.did_run_line(editor, line);
     }
-    run_script(MED_profile.lines_of(profile).join("\n"), "profile " + profile);
+    run_script(profile_script(), "profile " + profile);
     editor.message = "";
 }
 
@@ -9318,10 +7555,14 @@ bool App.did_tick_procs() {
     ext_watch();
     MED_ext.Ctx context = MED_ext.context(ext, editor, path);
     context.buffer_id = current_id;
+    int mode = editor.mode;
+    MED_buffer.Pos cursor = editor.cursor();
     if (!ext.did_poll_procs(context)) {
         return false;
     }
     bool is_changed = ext.is_screen_dirty || context.notice.size() > 0 || context.has_pick || context.has_pick_list || context.picker_rows.size() > 0 || context.note_texts.size() > 0 || context.picker_name.size() > 0 || ext.problems.size() > 0;
+    // an answer may put text on the screen, edit the buffer, move the cursor or begin a command line
+    is_changed = is_changed || context.has_overlay || context.has_scratch || context.has_jump || context.edits > 0 || editor.mode != mode || editor.cursor().cmp(cursor) != 0;
     ext.is_screen_dirty = false;
     ext_finish(context);
     ext_watch();
@@ -9378,9 +7619,6 @@ int plain_run(str line, List<int> classes, int from, int stop) {
 str list_title(str name) {
     if (name == MED_lists.DEFAULT_NAME) {
         return "List";
-    }
-    if (name == "diagnostics") {
-        return "Diagnostics";
     }
     return "List: " + name;
 }
@@ -9448,6 +7686,14 @@ List<MED_ext.PickEntry> StatusReader.palette() {
     return rows;
 }
 
+void StatusReader.rename_buffer(str from, str target) {
+    app.rename_file(from, target);
+}
+
+int StatusReader.load_buffer(str absolute) {
+    return app.load_hidden(absolute);
+}
+
 /// The text of `slot` as `:w` would write it.
 str slot_text(MED_host.Slot slot) {
     return slot.editor.buffer.dump();
@@ -9461,20 +7707,11 @@ bool is_recoverable(MED_host.Slot slot) {
 // ---------------------------------------------------------------- autocommands (MED_autocmd, `:autocmd`)
 
 /* >>> completion popup (ui/MED_pum.m31) ------------------------------------------------------------------
- * `:set lspcomplete=auto` shows the popup while typing (trigger characters and identifier characters); CTRL-Space
- * asks for it at once. With the default `manual`, CTRL-Space opens the picker as before. Keys while it is open:
+ * The plugins' completion sources fill it while the user types and on CTRL-Space. Keys while it is open:
  * <Tab> <C-n> <Down> next, <S-Tab> <C-p> <Up> previous, <C-y> accept, <CR> accept the selected row, <C-e> close,
  * <Esc> close and leave Insert mode. */
 
 // <<< completion popup -----------------------------------------------------------------------------------
-
-// >>> semantic tokens (engine/MED_semtok.m31): `:set nosemantictokens` turns them off, `:Lsp tokens` says what is under the cursor
-
-// <<< semantic tokens
-
-// >>> workspace edits and format on save (ui/MED_lsp.m31: FileOp, Server.await)
-
-// <<< workspace edits and format on save
 
 // ---------------------------------------------------------------- snippets (engine/MED_snippet.m31, MED_snipops.m31)
 
@@ -9512,16 +7749,6 @@ str paste_text(List<int> keys) {
         }
     }
     return str.from_chars(codes);
-}
-
-/** The language a file is served as: what `SYN_detect` says, with TypeScript
- * folded onto JavaScript (one language server handles both). */
-pub str server_language_of(str path, str first_line) {
-    str lang = SYN_detect.language_of(path, MED_text.head(first_line));
-    if (lang == "typescript") {
-        return "javascript";
-    }
-    return lang;
 }
 
 /** Draw the part [`from`, `to`) of a line of `subject` at screen row `y`:
@@ -10027,54 +8254,6 @@ pub Result<App, str> open_all(List<str> paths) {
 // ---------------------------------------------------------------- finder sources
 
 // ---------------------------------------------------------------- state: recent, positions (harpoon is a plugin)
-
-// ---------------------------------------------------------------- language servers
-
-/// The server commands tried for a language, first one installed wins.
-List<List<str>> default_servers(str lang) {
-    if (lang == "rust") {
-        return [["rust-analyzer"]];
-    }
-    if (lang == "go") {
-        return [["gopls"]];
-    }
-    if (lang == "python") {
-        return [["pyright-langserver", "--stdio"], ["pylsp"], ["jedi-language-server"]];
-    }
-    if (lang == "c" || lang == "cpp") {
-        return [["clangd"]];
-    }
-    if (lang == "javascript" || lang == "typescript") {
-        return [["typescript-language-server", "--stdio"]];
-    }
-    if (lang == "lua") {
-        return [["lua-language-server"]];
-    }
-    if (lang == "markdown") {
-        return [["marksman", "server"]];
-    }
-    if (lang == "sh") {
-        return [["bash-language-server", "start"]];
-    }
-    return [];
-}
-
-bool is_lsp_key(int key) {
-    return key == 75 || key == 100;
-}
-
-str severity_name(int severity) {
-    if (severity == 1) {
-        return "error";
-    }
-    if (severity == 2) {
-        return "warning";
-    }
-    if (severity == 3) {
-        return "info";
-    }
-    return "hint";
-}
 
 /// Where the last `/` of `text` is, or -1.
 int last_slash(str text) {

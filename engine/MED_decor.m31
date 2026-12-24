@@ -138,6 +138,22 @@ pub void Decor.clear() {
     }
 }
 
+/// The spans of `layer` in the rows `first` up to `stop` (not included) go.
+pub void Decor.drop_spans(Layer layer, int first, int stop) {
+    int from = first_span(layer.spans, first);
+    int end = first_span(layer.spans, stop);
+    if (from >= end) {
+        return;
+    }
+    List<Span> kept = [];
+    for (int index in 0 .. layer.spans.size()) {
+        if (index < from || index >= end) {
+            kept.push(layer.spans[index]);
+        }
+    }
+    layer.spans = kept;
+}
+
 pub bool Decor.has_inline(int row) {
     if (inline_total == 0) {
         return false;

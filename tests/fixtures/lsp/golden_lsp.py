@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A scripted language server for the golden screens (tests/screen_pty.py, the lsp_* and snippet_expand scenarios).
 
-The protocol subset of tests/fake_lsp.py and tests/fake_lsp_complete.py, made deterministic for a screen that is compared
+The protocol subset of plugins/lsp/tests/fake_lsp.py and plugins/lsp/tests/fake_lsp_complete.py, made deterministic for a screen that is compared
 cell by cell: no progress, no stderr, no server-initiated requests, and every answer a function of the document text
 and the position only. Full-document sync.
 

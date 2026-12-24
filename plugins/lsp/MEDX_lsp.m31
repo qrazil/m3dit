@@ -1,0 +1,179 @@
+/* The `lsp` plugin: language servers. This module is the registration; the work is in
+ *
+ *   MEDX_lsp_client     the servers of the session, the documents, what the servers send, workspace edits
+ *   MEDX_lsp_server     one server
+ *   MEDX_lsp_actions    `:Lsp SUBCOMMAND`: hover, definition, references, rename, format, code actions, diagnostics
+ *   MEDX_lsp_complete   the source of the completion popup, the completion finder, signature help while typing
+ *   MEDX_lsp_format     `:Formatter` and `:set lspformat`: formatting before a write
+ *   MEDX_lsp_semtok     semantic tokens
+ *   MEDX_lsp_symbols    `:Symbols`
+ *   MEDX_lspinstall     `:LspInstall`, with the registry servers.toml
+ *   MEDX_lsp_proto      the protocol's positions, edits and texts */
+
+import ext.MED_ext;
+import ext.MED_service;
+import ext.MED_ui;
+import plugins.lsp.MEDX_lsp_actions;
+import plugins.lsp.MEDX_lsp_client;
+import plugins.lsp.MEDX_lsp_complete;
+import plugins.lsp.MEDX_lsp_format;
+import plugins.lsp.MEDX_lsp_proto;
+import plugins.lsp.MEDX_lsp_server;
+import plugins.lsp.MEDX_lsp_symbols;
+import plugins.lsp.MEDX_lspinstall;
+
+/// conform.nvim's table in the owner's Neovim setup, for the profile `nvim`.
+const List<str> NVIM_FORMATTERS = ["rust rustfmt --edition 2021 --emit stdout", "python ruff format --stdin-filename $FILE -", "lua stylua --stdin-filepath $FILE -", "javascript prettierd $FILE", "javascript prettier --stdin-filepath $FILE", "typescript prettierd $FILE", "typescript prettier --stdin-filepath $FILE", "jsx prettierd $FILE", "jsx prettier --stdin-filepath $FILE", "tsx prettierd $FILE", "tsx prettier --stdin-filepath $FILE", "json prettier --stdin-filepath $FILE", "jsonc prettier --stdin-filepath $FILE"];
+
+type Lsp {
+}
+
+Result<bool, str> Lsp.activate(MED_ext.Registry api) {
+    MEDX_lsp_client.State state = MEDX_lsp_client.State();
+    state.installer.changed = (MED_ext.Ctx context, str directory) => servers_changed(state, context, directory);
+    MEDX_lsp_complete.register(api, state);
+    api.did_hook(MED_ext.Event.Tick, (MED_ext.Ctx context, MED_ext.Info info) => state.ticked(context, info));
+    api.did_hook(MED_ext.Event.TextChanged, (MED_ext.Ctx context, MED_ext.Info info) => state.changed(context, info));
+    api.did_hook(MED_ext.Event.BufferWritePost, (MED_ext.Ctx context, MED_ext.Info info) => state.saved(context, info));
+    api.did_hook(MED_ext.Event.BufferClose, (MED_ext.Ctx context, MED_ext.Info info) => state.closed(context, info));
+    api.did_hook(MED_ext.Event.Shutdown, (MED_ext.Ctx context, MED_ext.Info info) => shut_down(state));
+    Result<int, str> hooked = api.hook_with(MED_ext.Event.BufferWritePre, (MED_ext.Ctx context, MED_ext.Info info) => MEDX_lsp_format.before_write(state, context, info), MED_ext.HookOpts(timeout_ms: MEDX_lsp_format.LIMIT_MS));
+    api.did_command("Lsp", "", (MED_ext.Ctx context, str arguments, bool is_bang) => lsp_command(state, context, arguments));
+    api.did_command("Symbols", "", (MED_ext.Ctx context, str arguments, bool is_bang) => MEDX_lsp_symbols.run(context));
+    api.did_command("Formatter", "", (MED_ext.Ctx context, str arguments, bool is_bang) => MEDX_lsp_format.add_formatter(state, context, arguments));
+    api.did_command("LspInstall", "", (MED_ext.Ctx context, str arguments, bool is_bang) => install(state, context, arguments.trim()));
+    api.did_command("LspInstallInfo", "", (MED_ext.Ctx context, str arguments, bool is_bang) => install_info(state, context));
+    api.did_command("LspUninstall", "", (MED_ext.Ctx context, str arguments, bool is_bang) => uninstall(state, context, arguments.trim()));
+    api.did_complete("Lsp", (MED_ext.Ctx context, str typed) => MEDX_lsp_actions.subcommands());
+    api.did_complete("LspInstall", (MED_ext.Ctx context, str typed) => state.installer.names(context));
+    api.did_complete("LspUninstall", (MED_ext.Ctx context, str typed) => state.installer.names(context));
+    MED_service.did_provide_diagnostics(api, (MED_ext.Ctx context, MED_service.Subject subject) => summary_of(state, context, subject));
+    return MEDX_lsp_client.done();
+}
+
+Result<bool, str> shut_down(MEDX_lsp_client.State state) {
+    for (MEDX_lsp_server.Server one in state.servers) {
+        one.stop();
+    }
+    return MEDX_lsp_client.done();
+}
+
+Result<bool, str> lsp_command(MEDX_lsp_client.State state, MED_ext.Ctx context, str arguments) {
+    str text = arguments.trim();
+    int space = text.index_of(" ").or(text.size());
+    str sub = text.substr(0, space);
+    str arg = text.substr(space, text.size()).trim();
+    if (sub == "complete") {
+        MEDX_lsp_complete.command(state, context, arg);
+        return MEDX_lsp_client.done();
+    }
+    return MEDX_lsp_actions.run(state, context, sub, arg);
+}
+
+/// The service `diagnostics.summary`: of a buffer, a file, or all files below a directory.
+Option<MED_service.Diagnostics> summary_of(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_service.Subject subject) {
+    MED_service.Diagnostics out = MED_service.Diagnostics();
+    str path = subject.path;
+    if (subject.buffer_id > 0) {
+        path = state.docs.get(subject.buffer_id).or(MEDX_lsp_client.Doc(0)).key;
+        out.busy = state.busy_text(state.docs.get(subject.buffer_id).or(MEDX_lsp_client.Doc(0)).language);
+    }
+    if (path.size() == 0) {
+        return Option<MED_service.Diagnostics>.Some(out);
+    }
+    for (str file in state.diagnostics.keys()) {
+        if (file != path && !file.starts_with(path + "/")) {
+            continue;
+        }
+        for (MEDX_lsp_proto.Diagnostic one in state.diagnostics.get(file).or([])) {
+            if (one.severity == 1) {
+                out.errors = out.errors + 1;
+            } else if (one.severity == 2) {
+                out.warnings = out.warnings + 1;
+            } else if (one.severity == 3) {
+                out.infos = out.infos + 1;
+            } else {
+                out.hints = out.hints + 1;
+            }
+        }
+    }
+    return Option<MED_service.Diagnostics>.Some(out);
+}
+
+// ------------------------------------------------------------------ installing servers
+
+// A server was installed in `directory`, or is about to go: what runs from there ends, and every language is looked at again.
+void servers_changed(MEDX_lsp_client.State state, MED_ext.Ctx context, str directory) {
+    List<MEDX_lsp_server.Server> kept = [];
+    for (MEDX_lsp_server.Server one in state.servers) {
+        if (one.name.starts_with(directory + "/")) {
+            one.stop();
+        } else if (!one.is_dead) {
+            kept.push(one);
+        }
+    }
+    state.servers = kept;
+    state.missing = {};
+    state.refresh(context);
+}
+
+Result<bool, str> install(MEDX_lsp_client.State state, MED_ext.Ctx context, str name) {
+    if (name.size() == 0) {
+        List<str> names = state.installer.names(context);
+        MED_ui.select(context, "lsp.install", "Install a language server", state.installer.info_lines(context), (MED_ext.Ctx later, int index) => take_server(state, later, names[index]));
+        return MEDX_lsp_client.done();
+    }
+    take_server(state, context, name);
+    return MEDX_lsp_client.done();
+}
+
+void take_server(MEDX_lsp_client.State state, MED_ext.Ctx context, str name) {
+    str problem = state.installer.install(context, name);
+    if (problem.size() > 0) {
+        context.say("LspInstall: " + problem);
+    }
+}
+
+Result<bool, str> install_info(MEDX_lsp_client.State state, MED_ext.Ctx context) {
+    MED_ui.popup(context, "lsp.servers", "Language servers in " + MEDX_lspinstall.data_directory(context), state.installer.info_lines(context));
+    return MEDX_lsp_client.done();
+}
+
+Result<bool, str> uninstall(MEDX_lsp_client.State state, MED_ext.Ctx context, str name) {
+    str problem = state.installer.uninstall(context, name);
+    if (problem.size() > 0) {
+        context.say("LspUninstall: " + problem);
+    } else {
+        context.say("LspUninstall: " + name + " is removed");
+    }
+    return MEDX_lsp_client.done();
+}
+
+// ------------------------------------------------------------------ registration
+
+void command(MED_ext.Spec spec, str name, str summary, str complete) {
+    MED_ext.CommandSpec one = MED_ext.command(name, summary);
+    one.complete = complete;
+    spec.commands.push(one);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("lsp", summary: "language servers: diagnostics, K gd grr grn gra, completion, :Lsp, :LspInstall, :Formatter, :Symbols", api_patch: 1);
+    command(spec, "Lsp", "hover, definition, references, rename, format, action, diagnostics, info ... of the language server", "words");
+    command(spec, "Symbols", "the declarations of this file", "");
+    command(spec, "Formatter", "LANGUAGE COMMAND: a filter for buffers of that language, run before a write", "");
+    command(spec, "LspInstall", "install a language server", "words");
+    command(spec, "LspInstallInfo", "the language servers :LspInstall knows", "");
+    command(spec, "LspUninstall", "remove an installed language server", "words");
+    spec.options.push(MED_ext.new_option("lsp", "bool", "true", "start language servers"));
+    spec.options.push(MED_ext.new_option("lspcomplete", "str", "manual", "auto: the completion popup follows the typing; manual: CTRL-Space opens a finder"));
+    spec.options.push(MED_ext.new_option("lspformat", "bool", "false", "the language server formats a buffer before it is written"));
+    spec.options.push(MED_ext.new_option("lsp_registry", "str", "", "a servers.toml to use for :LspInstall in place of the built-in one"));
+    spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>cm", "LspInstall", "Install a language server", "default"));
+    spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>ms", "LspInstall", "Install a language server", "nvim"));
+    spec.lines.push(MED_ext.ProfileLine("nvim", "set lspformat"));
+    for (str line in NVIM_FORMATTERS) {
+        spec.lines.push(MED_ext.ProfileLine("nvim", "Formatter " + line));
+    }
+    api.did_plugin(spec, Lsp());
+}

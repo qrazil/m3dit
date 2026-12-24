@@ -424,9 +424,9 @@ def run_key_actions(binary, args, root):
 
 def run_pum(binary, args, root):
     """Key to frame with the completion popup open (`:set lspcomplete=auto`, the scripted server of
-    tests/fake_lsp_complete.py, with semantic tokens on a page of text): a typed character that narrows the list, a backspace that widens it, and
+    plugins/lsp/tests/fake_lsp_complete.py, with semantic tokens on a page of text): a typed character that narrows the list, a backspace that widens it, and
     <Tab> moving the selection (which also starts the documentation fetch)."""
-    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fake_lsp_complete.py")
+    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins", "lsp", "tests", "fake_lsp_complete.py")
     path = os.path.join(root, "pum.py")
     with open(path, "w") as f:
         f.write("".join("def go%d(x):\n    myvar = Foo(x) + myvar\n" % i for i in range(30)) + "\n")

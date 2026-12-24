@@ -9,7 +9,6 @@ import ext.MED_service;
 import tests.MED_check;
 import tui.core.TUI_buffer;
 import ui.MED_app;
-import ui.MED_lsp;
 import term;
 
 term.Event press(int code_point) {
@@ -56,8 +55,8 @@ match (MED_app.open(file)) {
         app.render(screen, screen.area());
         check.ok(":PluginDisable hides it", !screen.row_text(0).contains("statusline.txt"));
         type_text(app, ":PluginEnable statusline\r:buffer 1\r");
-        // a provider in place of git
-        type_text(app, ":PluginDisable git\r");
+        // providers in place of git and lsp
+        type_text(app, ":PluginDisable git\r:PluginDisable lsp\r");
         app.tick(300);
         check.ok("no provider: no branch", !app.ext.segments().contains("main"));
         app.ext.did_declare("Provider", "answers", MED_ext.API_MAJOR, MED_ext.API_MINOR);
@@ -66,7 +65,7 @@ match (MED_app.open(file)) {
         screen = TUI_buffer.Buffer.sized(240, 12);
         app.render(screen, screen.area());
         check.ok("the branch and the hunks show after a Tick", screen.to_str().contains("main +1 ~0 -2"));
-        app.diagnostics.set(app.path, [MED_lsp.Diagnostic(0, 0, 0, 1, 1, "bad"), MED_lsp.Diagnostic(0, 0, 0, 1, 2, "meh")]);
+        MED_service.did_provide_diagnostics(app.ext, (MED_ext.Ctx context, MED_service.Subject subject) => Option<MED_service.Diagnostics>.Some(MED_service.Diagnostics(errors: 1, warnings: 1)));
         app.tick(300);
         app.render(screen, screen.area());
         check.ok("and the diagnostic counts", app.ext.segments().contains("E:1 W:1"));

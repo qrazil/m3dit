@@ -1,0 +1,112 @@
+/* Formatting before a write: the filters of `:Formatter`, else the language server (`:set lspformat`). It is one BufferWritePre
+ * handler, so what it changes is one undo step and a formatter that hangs is cut off by the host's limit. */
+
+import encoding.json;
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_rpc;
+import plugins.lsp.MEDX_lsp_client;
+import plugins.lsp.MEDX_lsp_proto;
+import plugins.lsp.MEDX_lsp_server;
+
+/// What the write waits for all of it, and for a language server.
+pub const int LIMIT_MS = 5000;
+const int SERVER_MS = 1500;
+
+/** `:Formatter LANGUAGE COMMAND...`: a filter (text in on standard input, formatted text out) for buffers of that language (`rust`) or
+ * file extension (`tsx`), run before every write (`:set noformatonsave` turns it off). Several for one language are tried in order and
+ * the first whose program is on PATH and succeeds wins. `$FILE` in the command is the file's name. Alone it lists them. */
+pub Result<bool, str> add_formatter(MEDX_lsp_client.State state, MED_ext.Ctx context, str arguments) {
+    str text = arguments.trim();
+    int space = text.index_of(" ").or(-1);
+    if (space < 0) {
+        List<str> lines = [];
+        for (int index in 0 .. state.formatter_keys.size()) {
+            lines.push(state.formatter_keys[index] + ": " + state.formatter_commands[index]);
+        }
+        context.say(lines.join("; "));
+        return MEDX_lsp_client.done();
+    }
+    state.formatter_keys.push(text.substr(0, space));
+    state.formatter_commands.push(text.substr(space + 1, text.size()).trim());
+    return MEDX_lsp_client.done();
+}
+
+pub Result<bool, str> before_write(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_ext.Info info) {
+    MEDX_lsp_client.Doc doc = state.doc_here(context);
+    if (context.file.size() > 0 && !did_filter(state, context) && doc.key.size() > 0) {
+        ask_server(state, context, doc);
+    }
+    return MEDX_lsp_client.done();
+}
+
+// Run the first usable `:Formatter` of the buffer over it. True when one ran and succeeded.
+bool did_filter(MEDX_lsp_client.State state, MED_ext.Ctx context) {
+    if (state.formatter_keys.size() == 0 || !context.is_flag_on("formatonsave", true)) {
+        return false;
+    }
+    str language = context.buffer().filetype();
+    List<str> dotted = context.file.split(".");
+    str extension = "";
+    if (dotted.size() > 1) {
+        extension = dotted[dotted.size() - 1];
+    }
+    for (int index in 0 .. state.formatter_keys.size()) {
+        str key = state.formatter_keys[index];
+        str command = state.formatter_commands[index];
+        if ((key != language && key != extension) || MEDX_lsp_client.which(context, command.split(" ")[0]).size() == 0) {
+            continue;
+        }
+        MED_ext.Ran ran = context.run_in(["sh", "-c", command.split("$FILE").join(context.file)], context.working_directory(), context.text() + "\n", LIMIT_MS);
+        if (ran.code != 0) {
+            continue;
+        }
+        str text = ran.text;
+        if (text.ends_with("\n")) {
+            text = text.substr(0, text.size() - 1);
+        }
+        MED_buffer.Pos cursor = context.cursor();
+        if (context.buffer().did_set_lines(0, -1, text.split("\n"))) {
+            MEDX_lsp_client.put_cursor(context, cursor);
+        }
+        return true;
+    }
+    return false;
+}
+
+/// `textDocument/formatting` for the document `key`.
+pub json.Value format_parameters(MED_ext.Ctx context, MEDX_lsp_server.Server server, str key) {
+    int width = context.option_number("tabstop");
+    if (width < 1) {
+        width = 8;
+    }
+    json.Value options = MED_rpc.object(["tabSize", "insertSpaces"], [MED_rpc.number(width), MED_rpc.flag(context.is_option_on("expandtab"))]);
+    return MED_rpc.object(["textDocument", "options"], [MEDX_lsp_server.identifier_of(key), options]);
+}
+
+// A short wait for the answer; the write goes on either way.
+void ask_server(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_client.Doc doc) {
+    if (!context.is_option_on("lspformat")) {
+        return;
+    }
+    match (state.server_of(doc.language)) {
+        case Some(MEDX_lsp_server.Server server): {
+            if (!server.is_ready || !server.can_do("documentFormattingProvider") || !server.versions.contains(doc.key)) {
+                return;
+            }
+            state.sync(context, true);
+            match (server.await(context, "textDocument/formatting", format_parameters(context, server, doc.key), SERVER_MS)) {
+                case Some(json.Value answer): {
+                    List<MEDX_lsp_proto.TextEdit> edits = MEDX_lsp_proto.edits_of(answer);
+                    if (edits.size() > 0) {
+                        state.edit_file(context, doc.key, edits);
+                    }
+                }
+                case None: {
+                }
+            }
+        }
+        case None: {
+        }
+    }
+}

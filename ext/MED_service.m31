@@ -99,7 +99,7 @@ pub Option<Icon> icon(MED_ext.Ctx context, str name, str kind) {
 
 // ------------------------------------------------------------------ diagnostics.summary
 
-/// How many there are of each severity, and what the provider is busy with ("LSP: indexing"; "" when it is not).
+/// How many there are of each severity, and what the provider is busy with ("indexing"; "" when it is not).
 pub type Diagnostics {
     pub int errors = 0;
     pub int warnings = 0;

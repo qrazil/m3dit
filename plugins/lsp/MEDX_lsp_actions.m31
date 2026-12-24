@@ -1,0 +1,520 @@
+/* `:Lsp SUBCOMMAND`: what the keys and the leader tree run. Every request goes to the server of the buffer in front; the answer comes
+ * on a later tick. */
+
+import encoding.json;
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+import ext.MED_rpc;
+import plugins.lsp.MEDX_lsp_client;
+import plugins.lsp.MEDX_lsp_format;
+import plugins.lsp.MEDX_lsp_proto;
+import plugins.lsp.MEDX_lsp_semtok;
+import plugins.lsp.MEDX_lsp_server;
+
+/// `Lsp SUBCOMMAND` to the server capability it needs.
+const List<List<str>> NEEDED = [["hover", "hoverProvider"], ["definition", "definitionProvider"], ["references", "referencesProvider"], ["rename", "renameProvider"], ["format", "documentFormattingProvider"], ["action", "codeActionProvider"], ["complete", "completionProvider"], ["signature", "signatureHelpProvider"], ["hints", "inlayHintProvider"], ["tokens", "semanticTokensProvider"]];
+
+/// Every subcommand, for Tab.
+pub List<str> subcommands() {
+    return ["action", "buffer_diagnostics", "complete", "definition", "diagnostics", "format", "hints", "hover", "info", "line", "next_diag", "prev_diag", "references", "rename", "server", "signature", "start", "stop", "tokens"];
+}
+
+/// The commands that need no server.
+pub Result<bool, str> run(MEDX_lsp_client.State state, MED_ext.Ctx context, str sub, str arg) {
+    if (sub == "next_diag" || sub == "prev_diag") {
+        go_diagnostic(state, context, sub == "next_diag");
+    } else if (sub == "line") {
+        show_line(state, context);
+    } else if (sub == "diagnostics" || sub == "buffer_diagnostics") {
+        list_diagnostics(state, context, sub == "buffer_diagnostics");
+    } else if (sub == "info") {
+        context.show_text(info_lines(state));
+    } else if (sub == "server") {
+        int space = arg.index_of(" ").or(-1);
+        if (space < 0) {
+            context.say("E471: Argument required (:Lsp server LANGUAGE COMMAND...)");
+        } else {
+            state.commands.set(arg.substr(0, space), arg.substr(space + 1, arg.size()).trim());
+            state.missing = {};
+        }
+    } else if (sub == "start") {
+        start_here(state, context);
+    } else if (sub == "stop") {
+        state.stop_all(context);
+    } else {
+        match (server_for(state, context, sub)) {
+            case Some(MEDX_lsp_server.Server server): {
+                ask(state, context, server, sub, arg);
+            }
+            case None: {
+            }
+        }
+    }
+    return MEDX_lsp_client.done();
+}
+
+void start_here(MEDX_lsp_client.State state, MED_ext.Ctx context) {
+    str language = state.doc_here(context).language;
+    state.missing = {};
+    if (language.size() == 0) {
+        context.say("LSP: no language for this buffer");
+    } else if (state.server_of(language).is_some()) {
+        context.say("LSP: already running");
+    } else if (state.did_start(context, language)) {
+        state.refresh(context);
+    }
+}
+
+List<str> info_lines(MEDX_lsp_client.State state) {
+    List<str> lines = ["Language servers:"];
+    if (state.servers.size() == 0) {
+        lines.push("  none running");
+    }
+    for (MEDX_lsp_server.Server one in state.servers) {
+        str condition = "ready";
+        if (one.is_dead) {
+            condition = "stopped";
+        } else if (!one.is_ready) {
+            condition = "starting";
+        }
+        if (one.progress.size() > 0) {
+            condition = condition + ", " + one.progress;
+        }
+        lines.push("  " + one.language + ": " + one.name + " (" + condition + ")");
+        if (one.is_dead) {
+            for (str line in one.last_words(3)) {
+                lines.push("      " + line);
+            }
+        }
+    }
+    return lines;
+}
+
+/// The server of the buffer in front, when it can do `sub`; else None, and the user knows why.
+pub Option<MEDX_lsp_server.Server> server_for(MEDX_lsp_client.State state, MED_ext.Ctx context, str sub) {
+    match (state.server_here(context)) {
+        case Some(MEDX_lsp_server.Server server): {
+            for (List<str> one in NEEDED) {
+                if (one[0] == sub && !server.can_do(one[1])) {
+                    context.say("LSP: " + server.name + " does not support " + sub);
+                    return Option<MEDX_lsp_server.Server>.None;
+                }
+            }
+            if (!server.is_ready) {
+                context.say("LSP: no language server is ready for this buffer");
+                return Option<MEDX_lsp_server.Server>.None;
+            }
+            return Option<MEDX_lsp_server.Server>.Some(server);
+        }
+        case None: {
+            context.say("LSP: no language server for this buffer (:Lsp info)");
+            return Option<MEDX_lsp_server.Server>.None;
+        }
+    }
+}
+
+/// The cursor as `{textDocument, position}`.
+pub json.Value position_parameters(MEDX_lsp_client.State state, MED_ext.Ctx context) {
+    MED_buffer.Pos cursor = context.cursor();
+    int units = MEDX_lsp_proto.units_of(context.line(cursor.row), cursor.col);
+    json.Value document = MED_rpc.object(["uri"], [MED_rpc.text(MEDX_lsp_proto.uri_of(state.doc_here(context).key))]);
+    return MED_rpc.object(["textDocument", "position"], [document, MEDX_lsp_proto.position_value(cursor.row, units)]);
+}
+
+// `parameters` with one more member.
+json.Value with(json.Value parameters, str key, json.Value value) {
+    return MED_rpc.object(["textDocument", "position", key], [MED_rpc.member(parameters, "textDocument"), MED_rpc.member(parameters, "position"), value]);
+}
+
+// The subcommands that ask the server.
+void ask(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_server.Server server, str sub, str arg) {
+    str key = state.doc_here(context).key;
+    json.Value spot = position_parameters(state, context);
+    if (sub == "hover") {
+        server.ask(sub, "textDocument/hover", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_hover(later, message));
+    } else if (sub == "signature") {
+        state.sync(context, true);
+        server.ask(sub, "textDocument/signatureHelp", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_signature(later, message));
+    } else if (sub == "tokens") {
+        describe_token(state, context);
+    } else if (sub == "hints") {
+        bool is_on = arg == "on" || (arg != "off" && !state.is_hints_on);
+        state.set_hints(context, is_on);
+        if (is_on) {
+            context.say("LSP: inlay hints on");
+        } else {
+            context.say("LSP: inlay hints off");
+        }
+    } else if (sub == "definition") {
+        server.ask(sub, "textDocument/definition", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_places(state, later, false, message));
+    } else if (sub == "references") {
+        json.Value how = MED_rpc.object(["includeDeclaration"], [MED_rpc.flag(true)]);
+        server.ask(sub, "textDocument/references", with(spot, "context", how), (MED_ext.Ctx later, MED_rpc.Message message) => show_places(state, later, true, message));
+    } else if (sub == "rename") {
+        if (arg.size() == 0) {
+            context.begin_command("Lsp rename ");
+            return;
+        }
+        state.sync(context, true);
+        server.ask(sub, "textDocument/rename", with(spot, "newName", MED_rpc.text(arg)), (MED_ext.Ctx later, MED_rpc.Message message) => renamed(state, later, message));
+    } else if (sub == "format") {
+        state.sync(context, true);
+        server.ask(sub, "textDocument/formatting", MEDX_lsp_format.format_parameters(context, server, key), (MED_ext.Ctx later, MED_rpc.Message message) => formatted(state, later, key, message));
+    } else if (sub == "action") {
+        ask_actions(state, context, server, key);
+    } else if (sub == "apply") {
+        int which = arg.parse_int().or(-1);
+        if (which >= 0 && which < state.actions.size()) {
+            run_code_action(state, context, server, state.actions[which]);
+        }
+    } else {
+        context.say("E474: Unknown :Lsp subcommand: " + sub);
+    }
+}
+
+/// Whether the request failed; the user is told.
+pub bool did_fail(MED_ext.Ctx context, MED_rpc.Message message) {
+    if (!message.is_error) {
+        return false;
+    }
+    if (message.error_code == -32801 || message.error_code == -32800) {
+        context.say("LSP: the server was busy, try again");
+    } else {
+        context.say("LSP: " + message.error_text);
+    }
+    return true;
+}
+
+// ------------------------------------------------------------------ hover and signatures
+
+Result<bool, str> show_hover(MED_ext.Ctx context, MED_rpc.Message message) {
+    if (did_fail(context, message)) {
+        return MEDX_lsp_client.done();
+    }
+    str text = MEDX_lsp_proto.hover_text(message.body).trim();
+    if (text.size() == 0) {
+        context.say("LSP: no hover information");
+        return MEDX_lsp_client.done();
+    }
+    List<str> lines = [];
+    for (str line in text.split("\n")) {
+        if (!line.starts_with("```")) {
+            lines.push(line);
+        }
+    }
+    context.show_text(lines);
+    return MEDX_lsp_client.done();
+}
+
+Result<bool, str> show_signature(MED_ext.Ctx context, MED_rpc.Message message) {
+    if (did_fail(context, message)) {
+        return MEDX_lsp_client.done();
+    }
+    List<str> lines = MEDX_lsp_proto.signature_lines(message.body);
+    if (lines.size() == 0) {
+        context.say("LSP: no signature help");
+    } else {
+        context.show_text(lines);
+    }
+    return MEDX_lsp_client.done();
+}
+
+/// Signature help after `typed`, when the server names it as a character that asks for it.
+pub void signature_after(MEDX_lsp_client.State state, MED_ext.Ctx context, str typed) {
+    match (state.server_here(context)) {
+        case Some(MEDX_lsp_server.Server server): {
+            json.Value provider = MED_rpc.member(server.capabilities, "signatureHelpProvider");
+            for (json.Value one in MED_rpc.items_of(MED_rpc.member(provider, "triggerCharacters"))) {
+                if (MED_rpc.text_of(one) == typed) {
+                    ask(state, context, server, "signature", "");
+                    return;
+                }
+            }
+        }
+        case None: {
+        }
+    }
+}
+
+void describe_token(MEDX_lsp_client.State state, MED_ext.Ctx context) {
+    MEDX_lsp_semtok.Tokens tokens = state.doc_here(context).tokens;
+    if (tokens.count == 0) {
+        context.say("LSP: no semantic tokens (yet) for this buffer");
+        return;
+    }
+    str here = MEDX_lsp_semtok.describe(tokens, context.cursor().row, context.cursor().col);
+    if (here.size() == 0) {
+        here = "none";
+    }
+    context.say("LSP: " + tokens.count.to_str() + " semantic tokens; under the cursor: " + here);
+}
+
+// ------------------------------------------------------------------ places
+
+/// The text of line `row` of `file` (from an open buffer, else from disk).
+str line_of_file(MEDX_lsp_client.State state, MED_ext.Ctx context, str file, int row) {
+    match (state.buffer_of(context, file)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            return buffer.line(row);
+        }
+        case None: {
+        }
+    }
+    List<str> lines = MEDX_lsp_proto.text_in(file).split("\n");
+    if (row < lines.size()) {
+        return lines[row];
+    }
+    return "";
+}
+
+Result<bool, str> show_places(MEDX_lsp_client.State state, MED_ext.Ctx context, bool is_references, MED_rpc.Message message) {
+    if (did_fail(context, message)) {
+        return MEDX_lsp_client.done();
+    }
+    List<MEDX_lsp_proto.Place> places = MEDX_lsp_proto.places_of(message.body);
+    if (places.size() == 0) {
+        context.say("LSP: nothing found");
+        return MEDX_lsp_client.done();
+    }
+    List<MED_ext.PickEntry> entries = [];
+    for (MEDX_lsp_proto.Place one in places) {
+        str line = line_of_file(state, context, one.path, one.line);
+        int column = MEDX_lsp_proto.byte_of(line, one.character);
+        if (places.size() == 1 && !is_references) {
+            context.jump_to(one.path, MED_buffer.Pos(one.line, column));
+            return MEDX_lsp_client.done();
+        }
+        entries.push(MED_ext.PickEntry(context.relative_path(one.path) + ":" + (one.line + 1).to_str() + ": " + line.trim(), path: context.openable(one.path), line: one.line, column: column));
+    }
+    if (is_references) {
+        context.list_set("", entries);
+        context.say(entries.size().to_str() + " references in the list");
+        context.pick_list("References", entries, -1);
+    } else {
+        context.pick_list("Definitions", entries, -1);
+    }
+    return MEDX_lsp_client.done();
+}
+
+// ------------------------------------------------------------------ edits
+
+Result<bool, str> renamed(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_rpc.Message message) {
+    if (did_fail(context, message)) {
+        return MEDX_lsp_client.done();
+    }
+    if (did_edit(state, context, message.body)) {
+        context.say("Renamed in " + state.edited_files.to_str() + " file(s), " + state.edit_count.to_str() + " edit(s)");
+    }
+    return MEDX_lsp_client.done();
+}
+
+// Carry out a WorkspaceEdit and say why it stopped, when it did.
+bool did_edit(MEDX_lsp_client.State state, MED_ext.Ctx context, json.Value edit) {
+    str failure = state.apply_workspace_edit(context, edit);
+    if (failure.size() > 0) {
+        context.say("LSP: " + failure);
+    }
+    return failure.size() == 0;
+}
+
+Result<bool, str> formatted(MEDX_lsp_client.State state, MED_ext.Ctx context, str key, MED_rpc.Message message) {
+    if (did_fail(context, message)) {
+        return MEDX_lsp_client.done();
+    }
+    List<MEDX_lsp_proto.TextEdit> edits = MEDX_lsp_proto.edits_of(message.body);
+    if (edits.size() == 0) {
+        context.say("LSP: nothing to format");
+        return MEDX_lsp_client.done();
+    }
+    str failure = state.edit_file(context, key, edits);
+    if (failure.size() > 0) {
+        context.say("LSP: " + failure);
+    } else {
+        context.say("Formatted");
+    }
+    return MEDX_lsp_client.done();
+}
+
+void ask_actions(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_server.Server server, str key) {
+    MED_buffer.Pos cursor = context.cursor();
+    // the diagnostics of this line go along: quick fixes are offered for them
+    List<json.Value> here = [];
+    for (MEDX_lsp_proto.Diagnostic one in state.diagnostics.get(key).or([])) {
+        if (one.row == cursor.row) {
+            json.Value start = MEDX_lsp_proto.position_value(one.row, MEDX_lsp_proto.units_of(context.line(one.row), one.col));
+            json.Value stop = MEDX_lsp_proto.position_value(one.end_row, MEDX_lsp_proto.units_of(context.line(one.end_row), one.end_col));
+            here.push(MED_rpc.object(["range", "severity", "message"], [MED_rpc.object(["start", "end"], [start, stop]), MED_rpc.number(one.severity), MED_rpc.text(one.message)]));
+        }
+    }
+    json.Value spot = MED_rpc.member(position_parameters(state, context), "position");
+    json.Value range = MED_rpc.object(["start", "end"], [spot, spot]);
+    server.ask("action", "textDocument/codeAction", MED_rpc.object(["textDocument", "range", "context"], [MEDX_lsp_server.identifier_of(key), range, MED_rpc.object(["diagnostics"], [MED_rpc.array(here)])]), (MED_ext.Ctx later, MED_rpc.Message message) => show_actions(state, later, message));
+}
+
+Result<bool, str> show_actions(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_rpc.Message message) {
+    if (did_fail(context, message)) {
+        return MEDX_lsp_client.done();
+    }
+    state.actions = [];
+    List<MED_ext.PickEntry> entries = [];
+    for (json.Value item in MED_rpc.items_of(message.body)) {
+        str title = MED_rpc.text_of(MED_rpc.member(item, "title"));
+        if (title.size() > 0) {
+            entries.push(MED_ext.PickEntry(title, action: "ex:Lsp apply " + state.actions.size().to_str()));
+            state.actions.push(item);
+        }
+    }
+    if (entries.size() == 0) {
+        context.say("LSP: no code actions");
+    } else {
+        context.pick_list("Code actions", entries, -1);
+    }
+    return MEDX_lsp_client.done();
+}
+
+/// Carry out a code action: its edit, then its command; one that has only `data` is asked for its edit first.
+void run_code_action(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_server.Server server, json.Value item) {
+    bool is_lazy = MED_rpc.is_null(MED_rpc.member(item, "edit")) && MED_rpc.is_null(MED_rpc.member(item, "command"));
+    if (is_lazy && !MED_rpc.is_null(MED_rpc.member(item, "data"))) {
+        server.ask("resolved_action", "codeAction/resolve", item, (MED_ext.Ctx later, MED_rpc.Message message) => action_resolved(state, later, message));
+        return;
+    }
+    finish_action(state, context, item);
+}
+
+Result<bool, str> action_resolved(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_rpc.Message message) {
+    if (!did_fail(context, message)) {
+        finish_action(state, context, message.body);
+    }
+    return MEDX_lsp_client.done();
+}
+
+void finish_action(MEDX_lsp_client.State state, MED_ext.Ctx context, json.Value item) {
+    json.Value edit = MED_rpc.member(item, "edit");
+    if (!MED_rpc.is_null(edit)) {
+        did_edit(state, context, edit);
+    }
+    run_action_command(state, context, item);
+}
+
+/// Send the command of `item` (or the item itself, when it is a bare Command) as `workspace/executeCommand`.
+pub void run_action_command(MEDX_lsp_client.State state, MED_ext.Ctx context, json.Value item) {
+    json.Value spec = MED_rpc.member(item, "command");
+    if (MED_rpc.text_of(spec).size() > 0) {
+        spec = item;
+    }
+    if (MED_rpc.text_of(MED_rpc.member(spec, "command")).size() == 0) {
+        return;
+    }
+    json.Value arguments = MED_rpc.member(spec, "arguments");
+    if (MED_rpc.is_null(arguments)) {
+        arguments = MED_rpc.array([]);
+    }
+    match (state.server_here(context)) {
+        case Some(MEDX_lsp_server.Server server): {
+            state.sync(context, true);
+            server.ask("command", "workspace/executeCommand", MED_rpc.object(["command", "arguments"], [MED_rpc.member(spec, "command"), arguments]), (MED_ext.Ctx later, MED_rpc.Message message) => command_ended(later, message));
+        }
+        case None: {
+        }
+    }
+}
+
+Result<bool, str> command_ended(MED_ext.Ctx context, MED_rpc.Message message) {
+    did_fail(context, message);
+    return MEDX_lsp_client.done();
+}
+
+// ------------------------------------------------------------------ diagnostics
+
+str severity_name(int severity) {
+    if (severity == 1) {
+        return "error";
+    }
+    if (severity == 2) {
+        return "warning";
+    }
+    if (severity == 3) {
+        return "info";
+    }
+    return "hint";
+}
+
+/// The diagnostics on the cursor line.
+void show_line(MEDX_lsp_client.State state, MED_ext.Ctx context) {
+    List<str> lines = [];
+    for (MEDX_lsp_proto.Diagnostic one in state.diagnostics.get(state.doc_here(context).key).or([])) {
+        if (one.row == context.cursor().row) {
+            lines.push(severity_name(one.severity) + ": " + one.message);
+        }
+    }
+    if (lines.size() == 0) {
+        context.say("No diagnostics on this line");
+    } else if (lines.size() == 1) {
+        context.say(lines[0]);
+    } else {
+        context.show_text(lines);
+    }
+}
+
+/// The next or previous diagnostic of this buffer (wrapping).
+void go_diagnostic(MEDX_lsp_client.State state, MED_ext.Ctx context, bool is_forward) {
+    List<MEDX_lsp_proto.Diagnostic> found = state.diagnostics.get(state.doc_here(context).key).or([]);
+    if (found.size() == 0) {
+        context.say("No diagnostics");
+        return;
+    }
+    MED_buffer.Pos cursor = context.cursor();
+    int best = -1;
+    int wrap = -1;
+    for (int index in 0 .. found.size()) {
+        MED_buffer.Pos here = MED_buffer.Pos(found[index].row, found[index].col);
+        // `order`: how far it is in the direction of the move
+        int order = here.cmp(cursor);
+        if (!is_forward) {
+            order = 0 - order;
+        }
+        if (order > 0 && (best < 0 || is_nearer(found[index], found[best], is_forward))) {
+            best = index;
+        }
+        if (wrap < 0 || is_nearer(found[index], found[wrap], is_forward)) {
+            wrap = index;
+        }
+    }
+    if (best < 0) {
+        best = wrap;
+    }
+    context.set_jump_mark();
+    MEDX_lsp_client.put_cursor(context, MED_buffer.Pos(found[best].row, found[best].col));
+    context.say(severity_name(found[best].severity) + ": " + found[best].message);
+}
+
+// Whether a move forward (or back) meets `one` before `other`.
+bool is_nearer(MEDX_lsp_proto.Diagnostic one, MEDX_lsp_proto.Diagnostic other, bool is_forward) {
+    int order = MED_buffer.Pos(one.row, one.col).cmp(MED_buffer.Pos(other.row, other.col));
+    if (is_forward) {
+        return order < 0;
+    }
+    return order > 0;
+}
+
+/// The diagnostics of this buffer, or of every file, in the finder and in the list `diagnostics`.
+void list_diagnostics(MEDX_lsp_client.State state, MED_ext.Ctx context, bool is_buffer_only) {
+    List<MED_ext.PickEntry> entries = [];
+    str here = state.doc_here(context).key;
+    for (str file in state.diagnostics.keys()) {
+        if (is_buffer_only && file != here) {
+            continue;
+        }
+        for (MEDX_lsp_proto.Diagnostic one in state.diagnostics.get(file).or([])) {
+            entries.push(MED_ext.PickEntry(context.relative_path(file) + ":" + (one.row + 1).to_str() + ": " + severity_name(one.severity) + ": " + one.message, path: context.openable(file), line: one.row, column: one.col));
+        }
+    }
+    if (entries.size() == 0) {
+        context.say("No diagnostics");
+        return;
+    }
+    context.list_set("diagnostics", entries);
+    context.pick_list("Diagnostics", entries, -1);
+}

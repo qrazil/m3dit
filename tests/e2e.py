@@ -480,7 +480,7 @@ def state_recent_harpoon_position(binary, root):
 
 @scenario
 def lsp_client(binary, root):
-    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_lsp.py")
+    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins", "lsp", "tests", "fake_lsp.py")
     with open(os.path.join(root, "a.py"), "w") as f:
         f.write("hello = 1  # BUG\nprint(hello)\nprint(hello)\n")
     s = Session(binary, root, ["a.py"])
@@ -542,7 +542,7 @@ def lsp_client(binary, root):
 
 @scenario
 def lsp_signature_hints_close(binary, root):
-    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_lsp.py")
+    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins", "lsp", "tests", "fake_lsp.py")
     with open(os.path.join(root, "a.py"), "w") as f:
         f.write("hello = 1\nprint(hello)\n")
     with open(os.path.join(root, "b.py"), "w") as f:

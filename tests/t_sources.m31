@@ -7,12 +7,6 @@ import engine.MED_shell;
 import ui.MED_sources;
 
 MED_check.Check check = MED_check.Check();
-// symbols
-List<MED_picker.Entry> symbols = MED_sources.symbol_entries(["import os", "def main():", "    return 1", "class A:", "    def m(self):"], "f.py", "python");
-check.eq_int("three symbols", symbols.size(), 3);
-check.eq_int("symbol row", symbols[1].line, 3);
-List<MED_picker.Entry> headings = MED_sources.symbol_entries(["# Title", "text", "## Sub"], "r.md", "markdown");
-check.eq_int("headings", headings.size(), 2);
 // shell
 check.ok("sh is on PATH", MED_shell.which("sh").is_some());
 check.ok("no such program", MED_shell.which("m3-no-such-program").is_none());
