@@ -205,6 +205,9 @@ void run_cmd_key(MED_editor.Editor editor) {
     // the line runs on a clean pending state (`:normal` inside it must not complete the operator or take the count)
     List<int> stashed = editor.pending;
     editor.pending = [];
+    if (!is_operator) {
+        editor.mapped_count = count_in(stashed);
+    }
     bool is_insert_normal = (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) && is_normal_line(line);
     if (is_insert_normal) {
         // `:normal` inside an insert session runs as Normal mode commands and the session goes on after it
@@ -239,6 +242,19 @@ void run_cmd_key(MED_editor.Editor editor) {
     if (is_bad) {
         drop_mapped(editor);
     }
+}
+
+// The count at the end of `keys`; 0 when there is none.
+int count_in(List<int> keys) {
+    int start = keys.size();
+    while (start > 0 && is_digit(keys[start - 1])) {
+        start = start - 1;
+    }
+    int count = 0;
+    for (int index in start .. keys.size()) {
+        count = MED_num.smaller(count * 10 + keys[index] - 48, 1000000);
+    }
+    return count;
 }
 
 // Whether the ex line is a `:normal` command (after blanks and colons).

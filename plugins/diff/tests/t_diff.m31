@@ -1,0 +1,142 @@
+/* The `diff` plugin through the App: :diffthis in two windows, the marks, the window that follows, ]c [c with a count, do, dp and a
+ * range, undo, an edit, 'diffopt', :diffoff with the options it gives back, a closed buffer, and :PluginDisable. */
+
+import io;
+import os;
+import tests.MED_check;
+import tui.core.TUI_buffer;
+import tui.core.TUI_geometry;
+import ui.MED_app;
+import term;
+
+void type_text(MED_app.App app, str text) {
+    for (int code_point in text.chars()) {
+        if (code_point == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code_point == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else if (code_point == 23) {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(119), term.CTRL)));
+        } else if (code_point == 5) {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(101), term.CTRL)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code_point), 0)));
+        }
+    }
+}
+
+void draw(MED_app.App app) {
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.empty(TUI_geometry.Rect(0, 0, 80, 12));
+    app.render(screen, screen.area());
+}
+
+/// The window without the cursor: its first line, the rows of it scrolled off, and its cursor line.
+str other(MED_app.App app) {
+    draw(app);
+    for (int position in 0 .. app.wins.size()) {
+        if (app.wins[position].id != app.current_win) {
+            return app.wins[position].view_top.to_str() + "+" + app.wins[position].view_skip.to_str() + " " + app.wins[position].row.to_str();
+        }
+    }
+    return "none";
+}
+
+str text_of(MED_app.App app) {
+    List<str> lines = [];
+    for (int row in 0 .. app.editor.buffer.line_count()) {
+        lines.push(app.editor.buffer.line(row));
+    }
+    return lines.join("|");
+}
+
+int fillers(MED_app.App app) {
+    int count = 0;
+    for (int row in 0 .. app.editor.buffer.line_count()) {
+        count = count + app.editor.buffer.decor.lines_at(row, true).size() + app.editor.buffer.decor.lines_at(row, false).size();
+    }
+    return count;
+}
+
+void write_file(str path, str text) {
+    match (io.write(path, text)) {
+        case Ok(int count): {
+        }
+        case Err(io.Error error): {
+        }
+    }
+}
+
+MED_check.Check check = MED_check.Check();
+str base = os.env("M3_TEST_TMP").or("/tmp");
+str left = base + "/diff-left.txt";
+str right = base + "/diff-right.txt";
+str many = "";
+for (int row in 0 .. 40) {
+    many = many + "same " + row.to_str() + "\n";
+}
+write_file(left, "one\ntwo\nthree\n" + many + "end\n");
+write_file(right, "one\n2\nthree\nnew a\nnew b\nnew c\n" + many);
+match (MED_app.open(left)) {
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        app.ext_started();
+        draw(app);
+        type_text(app, ":diffthis\r");
+        check.eq_str("the first waits for the second", app.notice, "diff: now :diffthis in the other window");
+        type_text(app, ":vsplit " + right + "\r:diffthis\r");
+        check.eq_int("filler for the line only the left text has", fillers(app), 1);
+        check.eq_str("at the start", other(app), "0+0 0");
+        type_text(app, "]c");
+        check.eq_int("]c", app.editor.row, 1);
+        check.eq_str("the other cursor goes along", other(app), "0+0 1");
+        type_text(app, "]c");
+        check.eq_int("]c again", app.editor.row, 3);
+        type_text(app, "gg2]c");
+        check.eq_int("2]c", app.editor.row, 3);
+        type_text(app, "[c");
+        check.eq_int("[c", app.editor.row, 1);
+        draw(app);
+        type_text(app, "4\x05");
+        check.eq_str("on a filler line of the other window", other(app), "2+2 3");
+        type_text(app, "4\x05");
+        check.eq_str("past it", other(app), "5+0 5");
+        type_text(app, "gg:2\rdo");
+        check.eq_str("do", app.editor.buffer.line(1), "two");
+        type_text(app, "u");
+        check.eq_str("u takes it back", app.editor.buffer.line(1), "2");
+        type_text(app, "dp\x17p");
+        check.eq_str("dp changed the other buffer", app.editor.buffer.line(1), "2");
+        type_text(app, "u");
+        check.eq_str("one undo step there", app.editor.buffer.line(1), "two");
+        type_text(app, ":%diffget\r");
+        check.eq_str(":%diffget", text_of(app), ("one\n2\nthree\nnew a\nnew b\nnew c\n" + many).trim().split("\n").join("|"));
+        check.eq_int("nothing differs", fillers(app), 0);
+        type_text(app, "]c");
+        check.eq_str("no change to go to", app.notice, "diff: no more changes");
+        type_text(app, "u");
+        check.eq_int("the marks follow an undo", fillers(app), 3);
+        type_text(app, "ggOfresh\x1b");
+        type_text(app, "\x17p");
+        check.eq_int("and an edit", fillers(app), 2);
+        type_text(app, ":set diffopt=internal\r:diffupdate\r");
+        check.eq_int("'diffopt' without filler", fillers(app), 0);
+        check.ok("no wrapping while comparing", !app.editor.is_option_on("wrap", true));
+        type_text(app, ":vsplit\r:enew\r:diffthis\r");
+        check.ok("a third buffer is refused", app.notice.contains("two buffers are compared already"));
+        type_text(app, ":q!\r");
+        type_text(app, ":diffoff!\r");
+        check.ok("the options come back", app.editor.is_option_on("wrap", true));
+        check.ok("no marks are left", app.editor.buffer.decor.is_empty());
+        type_text(app, "\x17p");
+        check.ok("in the other buffer too", app.editor.is_option_on("wrap", true));
+        type_text(app, ":diffget\r");
+        check.ok(":diffget without a comparison", app.notice.contains("E99"));
+        type_text(app, ":diffthis\r\x17p:diffthis\r:PluginDisable diff\r");
+        check.ok("disabled: no marks", app.editor.buffer.decor.is_empty());
+        draw(app);
+    }
+    case Err(str message): {
+        check.ok("cannot open: " + message, false);
+    }
+}
+check.finish("t_diff");

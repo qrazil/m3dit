@@ -1,0 +1,358 @@
+/* The `diff` plugin: `:diffthis` in two windows compares their buffers, as `nvim -d` does. Changed lines are coloured, filler lines
+ * stand where the other text has more, and the window without the cursor follows the other one. `]c` and `[c` go to the next and the
+ * previous change, `do` and `dp` (`:diffget`, `:diffput`) take one over, `:diffoff` ends it.
+ *
+ * MEDX_diff_lines compares and aligns; this module knows the buffers: the options, the keys, the marks (one Layer in each buffer)
+ * and the place of the window that follows (`Registry.did_bind_windows`). */
+
+import engine.MED_buffer;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+import ext.MED_ext_vt;
+import plugins.diff.MEDX_diff_lines;
+
+const str LAYER = "diff";
+/// The options that are off while buffers are compared.
+const List<str> PLAIN_OPTIONS = ["wrap", "foldenable"];
+const str DEFAULT_DIFFOPT = "internal,filler,closeoff,linematch:40";
+/// The keys of a compared buffer (`dress` maps them, `undress` takes them back).
+const List<str> NORMAL_KEYS = ["]c", "[c", "do", "dp"];
+const List<str> VISUAL_KEYS = ["]c", "[c"];
+
+type Diff {
+    /// The buffers compared, at most two: the first is side 0.
+    List<MED_ext_buf.Buf> sides = [];
+    MEDX_diff_lines.Differ differ = MEDX_diff_lines.Differ();
+    MEDX_diff_lines.Aligned aligned = MEDX_diff_lines.Aligned([], [0, 0]);
+    bool has_filler = true;
+    /// The options `set_options` turned off.
+    List<str> changed_options = [];
+}
+
+/// Which side buffer `id` is; -1 when it is not compared.
+int Diff.side_of(int id) {
+    for (int side in 0 .. sides.size()) {
+        if (sides[side].buffer_id() == id) {
+            return side;
+        }
+    }
+    return -1;
+}
+
+// ------------------------------------------------------------------ on and off
+
+Result<bool, str> Diff.start(MED_ext.Ctx context) {
+    forget_closed(context);
+    if (side_of(context.buffer_id) < 0) {
+        if (sides.size() == 2) {
+            return Result<bool, str>.Err("two buffers are compared already; :diffoff! ends that");
+        }
+        if (sides.size() == 0) {
+            set_options(context);
+        }
+        sides.push(context.buffer());
+        dress(context);
+    }
+    refresh(context);
+    if (sides.size() == 1) {
+        context.say("diff: now :diffthis in the other window");
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> Diff.stop(MED_ext.Ctx context, bool is_all) {
+    forget_closed(context);
+    List<MED_ext_buf.Buf> kept = [];
+    for (MED_ext_buf.Buf side in sides) {
+        if (is_all || side.buffer_id() == context.buffer_id) {
+            undress(context, side);
+        } else {
+            kept.push(side);
+        }
+    }
+    sides = kept;
+    restore_options(context);
+    refresh(context);
+    return Result<bool, str>.Ok(true);
+}
+
+void Diff.forget_closed(MED_ext.Ctx context) {
+    List<MED_ext_buf.Buf> open = [];
+    for (MED_ext_buf.Buf side in sides) {
+        if (side.is_open()) {
+            open.push(side);
+        }
+    }
+    sides = open;
+}
+
+/// `nowrap nofoldenable` while something is compared. The editor has one value of an option for all its windows, so they are kept once.
+void Diff.set_options(MED_ext.Ctx context) {
+    if (changed_options.size() > 0) {
+        return;
+    }
+    for (str name in PLAIN_OPTIONS) {
+        if (context.is_flag_on(name, true)) {
+            changed_options.push(name);
+            context.did_run_ex("set no" + name);
+        }
+    }
+}
+
+/// The options back, once no buffer is compared.
+void Diff.restore_options(MED_ext.Ctx context) {
+    if (sides.size() > 0) {
+        return;
+    }
+    for (str name in changed_options) {
+        context.did_run_ex("set " + name);
+    }
+    changed_options = [];
+}
+
+/// The keys of a compared buffer.
+void Diff.dress(MED_ext.Ctx context) {
+    List<MED_ext.MapMode> modes = [MED_ext.MapMode.Normal, MED_ext.MapMode.Visual];
+    for (MED_ext.MapMode mode in modes) {
+        key(context, mode, "]c", "next change", (MED_ext.Ctx own) => go_to_change(own, true));
+        key(context, mode, "[c", "previous change", (MED_ext.Ctx own) => go_to_change(own, false));
+    }
+    key(context, MED_ext.MapMode.Normal, "do", "take the change from the other buffer", (MED_ext.Ctx own) => take(own, false));
+    key(context, MED_ext.MapMode.Normal, "dp", "put the change into the other buffer", (MED_ext.Ctx own) => take(own, true));
+}
+
+/// Compare again and mark both buffers.
+void Diff.refresh(MED_ext.Ctx context) {
+    if (sides.size() < 2) {
+        aligned = MEDX_diff_lines.Aligned([], [0, 0]);
+        for (MED_ext_buf.Buf side in sides) {
+            context.layer(side, LAYER).clear();
+        }
+        return;
+    }
+    List<List<str>> texts = [lines_of(sides[0]), lines_of(sides[1])];
+    MEDX_diff_lines.Settings settings = settings_of(context);
+    has_filler = settings.has_filler;
+    aligned = MEDX_diff_lines.Aligned(differ.blocks(texts[0], texts[1], settings), [texts[0].size(), texts[1].size()]);
+    for (int side in 0 .. 2) {
+        show(context.layer(sides[side], LAYER), side, texts, settings);
+    }
+}
+
+void Diff.show(MED_ext_vt.Layer layer, int side, List<List<str>> texts, MEDX_diff_lines.Settings settings) {
+    List<MED_ext_vt.Highlight> marks = [];
+    for (MEDX_diff_lines.Block block in aligned.blocks) {
+        for (int offset in 0 .. block.counts[side]) {
+            int row = block.starts[side] + offset;
+            MED_buffer.Pos start = MED_buffer.Pos(row, 0);
+            if (offset >= block.counts[1 - side]) {
+                marks.push(MED_ext_vt.Highlight(start, start, "diff.plus.tint", is_line: true));
+                continue;
+            }
+            marks.push(MED_ext_vt.Highlight(start, start, "diff.delta.tint", is_line: true));
+            List<int> span = MEDX_diff_lines.changed(texts[side][row], texts[1 - side][block.starts[1 - side] + offset], settings);
+            marks.push(MED_ext_vt.Highlight(MED_buffer.Pos(row, span[0]), MED_buffer.Pos(row, span[1]), "diff.delta.tint-strong", priority: 101));
+        }
+    }
+    layer.set_highlights(marks);
+    List<MED_ext_vt.VirtualLine> lines = [];
+    if (has_filler) {
+        for (MEDX_diff_lines.Filler filler in aligned.fillers(side)) {
+            for (int index in 0 .. filler.count) {
+                lines.push(MED_ext_vt.VirtualLine(filler.row, [MED_ext_vt.Chunk("-", scope: "diff.minus")], is_above: filler.is_above, fill: "-"));
+            }
+        }
+    }
+    layer.set_lines(lines);
+}
+
+/// The window of the other buffer shows what is beside the lines of the active one ('scrollbind', 'cursorbind').
+List<MED_ext.Window> Diff.follow(MED_ext.Ctx context, List<MED_ext.Window> windows) {
+    List<MED_ext.Window> placed = [];
+    int side = side_of(context.buffer_id);
+    if (sides.size() < 2 || side < 0) {
+        return placed;
+    }
+    for (MED_ext.Window active in windows) {
+        if (!active.is_active) {
+            continue;
+        }
+        for (MED_ext.Window one in windows) {
+            if (one.is_active || one.buffer_id != sides[1 - side].buffer_id()) {
+                continue;
+            }
+            MEDX_diff_lines.Spot top = MEDX_diff_lines.Spot(aligned.beside(1 - side, active.top), 0);
+            if (has_filler) {
+                int display = aligned.display(side, MEDX_diff_lines.Spot(active.top, active.skip), active.rows - 1);
+                top = aligned.locate(1 - side, display, one.rows - 1);
+            }
+            MED_ext.Window moved = clone(one);
+            moved.top = top.row;
+            moved.skip = top.skip;
+            moved.left = active.left;
+            moved.cursor = MED_buffer.Pos(aligned.beside(1 - side, active.cursor.row), active.cursor.col);
+            placed.push(moved);
+        }
+    }
+    return placed;
+}
+
+Result<bool, str> Diff.go_to_change(MED_ext.Ctx context, bool is_forward) {
+    int side = side_of(context.buffer_id);
+    int start = context.cursor().row;
+    int row = start;
+    int count = context.count();
+    if (count < 1) {
+        count = 1;
+    }
+    for (int step in 0 .. count) {
+        match (MEDX_diff_lines.next_change(aligned.blocks, side, row, is_forward)) {
+            case Some(int found): {
+                row = found;
+            }
+            case None: {
+                break;
+            }
+        }
+    }
+    if (row > context.line_count() - 1) {
+        // lines missing at the end
+        row = context.line_count() - 1;
+    }
+    if (side < 0 || row == start) {
+        context.say("diff: no more changes");
+        return Result<bool, str>.Ok(true);
+    }
+    context.set_jump_mark();
+    context.set_cursor(MED_buffer.Pos(row, 0));
+    return Result<bool, str>.Ok(true);
+}
+
+/// `do`, `dp`, `:diffget` and `:diffput`.
+Result<bool, str> Diff.take(MED_ext.Ctx context, bool is_put) {
+    forget_closed(context);
+    int side = side_of(context.buffer_id);
+    if (side < 0) {
+        return Result<bool, str>.Err("E99: Current buffer is not in diff mode");
+    }
+    if (sides.size() < 2) {
+        return Result<bool, str>.Err("E100: No other buffer in diff mode");
+    }
+    int target = side;
+    if (is_put) {
+        target = 1 - side;
+    }
+    MED_ext_buf.Buf into = sides[target];
+    List<str> source = lines_of(sides[1 - target]);
+    bool is_empty = lines_of(into).size() == 0;
+    List<int> rows = context.command_rows();
+    List<MEDX_diff_lines.Replacement> wanted = MEDX_diff_lines.moved(aligned.blocks, MEDX_diff_lines.Request(own: side, first: rows[0], last: rows[1], size: aligned.sizes[side], is_put: is_put, has_range: context.has_command_range(), is_matched: settings_of(context).linematch > 0));
+    for (int index in 0 .. wanted.size()) {
+        // from the bottom, so that the rows of the others stay right
+        MEDX_diff_lines.Replacement one = wanted[wanted.size() - 1 - index];
+        int stop = one.stop;
+        if (is_empty) {
+            stop = 1;
+        }
+        if (!into.did_set_lines(one.first, stop, source.slice(one.from, one.from_stop))) {
+            return Result<bool, str>.Err("the buffer cannot be changed");
+        }
+    }
+    refresh(context);
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> Diff.update(MED_ext.Ctx context, bool is_reread) {
+    if (is_reread) {
+        context.did_run_ex("checktime");
+    }
+    forget_closed(context);
+    refresh(context);
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> Diff.did_change(MED_ext.Ctx context, MED_ext.Info info) {
+    if (side_of(info.buffer_id) >= 0) {
+        refresh(context);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// A buffer that closes takes its side with it.
+Result<bool, str> Diff.did_close(MED_ext.Ctx context, MED_ext.Info info) {
+    int side = side_of(info.buffer_id);
+    if (side >= 0) {
+        sides.remove_at(side);
+        restore_options(context);
+        refresh(context);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> Diff.activate(MED_ext.Registry api) {
+    api.did_command("diffthis", "compare this buffer with the other one", (MED_ext.Ctx context, str arguments, bool is_bang) => start(context));
+    api.did_command("diffoff", "stop comparing this buffer (!: both)", (MED_ext.Ctx context, str arguments, bool is_bang) => stop(context, is_bang));
+    api.did_command("diffupdate", "compare again (!: read changed files first)", (MED_ext.Ctx context, str arguments, bool is_bang) => update(context, is_bang));
+    api.did_command("diffget", "take the changes in the range from the other buffer", (MED_ext.Ctx context, str arguments, bool is_bang) => take(context, false));
+    api.did_command("diffput", "put the changes in the range into the other buffer", (MED_ext.Ctx context, str arguments, bool is_bang) => take(context, true));
+    api.did_hook(MED_ext.Event.TextChanged, (MED_ext.Ctx context, MED_ext.Info info) => did_change(context, info));
+    api.did_hook(MED_ext.Event.BufferClose, (MED_ext.Ctx context, MED_ext.Info info) => did_close(context, info));
+    api.did_bind_windows((MED_ext.Ctx context, List<MED_ext.Window> windows) => follow(context, windows));
+    return Result<bool, str>.Ok(true);
+}
+
+void key(MED_ext.Ctx context, MED_ext.MapMode mode, str keys, str desc, MED_ext.KeyFn run) {
+    context.did_map(MED_ext.MapSpec(mode, keys, MED_ext.Action.Call(run), desc: desc, buffer: context.buffer_id));
+}
+
+void undress(MED_ext.Ctx context, MED_ext_buf.Buf buffer) {
+    context.layer(buffer, LAYER).clear();
+    match (context.within(buffer)) {
+        case Some(MED_ext.Ctx own): {
+            for (str keys in NORMAL_KEYS) {
+                own.did_unmap(MED_ext.MapMode.Normal, keys, own.buffer_id);
+            }
+            for (str keys in VISUAL_KEYS) {
+                own.did_unmap(MED_ext.MapMode.Visual, keys, own.buffer_id);
+            }
+        }
+        case None: {
+        }
+    }
+}
+
+// ------------------------------------------------------------------ comparing
+
+/// 'diffopt', or the value nvim starts with where it is not set.
+MEDX_diff_lines.Settings settings_of(MED_ext.Ctx context) {
+    str text = context.option("diffopt");
+    if (text.size() == 0) {
+        text = DEFAULT_DIFFOPT;
+    }
+    return MEDX_diff_lines.settings(text);
+}
+
+/// The lines of a buffer; none for an empty one.
+List<str> lines_of(MED_ext_buf.Buf buffer) {
+    if (buffer.line_count() == 1 && buffer.line(0).size() == 0) {
+        return [];
+    }
+    return buffer.lines(0, buffer.line_count());
+}
+
+// ------------------------------------------------------------------ keys
+
+// ------------------------------------------------------------------ the plugin
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("diff", summary: ":diffthis: two buffers side by side, ]c [c do dp");
+    spec.commands.push(MED_ext.CommandSpec("diffthis", summary: "compare this buffer with the other one", arguments_max: 0));
+    spec.commands.push(MED_ext.CommandSpec("diffoff", summary: "stop comparing this buffer (!: both)", is_bang: true, arguments_max: 0));
+    spec.commands.push(MED_ext.CommandSpec("diffupdate", summary: "compare again (!: read changed files first)", is_bang: true, arguments_max: 0));
+    spec.commands.push(MED_ext.CommandSpec("diffget", summary: "take the changes in the range from the other buffer", arguments_max: 0, is_range: true));
+    spec.commands.push(MED_ext.CommandSpec("diffput", summary: "put the changes in the range into the other buffer", arguments_max: 0, is_range: true));
+    for (MED_ext.CommandSpec one in spec.commands) {
+        spec.triggers.push(MED_ext.on_command(one.name));
+    }
+    api.did_plugin(spec, Diff());
+}

@@ -1,0 +1,232 @@
+/* The comparison of the `diff` plugin against what `nvim -d` made of the same texts (nvim_diff.txt, recorded from nvim 0.11.5): the kind of
+ * each line, the filler lines, the changed bytes, the way of `]c` and `[c`, and the text after `do`, `dp`, `:diffget` and `:diffput`;
+ * then the rows of two windows that show the texts side by side. `$DIFF_CASES` names another recording. */
+
+import io;
+import os;
+import plugins.diff.MEDX_diff_lines;
+import tests.MED_check;
+
+/// One pair of texts, compared.
+type Pair {
+    str name;
+    List<List<str>> texts;
+    MEDX_diff_lines.Aligned aligned;
+}
+
+str Pair.marks(int side) {
+    str drawn = "";
+    int row = 0;
+    for (MEDX_diff_lines.Block block in aligned.blocks) {
+        drawn = drawn + "=".repeat(block.starts[side] - row);
+        for (int offset in 0 .. block.counts[side]) {
+            if (offset < block.counts[1 - side]) {
+                drawn = drawn + "~";
+            } else {
+                drawn = drawn + "+";
+            }
+        }
+        row = block.stop(side);
+    }
+    return drawn + "=".repeat(larger(texts[side].size(), least_lines(side)) - row);
+}
+
+/// nvim counts the one line of an empty buffer.
+int Pair.least_lines(int side) {
+    if (texts[side].size() == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+str Pair.fill(int side) {
+    List<int> above = [0; larger(texts[side].size(), 1) + 1];
+    for (MEDX_diff_lines.Filler one in aligned.fillers(side)) {
+        int row = one.row + 1;
+        if (one.is_above) {
+            row = 0;
+        }
+        above[row] = above[row] + one.count;
+    }
+    return joined_rows(above);
+}
+
+str Pair.spans(int side, MEDX_diff_lines.Settings settings) {
+    List<str> words = [];
+    for (MEDX_diff_lines.Block block in aligned.blocks) {
+        for (int offset in 0 .. block.counts[side]) {
+            if (offset < block.counts[1 - side]) {
+                List<int> span = MEDX_diff_lines.changed(texts[side][block.starts[side] + offset], texts[1 - side][block.starts[1 - side] + offset], settings);
+                if (span[0] == span[1]) {
+                    words.push("-1:-1");
+                } else {
+                    words.push(span[0].to_str() + ":" + span[1].to_str());
+                }
+            }
+        }
+    }
+    return words.join(" ");
+}
+
+str Pair.way(int side, bool is_forward) {
+    int last = larger(texts[side].size() - 1, 0);
+    int row = 0;
+    if (!is_forward) {
+        row = last;
+    }
+    List<int> rows = [];
+    while (true) {
+        int next = MEDX_diff_lines.next_change(aligned.blocks, side, row, is_forward).or(row);
+        if (next > last) {
+            next = last;
+        }
+        if (next == row) {
+            return joined_rows(rows);
+        }
+        row = next;
+        rows.push(row);
+    }
+}
+
+/// The text after the change at `where` ("ROW" or "FIRST:LAST") is taken over.
+str Pair.taken(int side, str where, bool is_put, MEDX_diff_lines.Settings settings) {
+    List<str> ends = where.split(":");
+    int first = ends[0].parse_int().or(0);
+    int last = ends[ends.size() - 1].parse_int().or(0);
+    int target = side;
+    if (is_put) {
+        target = 1 - side;
+    }
+    List<str> lines = texts[target].slice(0, texts[target].size());
+    List<MEDX_diff_lines.Replacement> wanted = MEDX_diff_lines.moved(aligned.blocks, MEDX_diff_lines.Request(own: side, first: first, last: last, size: larger(texts[side].size(), 1), is_put: is_put, has_range: ends.size() == 2, is_matched: settings.linematch > 0));
+    for (int index in 0 .. wanted.size()) {
+        MEDX_diff_lines.Replacement one = wanted[wanted.size() - 1 - index];
+        List<str> made = lines.slice(0, one.first);
+        for (str line in texts[1 - target].slice(one.from, one.from_stop)) {
+            made.push(line);
+        }
+        for (str line in lines.slice(one.stop, lines.size())) {
+            made.push(line);
+        }
+        lines = made;
+    }
+    return lines.join("|");
+}
+
+/// Each line and filler line of both sides is found again at its display row, and equal lines share one.
+str Pair.problem() {
+    for (int side in 0 .. 2) {
+        int display = 0;
+        if (texts[side].size() == 0) {
+            continue;
+        }
+        for (int row in 0 .. texts[side].size()) {
+            int here = aligned.display_row(side, row);
+            for (int between in display .. here + 1) {
+                MEDX_diff_lines.Spot spot = aligned.locate(side, between, 1000);
+                if (aligned.display(side, spot, 1000) != between) {
+                    return "side " + side.to_str() + " display " + between.to_str() + " is at " + spot.row.to_str() + "+" + spot.skip.to_str();
+                }
+            }
+            display = here + 1;
+        }
+    }
+    int before_left = 0;
+    int before_right = 0;
+    for (MEDX_diff_lines.Block block in aligned.blocks) {
+        for (int offset in 0 .. block.starts[0] - before_left) {
+            if (aligned.display_row(0, before_left + offset) != aligned.display_row(1, before_right + offset) || aligned.beside(1, before_left + offset) != before_right + offset) {
+                return "line " + (before_left + offset).to_str() + " of the left text is not beside its equal";
+            }
+        }
+        before_left = block.stop(0);
+        before_right = block.stop(1);
+    }
+    return "";
+}
+
+List<str> split_text(str joined) {
+    if (joined.size() == 0) {
+        return [];
+    }
+    return joined.split("|");
+}
+
+int larger(int one, int two) {
+    if (one > two) {
+        return one;
+    }
+    return two;
+}
+
+str joined_rows(List<int> rows) {
+    List<str> words = [];
+    for (int row in rows) {
+        words.push(row.to_str());
+    }
+    return words.join(" ");
+}
+
+str read_file(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
+MED_check.Check check = MED_check.Check();
+str source = os.env("DIFF_CASES").or("plugins/diff/tests/nvim_diff.txt");
+Pair pair = Pair("", [[], []], MEDX_diff_lines.Aligned([], [0, 0]));
+MEDX_diff_lines.Differ differ = MEDX_diff_lines.Differ();
+str option = "";
+int cases = 0;
+for (str line in read_file(source).split("\n")) {
+    int gap = line.index_of(" ").or(line.size());
+    str key = line.substr(0, gap);
+    str value = "";
+    if (gap < line.size()) {
+        value = line.substr(gap + 1, line.size());
+    }
+    if (key == "case") {
+        pair.name = value;
+        cases = cases + 1;
+    } else if (key == "option") {
+        option = value;
+    } else if (key == "left") {
+        pair.texts[0] = split_text(value);
+    } else if (key == "right") {
+        pair.texts[1] = split_text(value);
+        pair.aligned = MEDX_diff_lines.Aligned(differ.blocks(pair.texts[0], pair.texts[1], MEDX_diff_lines.settings(option)), [pair.texts[0].size(), pair.texts[1].size()]);
+        check.eq_str(pair.name + ": side by side", pair.problem(), "");
+    } else if (key.contains(".")) {
+        int side = 0;
+        if (key.starts_with("right.")) {
+            side = 1;
+        }
+        str what = key.split(".")[1];
+        str now = "";
+        str wanted = value;
+        str name = pair.name + ": " + key;
+        if (what == "marks") {
+            now = pair.marks(side);
+        } else if (what == "fill") {
+            now = pair.fill(side);
+        } else if (what == "text") {
+            now = pair.spans(side, MEDX_diff_lines.settings(option));
+        } else if (what == "next" || what == "prev") {
+            now = pair.way(side, what == "next");
+        } else {
+            str where = value.split(" ")[0];
+            wanted = value.substr(where.size() + 1, value.size());
+            name = name + " " + where;
+            now = pair.taken(side, where, what == "dp" || what == "put", MEDX_diff_lines.settings(option));
+        }
+        check.eq_str(name, now, wanted);
+    }
+}
+check.ok("the recording was read", cases >= 10);
+check.finish("t_diff_lines");

@@ -213,6 +213,48 @@
     ""
    ]
   },
+  "diff_two_windows": {
+   "bytes": 6892,
+   "cursor": [
+    28,
+    98,
+    true
+   ],
+   "raw": "8bfff52ab0329ac3fad258d2af2ccf33b3b87d32",
+   "style": "b8ee97b02987c5e08ae9c9627898e88d85922537",
+   "text": [
+    " 1 old.txt  2 new.txt",
+    "  1 title                                        |  1 title",
+    "  2                                              |  2",
+    "  3 first line of the text                       |  3 first line of this text",
+    "    ---------------------------------------------|  4 added one",
+    "    ---------------------------------------------|  5 added two",
+    "  4 second line                                  |  6 second line",
+    "  5 third line                                   |  7 third line",
+    "  6 only in the old text                         |    ----------------------------------------------",
+    "  7 line 0                                       |  8 line 0",
+    "  8 line 1                                       |  9 line 1",
+    "  9 line 2                                       | 10 line 2",
+    " 10 line 3                                       | 11 line 3",
+    " 11 line 4                                       | 12 line 4",
+    " 12 line 5                                       | 13 line 5",
+    " 13 line 6                                       | 14 line 6",
+    " 14 line 7                                       | 15 line 7",
+    " 15 line 8                                       | 16 line 8",
+    " 16 line 9                                       | 17 line 9",
+    " 17 line 10                                      | 18 line 10",
+    " 18 line 11                                      | 19 line 11",
+    " 19 line 12                                      | 20 line 12",
+    " 20 line 13                                      | 21 line 13",
+    " 21 line 14                                      | 22 line 14",
+    " 22 line 15                                      | 23 line 15",
+    " 23 line 16                                      | 24 line 16",
+    " 24 line 17                                      | 25 line 17",
+    " 25 line 18                                      | 26 line 18",
+    " old.txt                                4:1  11% | NORMAL  new.txt                         4:1  10%",
+    ""
+   ]
+  },
   "error_message": {
    "bytes": 1322,
    "cursor": [
@@ -1588,17 +1630,16 @@
    ]
   },
   "plugins_list": {
-   "bytes": 4677,
+   "bytes": 4824,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "c367618f49746258215034ff80c71df4d1c6aecb",
-   "style": "fbb57d54e2efb27cbaba8ff255e3f3aa5bdd1d76",
+   "raw": "d544109e4bb6ee849a06d7dcd9850161282e0057",
+   "style": "c263cbca4df284fde1913e557764e467037be1b3",
    "text": [
     "  1",
-    "~",
     "~",
     "~",
     "~",
@@ -1624,6 +1665,7 @@
     "Compiled plugins (api 0.15.1):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
+    "  lazy  diff  :diffthis: two buffers side by side, ]c [c do dp",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",
     ""

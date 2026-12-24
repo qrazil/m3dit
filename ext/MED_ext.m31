@@ -70,6 +70,7 @@
 import encoding.json;
 import engine.MED_buffer;
 import engine.MED_complete;
+import engine.MED_complete_data;
 import engine.MED_editor;
 import engine.MED_ex;
 import engine.MED_key;
@@ -624,6 +625,31 @@ type InsertEntry {
  * text on `line`. It must be quick (a screen has 60 lines and a frame a few milliseconds) and changes nothing. */
 pub interface RenderFn {
     void paint(Ctx context, MED_ext_vt.Line line);
+}
+
+/** A window of the tab page, as it stands on the screen: `top` is the first line shown, and `skip` of its screen rows (its virtual lines
+ * are among them) are scrolled off. */
+pub type Window {
+    pub int id;
+    pub int buffer_id;
+    pub bool is_active;
+    pub int rows;
+    pub int top;
+    pub int skip;
+    /// The first column shown, with 'nowrap'.
+    pub int left;
+    pub MED_buffer.Pos cursor;
+}
+
+/** Binds windows to each other: `place` gets the windows, the active one where this frame shows it, and gives those of the others that
+ * are to stand elsewhere, with `top`, `skip`, `left` and `cursor` changed. */
+pub interface WindowFn {
+    List<Window> place(Ctx context, List<Window> windows);
+}
+
+type BinderEntry {
+    int owner;
+    WindowFn run;
 }
 
 /// Lines `start` to `end`, both included (0.13.0). Folds may hold one another; they may not cross.
@@ -1566,6 +1592,7 @@ pub type Registry {
     pub List<MenuItem> menu_items = [];
     /// Render hooks, fold and indent providers and completion sources (0.13.0).
     List<RenderEntry> renderers = [];
+    List<BinderEntry> binders = [];
     List<FoldEntry> fold_providers = [];
     List<IndentEntry> indent_providers = [];
     List<SourceEntry> sources = [];
@@ -2336,6 +2363,35 @@ pub void Registry.paint(Ctx context, MED_ext_vt.Line line) {
         context.owner = one.owner;
         one.run.paint(context, line);
     }
+}
+
+/** Let `run` say in every frame that shows two windows or more where the ones without the cursor stand. It runs while the screen is
+ * drawn, so it only reads: it edits nothing and changes no Layer. A window it does not name scrolls by itself. */
+pub bool Registry.did_bind_windows(WindowFn run) {
+    if (current < 0) {
+        problem("api.did_bind_windows called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    binders.push(BinderEntry(current, run));
+    return true;
+}
+
+pub bool Registry.has_binders() {
+    return binders.size() > 0;
+}
+
+/// What the live window binders answer (the host calls it).
+pub List<Window> Registry.placed_windows(Ctx context, List<Window> windows) {
+    List<Window> placed = [];
+    for (BinderEntry one in binders) {
+        if (!extensions[one.owner].is_off) {
+            context.owner = one.owner;
+            for (Window window in one.run.place(context, windows)) {
+                placed.push(window);
+            }
+        }
+    }
+    return placed;
 }
 
 /** Give the folds of buffers of the language `filetype` ("" for all), which `:set foldmethod=expr` then shows (0.13.0). The first
@@ -3677,10 +3733,10 @@ str map_text(MapSpec spec, str command, bool is_buffer) {
 
 // ------------------------------------------------------------------ names
 
-/// Whether `name` can name an extension or a command: an uppercase ASCII letter first, then letters and digits.
+/** Whether `name` can name an extension or a command: an uppercase ASCII letter first, then letters and digits; or an ex command of
+ * nvim that the editor does not have itself (`terminal`, `diffthis`), under nvim's name. */
 pub bool is_valid_name(str name) {
-    if (name == "terminal") {
-        // the one lowercase name: nvim's `:terminal`, which the terminal plugin supplies
+    if (MED_complete_data.COMMANDS.contains(name) && !MED_ex.is_builtin_command(name)) {
         return true;
     }
     if (name.size() == 0 || name.size() > 40) {
@@ -3756,6 +3812,8 @@ pub type Ctx {
     pub int job_code = -1;
     /// The first and last row of the range given with the command (`command_rows`); empty when none was.
     pub List<int> range_rows = [];
+    /// The count typed before the mapped keys that brought the handler here (`count`).
+    pub int typed_count = 0;
     /// `show_text` was called (0.5.0): the App shows the lines over the windows until a key is typed.
     pub bool has_overlay = false;
     pub List<str> overlay_lines = [];
@@ -4090,6 +4148,20 @@ pub Option<MED_ext_buf.Buf> Ctx.buffer_of(int id) {
         return Option<MED_ext_buf.Buf>.Some(found);
     }
     return Option<MED_ext_buf.Buf>.None;
+}
+
+/** A context for `buffer` instead of the active one, to set its own keys (`did_map` with its number) or its cursor. Only what
+ * acts on the buffer itself works there: a finder, a float or a message is asked of the handler's own context. None when the
+ * buffer is closed. */
+pub Option<Ctx> Ctx.within(MED_ext_buf.Buf buffer) {
+    match (registry.edits.host.editor_of(buffer.buffer_id())) {
+        case Some(MED_editor.Editor found): {
+            return Option<Ctx>.Some(Ctx(found, registry, file: buffer.name(), owner: owner, buffer_id: buffer.buffer_id()));
+        }
+        case None: {
+            return Option<Ctx>.None;
+        }
+    }
 }
 
 /** Apply `changes` to `buffer` in order, each in the coordinates the ones before it left: all of them or, when one is out of
@@ -4778,6 +4850,11 @@ pub List<int> Ctx.selection_rows() {
         return [low, high];
     }
     return [editor.row, editor.row];
+}
+
+/// The count typed before the mapped keys whose command or function runs (`3]c`); 0 when there was none.
+pub int Ctx.count() {
+    return typed_count;
 }
 
 /// Whether a range was given with the command that runs (0.11.0; its CommandSpec has `is_range`).

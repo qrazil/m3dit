@@ -172,6 +172,7 @@ SCENARIOS = [
     ("terminal_split", ["main.py"], ROWS, COLS, False, [":Term bottom echo golden_split\r"]),
     ("ts_highlight_c", ["ts.c"], ROWS, COLS, False, [(WAIT, 0.6)]),
     ("ts_fold_c", ["ts.c"], ROWS, COLS, False, [":set foldmethod=expr\r", (WAIT, 0.6), "zM", "9G"]),
+    ("diff_two_windows", ["old.txt"], ROWS, COLS, False, [":diffthis\r", ":vsplit new.txt\r", ":diffthis\r", "2]c"]),
 ]
 MOCK = [
     ("vtext_eol", ["main.py"], ROWS, COLS, False, [":AiShow eol\r"]),
@@ -188,6 +189,11 @@ TS_C = ("#include <stdio.h>\n\n/* one item */\nstruct item {\n    int size;\n   
         "int total(struct item *it, int extra)\n{\n    int sum = it->size;\n    if (extra > 0) {\n        sum += extra;\n    }\n"
         "    printf(\"%s\\n\", it->name);\n    return sum;\n}\n")
 EXTRA_FILES.update({name: {"ts.c": TS_C} for name in ("ts_highlight_c", "ts_fold_c")})
+SAME_LINES = "".join("line %d\n" % i for i in range(30))
+EXTRA_FILES["diff_two_windows"] = {
+    "old.txt": "title\n\nfirst line of the text\nsecond line\nthird line\nonly in the old text\n" + SAME_LINES,
+    "new.txt": "title\n\nfirst line of this text\nadded one\nadded two\nsecond line\nthird line\n" + SAME_LINES,
+}
 # Environment a scenario adds: the terminal runs its command with a known shell.
 EXTRA_ENV = {"terminal_split": {"SHELL": "/bin/sh", "PS1": "$ "}}
 GOLDEN_LSP = os.path.join(HERE, "fixtures", "lsp", "golden_lsp.py")

@@ -162,7 +162,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | `:LspInstall` (user-local servers) | part of the `lsp` plugin | done (`plugins/lsp`) | 0.36.0 (C16) |
 | Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | spike done | 0.37.0 (C18) |
 | Project search and replace | BUNDLED PLUGIN `search` | partial (`:ldo`, `:lfdo` on the list) | 0.38.0 (C20) |
-| Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | missing | 0.38.0 (C20) |
+| Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | done (`plugins/diff`) | 0.38.0 (C20) |
 | Miller columns (`<Space>E`) | BUNDLED PLUGIN `miller` | missing | 0.38.0 (C21) |
 | File icons (`:set icons=auto\|nerd\|unicode\|ascii`, docs/FONTS.md) | BUNDLED PLUGIN `icons` | missing | 0.38.0 (C21) |
 | Statusline extras (branch, hunks, diagnostics, server activity) and the buffer line | BUNDLED PLUGIN `statusline` (service slots from API 0.14) | done | - (slots in 0.38.0, C21) |

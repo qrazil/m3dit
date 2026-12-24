@@ -1314,6 +1314,8 @@ void App.run_request(str request) {
         MED_ext.Ctx context = MED_ext.context(ext, editor, path);
         context.buffer_id = current_id;
         context.range_rows = ranged.rows;
+        context.typed_count = editor.mapped_count;
+        editor.mapped_count = 0;
         ext.pane_rows = current_text_rows();
         ext.pane_columns = MED_num.larger(screen_rect().width, 20);
         if (editor.mode == MED_editor.INSERT) {
@@ -4787,6 +4789,12 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
         subject.row = win.row;
         subject.col = win.col;
         subject.view_top = win.view_top;
+        if (win.is_placed) {
+            subject.view_skip = win.view_skip;
+            subject.view_skip_line = win.view_top;
+            // it is looked at again when the window gets the cursor
+            subject.view_valid_row = -1;
+        }
         subject.clamp();
     }
     subject.view_height = rows;
@@ -4842,7 +4850,9 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
             }
         }
     }
-    MED_view.update(subject);
+    if (is_active || !win.is_placed) {
+        MED_view.update(subject);
+    }
     // motion: while a scroll runs, draw from a top line part-way to the engine's
     int motion_top = subject.view_top;
     int motion_row = subject.row;
@@ -5110,11 +5120,45 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
         win.col = subject.col;
         win.view_top = subject.view_top;
         win.left_column = subject.view_left;
+        win.is_placed = false;
         subject.view_left = kept_left;
         subject.row = kept_row;
         subject.col = kept_col;
         subject.view_top = kept_top;
         subject.view_height = kept_height;
+    }
+}
+
+/// Put the windows without the cursor where the plugins want them (`Registry.did_bind_windows`).
+void App.bind_windows(MED_window.Layout placed) {
+    List<MED_ext.Window> windows = [];
+    for (MED_window.Placed frame in placed.windows) {
+        MED_window.Win win = wins[win_index(frame.win_id)];
+        MED_ext.Window one = MED_ext.Window(win.id, win.buffer_id, false, MED_num.larger(frame.height - 1, 1), win.view_top, 0, win.left_column, MED_buffer.Pos(win.row, win.col));
+        if (win.id == current_win) {
+            one.is_active = true;
+            one.top = editor.view_top;
+            one.skip = MED_view.top_skip(editor);
+            one.left = editor.view_left;
+            one.cursor = editor.cursor();
+        }
+        windows.push(one);
+    }
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    context.buffer_id = current_id;
+    for (MED_ext.Window one in ext.placed_windows(context, windows)) {
+        int position = win_index(one.id);
+        if (position < 0 || one.id == current_win || wins[position].buffer_id == current_id) {
+            continue;
+        }
+        MED_window.Win win = wins[position];
+        int last = slots[index_of(win.buffer_id)].editor.buffer.line_count() - 1;
+        win.view_top = MED_num.larger(MED_num.smaller(one.top, last), 0);
+        win.view_skip = MED_num.larger(one.skip, 0);
+        win.left_column = MED_num.larger(one.left, 0);
+        win.row = MED_num.larger(MED_num.smaller(one.cursor.row, last), 0);
+        win.col = one.cursor.col;
+        win.is_placed = true;
     }
 }
 
@@ -5179,8 +5223,20 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
         area = TUI_geometry.Rect(full.x, full.y + top, full.width, full.height - top);
     }
     MED_window.Layout placed = layout_in(area);
+    bool is_bound = placed.windows.size() > 1 && ext.has_binders();
+    if (is_bound) {
+        // where the active window stands is known once it is drawn; the others may follow it
+        for (MED_window.Placed one in placed.windows) {
+            if (one.win_id == current_win) {
+                draw_window(buffer, one, true);
+            }
+        }
+        bind_windows(placed);
+    }
     for (MED_window.Placed one in placed.windows) {
-        draw_window(buffer, one, one.win_id == current_win);
+        if (!is_bound || one.win_id != current_win) {
+            draw_window(buffer, one, one.win_id == current_win);
+        }
     }
     motion.use_theme(theme, editor.opts.get("background").or("dark") != "light");
     motion.finish(buffer, editor);
