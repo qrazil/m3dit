@@ -72,8 +72,14 @@ match (MED_app.open(base + "/a.txt")) {
         type_text(app, " hx");
         check.eq_str("<Space>hx unpins the current file", app.notice, "Harpoon: removed");
         type_text(app, " he");
-        check.ok("the menu is the finder", app.has_picker);
+        check.ok("the menu is a float, not the finder", app.ext.floats.size() == 1 && !app.has_picker);
         type_text(app, "\x1b");
+        check.ok("<Esc> closes it and stays", app.ext.floats.size() == 0 && app.path.ends_with("/c.txt"));
+        type_text(app, " hej\r");
+        check.ok("j and Enter open the second", app.ext.floats.size() == 0 && app.path.ends_with("/b.txt"));
+        type_text(app, " he\r");
+        check.ok("Enter opens the first", app.path.ends_with("/a.txt"));
+        type_text(app, ":e " + base + "/c.txt\r");
         check.eq_str("which-key shows the plugin's label", app.ext.desc_of_keys("n", " ha"), "Harpoon: add this file");
         type_text(app, ":PluginDisable harpoon\r 1");
         check.ok("disabled: <Space>1 does nothing", app.path.ends_with("/c.txt") || app.notice != "Harpoon 1/2: a.txt");
