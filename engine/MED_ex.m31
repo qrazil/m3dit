@@ -2846,10 +2846,15 @@ pub bool did_type_commands(MED_editor.Editor editor, List<int> keys) {
     }
     bool was_hook_off = editor.is_hook_off;
     editor.is_hook_off = true;
+    int tick = editor.buffer.tick;
     bool is_ok = did_run_normal(editor, keys);
     editor.is_hook_off = was_hook_off;
     if (is_inserting) {
         editor.mode = saved_mode;
+        if (editor.buffer.tick != tick) {
+            // a change in the middle of an insert leaves nothing in the `.` register
+            editor.regs.set_special(".", "");
+        }
     }
     if (is_ok) {
         editor.message = saved_message;

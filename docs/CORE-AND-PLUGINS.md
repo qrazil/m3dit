@@ -100,7 +100,7 @@ switched off at run time with `:PluginDisable`; migrate later, when wanted; none
 | terminal | `:terminal` and `<Space>t` | **done, 0.29.0** (`plugins/terminal`; the host gives ptys and panes, API 0.8.0) |
 | notify (new) | toasts over the message ring | **done, 0.18.0** (`plugins/notify`; the ring stays core) |
 | surround | `ys ds cs`, Visual `S` | **stays in the core** (owner decision, 0.28.0): on by default, `:set nosurround` turns it off |
-| autopairs | insert-mode pairing | **stays in the core** (owner decision, 0.28.0): on by default, `:set noautopairs` turns it off |
+| autopairs | insert-mode pairing | **done** (`plugins/autopairs`): on by default, `:set noautopairs` turns it off |
 
 **OPTIONAL plugins** (compiled into the `full` profile, not into `default`): `colors` (colour-literal preview, off by default),
 `icons`, `trouble`, `indentscope`, and label jump (`jump`, `<Space>j`) until the owner makes it a default.
@@ -153,7 +153,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | `.editorconfig` | BUNDLED PLUGIN `editorconfig` | done, in `engine/MED_projconf.m31` | 0.34.0 (C6) |
 | Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done, in `ui/` | 0.34.0 (C6) |
 | Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done, in `ui/` | 0.34.0 (C8) |
-| Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done, in `engine/MED_autopair.m31` | 0.34.0 (C8) |
+| Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done: `plugins/autopairs` | moved (C8) |
 | Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing), in `engine/MED_surround.m31` | 0.34.0 (C8) |
 | Indent guides | BUNDLED PLUGIN `guides` (virtual text and render hook, API 0.13) | done, in the renderer | 0.35.0 (C11) |
 | Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 0.35.0 (C11) |

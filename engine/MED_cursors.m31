@@ -117,7 +117,6 @@ void save(MED_editor.Editor editor, MED_sel.Cursor into) {
     into.lit_uni = editor.lit_uni;
     into.lit_cc = editor.lit_cc;
     into.lit_i = editor.lit_i;
-    into.ap_return_row = editor.ap_return_row;
     into.did_si = editor.did_si;
     into.can_si = editor.can_si;
     into.is_no_si = editor.is_no_si;
@@ -222,7 +221,6 @@ void load(MED_editor.Editor editor, MED_sel.Cursor from) {
     editor.lit_uni = from.lit_uni;
     editor.lit_cc = from.lit_cc;
     editor.lit_i = from.lit_i;
-    editor.ap_return_row = from.ap_return_row;
     editor.did_si = from.did_si;
     editor.can_si = from.can_si;
     editor.is_no_si = from.is_no_si;

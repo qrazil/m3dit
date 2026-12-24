@@ -62,7 +62,7 @@ match (MED_app.open("")) {
         app.ext_started();
         check.eq_str("nothing was refused", app.ext.problems.join("; "), "");
         app.editor.view_height = 20;
-        // the core's own pairs, until they are a plugin
+        // the bundled pairs beside the fixture's
         type_keys(app, ":set noautopairs<CR>");
         // an operator with an input stage: motions, objects, counts, the line, a selection
         same(check, app, "one two three four", "gziw(", "(one) two three four");

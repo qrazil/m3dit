@@ -547,7 +547,7 @@ owner) is in [docs/ROADMAP.md](docs/ROADMAP.md).
 * M4 keymap file: done. `:map` family (see 2.3), `:source`, startup file, `-u`.
 * M4 (done): git gutter (`MED_git`, signs and `]c` `[c`, HEAD read through `git show`, diff by LCS
   with a size limit), surround (`MED_surround`, a port of surround.vim run on the engine and checked against
-  the plugin: corpora 88 to 90), auto pairs (`MED_autopair`, a port of auto-pairs 2.0.0's decisions, corpora
+  the plugin: corpora 88 to 90), auto pairs (now `plugins/autopairs`, a port of auto-pairs 2.0.0's decisions, corpora
   91 and 92), marks UI (sign letters, `:marks`, `:registers`, `:jumps`, `:changes`, `<Space>fm`), system
   clipboard (`MED_clip`), `:resize` and the `<C-w>` size and move keys, soft wrap with nvim's scrolling
   rules (corpus 87), `bench/bench.py`. The oracle runner knows which vim plugins a case names; the

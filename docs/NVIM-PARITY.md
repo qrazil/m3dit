@@ -43,7 +43,7 @@ and since 0.22.0 the profile REPLACES the leader tree (it is the `legacy` tree p
 | plugin (file) | his keys / settings | m3 | status |
 |---|---|---|---|
 | aerial (disabled in the config) | `<leader>a`, `{` `}` | profile `<Space>a` = `:Symbols` picker | partial |
-| nvim-autopairs | `config = true` | core `MED_autopair` (not yet a plugin: needs the insert-key hook, docs/CORE-AND-PLUGINS.md 10) | done |
+| nvim-autopairs | `config = true` | plugin `autopairs` | done |
 | avante (disabled), CopilotChat (disabled), copilot (disabled), minuet-ai, codecompanion (disabled), claude-code | AI | not built | out |
 | blink.cmp | `<Tab>` accept, `<C-j>` `<C-k>` move, `<CR>` accept, `<C-d>` docs, `<C-space>` | the completion popup (core) with the LSP source (the `lsp` plugin from 0.36.0); profile `set pumkeys=blink` gives Tab / CTRL-J / CTRL-K; no documentation pane | partial |
 | nvim-cmp (disabled) | | the same popup | done |

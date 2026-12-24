@@ -301,7 +301,7 @@ text. It gives the number of edits, or an Err that says why not (then nothing ch
 changes around it, and it is allowed while the user is typing. Used by mock_collab; without `is_remote` by editorconfig.
 
 **Options.** `Spec.options` is a list of `MED_ext.new_option(name, kind, default, summary)`; `kind` is "bool", "num" or "str". The
-name is flat and begins with the plugin's name and `_` (`collab_port`), which registration checks. `:set`, `:let &`,
+name is flat and is the plugin's name (`autopairs`), or begins with it and `_` (`collab_port`), which registration checks. `:set`, `:let &`,
 `exists("&name")`, Tab and the options picker know it as soon as the plugin is built in, before it activates and before the
 keymap file is read. `docs/OPTIONS.md` lists the bundled plugins' options; `scripts/options_doc.py --plugin-dir DIR --out FILE`
 writes the page with other plugins too (it reads the calls in the source, so write the four values as string literals).
@@ -371,6 +371,7 @@ while `.` repeats. A key nobody asked for costs one list look-up. Used by autopa
 | `Ctx.set_labels(labels)` | `Label(row, col, text, scope)`: text drawn over the active window's text, until it is replaced or the capture ends | jump |
 | `Ctx.set_key_menu(title, items)` | the which-key box with rows of the plugin's (`MenuItem(key, label)`); it only shows | jump, whichkey |
 | `Ctx.shown_rows()` | the first and last row the active window shows | jump, autopairs |
+| `Ctx.window_height()` (0.15.0) | how many lines the active window has room for, also when the text ends above its bottom | autopairs |
 
 **For all of them.**
 

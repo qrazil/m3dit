@@ -160,18 +160,10 @@ match (MED_app.open_all([base + "-a.txt"])) {
         print("cannot open: " + message);
     }
 }
-// surround and autopairs are core features, on by default, each with its switch
+// surround is a core feature, on by default, with its switch
 write_file(base + "-p.txt", "word\n");
 match (MED_app.open_all([base + "-p.txt"])) {
     case Ok(MED_app.App app): {
-        type_text(app, "A (\x1b");
-        check.eq_str("autopairs closes a bracket by default", app.editor.buffer.dump(), "word ()\n");
-        type_text(app, "u");
-        check.eq_str("and one undo takes the pair out", app.editor.buffer.dump(), "word\n");
-        type_text(app, ":set noautopairs\r");
-        type_text(app, "A (\x1b");
-        check.eq_str(":set noautopairs types only the bracket", app.editor.buffer.dump(), "word (\n");
-        type_text(app, "u");
         type_text(app, "ysiw)");
         check.eq_str("surround wraps a word by default", app.editor.buffer.dump(), "(word)\n");
         type_text(app, "ds)");

@@ -27,6 +27,8 @@ import engine.MED_buffer;
 import encoding.hexcodec;
 import io;
 import os;
+import plugins.autopairs.MEDX_autopairs;
+import ui.MED_host;
 
 const List<str> REG_NAMES = ["\"", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "a", "b", "c", "d", ".", "/", ":"];
 
@@ -85,6 +87,21 @@ str regs_line(MED_editor.Editor editor) {
     return parts.join(";");
 }
 
+/// The plugins registered with `host` run in `editor`, as the App has it (App.ext_install, App.ext_started).
+void use_plugins(MED_editor.Editor editor, MED_host.Buffers host) {
+    if (host.ext.is_empty()) {
+        return;
+    }
+    host.ext.finish_install();
+    host.ext.edits.host = host;
+    host.ext.activate_eager();
+    host.slots = [MED_host.Slot(1, editor, "")];
+    editor.number = 1;
+    editor.plugin_options = host.ext.options;
+    editor.plugin_keys = host.ext.keys;
+    editor.key_host = host;
+}
+
 str run_case(str line) {
     List<str> fields = line.split("\t");
     str text = unhex(fields[1]);
@@ -103,14 +120,15 @@ str run_case(str line) {
         plugins = fields[5];
     }
     editor.opts.set("surround", "false");
-    editor.opts.set("autopairs", "false");
+    MED_host.Buffers host = MED_host.Buffers();
     for (str plugin in plugins.split(",")) {
         if (plugin == "surround") {
             editor.opts.set("surround", "true");
         } else if (plugin == "auto-pairs") {
-            editor.opts.set("autopairs", "true");
+            MEDX_autopairs.register(host.ext);
         }
     }
+    use_plugins(editor, host);
     editor.buffer.lines = text.split("\n");
     editor.init_marks();
     if (fields.size() > 6) {

@@ -1,0 +1,171 @@
+/* The `autopairs` plugin: brackets and quotes in pairs while typing in Insert mode (`:set noautopairs` turns it off).
+ *
+ * One Insert-mode hook on the keys that matter. What a key does is decided in MEDX_autopairs_rules from the text around the
+ * cursor; here that text is collected, and the two moves that keys alone cannot make are carried out: <CR> between a pair,
+ * and a closing key whose pair closes on a later line. */
+
+import engine.MED_buffer;
+import engine.MED_key;
+import ext.MED_ext;
+import plugins.autopairs.MEDX_autopairs_rules;
+
+/// The keys the hook is asked about; <C-h> and <C-j> are <BS> and <CR> too.
+const str KEYS = "()[]{}'\"`<Space><BS><C-h><CR><C-j>";
+/// The note on a buffer: the rows <CR> opened between a pair, "3,8" (one for each cursor).
+const str OPENED = "opened";
+
+type Autopairs {
+}
+
+Result<bool, str> Autopairs.activate(MED_ext.Registry api) {
+    api.did_insert_hook(KEYS, (MED_ext.Ctx context, int key) => typed_for(context, key));
+    return Result<bool, str>.Ok(true);
+}
+
+Option<List<int>> typed_for(MED_ext.Ctx context, int key) {
+    if (!context.is_option_on("autopairs")) {
+        return Option<List<int>>.None;
+    }
+    MED_buffer.Pos cursor = context.cursor();
+    str line = context.line(cursor.row);
+    str before = line.substr(0, cursor.col);
+    str rest = line.substr(cursor.col, line.size());
+    if (key == MED_key.CARRIAGE_RETURN || key == 10) {
+        return on_return(context, key, cursor.row, MEDX_autopairs_rules.is_return_pair(before, rest));
+    }
+    str after = text_after(context, cursor.row, rest);
+    if (key == MED_key.BACKSPACE || key == 8) {
+        return unless_empty(MEDX_autopairs_rules.on_backspace(before, after));
+    }
+    if (key == 32) {
+        return unless_empty(MEDX_autopairs_rules.on_space(before, after));
+    }
+    bool is_opened = opened_rows(context).contains(cursor.row);
+    MEDX_autopairs_rules.Decision decision = MEDX_autopairs_rules.on_key(key, before, after, rest, is_opened, is_blank(line));
+    if (!decision.is_handled) {
+        return Option<List<int>>.None;
+    }
+    if (decision.is_search && !did_reach_close(context, decision)) {
+        return Option<List<int>>.Some([]);
+    }
+    return Option<List<int>>.Some(decision.keys);
+}
+
+Option<List<int>> unless_empty(List<int> keys) {
+    if (keys.size() == 0) {
+        return Option<List<int>>.None;
+    }
+    return Option<List<int>>.Some(keys);
+}
+
+/// <CR> on line `row`; one that splits a pair opens an indented line between, in the middle of the window when it is far down.
+Option<List<int>> on_return(MED_ext.Ctx context, int key, int row, bool is_pair) {
+    if (!is_pair) {
+        note_lines(context, row, 1);
+        return Option<List<int>>.None;
+    }
+    note_lines(context, row, 2);
+    List<int> rows = opened_rows(context);
+    rows.push(row + 1);
+    set_opened_rows(context, rows);
+    str typed = "<Esc>=ko";
+    int window_row = row + 2 - context.shown_rows()[0];
+    if (window_row * 3 >= context.window_height() * 2) {
+        typed = "<Esc>zz=ko";
+    }
+    List<int> keys = [key];
+    for (int code in MED_key.parse(typed)) {
+        keys.push(code);
+    }
+    return Option<List<int>>.Some(keys);
+}
+
+/// Go to the end of the close that `decision` names, on a later line; the empty line that <CR> had opened goes. False: there is none.
+bool did_reach_close(MED_ext.Ctx context, MEDX_autopairs_rules.Decision decision) {
+    if (decision.is_blank_line_delete && context.cursor().row > 0) {
+        note_lines(context, context.cursor().row, -1);
+        context.did_type("ddk$".chars());
+    }
+    MED_buffer.Pos cursor = context.cursor();
+    for (int row in cursor.row .. context.line_count()) {
+        str line = context.line(row);
+        int from = 0;
+        if (row == cursor.row) {
+            from = cursor.col + 1;
+        }
+        if (from > line.size()) {
+            continue;
+        }
+        int found = line.substr(from, line.size()).index_of(decision.search).or(-1);
+        if (found >= 0) {
+            context.set_cursor(MED_buffer.Pos(row, from + found + decision.search.size() - 1));
+            return true;
+        }
+    }
+    return false;
+}
+
+/// `rest` of line `row` and the lines after it up to one that is not blank, joined with spaces.
+str text_after(MED_ext.Ctx context, int row, str rest) {
+    str after = rest;
+    for (int below in row + 1 .. context.line_count()) {
+        str line = context.line(below);
+        after = after + " " + line;
+        if (!is_blank(line)) {
+            break;
+        }
+    }
+    return after;
+}
+
+bool is_blank(str line) {
+    for (int index in 0 .. line.size()) {
+        if (line.byte_at(index) != 32 && line.byte_at(index) != 9) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// ------------------------------------------------------------------ the rows <CR> opened
+
+List<int> opened_rows(MED_ext.Ctx context) {
+    List<int> rows = [];
+    for (str number in context.buffer().data(OPENED).split(",")) {
+        int row = number.parse_int().or(-1);
+        if (row >= 0) {
+            rows.push(row);
+        }
+    }
+    return rows;
+}
+
+void set_opened_rows(MED_ext.Ctx context, List<int> rows) {
+    List<str> numbers = [];
+    for (int row in rows) {
+        numbers.push(row.to_str());
+    }
+    context.buffer().set_data(OPENED, numbers.join(","));
+}
+
+/** The cursor on line `row` is about to add `added` lines below it, or (-1) to delete the line: its own row is forgotten, those
+ * of the other cursors move along. */
+void note_lines(MED_ext.Ctx context, int row, int added) {
+    List<int> kept = [];
+    if (context.buffer().selections().size() > 1) {
+        for (int one in opened_rows(context)) {
+            if (one > row) {
+                kept.push(one + added);
+            } else if (one < row) {
+                kept.push(one);
+            }
+        }
+    }
+    set_opened_rows(context, kept);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("autopairs", summary: "insert-mode bracket and quote pairing");
+    spec.options.push(MED_ext.new_option("autopairs", "bool", "true", "close brackets and quotes while typing"));
+    api.did_plugin(spec, Autopairs());
+}

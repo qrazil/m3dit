@@ -30,7 +30,6 @@ import engine.MED_nrfmt;
 import engine.MED_expr;
 import engine.MED_digraph;
 import engine.MED_screen;
-import engine.MED_autopair;
 import engine.MED_snipops;
 import engine.MED_snippet;
 
@@ -4876,116 +4875,7 @@ void end_completion(MED_editor.Editor editor, bool is_keep) {
     }
 }
 
-// -------------------------------------------------------------- auto pairs
-
-/* The rest of the line and the lines after it up to a non-blank one, joined
- * with spaces (the plugin's `after`). */
-str text_after_cursor(MED_editor.Editor editor) {
-    str line = editor.buffer.line(editor.row);
-    str after = line.substr(editor.col, line.size());
-    int row = editor.row + 1;
-    while (row < editor.buffer.line_count()) {
-        str next_line = editor.buffer.line(row);
-        after = after + " " + next_line;
-        if (!is_blank_line(next_line)) {
-            break;
-        }
-        row = row + 1;
-    }
-    return after;
-}
-
-void type_keys(MED_editor.Editor editor, List<int> keys) {
-    bool was_busy = editor.is_autopair_busy;
-    editor.is_autopair_busy = true;
-    for (int code in keys) {
-        insert_key(editor, code);
-    }
-    editor.is_autopair_busy = was_busy;
-}
-
-/* The keys the auto-pairs plugin would have typed for `key`; true when it
- * took the key over. */
-bool did_autopair_key(MED_editor.Editor editor, int key) {
-    if (editor.mode != MED_editor.INSERT || editor.is_autopair_busy || editor.ins_wait != 0 || editor.is_completing || editor.is_in_dot) {
-        return false;
-    }
-    if (!editor.is_option_on("autopairs", true)) {
-        return false;
-    }
-    str line = editor.buffer.line(editor.row);
-    str before = line.substr(0, editor.col);
-    str rest = line.substr(editor.col, line.size());
-    if (key == 127 || key == 8) {
-        List<int> keys = MED_autopair.on_backspace(before, text_after_cursor(editor));
-        if (keys.size() == 0) {
-            return false;
-        }
-        type_keys(editor, keys);
-        return true;
-    }
-    if (key == 32) {
-        List<int> keys = MED_autopair.on_space(before, text_after_cursor(editor));
-        if (keys.size() == 0) {
-            return false;
-        }
-        type_keys(editor, keys);
-        return true;
-    }
-    if (key == 13 || key == 10) {
-        return false;
-    }
-    bool is_pair_key = key == 40 || key == 41 || key == 91 || key == 93 || key == 123 || key == 125 || key == 39 || key == 34 || key == 96;
-    if (!is_pair_key) {
-        return false;
-    }
-    MED_autopair.Decision decision = MED_autopair.on_key(key, before, text_after_cursor(editor), rest, editor.ap_return_row == editor.row, is_blank_line(line));
-    if (!decision.is_handled) {
-        return false;
-    }
-    if (decision.is_search) {
-        stop_arrow(editor);
-        if (decision.is_blank_line_delete && editor.row > 0) {
-            // normal! ddk$
-            editor.regs.delete("", MED_register.Reg([editor.buffer.line(editor.row)], MED_register.LINE), true, false);
-            // the `dd` leaves nothing for `.` to insert
-            editor.regs.set_special(".", "");
-            editor.change(MED_buffer.Pos(editor.row - 1, editor.buffer.line_size(editor.row - 1)), MED_buffer.Pos(editor.row, editor.buffer.line_size(editor.row)), "");
-            editor.row = editor.row - 1;
-            editor.col = MED_text.last_col(editor.buffer.line(editor.row));
-        }
-        // search(m, 'We'): the end of the next match after the cursor
-        int row = editor.row;
-        int col = editor.col;
-        bool is_found = false;
-        while (row < editor.buffer.line_count() && !is_found) {
-            str here = editor.buffer.line(row);
-            int from = 0;
-            if (row == editor.row) {
-                from = MED_num.smaller(editor.col + 1, here.size());
-                if (editor.col >= here.size()) {
-                    from = here.size();
-                }
-            }
-            int found_at = here.substr(from, here.size()).index_of(decision.search).or(-1);
-            if (found_at >= 0) {
-                col = from + found_at + decision.search.size() - 1;
-                is_found = true;
-            } else {
-                row = row + 1;
-            }
-        }
-        if (is_found) {
-            editor.row = row;
-            editor.col = col;
-            type_keys(editor, [63235]);
-        }
-        editor.want_from_cursor();
-        return true;
-    }
-    type_keys(editor, decision.keys);
-    return true;
-}
+// ------------------------------------------------- plugins in Insert mode
 
 /* A plugin's Insert-mode hook for `key`; true when it took the key over: the keys it gave are typed instead, through no hook.
  * Not in a paste (`is_hook_off`) and not while `.` repeats an insert (the keys typed are in it already); in a macro the hooks
@@ -5075,41 +4965,6 @@ pub void put_completion(MED_editor.Editor editor, int start, str text) {
             editor.ins_keys.push(code_point);
         }
     }
-}
-
-// After <CR>: a pair that was split in two lines opens the line between.
-bool did_autopair_return(MED_editor.Editor editor) {
-    if (editor.mode != MED_editor.INSERT || editor.is_autopair_busy || editor.is_in_dot || !editor.is_option_on("autopairs", true)) {
-        return false;
-    }
-    editor.ap_return_row = -1;
-    if (editor.row == 0) {
-        return false;
-    }
-    str previous = editor.buffer.line(editor.row - 1);
-    str line = editor.buffer.line(editor.row);
-    str rest = line.substr(editor.col, line.size());
-    if (!MED_autopair.is_return_pair(previous, rest)) {
-        return false;
-    }
-    editor.ap_return_row = editor.row;
-    bool was_busy = editor.is_autopair_busy;
-    editor.is_autopair_busy = true;
-    List<int> keys = [];
-    int window_row = editor.row - editor.view_top + 1;
-    if (window_row * 3 >= editor.view_height * 2) {
-        keys.push(122);
-        keys.push(122);
-    }
-    keys.push(27);
-    keys.push(61);
-    keys.push(107);
-    keys.push(111);
-    for (int code in keys) {
-        feed(editor, code);
-    }
-    editor.is_autopair_busy = was_busy;
-    return true;
 }
 
 /* CTRL-Y / CTRL-E: the character of the line above / below at the cursor's
@@ -5497,7 +5352,7 @@ void insert_key(MED_editor.Editor editor, int key) {
         }
         return;
     }
-    if (did_insert_hook(editor, key) || did_autopair_key(editor, key)) {
+    if (did_insert_hook(editor, key)) {
         return;
     }
     if (key == 5 || key == 25) {
@@ -5527,9 +5382,6 @@ void insert_key(MED_editor.Editor editor, int key) {
     editor.ins_keys.push(key);
     if (key == 13 || key == 10) {
         ins_cr(editor);
-        if (did_autopair_return(editor)) {
-            return;
-        }
     } else if (key == 127 || key == 8) {
         if (!did_ins_bs(editor, 0)) {
             editor.ins_keys.pop();
