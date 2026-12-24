@@ -152,8 +152,8 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Which-key popup (leader menu and prefix help, `:set whichkey`) | BUNDLED PLUGIN `whichkey` (the pending-key state stays core) | done, in `ui/` | 0.34.0 (C6) |
 | `.editorconfig` | BUNDLED PLUGIN `editorconfig` | done, in `engine/MED_projconf.m31` | 0.34.0 (C6) |
 | Directory buffer (`:Explore`, `:Sexplore`, `:Vexplore`, `m3 DIR`) | BUNDLED PLUGIN `explorer` | done (`plugins/explorer/MEDX_explorer_listing.m31`) | - |
-| Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done, in `ui/` | 0.34.0 (C8) |
 | Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done: `plugins/autopairs` | moved (C8) |
+| Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done: `plugins/jump` | 0.34.0 (C8) |
 | Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing), in `engine/MED_surround.m31` | 0.34.0 (C8) |
 | Indent guides | BUNDLED PLUGIN `guides` (virtual text and render hook, API 0.13) | done, in the renderer | 0.35.0 (C11) |
 | Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 0.35.0 (C11) |
@@ -1249,7 +1249,7 @@ the process and service half of D is 0.14.
 | S3 `themes` (the 13 extra themes; the 2026-10-24 "all themes in core" is superseded) | open | C6 (0.34.0) |
 | S4 `bracketed`, S5 `harpoon`, S6 decorations and `todo`, S12 `notify` | done (0.18.0) | - |
 | S7 `statusline` | done (0.18.0); the extras move onto service slots | C14 (API 0.14), C21 (0.38.0) |
-| S8 `jump` | open: needs key capture with a label overlay | C7 (API 0.12), C8 (0.34.0) |
+| S8 `jump` | done: `:Jump` on key capture and the key menu | C7 (API 0.12), C8 (0.34.0) |
 | S9 `whichkey` | was a plugin in 0.18.0, folded back into the core in 0.22.0; the popup moves out again, the pending-key state stays core | C6 (0.34.0) |
 | S10 `finder` | done: the sources, commands, palette and frecency moved; the picker primitive and `MED_fuzzy` stay core (Q1 = A) | C10 (API 0.13), C11 (0.35.0) |
 | S11 `git` | done (0.21.0); the branch, commit and changed-file pickers joined it, and the leaky git calls are service slots | C11, C14 |

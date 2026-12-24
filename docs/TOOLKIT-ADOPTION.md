@@ -22,8 +22,8 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `smooth` | moves in 0.34.0 | the timing helpers (`MED_util`) for the glide | its own timers | open |
 | `whichkey` | moves in 0.34.0 | the popup as a kit float over the core's pending-key state | the host-drawn popup | open |
 | `editorconfig` | moves in 0.34.0 | nothing to adopt | no windows of its own | open |
-| `jump` | moves in 0.34.0 | its label overlay through the key capture of API 0.12 | the host's jump key loop | open |
 | `autopairs` | shipped | nothing to adopt (insert hooks) | no windows of its own | done |
+| `jump` | shipped | its keys through `Ctx.capture_keys`, its labels through `Ctx.set_key_menu` (API 0.12); no window of its own | the host's jump key loop and menu | done |
 | `surround` | moves in 0.34.0 | nothing to adopt (operator registry) | no windows of its own | open |
 | `guides` | moves in 0.35.0 | virtual text of API 0.13 | the renderer's guide drawing | open |
 | `finder` | shipped | its lists are `Registry.did_picker` rows, its programs run through `Ctx.proc_spawn`, its icons come from the `icon` service; the picker primitive with its preview is core and is itself the widget | the host's sources, streaming and frecency code | done |

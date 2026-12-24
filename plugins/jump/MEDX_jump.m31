@@ -1,0 +1,117 @@
+/* The `jump` plugin: `:Jump` (`<Space>j`), then a character, then a label. The places on the screen with that character get
+ * the letters of LABELS, the nearest to the cursor first, and the letter typed moves the cursor there. It was
+ * `App.handle_jump_key` in the core; the keys come through `Ctx.capture_keys`, which also ends it on <Esc>, CTRL-C and a
+ * mouse event. */
+
+import engine.MED_buffer;
+import ext.MED_ext;
+import text.unicode;
+
+const str LABELS = "asdfghjklqwertyuiopzxcvbnm";
+
+/// One jump: `places` is empty until the character is typed, then the place of each label.
+type Jump {
+    List<MED_buffer.Pos> places = [];
+}
+
+/// True to wait for one more key (the label).
+bool Jump.did_key(MED_ext.Ctx context, int key) {
+    if (key < 32) {
+        return false;
+    }
+    if (places.size() > 0) {
+        int which = LABELS.index_of(str.from_chars([key])).or(-1);
+        if (which >= 0 && which < places.size()) {
+            go_to(context, places[which]);
+        }
+        return false;
+    }
+    places = nearest(places_of(context, key), context.cursor());
+    if (places.size() == 0) {
+        context.say("Jump: no match on screen");
+        return false;
+    }
+    if (places.size() == 1) {
+        go_to(context, places[0]);
+        return false;
+    }
+    List<MED_ext.MenuItem> items = [];
+    for (int index in 0 .. places.size()) {
+        MED_buffer.Pos place = places[index];
+        items.push(MED_ext.MenuItem(LABELS.substr(index, index + 1), (place.row + 1).to_str() + ":" + (place.col + 1).to_str() + "  " + context.line(place.row).trim()));
+    }
+    context.set_key_menu("jump", items);
+    return true;
+}
+
+/// `<C-o>` and `''` come back from it.
+void go_to(MED_ext.Ctx context, MED_buffer.Pos place) {
+    context.set_jump_mark();
+    context.set_cursor(place);
+}
+
+/// Where the character `key` is in the rows the window shows, but for the cursor's place. A small letter finds both cases.
+List<MED_buffer.Pos> places_of(MED_ext.Ctx context, int key) {
+    List<MED_buffer.Pos> found = [];
+    MED_buffer.Pos cursor = context.cursor();
+    int capital = key;
+    if (key >= 97 && key <= 122) {
+        capital = key - 32;
+    }
+    List<int> rows = context.shown_rows();
+    for (int row in rows[0] .. rows[1] + 1) {
+        int col = 0;
+        for (str cluster in unicode.graphemes(context.line(row))) {
+            int code_point = cluster.chars()[0];
+            if ((code_point == key || code_point == capital) && !(row == cursor.row && col == cursor.col)) {
+                found.push(MED_buffer.Pos(row, col));
+            }
+            col = col + cluster.size();
+        }
+    }
+    return found;
+}
+
+/// The places that get a label: the nearest first, a row counts as much as 1000 columns.
+List<MED_buffer.Pos> nearest(List<MED_buffer.Pos> found, MED_buffer.Pos cursor) {
+    List<MED_buffer.Pos> chosen = [];
+    while (chosen.size() < LABELS.size() && found.size() > 0) {
+        int best = 0;
+        int best_distance = distance(found[0], cursor);
+        for (int index in 1 .. found.size()) {
+            int here = distance(found[index], cursor);
+            if (here < best_distance) {
+                best = index;
+                best_distance = here;
+            }
+        }
+        chosen.push(found[best]);
+        found.remove_at(best);
+    }
+    return chosen;
+}
+
+int distance(MED_buffer.Pos place, MED_buffer.Pos cursor) {
+    int away = (place.row - cursor.row) * 1000 + (place.col - cursor.col);
+    if (away < 0) {
+        return 0 - away;
+    }
+    return away;
+}
+
+Result<bool, str> start(MED_ext.Ctx context) {
+    context.capture_keys(Jump());
+    return Result<bool, str>.Ok(true);
+}
+
+type Jumper {
+}
+
+Result<bool, str> Jumper.activate(MED_ext.Registry api) {
+    api.did_command("Jump", "jump to a character on the screen: type it, then its label", (MED_ext.Ctx context, str arguments, bool is_bang) => start(context));
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    api.did_plugin(MED_ext.Spec("jump", summary: "label jump: <Space>j, then a character, then a label"), Jumper());
+}

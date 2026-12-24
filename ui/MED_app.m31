@@ -207,10 +207,6 @@ pub type App {
     int recover_ms = 0;
     /// The mode the last key left, to tell InsertEnter and InsertLeave autocommands.
     int autocmd_mode = 0;
-    /// Label jump: 0 off, 1 waiting for the character to look for, 2 for a label.
-    int jump_stage = 0;
-    List<int> jump_rows = [];
-    List<int> jump_columns = [];
     /// The previous key fed to the engine (for the `jk` mapping).
     pub int last_key = 0;
     /// How long (ms) typed keys have waited for a longer mapping.
@@ -1761,26 +1757,6 @@ pub bool App.is_plugin_on(str name) {
     return MED_plugin.is_on(disabled_plugins, name);
 }
 
-/// A front-end action of a keymap row (`app:NAME ARG`).
-void App.run_app_action(str spec) {
-    str action = spec;
-    str arg = "";
-    int space = spec.index_of(" ").or(-1);
-    if (space >= 0) {
-        action = spec.substr(0, space);
-        arg = spec.substr(space + 1, spec.size()).trim();
-    }
-    if (action == "jump") {
-        if (is_plugin_on("jump")) {
-            jump_stage = 1;
-            jump_rows = [];
-            jump_columns = [];
-        }
-    } else {
-        notice = "Not supported yet: " + action;
-    }
-}
-
 /** Run the requests the engine queued, and the ones those queue in turn (a
  * `:source`d file's `:theme` lines). */
 void App.run_requests() {
@@ -2993,10 +2969,6 @@ bool App.should_quit_after_action(str action) {
         MED_ex.feed_keys(editor, MED_key.parse(action.substr(5, action.size())));
         return did_finish();
     }
-    if (action.starts_with("app:")) {
-        run_app_action(action.substr(4, action.size()));
-        return did_finish();
-    }
     if (action.starts_with("ex:")) {
         if (editor.mode == MED_editor.INSERT) {
             // a row of a finder that was opened while typing: Insert mode goes on
@@ -3234,87 +3206,6 @@ bool App.should_quit_after_leader(int key) {
     notice = "No mapping for <Space>" + leader;
     cancel_leader();
     return false;
-}
-
-/// A key while label jump is active: the character to look for, then a label.
-void App.handle_jump_key(int key) {
-    if (key == MED_key.ESC || key < 32) {
-        jump_stage = 0;
-        return;
-    }
-    if (jump_stage == 1) {
-        int top = editor.view_top;
-        int bottom = top + editor.view_height;
-        if (bottom > editor.buffer.line_count()) {
-            bottom = editor.buffer.line_count();
-        }
-        bool is_exact = key >= 65 && key <= 90;
-        jump_rows = [];
-        jump_columns = [];
-        // nearest to the cursor first
-        List<int> candidates_row = [];
-        List<int> candidates_col = [];
-        for (int row in top .. bottom) {
-            str line = editor.buffer.line(row);
-            for (int offset in MED_text.starts(line)) {
-                if (offset >= line.size()) {
-                    break;
-                }
-                int code_point = MED_text.cp_at(line, offset);
-                bool is_match = code_point == key;
-                if (!is_exact && code_point >= 65 && code_point <= 90 && code_point + 32 == key) {
-                    is_match = true;
-                }
-                if (is_match && !(row == editor.row && offset == editor.col)) {
-                    candidates_row.push(row);
-                    candidates_col.push(offset);
-                }
-            }
-        }
-        List<int> taken = [];
-        while (jump_rows.size() < JUMP_LABELS.size() && taken.size() < candidates_row.size()) {
-            int best = -1;
-            int best_distance = 0;
-            for (int index in 0 .. candidates_row.size()) {
-                if (taken.contains(index)) {
-                    continue;
-                }
-                int distance = (candidates_row[index] - editor.row) * 1000 + (candidates_col[index] - editor.col);
-                if (distance < 0) {
-                    distance = 0 - distance;
-                }
-                if (best < 0 || distance < best_distance) {
-                    best = index;
-                    best_distance = distance;
-                }
-            }
-            taken.push(best);
-            jump_rows.push(candidates_row[best]);
-            jump_columns.push(candidates_col[best]);
-        }
-        if (jump_rows.size() == 0) {
-            notice = "Jump: no match on screen";
-            jump_stage = 0;
-            return;
-        }
-        if (jump_rows.size() == 1) {
-            jump_stage = 2;
-            handle_jump_key(97);
-            return;
-        }
-        jump_stage = 2;
-        return;
-    }
-    // stage 2: a label
-    int which = JUMP_LABELS.index_of(str.from_chars([key])).or(-1);
-    jump_stage = 0;
-    if (which >= 0 && which < jump_rows.size()) {
-        editor.set_pcmark(MED_buffer.Pos(editor.row, editor.col));
-        editor.row = jump_rows[which];
-        editor.col = jump_columns[which];
-        editor.clamp();
-        editor.want_from_cursor();
-    }
 }
 
 /** The pending keys of an unfinished Normal or Visual command as text, with a
@@ -3675,10 +3566,6 @@ bool App.should_quit_after(int key) {
         // a plugin's operator waits for its own keys: none of them means anything else
         MED_ex.feed(editor, key);
         return did_finish();
-    }
-    if (jump_stage > 0) {
-        handle_jump_key(key);
-        return false;
     }
     if (has_panel_focus() && !is_window_key && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && key != MED_key.SPACE && key != 58 && key != 23) {
         did_panel_key(key);
@@ -5319,7 +5206,7 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
     }
     draw_pum(buffer, area, rows);
     int popup_kind = 0;
-    if ((is_leader && is_which_key) || jump_stage == 2 || ext.menu_items.size() > 0 || (is_prefix_help && !is_leader)) {
+    if ((is_leader && is_which_key) || ext.menu_items.size() > 0 || (is_prefix_help && !is_leader)) {
         popup_kind = 1;
     }
     if (has_picker) {
@@ -5331,14 +5218,6 @@ pub void App.render(TUI_buffer.Buffer buffer, TUI_geometry.Rect full) {
     motion.before_popup(buffer, popup_kind, editor);
     if (is_leader && is_which_key) {
         TUI_menu.WhichKey menu = TUI_menu.WhichKey("<Space>" + leader, MED_keymap.next_items(leader_table(), leader, mode: leader_mode), style: theme.look("ui.which-key"), title_style: theme.over("ui.which-key", "ui.which-key.title"));
-        menu.render(buffer, TUI_geometry.Rect(area.x, area.y, area.width, rows));
-    } else if (jump_stage == 2) {
-        List<TUI_menu.Item> items = [];
-        for (int index in 0 .. jump_rows.size()) {
-            str line_text = editor.buffer.line(jump_rows[index]).trim();
-            items.push(TUI_menu.Item(jump_label(index), (jump_rows[index] + 1).to_str() + ":" + (jump_columns[index] + 1).to_str() + "  " + line_text));
-        }
-        TUI_menu.WhichKey menu = TUI_menu.WhichKey("jump", items, style: theme.look("ui.which-key"), title_style: theme.over("ui.which-key", "ui.which-key.title"));
         menu.render(buffer, TUI_geometry.Rect(area.x, area.y, area.width, rows));
     } else if (ext.menu_items.size() > 0) {
         List<TUI_menu.Item> items = [];
@@ -7723,12 +7602,6 @@ pub MED_session.Session load_project_session(str directory) {
 
 bool is_completion_byte(int byte) {
     return (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95 || byte >= 128;
-}
-
-const str JUMP_LABELS = "asdfghjklqwertyuiopzxcvbnm";
-
-str jump_label(int index) {
-    return JUMP_LABELS.substr(index, index + 1);
 }
 
 /// The text of engine keys that are characters (13 is a line break).

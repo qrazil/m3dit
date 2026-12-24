@@ -1,0 +1,2 @@
+name: jump
+summary: label jump: <Space>j, then a character, then a label
