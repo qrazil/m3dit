@@ -51,7 +51,14 @@ pub Dress dress_of(MED_ext.Registry ext, MED_ext.Ctx context, MED_editor.Editor 
             // the hooks are below the layers
             dress.spans.insert(0, span);
         }
+        // what a render hook puts over the text (an indent guide) is under what a layer puts there
+        int under = 0;
         for (MED_decor.Text text in line.texts) {
+            if (text.place == MED_decor.OVERLAY) {
+                dress.texts.insert(under, text);
+                under = under + 1;
+                continue;
+            }
             dress.texts.push(text);
         }
     }
