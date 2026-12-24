@@ -3,7 +3,7 @@
 #   t_theme (in test_units.sh)   the style resolver, the theme key, the option, `:set transparent`, the dumps
 #   golden dumps                 `--dump-sample` of every built-in theme at 16, 256 and 24 bits writes the bytes
 #                                0.15.0 wrote (tests/golden/dump_sample_0.15.0.txt, sha256): the default mode did
-#                                not change
+#                                not change (1.0 re-recorded them: which-key has the group +plugins)
 #   transparent_pty.py           the pty property: with `:set transparent`, in every theme, no surface paints a
 #                                background but the interactive highlights (pyte, every frame), and under
 #                                `nobg-NAME` themes the byte stream has no background colour at all; the default

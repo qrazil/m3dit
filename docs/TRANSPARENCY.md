@@ -9,7 +9,7 @@ desktop shows through every surface, not just the editor area.
     transparent = true           in a theme file: that theme asks for it (`false`, `"popups"` also)
 
 Off by default, and then nothing changes: `--dump-sample` of every built-in theme at 16, 256 and 24 bits is
-byte-identical to 0.15.0 (`tests/golden/dump_sample_0.15.0.txt`). Precedence: the `--transparent` flag, then
+byte-identical to 0.15.0 (`tests/golden/dump_sample_0.15.0.txt`), but for the which-key group `+plugins` that 1.0 added. Precedence: the `--transparent` flag, then
 `M3_TRANSPARENT`, then `:set` / the keymap file's `set transparent`, then the theme's own key, then off. The option
 is a string: `""` (the default) means "ask the theme"; `:set notransparent` is an explicit `off`.
 
