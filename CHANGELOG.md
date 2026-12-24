@@ -8,6 +8,8 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **The buffer line shows file icons** when a plugin provides them, and `statusline` reads the branch, the hunk counts and the diagnostics only through services
+  (`plugins/statusline`). Labels with characters outside ASCII are placed by their width on the screen. API 0.15.1: `Ctx.redraw`.
 - **Auto pairs are a plugin** (`plugins/autopairs`), on by default, with the keys and `:set noautopairs` as before; a build without plugins types what is typed.
   Fixed on the way: `<CR>` between a pair in the lower third of a window typed `zz` into the text instead of moving the line to the middle.
   A plugin's option may have the plugin's own name, and `Ctx.window_height` is new (API 0.15.0).

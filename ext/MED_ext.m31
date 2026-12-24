@@ -4185,6 +4185,11 @@ pub bool Ctx.is_selecting() {
     return editor.mode == MED_editor.VISUAL && editor.is_select;
 }
 
+/// Draw the screen again after this handler (0.15.1): something the host asks the plugin for, such as a label of its bar, changed.
+pub void Ctx.redraw() {
+    registry.is_screen_dirty = true;
+}
+
 /// Draw `labels` over the text of the active window, in place of the ones before (0.12.0); [] takes them away.
 pub void Ctx.set_labels(List<Label> labels) {
     registry.labels = labels;

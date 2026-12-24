@@ -18,7 +18,7 @@ bracketed	bracketed	git_hunk_jump	keys:main.py notes.md|]b|first paragraph with 
 harpoon	harpoon	harpoon_pin	diff:harpoon_pin;cmd:HarpoonAdd;cmd:Harpoon	-	[A-Za-z0-9_]*[Hh]arpoon[A-Za-z0-9_]*	harpoon,HarpoonPrev
 todo	todo	open_python	diff:open_python;cmd:Todo	-	-	-
 notify	notify	notify_toast	diff:notify_toast;cmd:Notify;cmd:Notifications	-	-	-
-statusline	statusline	bufferline,statusline_full	diff:bufferline;diff:statusline_full	-	-	-
+statusline	statusline	bufferline,statusline_full,statusline_extras	diff:bufferline;diff:statusline_full;diff:statusline_extras	-	-	-
 session	session	-	-	-	-	-
 git	git	git_gutter_status,git_hunk_jump,git_branches	diff:git_gutter_status;diff:git_hunk_jump;diff:git_branches;cmd:Git;cmd:Hunk;cmd:Branches;cmd:Commits;cmd:Changed	ui/MED_git.m31,ui/MED_gitcmd.m31,ui/MED_gitlib.m31,ui/MED_gitstatus.m31	MED_git[A-Za-z0-9_]*|run_git_command|parse_(branches|commits|status)	-
 explorer	explorer	file_tree,git_tree_letters	diff:file_tree;cmd:Neotree	ui/MED_tree.m31	MED_tree[A-Za-z0-9_]*	-

@@ -7,6 +7,7 @@ import os;
 import ext.MED_ext;
 import ext.MED_service;
 import tests.MED_check;
+import tui.app.TUI_app;
 import tui.core.TUI_buffer;
 import ui.MED_app;
 import term;
@@ -23,6 +24,33 @@ void type_text(MED_app.App app, str text) {
             app.handle(press(text.byte_at(index)));
         }
     }
+}
+
+bool is_redraw(TUI_app.Action action) {
+    match (action) {
+        case Redraw: {
+            return true;
+        }
+        case Continue: {
+            return false;
+        }
+        case Quit: {
+            return false;
+        }
+    }
+}
+
+/// Icons that can be turned off, as `:set noicons` does.
+type IconSwitch {
+    bool is_on = true;
+}
+
+Option<MED_service.Icon> IconSwitch.icon() {
+    if (is_on) {
+        // one cell, three bytes: the labels after it are placed by cells
+        return Option<MED_service.Icon>.Some(MED_service.Icon("\u{25C6}"));
+    }
+    return Option<MED_service.Icon>.None;
 }
 
 MED_check.Check check = MED_check.Check();
@@ -70,6 +98,16 @@ match (MED_app.open(file)) {
         app.render(screen, screen.area());
         check.ok("and the diagnostic counts", app.ext.segments().contains("E:1 W:1"));
         check.ok("in the segment", app.ext.segments().contains("main"));
+        check.ok("no icons without a provider", screen.row_text(0).contains(" 1 statusline.txt "));
+        IconSwitch icons = IconSwitch();
+        MED_service.did_provide_icons(app.ext, (MED_ext.Ctx context, str name, str kind) => icons.icon());
+        check.ok("a new provider asks for a redraw at the next Tick", is_redraw(app.tick(300)));
+        app.render(screen, screen.area());
+        check.ok("the icon is before the name", screen.row_text(0).contains(" 1 \u{25C6} statusline.txt  2 \u{25C6} "));
+        icons.is_on = false;
+        app.tick(300);
+        app.render(screen, screen.area());
+        check.ok("without an answer the icons go", screen.row_text(0).contains(" 1 statusline.txt  2 "));
     }
     case Err(str message): {
         print("cannot open: " + message);

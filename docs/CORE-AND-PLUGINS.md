@@ -165,7 +165,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | missing | 0.38.0 (C20) |
 | Miller columns (`<Space>E`) | BUNDLED PLUGIN `miller` | missing | 0.38.0 (C21) |
 | File icons (`:set icons=auto\|nerd\|unicode\|ascii`, docs/FONTS.md) | BUNDLED PLUGIN `icons` | missing | 0.38.0 (C21) |
-| Statusline extras (branch, hunks, diagnostics, server activity) and the buffer line | BUNDLED PLUGIN `statusline` (service slots from API 0.14) | done | - (slots in 0.38.0, C21) |
+| Statusline extras (branch, hunks, diagnostics, server activity) and the buffer line | BUNDLED PLUGIN `statusline` (service slots from API 0.14) | done, through the services `vcs.summary`, `diagnostics.summary` and `icon` | 0.38.0 (C21) |
 | Git: gutter signs, hunks, `:Git log show diff blame`, branch | BUNDLED PLUGIN `git` | done (0.21.0, API 0.5.0) | - |
 | Bracketed pairs, harpoon, TODO, notifications, session positions, move | BUNDLED PLUGINS `bracketed`, `harpoon`, `todo`, `notify`, `session`, `move` | done | - |
 | File tree sidebar (`<Space>e`, `:Neotree`) | BUNDLED PLUGIN `explorer` | done (0.24.0) | - |
