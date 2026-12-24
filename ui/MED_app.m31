@@ -8040,8 +8040,6 @@ pub Result<App, str> open_all(List<str> paths) {
 
 // ---------------------------------------------------------------- finder sources
 
-// ---------------------------------------------------------------- state: recent, positions (harpoon is a plugin)
-
 /// Where the last `/` of `text` is, or -1.
 int last_slash(str text) {
     int spot = text.size() - 1;

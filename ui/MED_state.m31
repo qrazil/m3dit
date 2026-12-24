@@ -1,5 +1,5 @@
-/* Per-user state files: the recent-files list, last cursor positions and the
- * per-project harpoon lists. One small text file each under
+/* Per-user state files: named lists of lines, which plugins keep through
+ * `Ctx.global_state_lines` and `Ctx.state_lines`. One small text file each under
  * $XDG_STATE_HOME/m3 (default ~/.local/state/m3); nothing here runs
  * unless the front end was given a state directory, so tests and `-u NONE`
  * stay hermetic. */
@@ -79,42 +79,7 @@ pub void write_lines(str directory, str name, List<str> lines) {
     }
 }
 
-/// `list` with `item` first and without its earlier copy, at most `limit` long.
-pub List<str> mru_add(List<str> list, str item, int limit) {
-    List<str> out = [item];
-    for (str one in list) {
-        if (one != item && out.size() < limit) {
-            out.push(one);
-        }
-    }
-    return out;
-}
-
 /// A file name for a project root: its slashes replaced.
 pub str project_key(str root) {
     return root.split("/").join("%");
-}
-
-/** `row` and `col` of `path` in a positions list ("PATH\tROW\tCOL" lines), or
- * (-1, 0) when it is not there. */
-pub List<int> position_of(List<str> positions, str path) {
-    for (str line in positions) {
-        List<str> parts = line.split("\t");
-        if (parts.size() == 3 && parts[0] == path) {
-            return [parts[1].parse_int().or(0), parts[2].parse_int().or(0)];
-        }
-    }
-    return [-1, 0];
-}
-
-/// `positions` with `path` at `row`, `col` first (at most 200 kept).
-pub List<str> position_set(List<str> positions, str path, int row, int col) {
-    List<str> out = [path + "\t" + row.to_str() + "\t" + col.to_str()];
-    for (str line in positions) {
-        List<str> parts = line.split("\t");
-        if (parts.size() == 3 && parts[0] != path && out.size() < 200) {
-            out.push(line);
-        }
-    }
-    return out;
 }

@@ -1,5 +1,5 @@
-/* What the front end keeps on disk for a buffer between sessions (besides the recent-file and
- * cursor lists of MED_state): the undo file. Everything takes the state directory as an argument and
+/* What the front end keeps on disk for a buffer between sessions (besides the state files
+ * of MED_state): the undo file. Everything takes the state directory as an argument and
  * does nothing when it is "" (tests and `-u NONE` stay hermetic). Failures are silent: persistence is a
  * convenience and must never get in the way of editing. */
 

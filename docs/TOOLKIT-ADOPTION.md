@@ -14,7 +14,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `explorer` | shipped | its prompts (`add`, `rename`, `copy`, `move`, `delete`, the filter) are `MED_ui.prompt`, the preview and the help `MED_ui.popup`; the tree stays a docked panel that draws itself (`TreeView` looks different) | the `begin_command` prompts of the tree that carried a path and were parsed back | done |
 | `todo` | shipped | nothing to adopt: its list can be long, so it stays a finder list (`Ctx.open_picker`, `Ctx.pick_list`), not a `MED_ui.select` menu | its option `todohl` left the editor's table | done |
 | `terminal` | shipped | the float and split variants are built on the kit from 0.32 on | nothing: it is the first user; the row is closed once the rest of its host glue is checked | open |
-| `session` | shipped | nothing to adopt | no windows of its own | open |
+| `session` | shipped | nothing to adopt: it writes state files and moves the cursor, both through `Ctx` | no windows of its own; the unused recent-file and position helpers of `ui/MED_state` went | done |
 | `move` | shipped | nothing to adopt | no windows of its own | open |
 | `bracketed` | shipped | nothing to adopt: it is maps to ex commands | no windows of its own | done |
 | `statusline` | shipped | nothing to adopt: the extras and the icons of the buffer line come from service slots | no windows of its own | done |
