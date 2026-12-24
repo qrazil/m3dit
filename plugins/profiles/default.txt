@@ -25,3 +25,4 @@ snippets
 themes
 whichkey
 guides
+editorconfig

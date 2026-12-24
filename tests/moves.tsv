@@ -7,7 +7,8 @@
 #   goldens        tests/screen_pty.py scenarios (comma separated) that must pass on the default build
 #   probes         `;` separated: diff:SCENARIO (a golden of this row that differs on the core build), cmd:NAME (`:NAME`
 #                  is E492 on the core build only), keys:FILES|KEYS|NEEDLE (NEEDLE on the default screen only; KEYS in
-#                  Python escapes); tests/moved_probe.py runs the cmd: and keys: ones
+#                  Python escapes), conf:FILES|KEYS|NEEDLE (the same, and m3 reads the settings of the project);
+#                  tests/moved_probe.py runs all but diff:
 #   removed_paths  core files (comma separated) that must not exist
 #   leak_regex     grep -E over engine/ ui/ ext/ *.m31 (not the generated ext/MED_ext_enabled.m31)
 #   allowed_names  the only identifiers leak_regex may find (comma separated): a ratchet, kept exact both ways
@@ -35,3 +36,4 @@ themes	themes	theme_light,theme_tokyonight	diff:theme_light;diff:theme_tokyonigh
 whichkey	whichkey	which_key_leader,which_key_g,which_key_bracket,which_key_ctrl_w	diff:which_key_leader;diff:which_key_g;diff:which_key_bracket;diff:which_key_ctrl_w	-	is_which_key|is_prefix_help|WHICH_KEY[A-Z_]*|whichkey::bool	-
 smooth	smooth	-	keys:|:set animatetime?\r|animatetime=100	ui/MED_glide.m31,ui/MED_anim.m31	MED_(glide|anim)\b|animate(time|scroll|fade|flash)|fade_in|blend_rgb	-
 guides	guides	indent_guides,indent_guides_on	diff:indent_guides;diff:indent_guides_on	-	is_guides|guide_step|[A-Za-z0-9_]*indent_?guides[A-Za-z0-9_]*	indentguides
+editorconfig	editorconfig	-	conf:notes.md|:e .editorconfig\ri[*.zz]\rindent_style = space\rindent_size = 7\x03:w\r:e a.zz\ri\tq\x03:s/ /-/g\r|-------q	-	[A-Za-z0-9_]*[Ee]ditor_?[Cc]onfig[A-Za-z0-9_]*	-

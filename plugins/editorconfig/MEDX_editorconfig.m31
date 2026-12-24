@@ -1,0 +1,96 @@
+/* The `editorconfig` plugin: the indent, the line length, the final newline and the trimming of trailing blanks that the
+ * `.editorconfig` files around a file ask for. The editor asks when it makes a buffer (`Registry.did_file_settings`).
+ *
+ * The files are read from the file's directory up to the root or the first one with `root = true`; the outermost applies first,
+ * later sections of the same file and nearer files override. */
+
+import ext.MED_ext;
+import fs;
+import io;
+import plugins.editorconfig.MEDX_editorconfig_rules;
+
+const str FILE = "/.editorconfig";
+/// How many directories up it looks.
+const int DEPTH_LIMIT = 64;
+
+// The directory part of `path` ("/" for a file in the root, "." with no slash).
+str directory_of(str path) {
+    int slash = path.size() - 1;
+    while (slash >= 0 && path.byte_at(slash) != 47) {
+        slash = slash - 1;
+    }
+    if (slash < 0) {
+        return ".";
+    }
+    if (slash == 0) {
+        return "/";
+    }
+    return path.substr(0, slash);
+}
+
+Option<str> read_text(str file) {
+    if (!fs.is_file(file)) {
+        return Option<str>.None;
+    }
+    match (io.read(file)) {
+        case Ok(str text): {
+            return Option<str>.Some(text);
+        }
+        case Err(io.Error error): {
+            return Option<str>.None;
+        }
+    }
+}
+
+/// What the `.editorconfig` files say of the file at the absolute `path`.
+pub MED_ext.FileSettings for_file(str path) {
+    if (!path.starts_with("/")) {
+        return MED_ext.FileSettings();
+    }
+    // nearest first
+    List<str> bases = [];
+    List<str> texts = [];
+    str directory = directory_of(path);
+    for (int depth in 0 .. DEPTH_LIMIT) {
+        match (read_text(directory + FILE)) {
+            case Some(str text): {
+                bases.push(directory);
+                texts.push(text);
+                Map<str, str> unused = {};
+                if (MEDX_editorconfig_rules.is_root_after(text, "", unused)) {
+                    break;
+                }
+            }
+            case None: {
+            }
+        }
+        if (directory == "/") {
+            break;
+        }
+        directory = directory_of(directory);
+    }
+    Map<str, str> props = {};
+    int index = bases.size() - 1;
+    while (index >= 0) {
+        str relative = path.substr(bases[index].size(), path.size());
+        if (relative.starts_with("/")) {
+            relative = relative.substr(1, relative.size());
+        }
+        MEDX_editorconfig_rules.is_root_after(texts[index], relative, props);
+        index = index - 1;
+    }
+    return MEDX_editorconfig_rules.from_properties(props);
+}
+
+type Editorconfig {
+}
+
+Result<bool, str> Editorconfig.activate(MED_ext.Registry api) {
+    api.did_file_settings((str path, str filetype) => for_file(path));
+    return Result<bool, str>.Ok(true);
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("editorconfig", summary: "indent and whitespace settings from .editorconfig files");
+    api.did_plugin(spec, Editorconfig());
+}

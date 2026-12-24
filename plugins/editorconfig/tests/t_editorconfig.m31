@@ -1,0 +1,159 @@
+/* The `editorconfig` plugin: the globs, the properties, the walk up the tree, and through the App what a buffer gets, that
+ * `.m3.toml` wins, and the switches. */
+
+import engine.MED_key;
+import engine.MED_projconf;
+import engine.MED_shell;
+import ext.MED_ext;
+import io;
+import plugins.editorconfig.MEDX_editorconfig;
+import plugins.editorconfig.MEDX_editorconfig_rules;
+import term;
+import tests.MED_check;
+import ui.MED_app;
+
+MED_check.Check check = MED_check.Check();
+// globs (the cases of the editorconfig-core-test suite that matter)
+check.ok("star", MEDX_editorconfig_rules.is_glob_match("*", "a.pyprops"));
+check.ok("star deep", MEDX_editorconfig_rules.is_glob_match("*.pyprops", "a/b/c.pyprops"));
+check.ok("star ext", !MEDX_editorconfig_rules.is_glob_match("*.pyprops", "a.pyc"));
+check.ok("braces", MEDX_editorconfig_rules.is_glob_match("*.{js,pyprops}", "x/a.pyprops"));
+check.ok("braces miss", !MEDX_editorconfig_rules.is_glob_match("*.{js,pyprops}", "x/a.rs"));
+check.ok("nested braces", MEDX_editorconfig_rules.is_glob_match("{a,b{c,d}}.txt", "bd.txt"));
+check.ok("range", MEDX_editorconfig_rules.is_glob_match("f{1..3}.txt", "f2.txt"));
+check.ok("range miss", !MEDX_editorconfig_rules.is_glob_match("f{1..3}.txt", "f4.txt"));
+check.ok("single braces are literal", MEDX_editorconfig_rules.is_glob_match("{x}.c", "{x}.c"));
+check.ok("slash star", MEDX_editorconfig_rules.is_glob_match("src/*.c", "src/a.c"));
+check.ok("slash star is one level", !MEDX_editorconfig_rules.is_glob_match("src/*.c", "src/a/b.c"));
+check.ok("double star", MEDX_editorconfig_rules.is_glob_match("lib/**.js", "lib/a/b.js"));
+check.ok("double star dir", MEDX_editorconfig_rules.is_glob_match("**/x/*.c", "x/a.c"));
+check.ok("double star dir deep", MEDX_editorconfig_rules.is_glob_match("**/x/*.c", "p/q/x/a.c"));
+check.ok("anchored", MEDX_editorconfig_rules.is_glob_match("/a.c", "a.c"));
+check.ok("anchored miss", !MEDX_editorconfig_rules.is_glob_match("/a.c", "d/a.c"));
+check.ok("question", MEDX_editorconfig_rules.is_glob_match("a?.c", "ab.c"));
+check.ok("question not slash", !MEDX_editorconfig_rules.is_glob_match("a?c", "a/c"));
+check.ok("set", MEDX_editorconfig_rules.is_glob_match("[ab].txt", "b.txt"));
+check.ok("range", MEDX_editorconfig_rules.is_glob_match("[a-c].txt", "c.txt"));
+check.ok("negated set", !MEDX_editorconfig_rules.is_glob_match("[!a].txt", "a.txt"));
+check.ok("negated set hit", MEDX_editorconfig_rules.is_glob_match("[!a].txt", "b.txt"));
+check.ok("escaped star", MEDX_editorconfig_rules.is_glob_match("a\\*.c", "a*.c"));
+check.ok("escaped star miss", !MEDX_editorconfig_rules.is_glob_match("a\\*.c", "ab.c"));
+check.ok("literal bracket", MEDX_editorconfig_rules.is_glob_match("a[.c", "a[.c"));
+check.ok("makefile", MEDX_editorconfig_rules.is_glob_match("Makefile", "sub/Makefile"));
+// properties
+Map<str, str> props = {};
+bool is_root = MEDX_editorconfig_rules.is_root_after("root = true\n[*]\nindent_style = Tab\nindent_size = 4\n; comment\n[*.md]\ntrim_trailing_whitespace = true\nmax_line_length = 72\n[*.pyprops]\nindent_style = space\n", "doc/a.md", props);
+check.ok("root", is_root);
+MED_ext.FileSettings conf = MEDX_editorconfig_rules.from_properties(props);
+check.eq_str("md lines", conf.options.join("|"), "noexpandtab|shiftwidth=4|softtabstop=4|tabstop=4|textwidth=72|trimtrailing");
+Map<str, str> pyprops = {};
+MEDX_editorconfig_rules.is_root_after("[*]\nindent_style = tab\n[*.pyprops]\nindent_style = space\nindent_size = 2\ntab_width = 8\ninsert_final_newline = true\n", "a.pyprops", pyprops);
+MED_ext.FileSettings pyconf = MEDX_editorconfig_rules.from_properties(pyprops);
+check.eq_str("pyprops lines", pyconf.options.join("|"), "expandtab|shiftwidth=2|softtabstop=2|tabstop=8");
+check.ok("final newline", pyconf.final_newline.or(false));
+Map<str, str> tab = {};
+MEDX_editorconfig_rules.is_root_after("[*]\nindent_size = tab\ntab_width = 3\nmax_line_length = off\ninsert_final_newline = false\n", "x", tab);
+MED_ext.FileSettings tab_conf = MEDX_editorconfig_rules.from_properties(tab);
+check.eq_str("indent_size tab", tab_conf.options.join("|"), "shiftwidth=3|softtabstop=3|tabstop=3|textwidth=0");
+check.ok("no final newline", !tab_conf.final_newline.or(true));
+Map<str, str> unset = {};
+MEDX_editorconfig_rules.is_root_after("[*]\nindent_style = tab\n[*.c]\nindent_style = unset\n", "a.c", unset);
+check.ok("nothing said of the final newline", !MEDX_editorconfig_rules.from_properties(unset).final_newline.is_some());
+check.eq_str("unset", MEDX_editorconfig_rules.from_properties(unset).options.join("|"), "");
+
+// real files
+void put(str file, str text) {
+    match (io.write(file, text)) {
+        case Ok(int count): {
+        }
+        case Err(io.Error error): {
+            print("write failed: " + file);
+        }
+    }
+}
+
+str content(str file) {
+    match (io.read(file)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "read failed: " + file;
+        }
+    }
+}
+
+void type_keys(MED_app.App app, str keys) {
+    for (int code in MED_key.parse(keys)) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+/// What one `<Tab>x` types in the file the App shows.
+str tabbed(MED_app.App app) {
+    type_keys(app, "<Esc>ggO<Tab>x<Esc>");
+    str line = app.editor.buffer.line(0);
+    type_keys(app, "u");
+    return line;
+}
+
+void run_app(MED_check.Check check, str root) {
+    match (MED_app.open_all([root + "/proj/a.rs"])) {
+        case Ok(MED_app.App app): {
+            app.ext_install();
+            app.apply_project_all();
+            app.ext_started();
+            check.eq_str("active", app.ext.state_text(app.ext.find_plugin("editorconfig")), "active");
+            check.eq_str("the file of the command line", tabbed(app), "    x");
+            type_keys(app, ":e " + root + "/proj/sub/deep/b.rs<CR>");
+            check.eq_str("a file opened later", tabbed(app), "  x");
+            type_keys(app, ":w<CR>");
+            check.eq_str("the final newline goes", content(root + "/proj/sub/deep/b.rs"), "fn b");
+            type_keys(app, ":e " + root + "/proj/a.rs<CR>");
+            check.eq_str("back in the first", tabbed(app), "    x");
+            type_keys(app, ":e " + root + "/proj/toml/c.rs<CR>");
+            check.eq_str(".m3.toml wins", tabbed(app), "      x");
+            put(root + "/proj/a.rs", "fn a\n\n");
+            put(root + "/proj/.editorconfig", "root = true\n[*.rs]\nindent_style = space\nindent_size = 5\n");
+            type_keys(app, ":e " + root + "/proj/a.rs<CR>:e!<CR>");
+            check.eq_str(":e! reads the settings again", tabbed(app), "     x");
+            type_keys(app, ":PluginDisable editorconfig<CR>");
+            type_keys(app, ":e " + root + "/proj/sub/deep/new.rs<CR>");
+            check.eq_str("switched off", tabbed(app), "     x");
+            type_keys(app, ":PluginEnable editorconfig<CR>");
+            type_keys(app, ":e " + root + "/proj/sub/deep/newer.rs<CR>");
+            check.eq_str("on again, a file that does not exist yet", tabbed(app), "  x");
+        }
+        case Err(str reason): {
+            check.eq_str("open", reason, "");
+        }
+    }
+}
+
+Option<str> made = MED_shell.output(["sh", "-c", "mktemp -d \"${TMPDIR:-/tmp}/m3ec.XXXXXX\""], "");
+if (made.is_some()) {
+    str root = MED_projconf.absolute_path(made.or("").trim());
+    MED_shell.output(["mkdir", "-p", root + "/proj/sub/deep", root + "/proj/toml"], "");
+    put(root + "/.editorconfig", "[*]\nindent_style = tab\nindent_size = 8\n");
+    put(root + "/proj/.editorconfig", "root = true\n[*.rs]\nindent_style = space\nindent_size = 4\n");
+    put(root + "/proj/sub/.editorconfig", "[deep/*.rs]\nindent_size = 2\ninsert_final_newline = false\n");
+    put(root + "/proj/toml/.m3.toml", "[options]\nshiftwidth = 6\nsofttabstop = 6\n");
+    put(root + "/proj/a.rs", "fn a\n");
+    put(root + "/proj/sub/deep/b.rs", "fn b\n");
+    put(root + "/proj/toml/c.rs", "fn c\n");
+    check.eq_str("root stops the walk", MEDX_editorconfig.for_file(root + "/proj/a.rs").options.join("|"), "expandtab|shiftwidth=4|softtabstop=4|tabstop=4");
+    check.eq_str("nearer file wins", MEDX_editorconfig.for_file(root + "/proj/sub/deep/b.rs").options.join("|"), "expandtab|shiftwidth=2|softtabstop=2|tabstop=2");
+    check.eq_str("no section", MEDX_editorconfig.for_file(root + "/proj/c.txt").options.join("|"), "");
+    check.eq_str("relative path ignored", MEDX_editorconfig.for_file("a.rs").options.join("|"), "");
+    run_app(check, root);
+    MED_shell.output(["rm", "-rf", root], "");
+} else {
+    check.ok("mktemp", false);
+}
+check.finish("t_editorconfig");

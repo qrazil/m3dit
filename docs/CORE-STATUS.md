@@ -27,7 +27,7 @@ Each bullet of the CORE paragraph.
 | Message ring and `:messages` | done+tested | core_pty `messages_ring` (new: `:messages` was a no-op; now a 200 line ring, `:messages clear`; messages and notices are logged once each) |
 | Snippets (LSP grammar, user snippets file): the plugin `snippets`; Select mode is the core's | done+tested | plugins/snippets/tests: t_snippets, t_snippets_run + oracle_snippet.py against nvim vim.snippet; e2e `snippets_tab_select` |
 | Undo files | done+tested | tests/t_undofile.m31, e2e `undofile_persists` |
-| Project settings (.editorconfig, .m3.toml) | done+tested | tests/t_projconf.m31, e2e `project_settings` |
+| Project settings (.editorconfig, .m3.toml) | done+tested | tests/t_projconf.m31, plugins/editorconfig/tests/t_editorconfig.m31, e2e `project_settings` |
 | Auto-reload, autowrite, autosave | done+tested | e2e `disk_watch_autosave_autowrite` |
 | Theme engine with `default`, transparency (13 more themes: the plugin `themes`) | done+tested | tests/t_theme.m31, plugins/themes/tests/t_themes.m31, test_transparent.sh, transparent_pty.py, screen_pty `theme_*` |
 | Minimal statusline | done+tested | screen_pty `start` and every golden screen; e2e `statusline_tabline_guides` |
@@ -46,7 +46,7 @@ Numbers are the roadmap's.
 | 2 undofile | done+tested | t_undofile, e2e `undofile_persists` |
 | 3 `.` and `gq` mark fixes | done+tested | corpus 107_format_dot, 114_dot_mark |
 | 4 Auto-save and auto-reload | done+tested | e2e `disk_watch_autosave_autowrite`; option `autosave` |
-| 5 editorconfig and .m3.toml | done+tested | t_projconf, e2e `project_settings` (the roadmap names t_editorconfig; the file is t_projconf) |
+| 5 editorconfig and .m3.toml | done+tested | t_editorconfig (plugin `editorconfig`), t_projconf, e2e `project_settings` |
 | 6 Session restore | done+tested | t_session, e2e `session_layout_restore`, `session_restore` |
 | 7 Folds beyond manual | done+tested | corpus 101, 108, 110, 111, 113, oracle_folds.py (3 modes); 8 marker-fold cases are known divergences |
 | 8 linebreak, breakat, showbreak, breakindent | done+tested | corpus 87, 95, 112; t_wrapmap |
@@ -123,7 +123,7 @@ The brief's section (b) and (c).
 | Terminal restored on SIGTERM, SIGHUP, SIGINT, kill, a trap | missing (waived for 1.0: NORTH-STAR section 8) | blocked by m31: the runtime has no signal handler and no `on_trap` (docs/M31-ON-TRAP-REQUEST.md); tui's own FRICTION.md section 23 says the same. Probed: SIGTERM/SIGHUP leave the terminal in the alternate screen. The recovery file above means no text is lost |
 | Crash breaker (plugins start off after an abnormal exit) | missing (1.0.0-rc1) | designed in CORE-AND-PLUGINS 4.10; needs the m31 hook for traps; not built |
 | `:w!` on a read-only file you own | missing (waived for 1.0: NORTH-STAR section 8) | needs `fs.chmod` in the m31 stdlib (verified: `fs` has no chmod); `:w!` reports E212 |
-| Tabs, expandtab, shiftwidth, softtabstop, smarttab, retab, editorconfig indent keys | done+tested | corpus 79, 98, 115; t_projconf |
+| Tabs, expandtab, shiftwidth, softtabstop, smarttab, retab, editorconfig indent keys | done+tested | corpus 79, 98, 115; t_editorconfig |
 
 ## E. Configuration and command line
 

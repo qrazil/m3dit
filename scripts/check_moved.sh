@@ -19,6 +19,7 @@
 #   probes          diff:SCENARIO   the scenario (one of the row's goldens) differs on the core build
 #                   cmd:NAME        `:NAME` is E492 on the core build and not on the default one (tests/moved_probe.py)
 #                   keys:F|K|N      NEEDLE on the default screen and not on the core one (tests/moved_probe.py)
+#                   conf:F|K|N      the same in a run that reads the settings of the project
 # Builds (when no binaries are given): `scripts/build.sh` and `scripts/build.sh --no-plugins` under
 # ~/mine/ai-kit/toolkit/bin/heavy --mem 2G when it exists ($CHECK_MOVED_NO_HEAVY=1: never; the suite passes binaries).
 # Exit: 0 every row holds, 1 a check failed, 2 a usage or table error. Skips the screen checks without pyte.
@@ -32,7 +33,7 @@ work=""
 static=""
 all=""
 names=()
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --all) all=1; shift ;;
@@ -94,8 +95,8 @@ for row in "${selected[@]}"; do
         case "$probe" in
             diff:*) case "$goldens" in *" ${probe#diff:} "*) ;;
                         *) echo "check_moved: $feature: probe $probe: the scenario is not one of the row's goldens" >&2; exit 2 ;; esac ;;
-            cmd:?*|keys:*) ;;
-            *) echo "check_moved: $feature: malformed probe '$probe' (diff:, cmd: or keys:)" >&2; exit 2 ;;
+            cmd:?*|keys:*|conf:*) ;;
+            *) echo "check_moved: $feature: malformed probe '$probe' (diff:, cmd:, keys: or conf:)" >&2; exit 2 ;;
         esac
     done < <(list "$(field "$row" 4)" ';')
 done

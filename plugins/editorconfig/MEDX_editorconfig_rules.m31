@@ -1,0 +1,306 @@
+/* What an `.editorconfig` file says of one file (https://spec.editorconfig.org): the section globs and the properties. Pure; the
+ * files are found and read in MEDX_editorconfig.
+ *
+ * Section globs: `*` (not `/`), `**`, `?`, `[seq]`, `[!seq]`, `{a,b,c}`, `{1..5}`, `\` escapes; a glob without `/` matches at any
+ * depth. Properties:
+ *   indent_style (tab, space)                 -> expandtab
+ *   indent_size (N, tab), tab_width (N)       -> shiftwidth, softtabstop, tabstop (as nvim's editorconfig does)
+ *   max_line_length (N, off)                  -> textwidth
+ *   insert_final_newline (true, false)        -> FileSettings.final_newline
+ *   trim_trailing_whitespace (true, false)    -> trimtrailing
+ * `end_of_line` and `charset` are read but not applied, `unset` clears a key. */
+
+import ext.MED_ext;
+
+// ------------------------------------------------------------------ globs
+
+/* Alternatives of the first top-level `{...}` group of `pattern` (nested groups expand recursively), or the
+ * pattern itself when it has none. `{num..num}` is a range; a group with no comma and no range is literal. */
+pub List<str> expand_braces(str pattern) {
+    bytes raw = pattern.to_bytes();
+    int start_at = -1;
+    int depth = 0;
+    int stop_at = -1;
+    List<int> commas = [];
+    int index = 0;
+    while (index < raw.size()) {
+        int byte = raw[index];
+        if (byte == 92) {
+            index = index + 2;
+            continue;
+        }
+        if (byte == 123) {
+            if (depth == 0) {
+                start_at = index;
+                commas = [];
+            }
+            depth = depth + 1;
+        } else if (byte == 44 && depth == 1) {
+            commas.push(index);
+        } else if (byte == 125 && depth > 0) {
+            depth = depth - 1;
+            if (depth == 0) {
+                stop_at = index;
+                // a usable group
+                str inner = pattern.substr(start_at + 1, stop_at);
+                bool is_range = false;
+                int dots = inner.index_of("..").or(-1);
+                if (dots > 0) {
+                    Option<int> low = inner.substr(0, dots).parse_int();
+                    Option<int> high = inner.substr(dots + 2, inner.size()).parse_int();
+                    if (low.is_some() && high.is_some()) {
+                        is_range = true;
+                    }
+                }
+                if (commas.size() > 0 || is_range) {
+                    break;
+                }
+                start_at = -1;
+                stop_at = -1;
+            }
+        }
+        index = index + 1;
+    }
+    if (start_at < 0 || stop_at < 0) {
+        return [pattern];
+    }
+    str head = pattern.substr(0, start_at);
+    str tail = pattern.substr(stop_at + 1, pattern.size());
+    List<str> choices = [];
+    str inner = pattern.substr(start_at + 1, stop_at);
+    if (commas.size() > 0) {
+        int from = start_at + 1;
+        for (int comma in commas) {
+            choices.push(pattern.substr(from, comma));
+            from = comma + 1;
+        }
+        choices.push(pattern.substr(from, stop_at));
+    } else {
+        int dots = inner.index_of("..").or(0);
+        int low = inner.substr(0, dots).parse_int().or(0);
+        int high = inner.substr(dots + 2, inner.size()).parse_int().or(0);
+        if (low > high) {
+            int swap = low;
+            low = high;
+            high = swap;
+        }
+        for (int number in low .. high + 1) {
+            choices.push(number.to_str());
+        }
+    }
+    List<str> out = [];
+    for (str choice in choices) {
+        for (str expanded in expand_braces(head + choice + tail)) {
+            out.push(expanded);
+        }
+    }
+    return out;
+}
+
+// Whether `pattern` (no braces) matches `text` from byte `spot` / `where`.
+bool is_match_from(bytes pattern, int spot, bytes text, int where) {
+    while (spot < pattern.size()) {
+        int byte = pattern[spot];
+        if (byte == 92 && spot + 1 < pattern.size()) {
+            if (where >= text.size() || text[where] != pattern[spot + 1]) {
+                return false;
+            }
+            spot = spot + 2;
+            where = where + 1;
+            continue;
+        }
+        if (byte == 42) {
+            bool is_double = spot + 1 < pattern.size() && pattern[spot + 1] == 42;
+            if (is_double) {
+                int after = spot + 2;
+                // `**/` also matches no directory at all
+                if (after < pattern.size() && pattern[after] == 47 && is_match_from(pattern, after + 1, text, where)) {
+                    return true;
+                }
+                for (int cut in where .. text.size() + 1) {
+                    if (is_match_from(pattern, after, text, cut)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            int cut = where;
+            while (true) {
+                if (is_match_from(pattern, spot + 1, text, cut)) {
+                    return true;
+                }
+                if (cut >= text.size() || text[cut] == 47) {
+                    return false;
+                }
+                cut = cut + 1;
+            }
+        }
+        if (byte == 63) {
+            if (where >= text.size() || text[where] == 47) {
+                return false;
+            }
+            spot = spot + 1;
+            where = where + 1;
+            continue;
+        }
+        if (byte == 91) {
+            int end = spot + 1;
+            if (end < pattern.size() && pattern[end] == 33) {
+                end = end + 1;
+            }
+            if (end < pattern.size() && pattern[end] == 93) {
+                end = end + 1;
+            }
+            while (end < pattern.size() && pattern[end] != 93) {
+                end = end + 1;
+            }
+            if (end < pattern.size()) {
+                if (where >= text.size() || text[where] == 47) {
+                    return false;
+                }
+                bool is_negated = pattern[spot + 1] == 33;
+                int scan = spot + 1;
+                if (is_negated) {
+                    scan = scan + 1;
+                }
+                bool is_in = false;
+                while (scan < end) {
+                    if (scan + 2 < end && pattern[scan + 1] == 45) {
+                        if (text[where] >= pattern[scan] && text[where] <= pattern[scan + 2]) {
+                            is_in = true;
+                        }
+                        scan = scan + 3;
+                    } else {
+                        if (text[where] == pattern[scan]) {
+                            is_in = true;
+                        }
+                        scan = scan + 1;
+                    }
+                }
+                if (is_in == is_negated) {
+                    return false;
+                }
+                spot = end + 1;
+                where = where + 1;
+                continue;
+            }
+        }
+        if (where >= text.size() || text[where] != byte) {
+            return false;
+        }
+        spot = spot + 1;
+        where = where + 1;
+    }
+    return where == text.size();
+}
+
+/** Whether the EditorConfig section glob `glob` matches `relative`, the file's path below the directory of the
+ * `.editorconfig` that holds the section. */
+pub bool is_glob_match(str glob, str relative) {
+    str normal = glob;
+    if (normal.starts_with("/")) {
+        normal = normal.substr(1, normal.size());
+    } else if (!normal.contains("/")) {
+        normal = "**/" + normal;
+    }
+    bytes text = relative.to_bytes();
+    for (str one in expand_braces(normal)) {
+        if (is_match_from(one.to_bytes(), 0, text, 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ----------------------------------------------------------- EditorConfig
+
+/** The properties the `.editorconfig` file `text` gives the file `relative` (its path below the file's
+ * directory), applied on top of `props`; sets `is_root` when the preamble has `root = true`. */
+pub bool is_root_after(str text, str relative, Map<str, str> props) {
+    bool is_root = false;
+    bool is_in_preamble = true;
+    bool is_active = false;
+    for (str raw in text.split("\n")) {
+        str line = raw.trim();
+        if (line.size() == 0 || line.starts_with("#") || line.starts_with(";")) {
+            continue;
+        }
+        if (line.starts_with("[")) {
+            is_in_preamble = false;
+            int stop_at = line.size() - 1;
+            while (stop_at > 0 && line.byte_at(stop_at) != 93) {
+                stop_at = stop_at - 1;
+            }
+            if (stop_at <= 0) {
+                is_active = false;
+                continue;
+            }
+            is_active = is_glob_match(line.substr(1, stop_at), relative);
+            continue;
+        }
+        int equals = line.index_of("=").or(-1);
+        if (equals <= 0) {
+            continue;
+        }
+        str key = line.substr(0, equals).trim().to_lower();
+        str value = line.substr(equals + 1, line.size()).trim();
+        if (is_in_preamble) {
+            if (key == "root" && value.to_lower() == "true") {
+                is_root = true;
+            }
+            continue;
+        }
+        if (is_active) {
+            props.set(key, value.to_lower());
+        }
+    }
+    return is_root;
+}
+
+/// The settings for `props` (EditorConfig key / value pairs, values lowercase).
+pub MED_ext.FileSettings from_properties(Map<str, str> props) {
+    MED_ext.FileSettings settings = MED_ext.FileSettings();
+    str style = props.get("indent_style").or("");
+    if (style == "tab") {
+        settings.options.push("noexpandtab");
+    } else if (style == "space") {
+        settings.options.push("expandtab");
+    }
+    str size = props.get("indent_size").or("");
+    str width = props.get("tab_width").or("");
+    Option<int> width_number = width.parse_int();
+    if (size == "tab") {
+        // 'shiftwidth' of 0 follows 'tabstop'; spell it out
+        size = width_number.or(8).to_str();
+    }
+    Option<int> size_number = size.parse_int();
+    if (size_number.is_some() && size_number.or(0) > 0) {
+        settings.options.push("shiftwidth=" + size_number.or(0).to_str());
+        settings.options.push("softtabstop=" + size_number.or(0).to_str());
+        if (!width_number.is_some()) {
+            settings.options.push("tabstop=" + size_number.or(0).to_str());
+        }
+    }
+    if (width_number.is_some() && width_number.or(0) > 0) {
+        settings.options.push("tabstop=" + width_number.or(0).to_str());
+    }
+    str length = props.get("max_line_length").or("");
+    if (length == "off") {
+        settings.options.push("textwidth=0");
+    } else if (length.parse_int().is_some() && length.parse_int().or(0) > 0) {
+        settings.options.push("textwidth=" + length);
+    }
+    str finish = props.get("insert_final_newline").or("");
+    if (finish == "true") {
+        settings.final_newline = Option<bool>.Some(true);
+    } else if (finish == "false") {
+        settings.final_newline = Option<bool>.Some(false);
+    }
+    str trim = props.get("trim_trailing_whitespace").or("");
+    if (trim == "true") {
+        settings.options.push("trimtrailing");
+    } else if (trim == "false") {
+        settings.options.push("notrimtrailing");
+    }
+    return settings;
+}

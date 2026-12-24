@@ -1588,17 +1588,16 @@
    ]
   },
   "plugins_list": {
-   "bytes": 5118,
+   "bytes": 5265,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "46456e51512323d88afad468262ba0e3e9cb7273",
-   "style": "8aa715131ef864fb570a113d50af1693c71ee01b",
+   "raw": "f165bd0308e5c7632d5c29bf25ad5d59e9f87134",
+   "style": "4b7d85686fb4582215daeab6da9edc3846bca940",
    "text": [
     "  1",
-    "~",
     "Built-in plugins (:PluginDisable NAME / :PluginEnable NAME):",
     "  on   core  keymap tree, which-key engine, :Plugins and :Keys",
     "  on   finder  fuzzy pickers: files, grep, buffers, recent, git, symbols",
@@ -1624,6 +1623,7 @@
     "  active  smooth  scrolling glides, a yank flashes, a popup fades in",
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
     "  active  themes  13 colour themes besides default",
+    "  active  editorconfig  indent and whitespace settings from .editorconfig files",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",
     ""

@@ -1,28 +1,14 @@
-/* Per-file project settings: `.editorconfig` and `.m3.toml`.
+/* Per-file project settings: `.m3.toml`.
  *
  * API */
 // ---
-/*   MED_projconf.for_file(path, language)   -> Conf   the settings that apply to the file at `path`
- *   Conf.lines                              ex lines (`set noexpandtab`, `set shiftwidth=4` ...) to run on the buffer
- *   Conf.final_newline                      -1 leave the file alone, 0 write without a final newline, 1 write with one
+/*   MED_projconf.for_file(path, language)   the ex lines (`set noexpandtab`, `set shiftwidth=4` ...) that apply to the file at `path`
  *   MED_projconf.absolute_path(path)        a path made absolute (also for a file that does not exist yet)
- *   MED_projconf.trim_trailing(editor)      strip trailing blanks (the write-time half of trim_trailing_whitespace)
- *   MED_projconf.is_glob_match(glob, text)     EditorConfig glob matching, for tests
- *   MED_projconf.editorconfig(texts, dirs, path) / m3toml(text, language)   the pure halves, for tests
+ *   MED_projconf.trim_trailing(editor)      strip trailing blanks (what `:set trimtrailing` does on write)
+ *   MED_projconf.m3toml(text, language)     the pure half, for tests
  *
- * Precedence (later wins): the editor's defaults, the user's keymap file, `.editorconfig`,
- * `.m3.toml`, a modeline. The settings are applied when a buffer is created, never in the middle of an edit.
- *
- * EditorConfig (https://spec.editorconfig.org): `.editorconfig` files are read from the file's directory up
- * to the root or the first one with `root = true`; the outermost applies first, later sections of the same
- * file and nearer files override. Section globs: `*` (not `/`), `**`, `?`, `[seq]`, `[!seq]`,
- * `{a,b,c}`, `{1..5}`, `\` escapes; a glob without `/` matches at any depth. Properties understood:
- *   indent_style (tab, space)                 -> expandtab
- *   indent_size (N, tab), tab_width (N)       -> shiftwidth, softtabstop, tabstop (as nvim's editorconfig does)
- *   max_line_length (N, off)                  -> textwidth
- *   insert_final_newline (true, false)        -> Conf.final_newline
- *   trim_trailing_whitespace (true, false)    -> trimtrailing (m3 option: strip on write)
- * `end_of_line` and `charset` are read but not applied (the buffer is LF and UTF-8 only), `unset` clears a key.
+ * Precedence (later wins): the editor's defaults, the user's keymap file, what plugins say of the file
+ * (`Registry.did_file_settings`), `.m3.toml`. The settings are applied when a buffer is created, never in the middle of an edit.
  *
  * `.m3.toml` (the nearest one up the tree): a small TOML subset, `[options]` and `[language.NAME]` tables of
  * `name = value` with booleans, integers and strings. Each pair is `:set name`, `:set noname` or `:set name=value`;
@@ -32,303 +18,6 @@ import engine.MED_buffer;
 import engine.MED_editor;
 import fs;
 import io;
-
-pub type Conf {
-    pub List<str> lines = [];
-    pub int final_newline = -1;
-}
-
-// ------------------------------------------------------------------ globs
-
-/* Alternatives of the first top-level `{...}` group of `pattern` (nested groups expand recursively), or the
- * pattern itself when it has none. `{num..num}` is a range; a group with no comma and no range is literal. */
-pub List<str> expand_braces(str pattern) {
-    bytes raw = pattern.to_bytes();
-    int start_at = -1;
-    int depth = 0;
-    int stop_at = -1;
-    List<int> commas = [];
-    int index = 0;
-    while (index < raw.size()) {
-        int byte = raw[index];
-        if (byte == 92) {
-            index = index + 2;
-            continue;
-        }
-        if (byte == 123) {
-            if (depth == 0) {
-                start_at = index;
-                commas = [];
-            }
-            depth = depth + 1;
-        } else if (byte == 44 && depth == 1) {
-            commas.push(index);
-        } else if (byte == 125 && depth > 0) {
-            depth = depth - 1;
-            if (depth == 0) {
-                stop_at = index;
-                // a usable group
-                str inner = pattern.substr(start_at + 1, stop_at);
-                bool is_range = false;
-                int dots = inner.index_of("..").or(-1);
-                if (dots > 0) {
-                    Option<int> low = inner.substr(0, dots).parse_int();
-                    Option<int> high = inner.substr(dots + 2, inner.size()).parse_int();
-                    if (low.is_some() && high.is_some()) {
-                        is_range = true;
-                    }
-                }
-                if (commas.size() > 0 || is_range) {
-                    break;
-                }
-                start_at = -1;
-                stop_at = -1;
-            }
-        }
-        index = index + 1;
-    }
-    if (start_at < 0 || stop_at < 0) {
-        return [pattern];
-    }
-    str head = pattern.substr(0, start_at);
-    str tail = pattern.substr(stop_at + 1, pattern.size());
-    List<str> choices = [];
-    str inner = pattern.substr(start_at + 1, stop_at);
-    if (commas.size() > 0) {
-        int from = start_at + 1;
-        for (int comma in commas) {
-            choices.push(pattern.substr(from, comma));
-            from = comma + 1;
-        }
-        choices.push(pattern.substr(from, stop_at));
-    } else {
-        int dots = inner.index_of("..").or(0);
-        int low = inner.substr(0, dots).parse_int().or(0);
-        int high = inner.substr(dots + 2, inner.size()).parse_int().or(0);
-        if (low > high) {
-            int swap = low;
-            low = high;
-            high = swap;
-        }
-        for (int number in low .. high + 1) {
-            choices.push(number.to_str());
-        }
-    }
-    List<str> out = [];
-    for (str choice in choices) {
-        for (str expanded in expand_braces(head + choice + tail)) {
-            out.push(expanded);
-        }
-    }
-    return out;
-}
-
-// Whether `pattern` (no braces) matches `text` from byte `spot` / `where`.
-bool is_match_from(bytes pattern, int spot, bytes text, int where) {
-    while (spot < pattern.size()) {
-        int byte = pattern[spot];
-        if (byte == 92 && spot + 1 < pattern.size()) {
-            if (where >= text.size() || text[where] != pattern[spot + 1]) {
-                return false;
-            }
-            spot = spot + 2;
-            where = where + 1;
-            continue;
-        }
-        if (byte == 42) {
-            bool is_double = spot + 1 < pattern.size() && pattern[spot + 1] == 42;
-            if (is_double) {
-                int after = spot + 2;
-                // `**/` also matches no directory at all
-                if (after < pattern.size() && pattern[after] == 47 && is_match_from(pattern, after + 1, text, where)) {
-                    return true;
-                }
-                for (int cut in where .. text.size() + 1) {
-                    if (is_match_from(pattern, after, text, cut)) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            int cut = where;
-            while (true) {
-                if (is_match_from(pattern, spot + 1, text, cut)) {
-                    return true;
-                }
-                if (cut >= text.size() || text[cut] == 47) {
-                    return false;
-                }
-                cut = cut + 1;
-            }
-        }
-        if (byte == 63) {
-            if (where >= text.size() || text[where] == 47) {
-                return false;
-            }
-            spot = spot + 1;
-            where = where + 1;
-            continue;
-        }
-        if (byte == 91) {
-            int end = spot + 1;
-            if (end < pattern.size() && pattern[end] == 33) {
-                end = end + 1;
-            }
-            if (end < pattern.size() && pattern[end] == 93) {
-                end = end + 1;
-            }
-            while (end < pattern.size() && pattern[end] != 93) {
-                end = end + 1;
-            }
-            if (end < pattern.size()) {
-                if (where >= text.size() || text[where] == 47) {
-                    return false;
-                }
-                bool is_negated = pattern[spot + 1] == 33;
-                int scan = spot + 1;
-                if (is_negated) {
-                    scan = scan + 1;
-                }
-                bool is_in = false;
-                while (scan < end) {
-                    if (scan + 2 < end && pattern[scan + 1] == 45) {
-                        if (text[where] >= pattern[scan] && text[where] <= pattern[scan + 2]) {
-                            is_in = true;
-                        }
-                        scan = scan + 3;
-                    } else {
-                        if (text[where] == pattern[scan]) {
-                            is_in = true;
-                        }
-                        scan = scan + 1;
-                    }
-                }
-                if (is_in == is_negated) {
-                    return false;
-                }
-                spot = end + 1;
-                where = where + 1;
-                continue;
-            }
-        }
-        if (where >= text.size() || text[where] != byte) {
-            return false;
-        }
-        spot = spot + 1;
-        where = where + 1;
-    }
-    return where == text.size();
-}
-
-/** Whether the EditorConfig section glob `glob` matches `relative`, the file's path below the directory of the
- * `.editorconfig` that holds the section. */
-pub bool is_glob_match(str glob, str relative) {
-    str normal = glob;
-    if (normal.starts_with("/")) {
-        normal = normal.substr(1, normal.size());
-    } else if (!normal.contains("/")) {
-        normal = "**/" + normal;
-    }
-    bytes text = relative.to_bytes();
-    for (str one in expand_braces(normal)) {
-        if (is_match_from(one.to_bytes(), 0, text, 0)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// ----------------------------------------------------------- EditorConfig
-
-/** The properties the `.editorconfig` file `text` gives the file `relative` (its path below the file's
- * directory), applied on top of `props`; sets `is_root` when the preamble has `root = true`. */
-pub bool is_root_after(str text, str relative, Map<str, str> props) {
-    bool is_root = false;
-    bool is_in_preamble = true;
-    bool is_active = false;
-    for (str raw in text.split("\n")) {
-        str line = raw.trim();
-        if (line.size() == 0 || line.starts_with("#") || line.starts_with(";")) {
-            continue;
-        }
-        if (line.starts_with("[")) {
-            is_in_preamble = false;
-            int stop_at = line.size() - 1;
-            while (stop_at > 0 && line.byte_at(stop_at) != 93) {
-                stop_at = stop_at - 1;
-            }
-            if (stop_at <= 0) {
-                is_active = false;
-                continue;
-            }
-            is_active = is_glob_match(line.substr(1, stop_at), relative);
-            continue;
-        }
-        int equals = line.index_of("=").or(-1);
-        if (equals <= 0) {
-            continue;
-        }
-        str key = line.substr(0, equals).trim().to_lower();
-        str value = line.substr(equals + 1, line.size()).trim();
-        if (is_in_preamble) {
-            if (key == "root" && value.to_lower() == "true") {
-                is_root = true;
-            }
-            continue;
-        }
-        if (is_active) {
-            props.set(key, value.to_lower());
-        }
-    }
-    return is_root;
-}
-
-/// The settings for `props` (EditorConfig key / value pairs, values lowercase).
-pub Conf from_properties(Map<str, str> props) {
-    Conf conf = Conf();
-    str style = props.get("indent_style").or("");
-    if (style == "tab") {
-        conf.lines.push("set noexpandtab");
-    } else if (style == "space") {
-        conf.lines.push("set expandtab");
-    }
-    str size = props.get("indent_size").or("");
-    str width = props.get("tab_width").or("");
-    Option<int> width_number = width.parse_int();
-    if (size == "tab") {
-        // 'shiftwidth' of 0 follows 'tabstop'; spell it out
-        size = width_number.or(8).to_str();
-    }
-    Option<int> size_number = size.parse_int();
-    if (size_number.is_some() && size_number.or(0) > 0) {
-        conf.lines.push("set shiftwidth=" + size_number.or(0).to_str() + " softtabstop=" + size_number.or(0).to_str());
-        if (!width_number.is_some()) {
-            conf.lines.push("set tabstop=" + size_number.or(0).to_str());
-        }
-    }
-    if (width_number.is_some() && width_number.or(0) > 0) {
-        conf.lines.push("set tabstop=" + width_number.or(0).to_str());
-    }
-    str length = props.get("max_line_length").or("");
-    if (length == "off") {
-        conf.lines.push("set textwidth=0");
-    } else if (length.parse_int().is_some() && length.parse_int().or(0) > 0) {
-        conf.lines.push("set textwidth=" + length);
-    }
-    str finish = props.get("insert_final_newline").or("");
-    if (finish == "true") {
-        conf.final_newline = 1;
-    } else if (finish == "false") {
-        conf.final_newline = 0;
-    }
-    str trim = props.get("trim_trailing_whitespace").or("");
-    if (trim == "true") {
-        conf.lines.push("set trimtrailing");
-    } else if (trim == "false") {
-        conf.lines.push("set notrimtrailing");
-    }
-    return conf;
-}
 
 // -------------------------------------------------------------- .m3.toml
 
@@ -504,58 +193,21 @@ pub void trim_trailing(MED_editor.Editor editor) {
     editor.clamp();
 }
 
-/** The settings for the file at absolute path `path` (language name `language`, "" unknown): EditorConfig first,
- * then `.m3.toml`. */
-pub Conf for_file(str path, str language) {
+/// The `:set` lines for the file at absolute path `path` (language name `language`, "" unknown).
+pub List<str> for_file(str path, str language) {
     if (!path.starts_with("/")) {
-        return Conf();
+        return [];
     }
-    List<str> directories = [];
-    List<str> texts = [];
     str directory = directory_of(path);
-    int guard = 0;
-    while (guard < 64) {
-        guard = guard + 1;
-        directories.push(directory);
+    for (int guard in 0 .. 64) {
+        str text = read_text(directory + "/.m3.toml");
+        if (text.size() > 0) {
+            return m3toml(text, language);
+        }
         if (directory == "/") {
             break;
         }
         directory = directory_of(directory);
     }
-    // nearest first; find where the chain stops
-    List<str> chain = [];
-    for (str one in directories) {
-        str text = read_text(one + "/.editorconfig");
-        if (text.size() > 0 || fs.is_file(one + "/.editorconfig")) {
-            Map<str, str> probe = {};
-            bool is_root = is_root_after(text, "", probe);
-            chain.push(one);
-            texts.push(text);
-            if (is_root) {
-                break;
-            }
-        }
-    }
-    Map<str, str> props = {};
-    int index = chain.size() - 1;
-    while (index >= 0) {
-        str base = chain[index];
-        str relative = path.substr(base.size(), path.size());
-        if (relative.starts_with("/")) {
-            relative = relative.substr(1, relative.size());
-        }
-        is_root_after(texts[index], relative, props);
-        index = index - 1;
-    }
-    Conf conf = from_properties(props);
-    for (str one in directories) {
-        str text = read_text(one + "/.m3.toml");
-        if (text.size() > 0) {
-            for (str line in m3toml(text, language)) {
-                conf.lines.push(line);
-            }
-            break;
-        }
-    }
-    return conf;
+    return [];
 }

@@ -34,6 +34,7 @@
  *   api.did_insert_hook(keys, run)                  keys the plugin may answer in Insert mode
  *   api.did_follower(keys, Follower)                goes through a text with the user, key by key (`Ctx.follow`)
  *   api.did_render(option, RenderFn)                highlights and text on each line as it is drawn
+ *   api.did_file_settings(SettingsFn)               options for a file by its path
  *   api.did_fold_provider(filetype, FoldFn)         the folds of `foldmethod=expr`
  *   api.did_indent_provider(filetype, IndentFn)     the indent `=` and a new line get
  *   api.did_completion_source(spec, CompletionFn)   rows of the completion popup
@@ -680,6 +681,19 @@ pub interface IndentFn {
     Option<int> indent(Ctx context, int row);
 }
 
+/// What a plugin knows of a file by its path (0.15.0, `Registry.did_file_settings`).
+pub type FileSettings {
+    /// Arguments of `:set` for the file's buffer: "shiftwidth=4", "noexpandtab".
+    pub List<str> options = [];
+    /// Whether the file is written with a newline at its end; None leaves it as it was read.
+    pub Option<bool> final_newline = Option<bool>.None;
+}
+
+/// The settings for the file at the absolute `path`, which may not exist yet; `filetype` is "" when unknown (0.15.0).
+pub interface SettingsFn {
+    FileSettings settings(str path, str filetype);
+}
+
 /// The items for `query` (0.13.0): at once, or an empty Answer now and `Ctx.complete` later.
 pub interface CompletionFn {
     MED_ext_complete.Answer items(Ctx context, MED_ext_complete.Query query);
@@ -744,6 +758,11 @@ type FoldEntry {
     int owner;
     str filetype;
     FoldFn run;
+}
+
+type SettingsEntry {
+    int owner;
+    SettingsFn run;
 }
 
 type IndentEntry {
@@ -1678,6 +1697,7 @@ pub type Registry {
     /// Render hooks, fold and indent providers and completion sources (0.13.0).
     List<RenderEntry> renderers = [];
     List<FoldEntry> fold_providers = [];
+    List<SettingsEntry> settings_providers = [];
     List<IndentEntry> indent_providers = [];
     List<SourceEntry> sources = [];
     /// The popup the sources answer for, and the answers and refreshed items the host has not taken yet.
@@ -2466,6 +2486,40 @@ pub void Registry.paint(Ctx context, MED_ext_vt.Line line) {
         context.owner = one.owner;
         one.run.paint(context, line);
     }
+}
+
+/** Give options to the buffer of a file by its path (0.15.0). `run` is asked when the buffer is made and when its file is read
+ * again. The user's keymap file comes before what it answers and `.m3.toml` after; of several plugins the last one wins. */
+pub bool Registry.did_file_settings(SettingsFn run) {
+    if (current < 0) {
+        problem("api.did_file_settings called before a successful api.did_declare or outside activate");
+        return false;
+    }
+    settings_providers.push(SettingsEntry(current, run));
+    return true;
+}
+
+/// Whether a plugin gives options by path.
+pub bool Registry.has_file_settings() {
+    return settings_providers.size() > 0;
+}
+
+/// What the live plugins say of the file at the absolute `path` (the host calls it).
+pub FileSettings Registry.settings_for(str path, str filetype) {
+    FileSettings all = FileSettings();
+    for (SettingsEntry one in settings_providers) {
+        if (extensions[one.owner].is_off) {
+            continue;
+        }
+        FileSettings given = one.run.settings(path, filetype);
+        for (str option in given.options) {
+            all.options.push(option);
+        }
+        if (given.final_newline.is_some()) {
+            all.final_newline = given.final_newline;
+        }
+    }
+    return all;
 }
 
 /** Give the folds of buffers of the language `filetype` ("" for all), which `:set foldmethod=expr` then shows (0.13.0). The first
