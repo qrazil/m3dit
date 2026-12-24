@@ -11,6 +11,9 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 - **Indent guides are a plugin** (`plugins/guides`), on by default, with the look and `:set noindentguides` as before; a build without plugins draws none.
 - **`.editorconfig` files are read by a plugin** (`plugins/editorconfig`), on by default, with the same properties and the same order: keymap file, `.editorconfig`,
   `.m3.toml`. `:PluginDisable editorconfig` turns it off; a build without plugins reads `.m3.toml` only. API 0.15.0: `Registry.did_file_settings`.
+- **Search and replace in the project** (the default plugin `search`): `:Search PATTERN` puts every line that matches into the list, `:Replace TEXT` shows what would change in
+  each file and asks (`y` `n` `a` `q`), `<Space>sr` asks for both. Buffers change, one undo step each; `:wa` writes them. `$1` is a group of a regular expression.
+  Extension API 0.15.1: `Matcher.matches_in`, `Matcher.is_regex`.
 - **Auto pairs are a plugin** (`plugins/autopairs`), on by default, with the keys and `:set noautopairs` as before; a build without plugins types what is typed.
   Fixed on the way: `<CR>` between a pair in the lower third of a window typed `zz` into the text instead of moving the line to the middle.
   A plugin's option may have the plugin's own name, and `Ctx.window_height` is new (API 0.15.0).

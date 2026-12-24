@@ -94,10 +94,10 @@
     98,
     true
    ],
-   "raw": "953f6c013b094dbd2812193794e0f653dd5dee8e",
+   "raw": "9cc4790a06902252d1e32941e398d932928ee5b6",
    "style": "b2af250fda1413ceb1dc97cfa0c42d4d5931d0b1",
    "text": [
-    "  ╭ Commands 88/88 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Commands 89/89 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > All keys  (<Space>?)                                                                       │",
@@ -934,10 +934,10 @@
     98,
     true
    ],
-   "raw": "0a90bf3bec2cda250849703a560f72a6b68eee1d",
+   "raw": "e41a213b6e875f0ff31c0e945ebb2ea49af6274e",
    "style": "9b479b723f41f563a0e6ec94519f7014eeb3126c",
    "text": [
-    "  ╭ Keymap 304/304 ──────────────────────────────────────────────────────────────────────────────╮",
+    "  ╭ Keymap 305/305 ──────────────────────────────────────────────────────────────────────────────╮",
     "~ │ >                                                                                            │",
     "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
     "~ │ > <Space>?  All keys                                                                         │",
@@ -1588,16 +1588,15 @@
    ]
   },
   "plugins_list": {
-   "bytes": 5265,
+   "bytes": 5403,
    "cursor": [
     27,
     100,
     true
    ],
-   "raw": "f165bd0308e5c7632d5c29bf25ad5d59e9f87134",
-   "style": "4b7d85686fb4582215daeab6da9edc3846bca940",
+   "raw": "0ab6c228153e96451ccd79969783c9da2bdd151b",
+   "style": "bc7057db910d6710a10342b37e10228c19c11d14",
    "text": [
-    "  1",
     "Built-in plugins (:PluginDisable NAME / :PluginEnable NAME):",
     "  on   core  keymap tree, which-key engine, :Plugins and :Keys",
     "  on   finder  fuzzy pickers: files, grep, buffers, recent, git, symbols",
@@ -1624,6 +1623,7 @@
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",
     "  active  themes  13 colour themes besides default",
     "  active  editorconfig  indent and whitespace settings from .editorconfig files",
+    "  active  search  search the project, replace after a look at each file",
     "Press ENTER or type command to continue",
     " NORMAL  [No Name]                                                                        1:1  100%",
     ""
@@ -1743,6 +1743,48 @@
     "~",
     " NORMAL  notes.md                                                               markdown  3:31  33%",
     ""
+   ]
+  },
+  "search_results": {
+   "bytes": 5923,
+   "cursor": [
+    29,
+    19,
+    true
+   ],
+   "raw": "36396a181621ab8fb865a3af076692b7a903b346",
+   "style": "a52fc2685f7bab9a7b63fbff71fce6e288c0f6be",
+   "text": [
+    "  ╭ List 39/39 ──────────────────────────────────────────────────────────────────────────────────╮",
+    "~ │ >                                                                                            │",
+    "~ │ ──────────────────────────────────────────────────────────────────────────────────────────── │",
+    "~ │ > docs/guide.txt:2: guide line 2 needle                                                      │",
+    "~ │   docs/guide.txt:3: guide line 3 needle                                                      │",
+    "~ │   docs/guide.txt:4: guide line 4 needle                                                      │",
+    "~ │   docs/guide.txt:5: guide line 5 needle                                                      │",
+    "~ │   docs/guide.txt:6: guide line 6 needle                                                      │",
+    "~ │   docs/guide.txt:7: guide line 7 needle                                                      │",
+    "~ │   docs/guide.txt:8: guide line 8 needle                                                      │",
+    "~ │   docs/guide.txt:9: guide line 9 needle                                                      │",
+    "~ │   docs/guide.txt:10: guide line 10 needle                                                    │",
+    "~ │   docs/guide.txt:11: guide line 11 needle                                                    │",
+    "~ │   docs/guide.txt:12: guide line 12 needle                                                    │",
+    "~ │   docs/guide.txt:13: guide line 13 needle                                                    │",
+    "~ │   docs/guide.txt:14: guide line 14 needle                                                    │",
+    "~ │   docs/guide.txt:15: guide line 15 needle                                                    │",
+    "~ │   docs/guide.txt:16: guide line 16 needle                                                    │",
+    "~ │   docs/guide.txt:17: guide line 17 needle                                                    │",
+    "~ │   docs/guide.txt:18: guide line 18 needle                                                    │",
+    "~ │   docs/guide.txt:19: guide line 19 needle                                                    │",
+    "~ │   docs/guide.txt:20: guide line 20 needle                                                    │",
+    "~ │   docs/guide.txt:21: guide line 21 needle                                                    │",
+    "~ │   docs/guide.txt:22: guide line 22 needle                                                    │",
+    "~ │   docs/guide.txt:23: guide line 23 needle                                                    │",
+    "~ │   docs/guide.txt:24: guide line 24 needle                                                    │",
+    "~ ╰─ Enter open  ^S split  ^V vsplit  ^T mark  ^Q list  ^L redraw  Esc close ────────────────────╯",
+    "~",
+    " NORMAL  [No Name]                                                                        1:1  100%",
+    "39 lines in 2 files"
    ]
   },
   "snippet_expand": {

@@ -1,0 +1,146 @@
+/* The `search` plugin through the App, on a copy of fixtures/before (runs in the repository's root, scratch in M3_TEST_TMP): `:Search`
+ * into the list, `:Replace` through the review, `:wa` gives fixtures/after, one `u` in each buffer gives fixtures/before back; a skipped
+ * file, a buffer that is not written, and the prompts of <Space>sr. */
+
+import fs;
+import io;
+import os;
+import term;
+import tests.MED_check;
+import timer;
+import tui.core.TUI_buffer;
+import ui.MED_app;
+
+const str FIXTURES = "plugins/search/tests/fixtures/";
+const List<str> FILES = ["app.c", "notes.txt", "src/tool.c", "untouched.txt"];
+
+void type_text(MED_app.App app, str text) {
+    for (int index in 0 .. text.size()) {
+        term.Code code = term.Code.Char(text.byte_at(index));
+        if (text.byte_at(index) == 13) {
+            code = term.Code.Enter;
+        }
+        app.handle(term.Event.Key(term.Key(code, 0)));
+    }
+}
+
+/// Tick until the search is over (5 s at most).
+void wait_for_search(MED_app.App app) {
+    int started = timer.monotonic_ns();
+    app.tick(50);
+    while (app.ext.has_procs() && timer.monotonic_ns() - started < 5000000000) {
+        app.tick(50);
+    }
+}
+
+str drawn(MED_app.App app) {
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(100, 30);
+    app.render(screen, screen.area());
+    return screen.to_str();
+}
+
+str read(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "(" + path + " cannot be read)";
+        }
+    }
+}
+
+/// Copy fixtures/before to `root`.
+void fill(str root) {
+    for (str name in FILES) {
+        match (io.write(root + "/" + name, read(FIXTURES + "before/" + name))) {
+            case Ok(int written): {
+            }
+            case Err(io.Error error): {
+            }
+        }
+    }
+}
+
+/// The files of `root` that are not those of fixtures/`which`.
+str difference(str root, str which) {
+    List<str> other = [];
+    for (str name in FILES) {
+        if (read(root + "/" + name) != read(FIXTURES + which + "/" + name)) {
+            other.push(name);
+        }
+    }
+    return other.join(" ");
+}
+
+MED_check.Check check = MED_check.Check();
+str base = os.env("M3_TEST_TMP").or("/tmp") + "/search-plugin";
+match (fs.makedirs(base + "/src")) {
+    case Ok(bool did_make): {
+    }
+    case Err(io.Error error): {
+    }
+}
+fill(base);
+match (MED_app.open_all([base + "/untouched.txt"])) {
+    case Ok(MED_app.App app): {
+        app.root = base;
+        app.ext_install();
+        app.ext_started();
+        type_text(app, ":Search (old)_(name)\r");
+        wait_for_search(app);
+        check.ok(":Search opens the list", app.has_picker);
+        check.eq_int("with every line that matches", app.picker.entries.size(), 8);
+        check.eq_str("in the order of the files", app.picker.entries[0].text, "app.c:1: int old_name(int value);");
+        check.eq_int("at the match", app.picker.entries[0].column, 4);
+        check.eq_str("and says how many", app.notice, "8 lines in 3 files");
+        type_text(app, "\x1b:Replace $2_$1$$\r");
+        str shown = drawn(app);
+        check.ok("the review names the file", shown.contains("app.c  5 matches  (file 1 of 3)"));
+        check.ok("shows a line before", shown.contains("- 1  int old_name(int value);"));
+        check.ok("and after", shown.contains("+ 1  int name_old$(int value);"));
+        type_text(app, "y");
+        check.ok("then the next file", drawn(app).contains("(file 2 of 3)"));
+        type_text(app, "a");
+        check.eq_str("a does the rest", app.notice, "11 matches replaced in 3 files; :wa writes, u in a buffer undoes");
+        check.eq_str("nothing is written", difference(base, "before"), "");
+        type_text(app, ":wa\r");
+        check.eq_str("the files are the expected ones", difference(base, "after"), "");
+        for (str name in FILES) {
+            type_text(app, ":e " + base + "/" + name + "\r");
+            if (name != "untouched.txt") {
+                type_text(app, "u");
+            }
+        }
+        type_text(app, ":wa\r");
+        check.eq_str("one u in each buffer takes it back", difference(base, "before"), "");
+        // a buffer that is not written, and a file that is skipped
+        type_text(app, ":e " + base + "/app.c\rggOold_name = 0\x1b:Search! old_name\r");
+        wait_for_search(app);
+        check.eq_str("the buffer is searched, not the file", app.picker.entries[0].text, "app.c:1: old_name = 0");
+        type_text(app, "\x1b:Replace fresh\rnyq");
+        check.eq_str("n skips, y replaces, q stops", app.notice, "4 matches replaced in 1 file; :wa writes, u in a buffer undoes");
+        check.eq_str("the skipped file is as it was", app.editor.buffer.line(0), "old_name = 0");
+        type_text(app, ":wa\r");
+        check.ok("the confirmed one is changed", read(base + "/notes.txt").contains("fresh"));
+        check.ok("no other", !(read(base + "/app.c") + read(base + "/src/tool.c")).contains("fresh"));
+        // nothing found, and a command out of order
+        type_text(app, ":Search nowhere_at_all\r");
+        wait_for_search(app);
+        check.eq_str("no match", app.notice, "No match for nowhere_at_all");
+        type_text(app, ":Replace x\r");
+        check.ok("nothing to replace", app.notice.contains(":Search PATTERN comes first"));
+        // the prompts
+        type_text(app, " sr");
+        check.ok("<Space>sr asks for the pattern", drawn(app).contains("Search the project"));
+        type_text(app, "\x15return old_name\r");
+        wait_for_search(app);
+        check.ok("then for the text", drawn(app).contains("Replace return old_name with"));
+        type_text(app, "return fresh\ra");
+        check.eq_str("and replaces", app.notice, "2 matches replaced in 2 files; :wa writes, u in a buffer undoes");
+    }
+    case Err(str message): {
+        check.ok("open: " + message, false);
+    }
+}
+check.finish("t_search");

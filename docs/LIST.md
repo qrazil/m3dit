@@ -21,6 +21,7 @@ There is one store (`ui/MED_lists.m31`, `App.lists`). A location list is a list 
 | LSP references (`grr`, `:Lsp references`) | `quickfix` | the list opens |
 | LSP diagnostics (`<Space>xx`, `<Space>xX`) | `diagnostics` | the list opens; `]d` `[d` still walk the diagnostics themselves |
 | git hunks of the buffer (`:Hunk list`) | `quickfix` | the git plugin, through the plugin API |
+| project search (`:Search`, the plugin `search`) | `quickfix` | the list opens; `:Replace` goes through its files |
 | a plugin | any | `Ctx.list_set` / `list_add` / `list_clear` / `list_open` (extension API 0.7.0) |
 
 `:ldo CMD` runs an ex line at each row of the default list and `:lfdo CMD` once for each file in it (at its first row); the first line that fails ends the run. Nothing is written: add `| update`.

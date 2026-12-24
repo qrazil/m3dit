@@ -1,0 +1,44 @@
+/* The rules of the `search` plugin and the matcher it stands on: every match of a line with its groups, what a replacement makes of
+ * them, the command that names the files, the lines of a CRLF file and the walk without a program. */
+
+import ext.MED_util;
+import plugins.search.MEDX_search_rules;
+import tests.MED_check;
+
+str replaced(str query, bool is_fixed, str line, str text) {
+    return MEDX_search_rules.changed_line(line, MEDX_search_rules.changes(MED_util.matcher(query, is_fixed), [line], text));
+}
+
+MED_check.Check check = MED_check.Check();
+// the matches of a line
+List<MED_util.LineMatch> found = MED_util.matcher("b", false).matches_in("aBcéb");
+check.eq_int("every match of a plain search", found.size(), 2);
+check.eq_str("spelled as the line has it", found[0].groups[0], "B");
+check.eq_int("columns are bytes", found[1].from, 5);
+check.eq_int("the end is not included", found[1].stop, 6);
+check.eq_int("none for an empty query", MED_util.matcher("", false).matches_in("abc").size(), 0);
+check.ok("a regex is one", MED_util.matcher("a+", false).is_regex());
+check.ok("not when it is fixed", !MED_util.matcher("a+", true).is_regex());
+check.ok("nor when it does not compile", !MED_util.matcher("a(", false).is_regex());
+// a replacement
+check.eq_str("plain", replaced("foo", false, "foo Foo food", "bar"), "bar bar bard");
+check.eq_str("a capital letter minds the case", replaced("Foo", false, "foo Foo", "bar"), "foo bar");
+check.eq_str("matches do not overlap", replaced("aa", false, "aaaaa", "b"), "bba");
+check.eq_str("wide text around it", replaced("x", false, "日x本x", "é"), "日é本é");
+check.eq_str("groups", replaced("(\\w+)=(\\w+)", false, "a=1, B=2", "$2:$1"), "1:a, 2:B");
+check.eq_str("the match and a dollar", replaced("b+", false, "abba", "[$0]$$"), "a[bb]$a");
+check.eq_str("a dollar before a letter", replaced("a|b", false, "ab", "$x"), "$x$x");
+check.eq_str("a plain search takes the text as it is", replaced("a", false, "a", "$0$$"), "$0$$");
+check.eq_str("so does a fixed one", replaced("a.", true, "a.ab", "$1"), "$1ab");
+check.eq_str("the line's start", replaced("^", false, "ab", "// "), "// ab");
+check.eq_str("nothing is a deletion", replaced("b", false, "abc", ""), "ac");
+// the files
+check.eq_str("rg", MEDX_search_rules.files_command(MED_util.matcher("a(", false), "a(", true, true).join(" "), "rg --files-with-matches --color never --smart-case --crlf --glob !.git --fixed-strings -e a( -- .");
+check.eq_str("git without it", MEDX_search_rules.files_command(MED_util.matcher("a", false), "a", false, true)[0], "git");
+check.eq_int("else none", MEDX_search_rules.files_command(MED_util.matcher("a", false), "a", false, false).size(), 0);
+check.eq_str("a path", MEDX_search_rules.wanted_path("./src/a.c"), "src/a.c");
+check.eq_str("the CR of rg --crlf", MEDX_search_rules.wanted_path("./a.c\r"), "a.c");
+check.eq_str("a hidden one is left out", MEDX_search_rules.wanted_path("src/.cache/a.c"), "");
+check.eq_int("the walk", MEDX_search_rules.walk("plugins/search/tests/fixtures/before").size(), 4);
+check.eq_str("the lines of a CRLF file", MEDX_search_rules.lines_of("a\r\nb\r\n").join("|"), "a|b");
+check.finish("t_search_rules");

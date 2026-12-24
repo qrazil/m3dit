@@ -30,7 +30,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `lsp` | shipped | `:LspInstall` chooses with `MED_ui.select`, `:LspInstallInfo` is a `MED_ui.popup`, downloads are `MED_util.fetch`; the completion popup is the core's and `lsp` is a source of it; hover, signatures and code actions look as before the move (`Ctx.show_text`, `Ctx.pick_list`), which the golden screens hold it to | its own pipes, framing and JSON-RPC (`MED_rpc`), its drawing in the renderer (layers and signs) | done |
 | `snippets` | shipped | nothing to adopt: the popup it gives rows to is the core's | the host's key handling and file reading | done |
 | `treesitter` | new in 0.37.0 | `:TSInfo` is a `MED_ui.popup`, `:TSInstall` fetches with `MED_util.fetch` | nothing | done |
-| `search` | new in 0.38.0 | its review list on the kit | nothing | open |
+| `search` | shipped | its prompts are `MED_ui.prompt`, the review is a float with a `MED_ui.ListView`, the results are the generic list | nothing | done |
 | `diff` | new in 0.38.0 | written on the kit from the start | nothing | open |
 | `miller` | new in 0.38.0 | its three columns on the API 0.13 widgets | nothing | open |
 | `icons` | new in 0.38.0 | nothing to adopt (a service slot) | nothing | open |

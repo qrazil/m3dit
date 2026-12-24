@@ -37,3 +37,4 @@ whichkey	whichkey	which_key_leader,which_key_g,which_key_bracket,which_key_ctrl_
 smooth	smooth	-	keys:|:set animatetime?\r|animatetime=100	ui/MED_glide.m31,ui/MED_anim.m31	MED_(glide|anim)\b|animate(time|scroll|fade|flash)|fade_in|blend_rgb	-
 guides	guides	indent_guides,indent_guides_on	diff:indent_guides;diff:indent_guides_on	-	is_guides|guide_step|[A-Za-z0-9_]*indent_?guides[A-Za-z0-9_]*	indentguides
 editorconfig	editorconfig	-	conf:notes.md|:e .editorconfig\ri[*.zz]\rindent_style = space\rindent_size = 7\x03:w\r:e a.zz\ri\tq\x03:s/ /-/g\r|-------q	-	[A-Za-z0-9_]*[Ee]ditor_?[Cc]onfig[A-Za-z0-9_]*	-
+search	search	search_results	diff:search_results;cmd:Search;cmd:Replace	-	MEDX_search[A-Za-z0-9_]*	-

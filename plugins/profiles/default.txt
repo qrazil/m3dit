@@ -26,3 +26,4 @@ themes
 whichkey
 guides
 editorconfig
+search

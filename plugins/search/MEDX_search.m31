@@ -1,0 +1,428 @@
+/* The `search` plugin: `:Search PATTERN` looks through the project and puts every line that matches into the generic list, `:Replace TEXT`
+ * goes through the files of that search, shows what would change in each and changes those that are confirmed.
+ *
+ * `rg` (or `git`) only names files; MED_util's matcher searches them, so that the list and the replacement always agree. An open buffer
+ * is searched as it is in the editor, not as it is on disk. The files are read a few on each tick. A replacement changes buffers, one
+ * undo step each, and writes nothing. */
+
+import engine.MED_buffer;
+import engine.MED_key;
+import ext.MED_ext;
+import ext.MED_ext_buf;
+import ext.MED_ext_proc;
+import ext.MED_ui;
+import ext.MED_util;
+import plugins.search.MEDX_search_rules;
+import timer;
+
+/// The rows the list gets at most; a replacement has no such limit.
+const int MAX_ROWS = 10000;
+/// How long files are read on one tick.
+const int SLICE_NS = 8000000;
+const str PROMPT = "search_prompt";
+const str REVIEW = "search_review";
+const str REVIEW_KEYS = "y replace   n skip   a all the rest   q stop";
+
+/// The last search and the one under way, which are the same thing: `files` grows while it runs.
+type Searcher {
+    str query = "";
+    MED_util.Matcher matcher = MED_util.matcher("", true);
+    /// The files with a match, relative to the root.
+    List<str> files = [];
+    List<MED_ext.PickEntry> rows = [];
+    int row_count = 0;
+    /// What the program named so far.
+    List<str> named = [];
+    /// The files still to read, and how many were read.
+    List<str> queue = [];
+    int next = 0;
+    bool is_reading = false;
+    /// The user wants to replace: ask for the text when the search ends, instead of showing the list.
+    bool is_for_replacement = false;
+    List<MED_ext_proc.Process> running = [];
+}
+
+/// Look for `wanted` in the project; a search under way is given up.
+void Searcher.start(MED_ext.Ctx context, str wanted, bool is_fixed, bool is_replacing) {
+    for (MED_ext_proc.Process process in running) {
+        process.kill();
+    }
+    running = [];
+    is_reading = false;
+    query = wanted;
+    matcher = MED_util.matcher(wanted, is_fixed);
+    is_for_replacement = is_replacing;
+    files = [];
+    rows = [];
+    row_count = 0;
+    context.say("Searching for " + wanted);
+    List<str> argv = MEDX_search_rules.files_command(matcher, wanted, context.has_program("rg"), context.has_program("git") && context.status().branch.size() > 0);
+    if (argv.size() == 0) {
+        read_files(context, MEDX_search_rules.walk(context.project_root()));
+        return;
+    }
+    named = [];
+    MED_ext_proc.LineReader reader = MED_ext_proc.LineReader();
+    running = [context.proc_spawn(MED_ext_proc.ProcSpec(argv[0], argv), (MED_ext.Ctx later, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event) => take(later, process, event, reader))];
+}
+
+Result<bool, str> Searcher.take(MED_ext.Ctx context, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event, MED_ext_proc.LineReader reader) {
+    if (running.size() == 0 || running[0].number != process.number) {
+        return Result<bool, str>.Ok(true);
+    }
+    match (event) {
+        case Started: {
+        }
+        case Output(bytes data): {
+            for (str line in reader.feed(data)) {
+                named.push(line);
+            }
+        }
+        case Errors(str text): {
+        }
+        case Exited(int code): {
+            running = [];
+            named.push(reader.rest());
+            read_files(context, named);
+            named = [];
+        }
+        case Failed(str reason): {
+            running = [];
+            return Result<bool, str>.Err(reason);
+        }
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+/// Search the files `found` and the buffers with changes that are not on disk, a few on each tick.
+void Searcher.read_files(MED_ext.Ctx context, List<str> found) {
+    Map<str, bool> known = {};
+    queue = [];
+    for (str line in found) {
+        str path = MEDX_search_rules.wanted_path(line);
+        if (path.size() > 0 && !known.contains(path)) {
+            known.set(path, true);
+            queue.push(path);
+        }
+    }
+    for (MED_ext.BufferInfo one in context.buffer_list()) {
+        str path = "";
+        match (context.buffer_of(one.id)) {
+            case Some(MED_ext_buf.Buf buffer): {
+                path = project_path(context, buffer.name());
+            }
+            case None: {
+            }
+        }
+        if (one.is_modified && path.size() > 0 && !known.contains(path)) {
+            known.set(path, true);
+            queue.push(path);
+        }
+    }
+    queue.sort();
+    next = 0;
+    is_reading = true;
+    context.poll(this);
+}
+
+bool Searcher.is_waiting(MED_ext.Ctx context) {
+    if (!is_reading) {
+        return false;
+    }
+    int started = timer.monotonic_ns();
+    while (next < queue.size()) {
+        read_file(context, queue[next]);
+        next = next + 1;
+        if (timer.monotonic_ns() - started > SLICE_NS) {
+            return true;
+        }
+    }
+    is_reading = false;
+    finish(context);
+    return false;
+}
+
+void Searcher.read_file(MED_ext.Ctx context, str path) {
+    List<str> lines = current_lines(context, path);
+    int before = row_count;
+    str shown = context.openable(context.project_root() + "/" + path);
+    for (MED_util.LineHit hit in matcher.find_in(lines.join("\n"), lines.size())) {
+        row_count = row_count + 1;
+        if (rows.size() < MAX_ROWS) {
+            rows.push(MED_ext.PickEntry(path + ":" + (hit.row + 1).to_str() + ": " + hit.text.trim().split("\t").join(" "), path: shown, line: hit.row, column: hit.column));
+        }
+    }
+    if (row_count > before) {
+        files.push(path);
+    }
+}
+
+void Searcher.finish(MED_ext.Ctx context) {
+    if (files.size() == 0) {
+        context.say("No match for " + query);
+        return;
+    }
+    context.list_set("", rows);
+    str found = MEDX_search_rules.counted(row_count, "line", "lines") + " in " + MEDX_search_rules.counted(files.size(), "file", "files");
+    if (rows.size() < row_count) {
+        found = found + ", the first " + rows.size().to_str() + " are listed";
+    }
+    context.say(found);
+    rows = [];
+    if (is_for_replacement) {
+        ask_replacement(context);
+    } else {
+        context.list_open("");
+    }
+}
+
+void Searcher.ask_pattern(MED_ext.Ctx context, bool is_fixed, bool is_replacing) {
+    MED_ui.prompt(context, PROMPT, "Search the project", query, (MED_ext.Ctx later, str typed) => take_pattern(later, typed, is_fixed, is_replacing));
+}
+
+void Searcher.take_pattern(MED_ext.Ctx context, str typed, bool is_fixed, bool is_replacing) {
+    if (typed.size() > 0) {
+        start(context, typed, is_fixed, is_replacing);
+    }
+}
+
+void Searcher.ask_replacement(MED_ext.Ctx context) {
+    MED_ui.prompt(context, PROMPT, "Replace " + query + " with", "", (MED_ext.Ctx later, str typed) => review(later, typed));
+}
+
+/// Go through the files with a match, one after the other.
+void Searcher.review(MED_ext.Ctx context, str replacement) {
+    Review shown = Review(matcher, replacement, files);
+    if (!shown.did_find(context)) {
+        context.say("No match for " + query);
+        return;
+    }
+    context.float_open(MED_ext.FloatSpec(REVIEW, title: shown.title(), width: 80, height: 70, is_relative: true, has_backdrop: true), shown);
+}
+
+// ------------------------------------------------------------------ the text of a file
+
+/// `name`, a buffer's, relative to the project's root; "" when it is not a file below it.
+str project_path(MED_ext.Ctx context, str name) {
+    if (name.size() == 0 || MED_ext.scheme_of(name).size() > 0) {
+        return "";
+    }
+    str absolute = name;
+    if (!name.starts_with("/")) {
+        absolute = context.working_directory() + "/" + name;
+    }
+    str path = context.relative_path(absolute);
+    if (path == absolute) {
+        return "";
+    }
+    return MEDX_search_rules.wanted_path(path);
+}
+
+/// The lines of the project's file `path`: those of its buffer when it is open, else of the file; none when it is not a text.
+List<str> current_lines(MED_ext.Ctx context, str path) {
+    for (MED_ext_buf.Buf buffer in context.buffers()) {
+        if (project_path(context, buffer.name()) == path) {
+            return buffer.lines(0, -1);
+        }
+    }
+    match (MED_util.searchable(context.project_root() + "/" + path)) {
+        case Some(str text): {
+            return MEDX_search_rules.lines_of(text);
+        }
+        case None: {
+            return [];
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the review
+
+/// The float that shows what a replacement changes in one file after the other.
+type Review {
+    MED_util.Matcher matcher;
+    str replacement;
+    List<str> files;
+    int position = 0;
+    /// What is shown of file `position`: each changed line before and after, and how many matches there are.
+    MED_ui.ListView view = MED_ui.ListView([], scope: "ui.popup", selected_scope: "ui.menu.selected");
+    int match_count = 0;
+    int replaced = 0;
+    int changed_files = 0;
+    List<str> refused = [];
+}
+
+/// Show file `position`, or the next one that still has a match; false when there is none left.
+bool Review.did_find(MED_ext.Ctx context) {
+    while (position < files.size()) {
+        List<str> lines = current_lines(context, files[position]);
+        List<MEDX_search_rules.Change> made = MEDX_search_rules.changes(matcher, lines, replacement);
+        if (made.size() > 0) {
+            match_count = made.size();
+            view.rows = preview(lines, made);
+            view.selected = 0;
+            view.first = 0;
+            return true;
+        }
+        position = position + 1;
+    }
+    return false;
+}
+
+str Review.title() {
+    return files[position] + "  " + MEDX_search_rules.counted(match_count, "match", "matches") + "  (file " + (position + 1).to_str() + " of " + files.size().to_str() + ")";
+}
+
+void Review.draw(MED_ext.Canvas canvas, bool is_focused) {
+    int room = canvas.height - 1;
+    view.draw(canvas.part(0, 0, canvas.width, room), is_focused);
+    canvas.fill(0, room, canvas.width, "ui.popup", false);
+    canvas.text(1, room, REVIEW_KEYS, "ui.popup", true, canvas.width - 2);
+}
+
+bool Review.did_key(MED_ext.Ctx context, int key) {
+    if (key == 121 || key == MED_key.CARRIAGE_RETURN) {
+        replace_file(context);
+        go_on(context);
+    } else if (key == 110) {
+        position = position + 1;
+        go_on(context);
+    } else if (key == 97) {
+        while (did_find(context)) {
+            replace_file(context);
+        }
+        context.float_close(REVIEW);
+    } else if (key == 113 || key == MED_key.ESC) {
+        context.float_close(REVIEW);
+    } else {
+        view.did_key(key);
+    }
+    return true;
+}
+
+void Review.go_on(MED_ext.Ctx context) {
+    if (did_find(context)) {
+        context.float_title(REVIEW, title());
+    } else {
+        context.float_close(REVIEW);
+    }
+}
+
+/// Replace every match in file `position`, as one undo step of its buffer, and go to the next file.
+void Review.replace_file(MED_ext.Ctx context) {
+    str path = files[position];
+    position = position + 1;
+    match (context.load_buffer(context.project_root() + "/" + path)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            List<MEDX_search_rules.Change> made = MEDX_search_rules.changes(matcher, buffer.lines(0, -1), replacement);
+            List<MED_ext_buf.TextEdit> edits = [];
+            int index = made.size() - 1;
+            // from the end, so that no edit moves the place of one that comes after it
+            while (index >= 0) {
+                MEDX_search_rules.Change one = made[index];
+                edits.push(MED_ext_buf.TextEdit(MED_buffer.Pos(one.row, one.from), MED_buffer.Pos(one.row, one.stop), one.text));
+                index = index - 1;
+            }
+            match (context.transaction(buffer, edits, MED_ext_buf.TransactionOpts())) {
+                case Ok(int count): {
+                    replaced = replaced + count;
+                    changed_files = changed_files + 1;
+                }
+                case Err(str reason): {
+                    refused.push(path + ": " + reason);
+                }
+            }
+        }
+        case None: {
+            refused.push(path + ": cannot be read");
+        }
+    }
+}
+
+bool Review.did_tick(MED_ext.Ctx context, int elapsed_ms) {
+    return false;
+}
+
+/// Say what was done, however the review ended.
+void Review.did_close(MED_ext.Ctx context) {
+    str done = "Nothing replaced";
+    if (replaced > 0) {
+        done = MEDX_search_rules.counted(replaced, "match", "matches") + " replaced in " + MEDX_search_rules.counted(changed_files, "file", "files") + "; :wa writes, u in a buffer undoes";
+    }
+    if (refused.size() > 0) {
+        done = done + "; not changed: " + refused.join(", ");
+    }
+    context.say(done);
+}
+
+/// Each line with a change, before (`-`) and after (`+`).
+List<MED_ui.Row> preview(List<str> lines, List<MEDX_search_rules.Change> made) {
+    List<MED_ui.Row> rows = [];
+    int index = 0;
+    while (index < made.size()) {
+        int stop = index;
+        while (stop < made.size() && made[stop].row == made[index].row) {
+            stop = stop + 1;
+        }
+        int row = made[index].row;
+        str number = (row + 1).to_str() + "  ";
+        rows.push(MED_ui.Row("- " + number + flat(lines[row]), scope: "diff.minus"));
+        rows.push(MED_ui.Row("+ " + number + flat(MEDX_search_rules.changed_line(lines[row], made.slice(index, stop))), scope: "diff.plus"));
+        index = stop;
+    }
+    return rows;
+}
+
+str flat(str line) {
+    return line.split("\t").join("    ");
+}
+
+// ------------------------------------------------------------------ the commands
+
+Result<bool, str> search(MED_ext.Ctx context, Searcher searcher, str arguments, bool is_bang) {
+    if (arguments.size() == 0) {
+        searcher.ask_pattern(context, is_bang, false);
+    } else {
+        searcher.start(context, arguments, is_bang, false);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> replace(MED_ext.Ctx context, Searcher searcher, str arguments, bool is_bang) {
+    if (searcher.is_reading || searcher.running.size() > 0) {
+        return Result<bool, str>.Err("the search is still running");
+    }
+    if (is_bang || searcher.files.size() == 0) {
+        if (arguments.size() > 0) {
+            return Result<bool, str>.Err(":Search PATTERN comes first, then :Replace TEXT");
+        }
+        searcher.ask_pattern(context, false, true);
+    } else if (arguments.size() == 0) {
+        searcher.ask_replacement(context);
+    } else {
+        searcher.review(context, arguments);
+    }
+    return Result<bool, str>.Ok(true);
+}
+
+type Plugin {
+    Searcher searcher;
+}
+
+Result<bool, str> Plugin.activate(MED_ext.Registry api) {
+    Searcher shared = searcher;
+    api.did_command("Search", SEARCH_SUMMARY, (MED_ext.Ctx context, str arguments, bool is_bang) => search(context, shared, arguments, is_bang));
+    api.did_command("Replace", REPLACE_SUMMARY, (MED_ext.Ctx context, str arguments, bool is_bang) => replace(context, shared, arguments, is_bang));
+    return Result<bool, str>.Ok(true);
+}
+
+const str SEARCH_SUMMARY = "search the project into the list; ! takes the pattern literally";
+const str REPLACE_SUMMARY = "replace the matches of :Search, file by file; ! asks for the pattern first";
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("search", summary: "search the project, replace after a look at each file");
+    spec.api_patch = 1;
+    spec.commands.push(MED_ext.CommandSpec("Search", summary: SEARCH_SUMMARY, is_bang: true));
+    spec.commands.push(MED_ext.CommandSpec("Replace", summary: REPLACE_SUMMARY, is_bang: true));
+    spec.maps.push(MED_ext.map_in(MED_ext.MapMode.Normal, "<Space>sr", "Replace!", "Search and replace (project)", "default"));
+    api.did_plugin(spec, Plugin(Searcher()));
+}

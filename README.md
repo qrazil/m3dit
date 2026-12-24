@@ -273,6 +273,7 @@ In a picker, `<C-s>` / `<C-v>` open the hit in a split below / beside.
 | jump | `<Space>j`, `:Jump` | type a character, then a label |
 | guides | | indent guides (`:set noindentguides`) |
 | todo | `<Space>ft`, `]t` `[t`, `:Todo` | highlight, list and jump between TODO FIXME HACK XXX NOTE WARN PERF BUG |
+| search | `<Space>sr`, `:Search PATTERN`, `:Replace TEXT` | search the project into the list; replace after a look at each file, undo per buffer |
 | terminal | `<Space>t`, `:terminal [cmd]` | a shell on a pty; `<C-\><C-n>` leaves to Normal mode, `i` goes back |
 | session | | last cursor position of each file, recent files, frecency visits |
 | lsp | `K gd grr grn gra`, `<Space>cr ca cf cm ll xx`, `:Lsp ...`, `:LspInstall` | diagnostics, hover, definition, references, rename, code action, format |
@@ -282,7 +283,7 @@ These are the features of the core that have a switch; as each one moves into a 
 (`plugins/NAME/`, docs/CORE-AND-PLUGINS.md) it keeps its name and the same two commands, and `:Plugins` shows the
 compiled plugins under "Compiled plugins" with their state (`active`, `lazy`, `off`, `refused: requires x`)
 and the extension API they were written for. Compiled plugins since 0.18.0, each in `plugins/NAME/` with its own README and tests: `move`, `bracketed`, `harpoon`, `todo`, `notify` (new: toast notifications, `:Notify`, `:Notifications`), `statusline` and (0.19.0) `session` and (0.21.0) `git`; each keeps its row in the table above, and `--without NAME` builds without it. Everything else in the table is still in the core ([docs/DAILY-DRIVER.md](docs/DAILY-DRIVER.md) says what is missing for daily use, [docs/CORE-AND-PLUGINS.md](docs/CORE-AND-PLUGINS.md) what moves next).
-Project-wide replace: put hits in the list (`<C-q>` in a finder list), then `:ldo s/old/new/ | update` runs the line at
+Project-wide replace: `:Search old`, then `:Replace new` shows what changes in each file and asks. For any other command put hits in the list (`<C-q>` in a finder list), then `:ldo s/old/new/ | update` runs the line at
 each entry, `:lfdo %s/old/new/ | update` once for each file in the list, `:bufdo` in each listed buffer; the first line that fails
 ends the run.
 `:Keys` or `<Space>?` browses every key. `:set nojk_escape` turns the Insert-mode `jk` off.

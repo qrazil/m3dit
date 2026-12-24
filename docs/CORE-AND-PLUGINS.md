@@ -161,7 +161,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `plugins/snippets` | moved (C15) |
 | `:LspInstall` (user-local servers) | part of the `lsp` plugin | done (`plugins/lsp`) | 0.36.0 (C16) |
 | Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | spike done | 0.37.0 (C18) |
-| Project search and replace | BUNDLED PLUGIN `search` | partial (`:ldo`, `:lfdo` on the list) | 0.38.0 (C20) |
+| Project search and replace | BUNDLED PLUGIN `search` | done: `plugins/search` (`:Search`, `:Replace`, `<Space>sr`) | - |
 | Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | missing | 0.38.0 (C20) |
 | Miller columns (`<Space>E`) | BUNDLED PLUGIN `miller` | missing | 0.38.0 (C21) |
 | File icons (`:set icons=auto\|nerd\|unicode\|ascii`, docs/FONTS.md) | BUNDLED PLUGIN `icons` | missing | 0.38.0 (C21) |
@@ -1264,7 +1264,7 @@ the process and service half of D is 0.14.
 | new: `guides` | done, on the render hook of API 0.13 | C10, C11 |
 | new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | done (`plugins/lsp`, `plugins/snippets`), on the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |
 | new: `treesitter` | open (Q2 = B, grove compiled in) | C18 (0.37.0) |
-| new: `search`, `diff`, `miller` | open | C20, C21 (0.38.0) |
+| new: `diff`, `miller` (`search` is done) | open | C20, C21 (0.38.0) |
 
 The old table, as written on 2026-10-23:
 

@@ -1,0 +1,164 @@
+/* What `:Search` and `:Replace` compute, without an editor (plugins/search/tests/t_search_rules.m31): the program that finds the
+ * files, the files without one, and what a replacement changes in the lines of a file. */
+
+import ext.MED_util;
+import fs;
+import io;
+
+/// The most files looked at where no program lists them (a guard for a search started at `/`).
+const int MAX_FILES = 100000;
+
+/// One match and what replaces it: the bytes `from` up to `stop` (not included) of line `row`.
+pub type Change {
+    pub int row;
+    pub int from;
+    pub int stop;
+    pub str text;
+}
+
+/** The program that names the files worth reading, one relative path a line, and those that need not match: every file is searched
+ * again with the matcher, so that what is listed is what a replacement changes. Empty when there is none (use `walk`). */
+pub List<str> files_command(MED_util.Matcher matcher, str query, bool has_rg, bool has_git) {
+    if (has_rg) {
+        List<str> argv = ["rg", "--files-with-matches", "--color", "never", "--smart-case", "--crlf", "--glob", "!.git"];
+        if (!matcher.is_regex()) {
+            argv.push("--fixed-strings");
+        }
+        argv.push("-e");
+        argv.push(query);
+        argv.push("--");
+        argv.push(".");
+        return argv;
+    }
+    if (has_git) {
+        return ["git", "ls-files", "--cached", "--others", "--exclude-standard"];
+    }
+    return [];
+}
+
+/// The files below `root`, relative to it; no dot files, no links to directories. It knows no .gitignore.
+pub List<str> walk(str root) {
+    List<str> found = [];
+    add_files(root, "", found);
+    return found;
+}
+
+void add_files(str root, str directory, List<str> found) {
+    match (fs.listdir(fs.join(root, directory))) {
+        case Ok(List<str> names): {
+            for (str name in names) {
+                str path = directory + name;
+                if (name.starts_with(".") || found.size() >= MAX_FILES) {
+                    continue;
+                }
+                str full = fs.join(root, path);
+                if (!fs.is_directory(full)) {
+                    found.push(path);
+                } else if (!fs.is_link(full)) {
+                    add_files(root, path + "/", found);
+                }
+            }
+        }
+        case Err(io.Error error): {
+        }
+    }
+}
+
+/** A path as a program prints it, plain; "" for a file in a hidden directory or a hidden one, which are not searched. `rg --crlf` ends
+ * the names it prints with a CR too. */
+pub str wanted_path(str line) {
+    str path = line;
+    if (path.ends_with("\r")) {
+        path = path.substr(0, path.size() - 1);
+    }
+    if (path.starts_with("./")) {
+        path = path.substr(2, path.size());
+    }
+    if (path.starts_with(".") || path.contains("/.")) {
+        return "";
+    }
+    return path;
+}
+
+/// The lines of a file's text as the editor shows them: without the CR of a CRLF line.
+pub List<str> lines_of(str text) {
+    List<str> lines = text.split("\n");
+    if (lines.size() > 1 && lines[lines.size() - 1].size() == 0) {
+        lines = lines.slice(0, lines.size() - 1);
+    }
+    if (!text.contains("\r\n")) {
+        return lines;
+    }
+    List<str> plain = [];
+    for (str line in lines) {
+        if (line.ends_with("\r")) {
+            plain.push(line.substr(0, line.size() - 1));
+        } else {
+            plain.push(line);
+        }
+    }
+    return plain;
+}
+
+/** What `replacement` makes of a match: `$1` to `$9` are the groups, `$0` the match, `$$` is a dollar sign; any other `$` is itself.
+ * With a plain search (`is_plain`) every character is itself. */
+pub str expand(str replacement, List<str> groups, bool is_plain) {
+    if (is_plain || !replacement.contains("$")) {
+        return replacement;
+    }
+    List<int> given = replacement.chars();
+    List<str> out = [];
+    int index = 0;
+    while (index < given.size()) {
+        int next = 0;
+        if (given[index] == 36 && index + 1 < given.size()) {
+            next = given[index + 1];
+        }
+        if (next == 36) {
+            out.push("$");
+            index = index + 2;
+        } else if (next >= 48 && next <= 57) {
+            if (next - 48 < groups.size()) {
+                out.push(groups[next - 48]);
+            }
+            index = index + 2;
+        } else {
+            out.push(str.from_chars([given[index]]));
+            index = index + 1;
+        }
+    }
+    return out.join("");
+}
+
+/// Every match in `lines` with what replaces it, from the top and the left.
+pub List<Change> changes(MED_util.Matcher matcher, List<str> lines, str replacement) {
+    List<Change> found = [];
+    bool is_plain = !matcher.is_regex();
+    for (int row in 0 .. lines.size()) {
+        for (MED_util.LineMatch one in matcher.matches_in(lines[row])) {
+            found.push(Change(row, one.from, one.stop, expand(replacement, one.groups, is_plain)));
+        }
+    }
+    return found;
+}
+
+/// `line` after `made`, the changes of its row, from the left.
+pub str changed_line(str line, List<Change> made) {
+    List<str> out = [];
+    int end = 0;
+    for (Change one in made) {
+        out.push(line.substr(end, one.from));
+        out.push(one.text);
+        end = one.stop;
+    }
+    out.push(line.substr(end, line.size()));
+    return out.join("");
+}
+
+/// `count` and its word: "1 file", "2 files".
+pub str counted(int count, str one, str many) {
+    if (count == 1) {
+        return "1 " + one;
+    }
+    return count.to_str() + " " + many;
+}

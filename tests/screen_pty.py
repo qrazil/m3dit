@@ -170,6 +170,7 @@ SCENARIOS = [
     ("indent_guides_on", ["indent.txt"], ROWS, COLS, False, [":set shiftwidth=4 indentguides\r", "3j"]),
     ("statusline_full", ["main.py"], ROWS, COLS, True, [LSP]),
     ("terminal_split", ["main.py"], ROWS, COLS, False, [":Term bottom echo golden_split\r"]),
+    ("search_results", [], ROWS, COLS, False, [":Search needle\r"]),
     ("ts_highlight_c", ["ts.c"], ROWS, COLS, False, [(WAIT, 0.6)]),
     ("ts_fold_c", ["ts.c"], ROWS, COLS, False, [":set foldmethod=expr\r", (WAIT, 0.6), "zM", "9G"]),
 ]
