@@ -114,7 +114,7 @@ Reading the distros' sizes: LazyVim 27,804 stars (pushed 2026-10-28), AstroNvim 
 | which-key | D | D | D | D | D | box (auto-info) | - | box (auto info) | which-key (7,333), mini.clue | plugin, done |
 | statusline | D lualine | D heirline | D | D mini | D lualine | box | box | - | lualine (8,172) | done |
 | bufferline | D | D | D tabufline | - | D | box | box (tabs) | - | bufferline (4,388) | done |
-| indent guides | D snacks | D snacks | D ibl | O | D ibl | box | ? | - | indent-blankline (5,003) | core; scope overlay planned |
+| indent guides | D snacks | D snacks | D ibl | O | D ibl | box | ? | - | indent-blankline (5,003) | plugin `guides`; scope overlay planned |
 | autopairs | D mini.pairs | D | D | O | D | box | box | - | nvim-autopairs (4,103) | core |
 | **auto-close tags** | D (ts-autotag) | D | - | - | - | - | ? | - | nvim-ts-autotag (?) | **missing** |
 | comment toggle | D ts-comments | D | D | - | D | box | box | rc/comment | ts-comments (?) | core `gc` |
@@ -191,7 +191,7 @@ scratch, toggle, picker, explorer; AstroNvim enables dashboard, input, notifier,
 | gh | GitHub CLI inside the editor | not planned |
 | git, gitbrowse, lazygit | blame line, git root; open URL; lazygit float | F4 (gitbrowse); lazygit = external |
 | image | kitty graphics | never |
-| indent, scope | guides; scope detection, text objects, jumps | guides core; scope overlay planned; scope text objects `ii ai` fold into F8 |
+| indent, scope | guides; scope detection, text objects, jumps | plugin `guides`; scope overlay planned; scope text objects `ii ai` fold into F8 |
 | input, notifier, notify | nicer input, toasts | plugin API `input`/`select` (CORE-AND-PLUGINS 4.5); `notify` done |
 | keymap, layout, win, util | library | n/a |
 | quickfile | render the file before plugins load | n/a (m3 starts in 0.23 s) |

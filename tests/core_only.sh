@@ -29,7 +29,8 @@ case "$version" in *"(api $(api_version); plugins: none)") ;; *) bad "--version 
 [ -z "$("$bin" --list-plugins 2>&1)" ] || bad "--list-plugins prints something"
 
 if python3 -c 'import pyte' 2>/dev/null; then
-    scenarios=start,open_markdown_wide,insert_typing,visual_block,search_highlight,wrap_long_lines,number_options,scroll_half_page,indent_guides,error_message
+    # not visual_block or indent_guides: their text is indented, and the guides are a plugin
+    scenarios=start,open_markdown_wide,insert_typing,search_highlight,wrap_long_lines,number_options,scroll_half_page,error_message
     if ! out=$(python3 tests/screen_pty.py "$bin" --only "$scenarios" --scratch "$work/core-screens" 2>&1); then
         bad "golden screens on the core build"; say "$out" | tail -15
     fi

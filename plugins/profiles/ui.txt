@@ -1,5 +1,5 @@
-# The starter `ui`: how the editor looks and is moved around in, without version control or a terminal. Guides and
-# icons join this list when their directories exist.
+# The starter `ui`: how the editor looks and is moved around in, without version control or a terminal. Icons join
+# this list when their directory exists.
 statusline
 notify
 explorer
@@ -10,3 +10,4 @@ finder
 jump
 themes
 whichkey
+guides

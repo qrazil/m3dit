@@ -4352,14 +4352,6 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
     if (dress.spans.size() > 0) {
         MED_render.fill_line(buffer, theme, dress, x_start, y, text_width);
     }
-    bool is_guides = is_plugin_on("guides") && subject.is_option_on("indentguides", true) && !is_list;
-    int guide_step = subject.shiftwidth;
-    if (guide_step <= 0) {
-        guide_step = subject.tab;
-    }
-    if (guide_step <= 0) {
-        guide_step = 4;
-    }
     List<MED_ext.Span> marks = [];
     if (ext.has_decorators() && line.size() > 3) {
         marks = ext.decorate(line, subject);
@@ -4389,7 +4381,7 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
     // no cell of the line looks different for where it is: only the syntax class decides, so equal ones are drawn together
     bool is_uniform = !is_laid && !is_list && marks.size() == 0 && dress.spans.size() == 0 && spans.size() == 0 && inc_row < 0 && areas.size() == 0 && cursor_spot < 0 && color_columns.size() == 0;
     while (offset < line.size() && offset < stop_at) {
-        if (is_uniform && spot >= left && (!is_guides || offset >= lead_to)) {
+        if (is_uniform && spot >= left) {
             int most = MED_num.smaller(MED_num.smaller(line.size(), stop_at), offset + left + text_width - spot);
             int until = plain_run(line, syntax_classes, offset, most);
             if (until > offset) {
@@ -4450,10 +4442,6 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
             }
             str text = shown(line, offset, next, width);
             int code_point = MED_text.cp_at(line, offset);
-            if (is_guides && code_point == 32 && offset < lead_to && spot % guide_step == 0 && !is_selected(areas, row, offset, spot) && !is_in_spans(spans, offset)) {
-                text = "\u{2502}";
-                style = theme.look("ui.virtual.indent-guide").merged(TUI_style.Style(background: style.background));
-            }
             if (is_list) {
                 bool is_marked = false;
                 if (code_point == 9) {

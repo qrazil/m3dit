@@ -34,3 +34,4 @@ snippets	snippets	snippet_expand	diff:snippet_expand	engine/MED_snippet.m31,engi
 themes	themes	theme_light,theme_tokyonight	diff:theme_light;diff:theme_tokyonight;keys:main.py|:colorscheme nord\r|theme: nord	-	[A-Za-z0-9_-]*([Tt]okyo|TOKYO|[Nn]ightfox|NIGHTFOX|[Gg]ruvbox|GRUVBOX|[Cc]atppuccin|CATPPUCCIN|[Oo]nedark|ONEDARK|[Dd]racula|DRACULA|github-light|GITHUB_LIGHT|DEFAULT_LIGHT|TERM16)[A-Za-z0-9_-]*	-
 whichkey	whichkey	which_key_leader,which_key_g,which_key_bracket,which_key_ctrl_w	diff:which_key_leader;diff:which_key_g;diff:which_key_bracket;diff:which_key_ctrl_w	-	is_which_key|is_prefix_help|WHICH_KEY[A-Z_]*|whichkey::bool	-
 smooth	smooth	-	keys:|:set animatetime?\r|animatetime=100	ui/MED_glide.m31,ui/MED_anim.m31	MED_(glide|anim)\b|animate(time|scroll|fade|flash)|fade_in|blend_rgb	-
+guides	guides	indent_guides,indent_guides_on	diff:indent_guides;diff:indent_guides_on	-	is_guides|guide_step|[A-Za-z0-9_]*indent_?guides[A-Za-z0-9_]*	indentguides

@@ -1,0 +1,80 @@
+/* The `guides` plugin through the App: where the guides stand, the options that move or hide them, the selection, a search
+ * match, and :PluginDisable. How they look: the golden screens indent_guides and indent_guides_on. */
+
+import plugins.guides.MEDX_guides;
+import term;
+import tests.MED_check;
+import tui.core.TUI_buffer;
+import ui.MED_app;
+
+void type_text(MED_app.App app, str text) {
+    for (int code in text.chars()) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+/// Row `y` of the screen, without the blanks at its end.
+str shown(MED_app.App app, int y) {
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(60, 12);
+    app.render(screen, screen.area());
+    str text = screen.row_text(y);
+    int stop = text.size();
+    while (stop > 0 && text.byte_at(stop - 1) == 32) {
+        stop = stop - 1;
+    }
+    return text.substr(0, stop);
+}
+
+str columns(str text, int step, int tab) {
+    List<str> found = [];
+    for (int col in MEDX_guides.guide_columns(text, step, tab)) {
+        found.push(col.to_str());
+    }
+    return found.join(",");
+}
+
+MED_check.Check check = MED_check.Check();
+check.eq_str("every step of the indent", columns("        x    y", 4, 8), "0,4");
+check.eq_str("not a tab, but the space after it", columns("\t  x", 4, 8), "1");
+check.eq_str("a line of blanks", columns("     ", 2, 8), "0,2,4");
+check.eq_str("no indent", columns("x  y", 2, 8), "");
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        app.ext_started();
+        app.editor.buffer.lines = ["top", "        deep", "    one"];
+        app.editor.buffer.dirty_row = 0;
+        type_text(app, ":set nonu shiftwidth=4\r");
+        check.eq_str("active", app.ext.state_text(app.ext.find_plugin("guides")), "active");
+        check.eq_str("a guide at each step", shown(app, 1), "\u{2502}   \u{2502}   deep");
+        check.eq_str("one step", shown(app, 2), "\u{2502}   one");
+        type_text(app, ":set shiftwidth=2\r");
+        check.eq_str("'shiftwidth' moves them", shown(app, 2), "\u{2502} \u{2502} one");
+        type_text(app, ":set shiftwidth=0 tabstop=4\r");
+        check.eq_str("0 stands for 'tabstop'", shown(app, 1), "\u{2502}   \u{2502}   deep");
+        type_text(app, "jV");
+        check.eq_str("not over the selection", shown(app, 1), "        deep");
+        type_text(app, "\x1b/^  \r");
+        check.eq_str("not over a search match", shown(app, 1), "    \u{2502}   deep");
+        type_text(app, ":noh\r:set list listchars=tab:>-\r");
+        check.eq_str("'list' hides them", shown(app, 1), "        deep");
+        type_text(app, ":set nolist noindentguides\r");
+        check.eq_str(":set noindentguides", shown(app, 1), "        deep");
+        type_text(app, ":set indentguides\r");
+        check.eq_str("and back", shown(app, 1), "\u{2502}   \u{2502}   deep");
+        type_text(app, ":PluginDisable guides\r");
+        check.eq_str(":PluginDisable", shown(app, 1), "        deep");
+        type_text(app, ":PluginEnable guides\r");
+        check.eq_str(":PluginEnable", shown(app, 1), "\u{2502}   \u{2502}   deep");
+    }
+    case Err(str message): {
+        check.ok("open: " + message, false);
+    }
+}
+check.finish("t_guides");

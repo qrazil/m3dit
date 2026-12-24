@@ -25,6 +25,7 @@ import plugins.surround.MEDX_surround;
 import plugins.snippets.MEDX_snippets;
 import plugins.themes.MEDX_themes;
 import plugins.whichkey.MEDX_whichkey;
+import plugins.guides.MEDX_guides;
 import plugins.bracketed.MEDX_bracketed;
 
 pub void install(MED_ext.Registry api) {
@@ -47,10 +48,11 @@ pub void install(MED_ext.Registry api) {
     MEDX_snippets.register(api);
     MEDX_themes.register(api);
     MEDX_whichkey.register(api);
+    MEDX_guides.register(api);
     MEDX_bracketed.register(api);
 }
 
 /// What this m3 was made from, for the plugin manager (MED_pkgcfg.bundle_of).
 pub List<str> bundle() {
-    return ["m31 v0.15.0", "plugins autopairs,bracketed,explorer,finder,git,harpoon,jump,lsp,move,notify,session,smooth,snippets,statusline,surround,terminal,themes,todo,treesitter,whichkey", "starter:default move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,smooth,treesitter,finder,autopairs,jump,surround,snippets,themes,whichkey,bracketed", "starter:full move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,smooth,treesitter,finder,autopairs,jump,surround,snippets,themes,whichkey,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp lsp,statusline,notify,bracketed,treesitter,finder,snippets", "starter:minimal ", "starter:ui statusline,notify,explorer,smooth,todo,finder,jump,themes,whichkey,bracketed"];
+    return ["m31 v0.15.0", "plugins autopairs,bracketed,explorer,finder,git,guides,harpoon,jump,lsp,move,notify,session,smooth,snippets,statusline,surround,terminal,themes,todo,treesitter,whichkey", "starter:default move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,smooth,treesitter,finder,autopairs,jump,surround,snippets,themes,whichkey,guides,bracketed", "starter:full move,harpoon,todo,notify,lsp,statusline,session,git,explorer,terminal,smooth,treesitter,finder,autopairs,jump,surround,snippets,themes,whichkey,guides,bracketed", "starter:git git,explorer,statusline,finder", "starter:lsp lsp,statusline,notify,bracketed,treesitter,finder,snippets", "starter:minimal ", "starter:ui statusline,notify,explorer,smooth,todo,finder,jump,themes,whichkey,guides,bracketed"];
 }
