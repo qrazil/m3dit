@@ -89,7 +89,7 @@ for row in "${selected[@]}"; do
     feature=$(field "$row" 1)
     goldens=" $(list "$(field "$row" 3)" , | tr '\n' ' ') "
     for scenario in $goldens; do
-        printf '%s\n' "$scenario_list" | grep -qx "$scenario" || { echo "check_moved: $feature: no scenario $scenario in tests/screen_pty.py" >&2; exit 2; }
+        grep -qx "$scenario" <<<"$scenario_list" || { echo "check_moved: $feature: no scenario $scenario in tests/screen_pty.py" >&2; exit 2; }
     done
     while IFS= read -r probe; do
         case "$probe" in
@@ -116,7 +116,7 @@ for row in "${selected[@]}"; do
         case "$allowed" in *" $name "*) ;; *) bad "$feature: '$name' (leak_regex $regex) is in the core and not allow-listed: $(core_sources | xargs grep -lE -- "$name" | head -3 | tr '\n' ' ')" ;; esac
     done
     for name in $allowed; do
-        printf '%s\n' "$found" | grep -qxF -- "$name" || bad "$feature: allow-listed '$name' is no longer in the core: drop it from tests/moves.tsv"
+        grep -qxF -- "$name" <<<"$found" || bad "$feature: allow-listed '$name' is no longer in the core: drop it from tests/moves.tsv"
     done
 done
 if [ -n "$static" ]; then
@@ -151,7 +151,7 @@ listed=$("$default_bin" --list-plugins 2>&1 | cut -f1)
 [ -z "$("$core_bin" --list-plugins 2>&1)" ] || bad "the core build lists plugins"
 for row in "${selected[@]}"; do
     plugin=$(field "$row" 2)
-    printf '%s\n' "$listed" | grep -qxF -- "$plugin" || bad "$(field "$row" 1): the default build does not list the plugin $plugin"
+    grep -qxF -- "$plugin" <<<"$listed" || bad "$(field "$row" 1): the default build does not list the plugin $plugin"
 done
 
 if ! python3 -c 'import pyte' 2>/dev/null; then
@@ -174,11 +174,11 @@ if [ -n "$diffs" ]; then
     out=$(python3 tests/screen_pty.py "$core_bin" --only "$(printf '%s\n' "$diffs" | tr '\n' ',' | sed 's/,$//')" --scratch "$scratch/core" 2>&1)
     for row in "${selected[@]}"; do
         for scenario in $(list "$(field "$row" 4)" ';' | sed -n 's/^diff://p'); do
-            printf '%s\n' "$out" | grep -qx "FAIL $scenario" && continue
+            grep -qx "FAIL $scenario" <<<"$out" && continue
             # once in a loaded suite run a core screen matched its golden and the next run did not: ask once more, alone,
             # so that only a screen that is the same twice counts as "still in the core"
             again=$(python3 tests/screen_pty.py "$core_bin" --only "$scenario" --scratch "$scratch/core-again" 2>&1)
-            if printf '%s\n' "$again" | grep -qx "FAIL $scenario"; then
+            if grep -qx "FAIL $scenario" <<<"$again"; then
                 say "note: $scenario matched its golden on the core build once, then differed (a flaky first run)"
             else
                 bad "$(field "$row" 1): golden $scenario is the same on the core build (twice): the feature is still in the core"
