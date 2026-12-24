@@ -18,3 +18,4 @@ terminal
 treesitter
 finder
 autopairs
+guides

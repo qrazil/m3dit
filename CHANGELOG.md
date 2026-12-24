@@ -8,6 +8,7 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Indent guides are a plugin** (`plugins/guides`), on by default, with the look and `:set noindentguides` as before; a build without plugins draws none.
 - **Auto pairs are a plugin** (`plugins/autopairs`), on by default, with the keys and `:set noautopairs` as before; a build without plugins types what is typed.
   Fixed on the way: `<CR>` between a pair in the lower third of a window typed `zz` into the text instead of moving the line to the middle.
   A plugin's option may have the plugin's own name, and `Ctx.window_height` is new (API 0.15.0).

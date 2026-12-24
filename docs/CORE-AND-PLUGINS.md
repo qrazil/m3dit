@@ -155,7 +155,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | Label jump (`<Space>j`) | BUNDLED PLUGIN `jump` (key capture, API 0.12) | done, in `ui/` | 0.34.0 (C8) |
 | Autopairs | BUNDLED PLUGIN `autopairs` (insert hooks, API 0.12; `'autopairs'` still switches it off) | done: `plugins/autopairs` | moved (C8) |
 | Surround (`ys ds cs S`) | BUNDLED PLUGIN `surround` (operator registry, API 0.12; `'surround'` still switches it off) | partial (find / highlight keys missing), in `engine/MED_surround.m31` | 0.34.0 (C8) |
-| Indent guides | BUNDLED PLUGIN `guides` (virtual text and render hook, API 0.13) | done, in the renderer | 0.35.0 (C11) |
+| Indent guides | BUNDLED PLUGIN `guides` (render hook, API 0.13; `'indentguides'` still switches it off) | done: `plugins/guides` | moved (C11) |
 | Finder: sources (files, grep, recent, lines, symbols, word, ...), commands and keys, the palette, frecency | BUNDLED PLUGIN `finder`; Branches, Commits and Changed go into `git` | done: `plugins/finder` (files, grep, buffers, recent, lines, word, commands, todos, frecency); symbols go with `lsp`, the git lists with `git` | 0.35.0 (C11) |
 | LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done (`plugins/lsp`) | 0.36.0 (C15) |
 | Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `engine/MED_snippet.m31`, `MED_snipops.m31` | 0.36.0 (C15) |
@@ -1260,7 +1260,7 @@ the process and service half of D is 0.14.
 | S17 `surround`, `autopairs` | open: the operator registry and insert hooks of API 0.12, the oracle corpora 88 to 92 as the gate; surround goes last | C7, C8 (0.34.0) |
 | S18 `trouble`, `icons`, `indentscope` | `icons` is in the plan; `trouble` and `indentscope` are not | C21 (0.38.0) |
 | new: `smooth`, `editorconfig` | open | C6 (0.34.0) |
-| new: `guides` | open: virtual text and the render hook of API 0.13 | C10, C11 (0.35.0) |
+| new: `guides` | done, on the render hook of API 0.13 | C10, C11 |
 | new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | open: the process service and JSON-RPC of API 0.14 | C14, C15, C16 (0.36.0) |
 | new: `treesitter` | open (Q2 = B, grove compiled in) | C18 (0.37.0) |
 | new: `search`, `diff`, `miller` | open | C20, C21 (0.38.0) |

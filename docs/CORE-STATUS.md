@@ -16,7 +16,7 @@ Each bullet of the CORE paragraph.
 |---|---|---|
 | Vim engine and ex subset | done+tested | tests/oracles corpus (70 files, 41.7k cases against nvim 0.11.5), `oracle_nvim.py --fuzz`, known_divergences.txt lists 54 cases, each with its reason |
 | Window, buffer and tab-page model | done+tested | tests/oracles/oracle_windows.py, tests/t_window.m31, t_split_run, e2e `tab_pages`, `tab_click_and_modifier`, screen_pty `split_*` |
-| Renderer, animation, glide, indent guides | done+tested | tests/t_anim.m31, anim_pty.py, frames_pty.py, screen_pty `indent_guides` `wrap_long_lines`, bench/uxperf.py |
+| Renderer, animation, glide | done+tested | tests/t_anim.m31, anim_pty.py, frames_pty.py, screen_pty `wrap_long_lines`, bench/uxperf.py |
 | LSP client: completion popup, semantic tokens, format on save | done+tested | plugins/lsp/tests (t_lsp.m31, t_semtok.m31), tests/t_pum.m31, lsp_pty.py (popup_*, sync_*, format_on_save, semantic_tokens), e2e `lsp_client` |
 | LSP: hover, signature help, definition, references, rename, code action, inlay hints, diagnostics list | done+tested | e2e `lsp_client`, `lsp_signature_hints_close`; `:Lsp ...` in MED_app |
 | LSP: document symbols and workspace symbols from the server | missing (0.33.0) | `:Symbols` is a lexical outline (MED_sources.symbol_entries); textDocument/documentSymbol and workspace/symbol are not requested; also no typeDefinition, implementation, declaration, call hierarchy |

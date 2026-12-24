@@ -1,0 +1,63 @@
+/* The `guides` plugin: a thin line at every 'shiftwidth' columns of a line's indent (`:set noindentguides` turns it off).
+ *
+ * One render hook: the guides follow from the text of the line that is drawn, so nothing is kept. The host leaves an
+ * overlay out over the selection and a search match, and the cell keeps its background. */
+
+import ext.MED_ext;
+import ext.MED_ext_vt;
+
+const str GUIDE = "\u{2502}";
+const str SCOPE = "ui.virtual.indent-guide";
+
+type Guides {
+}
+
+Result<bool, str> Guides.activate(MED_ext.Registry api) {
+    api.did_render("indentguides", (MED_ext.Ctx context, MED_ext_vt.Line line) => draw(context, line));
+    return Result<bool, str>.Ok(true);
+}
+
+void draw(MED_ext.Ctx context, MED_ext_vt.Line line) {
+    if (line.text.size() == 0 || (line.text.byte_at(0) != 32 && line.text.byte_at(0) != 9)) {
+        return;
+    }
+    if (context.is_flag_on("list", false)) {
+        // 'list' shows the blanks themselves
+        return;
+    }
+    int tab = context.option_number("tabstop");
+    if (tab <= 0) {
+        tab = 8;
+    }
+    int step = context.option_number("shiftwidth");
+    if (step <= 0) {
+        step = tab;
+    }
+    for (int col in guide_columns(line.text, step, tab)) {
+        line.overlay(col, GUIDE, SCOPE);
+    }
+}
+
+/// The byte columns of the spaces in the indent of `text` that stand at a multiple of `step` cells.
+pub List<int> guide_columns(str text, int step, int tab) {
+    List<int> columns = [];
+    int cell = 0;
+    for (int col in 0 .. text.size()) {
+        int byte = text.byte_at(col);
+        if (byte == 9) {
+            cell = cell + tab - cell % tab;
+        } else if (byte == 32) {
+            if (cell % step == 0) {
+                columns.push(col);
+            }
+            cell = cell + 1;
+        } else {
+            break;
+        }
+    }
+    return columns;
+}
+
+pub void register(MED_ext.Registry api) {
+    api.did_plugin(MED_ext.Spec("guides", summary: "indent guides"), Guides());
+}
