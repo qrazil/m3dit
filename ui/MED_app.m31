@@ -43,6 +43,7 @@ import engine.MED_hl;
 import engine.MED_map;
 import ui.MED_keymap;
 import ui.MED_lists;
+import ui.MED_more;
 import ui.MED_pum;
 import ui.MED_render;
 import ui.MED_host;
@@ -126,6 +127,8 @@ pub type App {
     pub int next_id = 2;
     /// Lines shown over the text until the next key (`:ls` and long messages).
     pub List<str> overlay = [];
+    /// The first of these lines on the screen, when they do not all fit (MED_more).
+    int overlay_top = 0;
     /// The open picker, if any.
     pub MED_picker.Picker picker = MED_picker.make(0, "");
     pub bool has_picker = false;
@@ -3780,12 +3783,23 @@ pub TUI_app.Action App.handle(term.Event event) {
     keys = alt_key_of(event, keys);
     notice = "";
     if (overlay.size() > 0) {
-        // the listing goes away with the next key; Enter, Space and Esc only dismiss it
+        int room = screen_rect().height - FOOTER_ROWS - 1;
+        bool is_more = overlay_top + room < overlay.size();
+        if (keys.size() == 1) {
+            int top = MED_more.turned(overlay_top, overlay.size(), room, keys[0]);
+            if (top != MED_more.CLOSE) {
+                overlay_top = top;
+                return TUI_app.Action.Redraw;
+            }
+        }
+        // the listing goes away with the next key; Enter, Space and Esc only dismiss it, and at the More prompt q and CTRL-C do too
         overlay = [];
-        if (keys.size() == 1 && (keys[0] == MED_key.CARRIAGE_RETURN || keys[0] == 32 || keys[0] == MED_key.ESC)) {
+        if (keys.size() == 1 && (keys[0] == MED_key.CARRIAGE_RETURN || keys[0] == 32 || keys[0] == MED_key.ESC || (is_more && (keys[0] == 113 || keys[0] == 3)))) {
+            overlay_top = 0;
             return TUI_app.Action.Redraw;
         }
     }
+    overlay_top = 0;
     editor.view_height = current_text_rows();
     editor.file_name = path;
     editor.user_commands = ext_commands;
@@ -4682,7 +4696,10 @@ void App.draw_message(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int y) {
 void App.draw_overlay(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int rows) {
     TUI_style.Style plain = theme.look("ui.popup");
     TUI_style.Style prompt = theme.over("ui.popup", "ui.prompt");
-    List<str> lines = overlay.slice(0, overlay.size());
+    int room = MED_num.larger(rows - 1, 0);
+    // the listing may have got shorter (:PluginStatus follows its job), the screen taller
+    overlay_top = MED_num.larger(MED_num.smaller(overlay_top, overlay.size() - room), 0);
+    List<str> lines = overlay.slice(overlay_top, MED_num.smaller(overlay_top + room, overlay.size()));
     int shown_lines = lines.size() + 1;
     if (shown_lines > rows) {
         shown_lines = rows;
@@ -4693,7 +4710,7 @@ void App.draw_overlay(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int rows
         if (position < shown_lines - 1) {
             buffer.set_str(area.x, top + position, lines[position], plain, max: area.width);
         } else {
-            buffer.set_str(area.x, top + position, "Press ENTER or type command to continue", prompt, max: area.width);
+            buffer.set_str(area.x, top + position, MED_more.prompt(overlay_top, overlay.size(), room), prompt, max: area.width);
         }
     }
 }

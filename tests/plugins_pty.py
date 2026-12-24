@@ -500,7 +500,9 @@ def oot_install(binary, parent):
         check("oot: :PluginSync built and swapped m3", "plugins synced: restart m3" in term.text(), term.text())
         term.close()
         term = Session(m3, root, keymap=keymap, extra=places)
+        # the end of the list, which is longer than the screen: a plugin of the user comes last
         term.type(":Plugins\r")
+        term.type("G")
         check("oot: :Plugins lists it", "lazy  hello  fixture" in term.text(), term.text())
         term.type("\r:Hello world\r")
         check("oot: its command runs", "hello world" in term.text(), term.text())

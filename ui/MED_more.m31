@@ -1,0 +1,53 @@
+/* The pager of a listing that is longer than the screen (`:Plugins`, `:marks`, `:map`...), with the keys and the
+ * prompts of Vim's more-prompt.
+ *
+ * API */
+// ---
+/*   MED_more.turned(top, count, room, key)   the first line shown after `key`, or CLOSE when the key is not for the pager
+ *   MED_more.prompt(top, count, room)        the prompt under the listing
+ *
+ * `count` is the number of lines, `room` how many of them fit above the prompt. */
+
+import engine.MED_key;
+import engine.MED_num;
+
+/// The key ends the listing.
+pub const int CLOSE = -1;
+
+pub int turned(int top, int count, int room, int key) {
+    int last = count - room;
+    if (last <= 0) {
+        return CLOSE;
+    }
+    int step = 0;
+    if (key == 107 || key == MED_key.UP_KEY || key == MED_key.BACKSPACE || key == MED_key.CTRL_H) {
+        step = -1;
+    } else if (key == 117 || key == 21) {
+        step = 0 - MED_num.larger(room / 2, 1);
+    } else if (key == 98 || key == 2 || key == MED_key.PAGE_UP) {
+        step = 0 - room;
+    } else if (key == 103 || key == MED_key.HOME) {
+        step = 0 - top;
+    } else if (top >= last) {
+        // the end was shown: only the keys that go back stay in the listing
+        return CLOSE;
+    } else if (key == 106 || key == MED_key.CARRIAGE_RETURN || key == MED_key.NEWLINE || key == MED_key.DOWN) {
+        step = 1;
+    } else if (key == 100 || key == 4) {
+        step = MED_num.larger(room / 2, 1);
+    } else if (key == MED_key.SPACE || key == 102 || key == 6 || key == MED_key.PAGE_DOWN) {
+        step = room;
+    } else if (key == 71 || key == MED_key.END) {
+        step = last - top;
+    } else {
+        return CLOSE;
+    }
+    return MED_num.larger(MED_num.smaller(top + step, last), 0);
+}
+
+pub str prompt(int top, int count, int room) {
+    if (top + room < count) {
+        return "-- More -- SPACE/d/j: screen/page/line down, b/u/k: up, q: quit";
+    }
+    return "Press ENTER or type command to continue";
+}

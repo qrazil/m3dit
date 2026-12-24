@@ -83,7 +83,9 @@ def main():
         toml = sys.argv[2]
         term.type(":Hello world\r")
         check("off at start-up", "ext hello is switched off" in term.text(), term.text())
+        # the end of the list, which is longer than the screen: a plugin of the user comes last
         term.type(":Plugins\r")
+        term.type("G")
         check(":Plugins shows it off", "off  hello" in term.text(), term.text())
         with open(toml) as handle:
             text = handle.read()
