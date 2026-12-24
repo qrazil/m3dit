@@ -27,7 +27,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | Pinned files (harpoon) | plugin `harpoon` | | `<Space>ha he hn hp hd 1..9` |
 | Notifications | plugin `notify` | | toasts; `:Notifications` history; `:messages` is the core ring |
 | Statusline extras, buffer line | plugin `statusline` | | branch, hunk counts, E/W, server activity |
-| Move lines, label jump, indent guides | plugin `move`; core `jump`, `guides` | | |
+| Move lines, label jump, indent guides | plugins `move`, `jump`; core `guides` | | |
 | Project settings | core | `.editorconfig`, `.m3.toml` | tabstop, formatting, per-project options |
 | Themes, transparent terminals, truecolor with fallbacks | core | theme engine (14 themes) | |
 | Clipboard, mouse, bracketed paste | core | | the system clipboard is the default register; OSC 52 / wl-copy / xclip / pbcopy detected |

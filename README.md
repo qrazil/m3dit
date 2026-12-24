@@ -267,7 +267,7 @@ In a picker, `<C-s>` / `<C-v>` open the hit in a split below / beside.
 | harpoon | `<Space>ha he hn hp hx` (`hd` in `nvim` and `legacy`), `<Space>1`..`9` | pinned files per project (`~/.local/state/m3`) |
 | move | `<A-j> <A-k> <A-h> <A-l>` | move or shift the line or the Visual selection |
 | notify | `:Notify`, `:Notifications` | toast notifications (language server messages, plugins), history in the finder |
-| jump | `<Space>j` | type a character, then a label |
+| jump | `<Space>j`, `:Jump` | type a character, then a label |
 | guides | | indent guides (`:set noindentguides`) |
 | todo | `<Space>ft`, `]t` `[t`, `:Todo` | highlight, list and jump between TODO FIXME HACK XXX NOTE WARN PERF BUG |
 | terminal | `<Space>t`, `:terminal [cmd]` | a shell on a pty; `<C-\><C-n>` leaves to Normal mode, `i` goes back |

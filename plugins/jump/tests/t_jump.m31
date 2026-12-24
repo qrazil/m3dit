@@ -1,0 +1,65 @@
+/* The `jump` plugin through the App: <Space>j, a character, a label; one match, no match, <Esc>, a wrong label, both cases,
+ * a character of two bytes, the way back, and :PluginDisable. */
+
+import tests.MED_check;
+import ui.MED_app;
+import term;
+
+void type_text(MED_app.App app, str text) {
+    for (int code_point in text.chars()) {
+        if (code_point == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code_point == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code_point), 0)));
+        }
+    }
+}
+
+str place(MED_app.App app) {
+    return app.editor.row.to_str() + "," + app.editor.col.to_str();
+}
+
+MED_check.Check check = MED_check.Check();
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        check.ok("the plugin is built in", app.ext.find_plugin("jump") >= 0);
+        app.ext_started();
+        type_text(app, "ione two\rTwo é three\rzebra\x1bgg0");
+        type_text(app, " jt");
+        check.eq_int("every t and T has a row in the menu", app.ext.menu_items.size(), 3);
+        check.eq_str("the nearest is first", app.ext.menu_items[0].label, "1:5  one two");
+        check.eq_str("the cursor waits", place(app), "0,0");
+        type_text(app, "d");
+        check.eq_str("a label goes there, in bytes", place(app), "1,7");
+        check.eq_int("the menu is gone", app.ext.menu_items.size(), 0);
+        type_text(app, "``");
+        check.eq_str("and `` comes back", place(app), "0,0");
+        type_text(app, " jT");
+        check.eq_str("a capital finds itself only; one match is a jump", place(app), "1,0");
+        type_text(app, "gg0 jé");
+        check.eq_str("a character of two bytes", place(app), "1,4");
+        type_text(app, "gg0 jq");
+        check.eq_str("no match", app.notice, "Jump: no match on screen");
+        type_text(app, "j");
+        check.eq_str("and the keys are the editor's again", place(app), "1,0");
+        type_text(app, "gg0 je\x1bj");
+        check.eq_str("<Esc> at the label gives up", place(app), "1,0");
+        type_text(app, "gg0 j\x1bj");
+        check.eq_str("<Esc> at the character gives up", place(app), "1,0");
+        type_text(app, "gg0 jt9j");
+        check.eq_str("a key that is no label ends it", place(app), "1,0");
+        type_text(app, "gg0:Jump\rz");
+        check.eq_str(":Jump is the same", place(app), "2,0");
+        type_text(app, "gg0:PluginDisable jump\r jz");
+        check.eq_str("disabled: no jump", place(app), "0,0");
+        type_text(app, "\x1b:PluginEnable jump\r jz");
+        check.eq_str("enabled again", place(app), "2,0");
+    }
+    case Err(str message): {
+        print("cannot open: " + message);
+    }
+}
+check.finish("t_jump");

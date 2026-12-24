@@ -73,7 +73,7 @@ List<Binding> default_rows() {
     tree(rows, "core", "?", "All keys", "picker:help");
     tree(rows, "core", "-", "Split below", "ex:split");
     tree(rows, "core", "|", "Split right", "ex:vsplit");
-    tree(rows, "jump", "j", "Jump to a label", "app:jump");
+    tree(rows, "jump", "j", "Jump to a label", "ex:Jump");
     tree(rows, "explorer", "e", "File tree (the current file revealed)", "ex:Neotree reveal");
     tree(rows, "notify", "n", "Notification history", "ex:Notifications");
     // f: find files
@@ -197,7 +197,7 @@ List<Binding> legacy_rows() {
     rows.push(leaf_row("m3", "finder", "/", "Live grep", "picker:grep"));
     rows.push(leaf_row("m3", "finder", ":", "Commands", "picker:commands"));
     rows.push(leaf_row("m3", "core", "?", "All keys", "picker:help"));
-    rows.push(leaf_row("m3", "jump", "j", "Jump to a label", "app:jump"));
+    rows.push(leaf_row("m3", "jump", "j", "Jump to a label", "ex:Jump"));
     // git (gitsigns, mini.pick git pickers)
     rows.push(leaf_row("config", "finder", "g", "+git", ""));
     rows.push(leaf_row("config", "finder", "gg", "Changed files (status)", "picker:changed"));

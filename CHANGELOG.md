@@ -8,6 +8,7 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 
 ## Unreleased
 
+- **Label jump is a plugin** (`plugins/jump`). `<Space>j` and its menu are as before; the new command `:Jump` starts it too, for a key of your own.
 - **Tree-sitter** (the default plugin `treesitter`, docs/TREE-SITTER.md section 9), on grove, compiled in. In c, lua and json files: colours, the text objects `af if ac ic`,
   growing selections (`an`, `in` in Visual mode), folds with `foldmethod=expr` and indents for `=` and new lines, all from a parse that runs beside the editor.
   `:TSInstall java groovy` adds these two, `--rollback` takes them back. Everything else keeps the built-in highlighter. python, javascript and typescript wait for grove.

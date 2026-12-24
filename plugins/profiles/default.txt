@@ -16,3 +16,4 @@ explorer
 terminal
 treesitter
 finder
+jump

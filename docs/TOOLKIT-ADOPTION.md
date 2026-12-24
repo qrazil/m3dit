@@ -22,7 +22,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `smooth` | moves in 0.34.0 | the timing helpers (`MED_util`) for the glide | its own timers | open |
 | `whichkey` | moves in 0.34.0 | the popup as a kit float over the core's pending-key state | the host-drawn popup | open |
 | `editorconfig` | moves in 0.34.0 | nothing to adopt | no windows of its own | open |
-| `jump` | moves in 0.34.0 | its label overlay through the key capture of API 0.12 | the host's jump key loop | open |
+| `jump` | shipped | its keys through `Ctx.capture_keys`, its labels through `Ctx.set_key_menu` (API 0.12); no window of its own | the host's jump key loop and menu | done |
 | `autopairs` | moves in 0.34.0 | nothing to adopt (insert hooks) | no windows of its own | open |
 | `surround` | moves in 0.34.0 | nothing to adopt (operator registry) | no windows of its own | open |
 | `guides` | moves in 0.35.0 | virtual text of API 0.13 | the renderer's guide drawing | open |
