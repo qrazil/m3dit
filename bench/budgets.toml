@@ -169,11 +169,11 @@ unit = "x"
 
 [[budget]]
 id = "binary-size-default"
-what = "the size of the default binary (recorded: 4562744 B for 0.32.3 on Linux x86-64; the ceiling, about 1.5 times that, catches a jump, not a drift)"
+what = "the size of the default binary (recorded: 4562744 B for 0.32.3 on Linux x86-64; 7149296 B for 1.0.0-rc1 with the tree-sitter grammars of c, lua and json compiled in; the ceiling catches a jump, not a drift)"
 source = "plugincost"
 metric = "binary_bytes"
-max = 6800000
-recorded = 4562744
+max = 7500000
+recorded = 7149296
 unit = "B"
 
 # Ratio guards: m3 time / nvim time for the same bench/bench.py step on the same machine, so a slow CI

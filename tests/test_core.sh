@@ -208,6 +208,14 @@ if command -v python3 >/dev/null 2>&1; then
     else
         bad "check_docs.py --api" "$out"
     fi
+    # every message has one form, and the manual names every ex command and option (section 8 row 12)
+    for script in check_messages.py "gen_man.py --check"; do
+        if out=$(python3 scripts/$script 2>&1); then
+            note "$script: $(printf '%s\n' "$out" | tail -n 1)"
+        else
+            bad "$script" "$(printf '%s\n' "$out" | tail -20)"
+        fi
+    done
     if out=$(python3 scripts/check_docs.py tests/fixtures/docs_bad 2>&1); then
         bad "check_docs.py passed tests/fixtures/docs_bad" "$out"
     elif printf '%s\n' "$out" | grep -q 'DAILY-DRIVER.md:5: stale (quickfix-c)' &&

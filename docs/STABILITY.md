@@ -10,11 +10,11 @@ look; and give a default key or option a better default, with a line in the CHAN
 
 | what | the promise | where it is described |
 |---|---|---|
-| **The keymap file** (`~/.config/m3/keymap.vim`) | its syntax: every ex command and option m3 accepts there in 1.0 is accepted in 1.x with the same meaning, `:map` and its family, `let mapleader`, `:source`, `:autocmd`, `:command` and `:Profile` included. None of them is taken away. The key profiles `default`, `minimal`, `nvim` and `legacy` stay | README.md "keymap file", docs/OPTIONS.md, docs/KEYMAP.md |
+| **The keymap file** (`~/.config/m3/keymap.vim`) | its syntax: every ex command and option m3 accepts there in 1.0 is accepted in 1.x with the same meaning, `:map` and its family, `let mapleader`, `:source`, `:autocmd`, `:command` and `:Profile` included. None of them is taken away. The key profiles `default`, `minimal`, `nvim` and `legacy` stay | README.md "keymap file", docs/OPTIONS.md, docs/KEYMAP.md, docs/m3.1 |
 | **The command line** | the options of `m3 --help` and the exit statuses 0, 1 and 2 | `m3 --help` |
 | **The state directory** (`$XDG_STATE_HOME/m3`, `~/.local/state/m3`) | its layout, version 1 (below): 1.x reads what an earlier 1.x wrote. An older m3 may ignore what a newer one wrote | below |
 | **The session format** | `sessions/*` starts with the line `m3session 2`. 1.x reads versions 1 and 2; a new format gets a new number and reads the old ones | `ui/MED_session.m31` |
-| **`.m3.toml`** | the tables `[options]` and `[language.NAME]`, with `name = value` for any option of docs/OPTIONS.md | `engine/MED_projconf.m31`, README.md |
+| **`.m3.toml`** | the tables `[options]` and `[language.NAME]`, with `name = value` for any option of docs/OPTIONS.md except `grepprg`, `makeprg`, `keywordprg`, `lsp_registry` and `treesitter_source`, which only the keymap file sets | `engine/MED_projconf.m31`, README.md |
 | **`.editorconfig`** | the keys `root`, `indent_style`, `indent_size`, `tab_width`, `max_line_length`, `insert_final_newline` and `trim_trailing_whitespace`, and their order: keymap file, `.editorconfig`, `.m3.toml` | plugins/editorconfig/README.md |
 | **`plugins.toml` and `m3.lock`** | every key of 1.0 keeps its meaning, the starters `default`, `minimal`, `full`, `lsp`, `git` and `ui` stay (what is in them may grow), and a lock written by an earlier 1.x is read | docs/PLUGIN-MANAGER.md |
 | **Theme files** (`~/.config/m3/themes/NAME.toml`) | the format and the scope names; a scope added later falls back to one that exists | README.md "Themes" |

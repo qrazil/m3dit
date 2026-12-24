@@ -4,7 +4,7 @@
 #   M31_ROOT=... LANGC=... bash scripts/prepush.sh [--quick]
 #
 #   1. regenerates every generated file: ext/MED_ext_enabled.m31 (the default profile's plugin registry), docs/KEYMAP.md,
-#      docs/OPTIONS.md and the divergences table of docs/CORE-STATUS.md
+#      docs/OPTIONS.md, docs/m3.1 and the divergences table of docs/CORE-STATUS.md
 #   2. runs the plugin checks, `m31c -lint .` and `m31c -fmt --check --recursive .`
 #   3. fails when `git status` is not clean afterwards: a generated file changed (commit it) or work is uncommitted
 #   4. clones HEAD into a temporary directory and runs the whole tests/test.sh there, so that what was tested is
@@ -34,6 +34,7 @@ step "generated files"
 bash scripts/plugins.sh gen $(bash scripts/plugins.sh resolve) > ext/MED_ext_enabled.m31
 bash scripts/gen_keymap.sh > /dev/null 2>&1 || fail "scripts/gen_keymap.sh failed"
 python3 scripts/options_doc.py > /dev/null
+python3 scripts/gen_man.py > /dev/null
 python3 scripts/divergences.py --write docs/CORE-STATUS.md
 
 step "plugin rules, lint, format"

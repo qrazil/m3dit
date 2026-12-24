@@ -68,7 +68,7 @@ Numbers are the roadmap's.
 | 24 `:autocmd` `:augroup` `:doautocmd` | done+tested | new: engine/MED_autocmd.m31, corpus 117 (43 cases equal nvim), core_pty `autocmds_user_commands_and_if_in_keymap`. Events: BufWritePre/Post, BufReadPost, BufNewFile, BufEnter, BufLeave (declared, not fired), FileType, InsertEnter/Leave, VimEnter, VimLeavePre, TextYankPost (declared, not fired) |
 | 25 `:command` and `:if` in sourced files | done+tested | new: corpus 117, `has()` `exists()` `executable()` `getenv()` in MED_expr, run_script blocks; one-line `if x \| cmd \| endif` is not supported |
 | 26 Extension modules (replaces JSON-RPC) | done+tested | t_ext, ext_pty |
-| 27 `:help` topics and `m3.1` | partial | `:help` opens the keymap picker; there are no help topics and no man page |
+| 27 `:help` topics and `m3.1` | partial | `:help` opens the keymap picker; there are no help topics; `docs/m3.1` names every command and option (`scripts/gen_man.py --check`) |
 | 28 Packaging | partial | install.sh and musl exist; no SHA256SUMS verification, no formula text (owner items) |
 | 29 Startup and memory budgets | partial | bench/bench.py and uxperf.py measure; no enforced budget in CI (enforced from 0.32.2: `bench/budgets.toml`, docs/NORTH-STAR.md section 7); measurements in this branch below |
 | 30 Accessibility (`screenreader`, `NO_COLOR`) | missing | neither exists (NO_COLOR is not read) |
