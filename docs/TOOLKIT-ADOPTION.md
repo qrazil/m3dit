@@ -15,7 +15,7 @@ move out of the core in 0.34.0 to 0.38.0. A port is done only while the golden s
 | `todo` | shipped | nothing to adopt: its list can be long, so it stays a finder list (`Ctx.open_picker`, `Ctx.pick_list`), not a `MED_ui.select` menu | its option `todohl` left the editor's table | done |
 | `terminal` | shipped | `:Terms` is a `MED_ui.select`, the float a `Ctx.float_open` that draws the screen model itself, the splits are panes; its frame limit is not a `MED_util.Throttle`, which starts its interval at an answer nothing was shown for, so an echo could wait a frame | its name in the core's command completion, and the palette's "Open a terminal" in a build without it | done |
 | `session` | shipped | nothing to adopt: it writes state files and moves the cursor, both through `Ctx` | no windows of its own; the unused recent-file and position helpers of `ui/MED_state` went | done |
-| `move` | shipped | nothing to adopt | no windows of its own | open |
+| `move` | shipped | nothing to adopt: it is eight key maps | no windows of its own | done |
 | `bracketed` | shipped | nothing to adopt: it is maps to ex commands | no windows of its own | done |
 | `statusline` | shipped | nothing to adopt: the extras and the icons of the buffer line come from service slots | no windows of its own | done |
 | `themes` | shipped | nothing to adopt: it is data | no windows of its own | done |
