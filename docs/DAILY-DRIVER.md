@@ -20,7 +20,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | Windows, tab pages, sessions | core + plugin | window model, `:Session`; plugin `session` (cursor positions, recent files) | cursor, layout and tab pages |
 | LSP: hover, definition, references, rename, code action, format, signature, inlay hints, semantic tokens, completion popup, snippets | core | `ui/MED_lsp.m31` | `K gd grr grn gra`, `:Lsp ...`; servers found on `$PATH`. Navigation (`gri grt gO`, type definition, implementation, call hierarchy) and `:LspInstall` come in 0.33.0 |
 | Diagnostics: signs, list, next and previous, float at cursor | core + plugin | LSP client; `bracketed` (`[d ]d`) | toasts for server messages via `notify` |
-| Git gutter, hunk stage/reset/diff/blame/list, `:Git` log/show/diff/blame, branches, commits | plugin `git` | `plugins/git` over m31git (in process) | the `gh*` chords (`ghs ghr ghS ghR ghd ghD ghb ghl`), `]h [h`, `ih ah`, `:Git`, `:Hunk` |
+| Git gutter, hunk stage/reset/diff/blame/list, `:Git` log/show/diff/blame, branches, commits | plugin `git` | `plugins/git` over m31git (in process) | the `gh*` chords (`ghs ghr ghS ghR ghd ghD ghb ghl`), `]h [h`, `ih ah`, `:Git`, `:Hunk`, `:Branches`, `:Commits`, `:Changed` |
 | Terminal pane | plugin `terminal` (0.29.0) | `:terminal`, `<Space>t` | line-oriented pane; `<C-\><C-n>` leaves. Float and split terminals, per-project sessions and the VT rewrite come in 0.32.3 |
 | Surround, auto pairs, comment toggle | core | engine options `surround`, `autopairs`, `comment` | `ys ds cs S`, `gc gcc` |
 | which-key (leader and prefix popup) | core (0.22.0) | `:set whichkey` | on by default |

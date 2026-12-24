@@ -21,8 +21,6 @@ check.eq_str("sh", MED_keymap.leaf(table, "sh").action, "ex:split");
 check.eq_str("sc", MED_keymap.leaf(table, "sc").action, "ex:close");
 check.eq_str("ll", MED_keymap.leaf(table, "ll").action, "app:diag_float");
 check.eq_str("]]", MED_keymap.leaf(table, "]]").action, "app:diag_next");
-check.eq_str("gb", MED_keymap.leaf(table, "gb").action, "picker:branches");
-check.eq_str("gC", MED_keymap.leaf(table, "gC").action, "picker:commits");
 check.eq_str("ff", MED_keymap.leaf(table, "ff").action, "picker:files");
 check.eq_str("fr", MED_keymap.leaf(table, "fr").action, "picker:recent");
 // the surround aliases do not collide with the split keys

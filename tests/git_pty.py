@@ -275,8 +275,18 @@ def hunk_operators_and_ends(binary, root):
         s.send(":Git commit second commit\r", 1.5)
         s.pump(1.0)
         assert git(root, "log", "-1", "--format=%s").strip() == "second commit", git(root, "log", "-1", "--format=%s")
-        s.send(":Git commit\r", 0.5)
+        # <Space>gc asks for the message; an empty one commits nothing
+        s.send(" gc", 0.5)
+        assert "Commit message" in s.text(), s.text()
+        s.send("\r", 0.5)
         assert "message is needed" in s.text(), s.text()
+        with open(os.path.join(root, "f.txt"), "a") as handle:
+            handle.write("typed\n")
+        git(root, "add", "f.txt")
+        s.send(":Git commit\r", 0.5)
+        s.send("third 'commit'\r", 1.5)
+        s.pump(1.0)
+        assert git(root, "log", "-1", "--format=%s").strip() == "third 'commit'", git(root, "log", "-1", "--format=%s")
         # push and pull against a local remote
         bare = tempfile.mkdtemp(prefix="m3-git-remote-")
         try:
@@ -296,6 +306,47 @@ def hunk_operators_and_ends(binary, root):
         s.close()
 
 
+def branch_commit_and_file_lists(binary, root):
+    git(root, "branch", "fix/#12")
+    git(root, "remote", "add", "origin", root)
+    git(root, "fetch", "-q", "origin")
+    git(root, "branch", "gone")
+    git(root, "fetch", "-q", "origin")
+    git(root, "branch", "-D", "gone")
+    with open(os.path.join(root, "new.txt"), "w") as handle:
+        handle.write("hello from new\n")
+    s = Session(binary, root, ["f.txt"])
+    try:
+        s.pump(1.0)
+        s.send(" gg", 0.8)                # changed files: the preview, and Enter opens the file
+        assert "Changed files" in s.text() and "?? new.txt" in s.text() and "hello from new" in s.text(), s.text()
+        s.send("\r", 0.6)
+        assert "hello from new" in s.text() and "Changed files" not in s.text(), s.text()
+        s.send(" gl", 0.8)                # the commits: git show is the preview, and Enter opens it
+        assert "Commits" in s.text() and "change five" in s.text() and "Author: A <a@example.com>" in s.text(), s.text()
+        s.send("\r", 0.8)
+        assert "+five" in s.text(), s.text()
+        s.send(" gb", 0.8)
+        assert "Branches" in s.text() and "main  (current)" in s.text() and "fix/#12" in s.text(), s.text()
+        s.send("fix\r", 0.8)
+        assert "Switched to fix/#12" in s.text(), s.text()
+        assert git(root, "rev-parse", "--abbrev-ref", "HEAD").strip() == "fix/#12"
+        s.send(":Git checkout nowhere\r", 0.8)
+        assert "nowhere" in s.text() and "did not match" in s.text(), s.text()
+        s.send(":Branches remote\r", 0.8)
+        assert "Remote branches" in s.text() and "origin/gone" in s.text(), s.text()
+        s.send("gone\r", 0.8)
+        assert "Checked out origin/gone" in s.text(), s.text()
+        assert git(root, "rev-parse", "--abbrev-ref", "gone@{u}").strip() == "origin/gone"
+        s.send(" gn", 0.4)                # typed for the user, who adds the name
+        assert ":!git checkout -b" in s.text(), s.text()
+        s.send("\x1b", 0.3)
+        s.send(" sCNew branch\r", 0.8)    # and so does its row of the palette
+        assert ":!git checkout -b" in s.text().split("\n")[-1] + s.text().split("\n")[-2], s.text()
+    finally:
+        s.close()
+
+
 def main():
     binary = sys.argv[1]
     scenario(binary, ":Git log lists the history with a git show preview", log_list_and_preview)
@@ -304,6 +355,7 @@ def main():
     scenario(binary, ":Hunk stage, undo, preview, reset and dih", hunk_stage_and_undo)
     scenario(binary, "the gutter, the branch and the plugin switch", gutter_and_plugin_switch)
     scenario(binary, "ghs ghr ghS ghR ghd ghl, ]H [H, :Git commit", hunk_operators_and_ends)
+    scenario(binary, ":Branches, :Commits, :Changed and :Git checkout", branch_commit_and_file_lists)
 
 
 main()
