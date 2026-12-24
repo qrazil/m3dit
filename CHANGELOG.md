@@ -20,6 +20,9 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
   `<Space>g` keys. New: Enter on a row of `:Commits` shows the commit, `:Branches remote`, `:Git checkout [--track] BRANCH`. `ghd` opens a popup that scrolls and
   closes with `q` or Escape (it was an overlay that any key closed), and `<Space>gc` asks for the commit message in a prompt. Golden screens re-recorded in rows
   already allowed: `which_key_leader`, `keys_browser`, `command_palette`.
+- **Surround is a plugin** (`plugins/surround`), with the same keys and the option `surround`. `:set nosurround` now gives all its keys back to the editor
+  at once. API 0.15.0: `OperatorSpec.option`, `Operation.is_inclusive`, an option named as its plugin, and `Ctx.did_type` while an operator waits for input
+  (docs/EXTENSIONS.md section 0.13).
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
   every commit, `:PluginUpdate` moves the pins, `:PluginRollback` goes back, `:PluginStatus` tells how it went. `<Space>ps` is all of it as a screen

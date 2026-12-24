@@ -149,7 +149,6 @@ check.eq_int("not JSON", MED_snippet.parse_user_file("not json").size(), 0);
 check.eq_int("not an object", MED_snippet.parse_user_file("[1, 2]").size(), 0);
 // --- the editor: Insert mode, Tab, Select mode, mirrors
 MED_editor.Editor editor = MED_editor.new("start");
-editor.opts.set("surround", "false");
 editor.opts.set("autopairs", "false");
 editor.col = 5;
 MED_ex.feed_keys(editor, [97]);
@@ -180,7 +179,6 @@ check.eq_str("and Tab is a Tab again", editor.buffer.line(0), "start<pre>x</pre>
 MED_ex.feed_keys(editor, [27]);
 // Select mode: Backspace removes the selection and leaves Select mode, Esc keeps the cursor at the start
 MED_editor.Editor second = MED_editor.new("");
-second.opts.set("surround", "false");
 second.opts.set("autopairs", "false");
 MED_ex.feed_keys(second, [105]);
 MED_vim.expand_snippet(second, "a ${1:word} b");
@@ -189,7 +187,6 @@ check.eq_str("Backspace deletes the selected placeholder", second.buffer.line(0)
 check.eq_int("into Normal mode", second.mode, MED_editor.NORMAL);
 // Esc in Select mode, then the session is still there and Tab does not jump in Normal mode
 MED_editor.Editor third = MED_editor.new("");
-third.opts.set("surround", "false");
 third.opts.set("autopairs", "false");
 MED_ex.feed_keys(third, [105]);
 MED_vim.expand_snippet(third, "${1:one} ${2:two}");
@@ -198,7 +195,6 @@ check.eq_int("Esc leaves Select mode", third.mode, MED_editor.NORMAL);
 check.eq_int("the cursor stays at its start", third.col, 0);
 // user snippets: the word before the cursor is a prefix, Tab expands it
 MED_editor.Editor fourth = MED_editor.new("");
-fourth.opts.set("surround", "false");
 fourth.opts.set("autopairs", "false");
 fourth.snippets = entries;
 fourth.snip_language = "m31";
@@ -214,7 +210,6 @@ check.eq_str("the body is indented", fourth.buffer.line(1), "\t");
 MED_ex.feed_keys(fourth, [27]);
 // a prefix inside a word is not one, a scope that does not match is skipped
 MED_editor.Editor fifth = MED_editor.new("");
-fifth.opts.set("surround", "false");
 fifth.opts.set("autopairs", "false");
 fifth.snippets = entries;
 fifth.snip_language = "python";

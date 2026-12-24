@@ -1,0 +1,927 @@
+/* The `surround` plugin: `ys{motion}{char}`, `yss`, `yS`, `ySS`, `ds{char}`, `cs{old}{new}`, `cS`, and `S` / `gS` in Visual
+ * mode, on the operators of API 0.12 (docs/EXTENSIONS.md 0.10). It was `engine/MED_surround.m31` in the core.
+ *
+ * A port of Tim Pope's surround.vim, which the oracle runs next to it (tests/oracles/corpus/88_ to 90_). That plugin is built from
+ * Normal mode commands on the unnamed register, so this is too (`Ctx.did_type`): the register, mark and cursor effects are the
+ * same. */
+
+import engine.MED_buffer;
+import engine.MED_key;
+import ext.MED_ext;
+
+// --------------------------------------------------------------- text help
+
+bool is_blank_byte(int code) {
+    return code == 32 || code == 9;
+}
+
+bool is_alpha_byte(int code) {
+    return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+str leading_blanks(str text) {
+    int index = 0;
+    while (index < text.size() && is_blank_byte(text.byte_at(index))) {
+        index = index + 1;
+    }
+    return text.substr(0, index);
+}
+
+str strip_leading_blanks(str text) {
+    return text.substr(leading_blanks(text).size(), text.size());
+}
+
+str strip_trailing_blanks(str text) {
+    int stop = text.size();
+    while (stop > 0 && is_blank_byte(text.byte_at(stop - 1))) {
+        stop = stop - 1;
+    }
+    return text.substr(0, stop);
+}
+
+str strip_trailing_spaces(str text) {
+    int stop = text.size();
+    while (stop > 0 && text.byte_at(stop - 1) == 32) {
+        stop = stop - 1;
+    }
+    return text.substr(0, stop);
+}
+
+str strip_leading_spaces(str text) {
+    int start = 0;
+    while (start < text.size() && text.byte_at(start) == 32) {
+        start = start + 1;
+    }
+    return text.substr(start, text.size());
+}
+
+// Whether `text` ends with a newline followed by blanks only (`\n\s*\%$`).
+bool is_open_line_end(str text) {
+    int stop = text.size();
+    while (stop > 0 && is_blank_byte(text.byte_at(stop - 1))) {
+        stop = stop - 1;
+    }
+    return stop > 0 && text.byte_at(stop - 1) == 10;
+}
+
+str repeated(str text, int count) {
+    if (count <= 0) {
+        return "";
+    }
+    return text.repeat(count);
+}
+
+// s:fixindent
+str fix_indent(MED_ext.Ctx context, str text, str padding) {
+    str unit = repeated(" ", context.option_number("shiftwidth"));
+    str space = padding.split("\t").join(unit);
+    List<str> out = [];
+    for (str line in text.split("\t").join(unit).split("\n")) {
+        if (line.size() > 0) {
+            out.push(space + line);
+        } else {
+            out.push(line);
+        }
+    }
+    str result = out.join("\n");
+    if (!context.is_option_on("expandtab")) {
+        result = result.split(repeated(" ", context.option_number("tabstop"))).join("\t");
+    }
+    return result;
+}
+
+// ------------------------------------------------------------------- s:wrap
+
+/* `text` with the surroundings `symbol` names. `shape` is what kind of text it is: "char", "line" or "block"; `removed` is what a
+ * `cs` took away (for the attributes of a changed tag), `input` the typed tag, function or environment. */
+str wrap(MED_ext.Ctx context, str text, str symbol, str shape, str removed, bool is_special, str input) {
+    str keeper = text;
+    str newchar = symbol;
+    str before = "";
+    str after = "";
+    str initspaces = "";
+    if (shape == "line") {
+        initspaces = leading_blanks(keeper);
+    } else {
+        initspaces = leading_blanks(context.line(context.cursor().row));
+    }
+    str pairs = "b()B{}r[]a<>";
+    str extraspace = "";
+    if (newchar.size() > 1 && newchar.byte_at(0) == 32) {
+        newchar = newchar.substr(1, newchar.size());
+        extraspace = " ";
+    }
+    int pair_index = -1;
+    if (newchar.size() == 1) {
+        pair_index = pairs.index_of(newchar).or(-1);
+    }
+    if (newchar == " ") {
+        before = "";
+        after = "";
+    } else if (newchar == "p") {
+        before = "\n";
+        after = "\n\n";
+    } else if (newchar == "s") {
+        before = " ";
+        after = "";
+    } else if (newchar == ":") {
+        before = ":";
+        after = "";
+    } else if (newchar == "t" || newchar == "T" || newchar == "\x14" || newchar == "<") {
+        str tag = input;
+        if (tag != "") {
+            bool is_keep_attributes = !tag.ends_with(">");
+            while (tag.ends_with(">")) {
+                tag = tag.substr(0, tag.size() - 1);
+            }
+            str attributes = "";
+            if (is_keep_attributes) {
+                attributes = tag_attributes(removed);
+            }
+            if (tag.ends_with("/")) {
+                tag = tag.substr(0, tag.size() - 1);
+                before = "<" + tag + attributes + " />";
+                after = "";
+            } else {
+                before = "<" + tag + attributes + ">";
+                str name = tag;
+                int space = name.index_of(" ").or(-1);
+                if (space >= 0) {
+                    name = name.substr(0, space);
+                }
+                after = "</" + name + ">";
+            }
+            if (newchar == "\x14") {
+                if (shape == "char" || shape == "line") {
+                    before = before + "\n\t";
+                }
+                if (shape == "char") {
+                    after = "\n" + after;
+                }
+            }
+        }
+    } else if (newchar == "l" || newchar == "\\") {
+        str env = input;
+        if (env != "") {
+            str open_env = "{" + env;
+            open_env = open_env + close_match(open_env);
+            before = "\\begin" + open_env;
+            int stop = open_env.index_of("}").or(open_env.size());
+            after = "\\end" + open_env.substr(0, stop) + "}";
+        }
+    } else if (newchar == "f" || newchar == "F") {
+        str function_name = input;
+        if (function_name != "") {
+            if (function_name.ends_with("(")) {
+                function_name = function_name.substr(0, function_name.size() - 1);
+            }
+            before = function_name + "(";
+            after = ")";
+            if (newchar == "F") {
+                before = before + " ";
+                after = " " + after;
+            }
+        }
+    } else if (newchar == "\x06") {
+        before = "(" + input + " ";
+        after = ")";
+    } else if (pair_index >= 0) {
+        str spc = "";
+        if (pair_index % 3 == 1) {
+            spc = " ";
+        }
+        int base = pair_index / 3 * 3;
+        before = pairs.substr(base + 1, base + 2) + spc;
+        after = spc + pairs.substr(base + 2, base + 3);
+    } else if (newchar == "\x1d") {
+        before = "{\n\t";
+        after = "\n}";
+    } else if (newchar.size() > 0 && !is_alpha_byte(newchar.byte_at(0))) {
+        before = newchar;
+        after = newchar;
+    } else {
+        before = "";
+        after = "";
+    }
+    after = after.split("\n").join("\n" + initspaces);
+    if (shape == "line" || (is_special && shape == "char")) {
+        before = strip_trailing_spaces(before);
+        after = strip_leading_spaces(after);
+        if (!after.starts_with("\n")) {
+            after = initspaces + after;
+        }
+        if (!keeper.ends_with("\n") && !after.starts_with("\n")) {
+            keeper = keeper + "\n";
+        } else if (keeper.ends_with("\n") && after.starts_with("\n")) {
+            after = after.substr(1, after.size());
+        }
+        if (!keeper.starts_with("\n") && !is_open_line_end(before)) {
+            before = before + "\n";
+            if (is_special) {
+                before = before + "\t";
+            }
+        } else if (keeper.starts_with("\n") && is_open_line_end(before)) {
+            keeper = keeper.substr(1, keeper.size());
+        }
+        if (shape == "line" && is_blank_line_end(keeper)) {
+            keeper = keeper.substr(0, keeper.size() - 1);
+        }
+    }
+    if (shape == "line") {
+        before = initspaces + before;
+    }
+    if (is_open_line_end(before)) {
+        if (shape == "char") {
+            keeper = initspaces + keeper;
+        }
+        int newline = last_newline(before);
+        str padding = before.substr(newline + 1, before.size());
+        before = before.substr(0, newline + 1);
+        keeper = fix_indent(context, keeper, padding);
+    }
+    if (shape == "line") {
+        return before + keeper + after;
+    }
+    if (shape == "block") {
+        str flat_before = before.split("\n").join(" ");
+        str flat_after = after.split("\n").join(" ");
+        List<str> out = [];
+        for (str line in keeper.split("\n")) {
+            out.push(flat_before + line + flat_after);
+        }
+        return out.join("\n");
+    }
+    return before + extraspace + keeper + extraspace + after;
+}
+
+int last_newline(str text) {
+    int index = text.size();
+    while (index > 0) {
+        index = index - 1;
+        if (text.byte_at(index) == 10) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+// `\n\s*\n$`: the text ends in an empty line
+bool is_blank_line_end(str text) {
+    if (!text.ends_with("\n")) {
+        return false;
+    }
+    int stop = text.size() - 1;
+    while (stop > 0 && is_blank_byte(text.byte_at(stop - 1))) {
+        stop = stop - 1;
+    }
+    return stop > 0 && text.byte_at(stop - 1) == 10;
+}
+
+// '<[^ \t\n]\+\zs\_.\{-\}\ze>' in the removed text: the attributes of its tag
+str tag_attributes(str removed) {
+    int open = removed.index_of("<").or(-1);
+    if (open < 0) {
+        return "";
+    }
+    int index = open + 1;
+    while (index < removed.size() && !is_blank_byte(removed.byte_at(index)) && removed.byte_at(index) != 10 && removed.byte_at(index) != 62) {
+        index = index + 1;
+    }
+    if (index == open + 1) {
+        return "";
+    }
+    int stop = removed.substr(index, removed.size()).index_of(">").or(-1);
+    if (stop < 0) {
+        return "";
+    }
+    return removed.substr(index, index + stop);
+}
+
+// s:closematch
+str close_match(str text) {
+    int index = text.size();
+    while (index > 0) {
+        index = index - 1;
+        int code = text.byte_at(index);
+        if (code == 91 || code == 40 || code == 123 || code == 60) {
+            if (index + 1 >= text.size()) {
+                return "";
+            }
+            if (code == 91) {
+                return "]";
+            }
+            if (code == 40) {
+                return ")";
+            }
+            if (code == 123) {
+                return "}";
+            }
+            return "";
+        }
+        if (code == 93 || code == 41 || code == 125 || code == 62) {
+            return "";
+        }
+    }
+    return "";
+}
+
+// ------------------------------------------------------------------ the keys typed after the operator
+
+const int NO_PROMPT = 0;
+const int TAG = 1;
+const int FUNCTION = 2;
+const int ENVIRONMENT = 3;
+
+// What a replacement character asks for next.
+int prompt_of(str symbol) {
+    str base = symbol;
+    if (base.size() == 2 && base.byte_at(0) == 32) {
+        base = base.substr(1, 2);
+    }
+    if (base == "t" || base == "T" || base == "<" || base == "\x14") {
+        return TAG;
+    }
+    if (base == "f" || base == "F" || base == "\x06") {
+        return FUNCTION;
+    }
+    if (base == "l" || base == "\\") {
+        return ENVIRONMENT;
+    }
+    return NO_PROMPT;
+}
+
+/// The input keys of a command, read.
+type Typed {
+    /// What to take away: digits, perhaps a space, a character.
+    str old = "";
+    /// What to put there: perhaps a space, a character.
+    str new = "";
+    /// The tag, function or environment.
+    str text = "";
+    int prompt = NO_PROMPT;
+    /// How many keys the prompt has got.
+    int prompt_keys = 0;
+    bool is_complete = false;
+}
+
+// Read `keys` as far as they go. `last_removed` is what the last `ds` or `cs` took away: `T` offers its tag.
+Typed read(List<int> keys, bool has_old, bool has_new, str last_removed) {
+    Typed typed = Typed();
+    int index = 0;
+    if (has_old) {
+        bool is_target = false;
+        bool has_space = false;
+        while (!is_target) {
+            if (index >= keys.size()) {
+                return typed;
+            }
+            int key = keys[index];
+            index = index + 1;
+            typed.old = typed.old + str.from_chars([key]);
+            if (!has_space && key == 32) {
+                has_space = true;
+            } else if (has_space || key < 48 || key > 57) {
+                is_target = true;
+            }
+        }
+    }
+    if (!has_new) {
+        typed.is_complete = true;
+        return typed;
+    }
+    if (index < keys.size() && keys[index] == 32) {
+        typed.new = " ";
+        index = index + 1;
+    }
+    if (index >= keys.size()) {
+        return typed;
+    }
+    typed.new = typed.new + str.from_chars([keys[index]]);
+    index = index + 1;
+    typed.prompt = prompt_of(typed.new);
+    if (typed.prompt == NO_PROMPT) {
+        typed.is_complete = true;
+        return typed;
+    }
+    if (typed.new.ends_with("T")) {
+        int open = last_removed.index_of("<").or(-1);
+        int stop = last_removed.index_of(">").or(-1);
+        if (open >= 0 && stop > open) {
+            typed.text = last_removed.substr(open + 1, stop);
+        }
+    }
+    while (index < keys.size() && !typed.is_complete) {
+        int key = keys[index];
+        index = index + 1;
+        typed.prompt_keys = typed.prompt_keys + 1;
+        if (key == MED_key.ESC || key == 3) {
+            // the command goes on without a text, as in surround.vim
+            typed.text = "";
+            typed.is_complete = true;
+        } else if (key == MED_key.CARRIAGE_RETURN || key == 10) {
+            typed.is_complete = true;
+        } else if (key == 62 && typed.prompt == TAG) {
+            typed.text = typed.text + ">";
+            typed.is_complete = true;
+        } else if (key == MED_key.BACKSPACE || key == 8) {
+            if (typed.text.size() > 0) {
+                List<int> kept = typed.text.chars();
+                kept.pop();
+                typed.text = str.from_chars(kept);
+            }
+        } else if (key >= 32 && key < 63232) {
+            typed.text = typed.text + str.from_chars([key]);
+        }
+    }
+    return typed;
+}
+
+// ------------------------------------------------------------------ the unnamed register and the cursor
+
+const str UNNAMED = "\"";
+
+/// What the unnamed register held, to put it back.
+type Saved {
+    str text;
+    str shape;
+}
+
+Saved save_unnamed(MED_ext.Ctx context) {
+    str shape = context.register_shape(UNNAMED);
+    if (shape.size() == 0) {
+        shape = "char";
+    }
+    return Saved(context.register(UNNAMED), shape);
+}
+
+void set_unnamed(MED_ext.Ctx context, str text, str shape) {
+    context.did_set_register_as(UNNAMED, text, shape);
+}
+
+// `norm!`
+void type_keys(MED_ext.Ctx context, str keys) {
+    context.did_type(keys.chars());
+}
+
+// The place of the last character of line `row`.
+MED_buffer.Pos last_of(MED_ext.Ctx context, int row) {
+    context.set_cursor(MED_buffer.Pos(row, context.line(row).size()));
+    return context.cursor();
+}
+
+// The character in front of `place`; at the start of a line, the last one of the line above.
+MED_buffer.Pos place_before(MED_ext.Ctx context, MED_buffer.Pos place) {
+    if (place.col >= context.line(place.row).size() && place.col > 0) {
+        return last_of(context, place.row);
+    }
+    if (place.col > 0) {
+        context.set_cursor(place);
+        type_keys(context, "h");
+        return context.cursor();
+    }
+    if (place.row > 0) {
+        return last_of(context, place.row - 1);
+    }
+    return place;
+}
+
+// One character back over the lines that have one (`search('\m.', 'bW')`).
+void go_back(MED_ext.Ctx context) {
+    MED_buffer.Pos place = context.cursor();
+    if (place.col > 0) {
+        type_keys(context, "h");
+        return;
+    }
+    int row = place.row - 1;
+    while (row >= 0) {
+        if (context.line(row).size() > 0) {
+            last_of(context, row);
+            return;
+        }
+        row = row - 1;
+    }
+}
+
+// ------------------------------------------------------------------ ds, cs, cS
+
+bool is_punct_or_space(int code) {
+    return (code >= 33 && code <= 47) || (code >= 58 && code <= 64) || (code >= 91 && code <= 96) || (code >= 123 && code <= 126) || code == 32;
+}
+
+/// A `ds` or `cs` between its halves: the surroundings are gone, the text waits to be put back.
+type Change {
+    Saved original;
+    str keeper;
+    str removed;
+    str shape;
+    /// `p` or `P`
+    str put;
+}
+
+/* The first half of s:dosurround(): take the surroundings `target` names away. None, and nothing changed, when there are none.
+ * A tag, function or environment is asked for only after this. */
+Option<Change> take(MED_ext.Ctx context, str target, bool has_new, int count) {
+    int times = count;
+    if (times < 1) {
+        times = 1;
+    }
+    str symbol = target;
+    int digits = 0;
+    while (digits < symbol.size() && symbol.byte_at(digits) >= 48 && symbol.byte_at(digits) <= 57) {
+        digits = digits + 1;
+    }
+    if (digits > 0) {
+        times = times * symbol.substr(0, digits).parse_int().or(1);
+        symbol = symbol.substr(digits, symbol.size());
+    }
+    bool has_space = symbol.starts_with(" ");
+    if (has_space) {
+        symbol = symbol.substr(1, symbol.size());
+    }
+    if (symbol == "a") {
+        symbol = ">";
+    }
+    if (symbol == "r") {
+        symbol = "]";
+    }
+    str times_text = "";
+    if (times != 1) {
+        times_text = times.to_str();
+    }
+    int code = 0;
+    if (symbol.size() > 0) {
+        code = symbol.byte_at(0);
+    }
+    bool is_plain = symbol.size() == 1 && is_punct_or_space(code) && "[](){}<>\"'`".index_of(symbol).is_none();
+    Saved original = save_unnamed(context);
+    set_unnamed(context, "", "char");
+    if (symbol == "/") {
+        type_keys(context, times_text + "[/d" + times_text + "]/");
+    } else if (is_plain) {
+        type_keys(context, "T" + symbol);
+        MED_buffer.Pos here = context.cursor();
+        if (here.col < context.line(here.row).size() && context.line(here.row).byte_at(here.col) == code) {
+            type_keys(context, "l");
+        }
+        type_keys(context, "dt" + symbol);
+    } else {
+        type_keys(context, "d" + times_text + "i" + symbol);
+    }
+    str keeper = context.register(UNNAMED);
+    if (keeper == "") {
+        set_unnamed(context, original.text, original.shape);
+        return Option<Change>.None;
+    }
+    int old_row = context.cursor().row;
+    str old_line = context.line(old_row);
+    if (symbol == "p") {
+        set_unnamed(context, "", "line");
+    } else if (symbol == "s" || symbol == "w" || symbol == "W") {
+        set_unnamed(context, "", "char");
+    } else if (symbol == "\"" || symbol == "'" || symbol == "`") {
+        type_keys(context, "i \x1bd2i" + symbol);
+        str got = context.register(UNNAMED);
+        int space = got.index_of(" ").or(-1);
+        if (space >= 0) {
+            got = got.substr(0, space) + got.substr(space + 1, got.size());
+        }
+        set_unnamed(context, got, "char");
+    } else if (symbol == "/") {
+        type_keys(context, "\"_x");
+        set_unnamed(context, "/**/", "char");
+        keeper = strip_comment(keeper);
+    } else if (is_plain) {
+        type_keys(context, "F" + symbol);
+        type_keys(context, "df" + symbol);
+    } else {
+        go_back(context);
+        type_keys(context, "da" + symbol);
+    }
+    str removed = context.register(UNNAMED);
+    str shape = context.register_shape(UNNAMED);
+    int head_size = old_line.size() - removed.split("\n")[0].size();
+    if (head_size < 0) {
+        head_size = 0;
+    }
+    str old_head = old_line.substr(0, head_size);
+    if (symbol == "[" || symbol == "(" || symbol == "{" || symbol == "<" || symbol == "T" || has_space) {
+        keeper = strip_trailing_blanks(strip_leading_blanks(keeper));
+    }
+    str put = "P";
+    MED_buffer.Pos cursor = context.cursor();
+    int size = context.line(cursor.row).size();
+    bool is_mark_at_end = false;
+    match (context.mark("]")) {
+        case Some(MED_buffer.Pos mark): {
+            is_mark_at_end = size > 0 && mark.col == size;
+        }
+        case None: {
+        }
+    }
+    if (is_mark_at_end) {
+        bool is_last = last_of(context, cursor.row).col == cursor.col;
+        context.set_cursor(cursor);
+        if (is_last) {
+            if (is_blank_only(old_head) && !has_new) {
+                keeper = strip_wrapping_lines(keeper, old_head);
+            }
+            put = "p";
+        }
+    }
+    if (cursor.row + 1 < old_row && shape == "line") {
+        put = "p";
+    }
+    return Option<Change>.Some(Change(original, keeper, removed, shape, put));
+}
+
+/// The other half: put the text back, with the new surroundings `symbol` ("" for none).
+void put_back(MED_ext.Ctx context, Change change, str symbol, str input, bool is_special) {
+    str text = change.keeper;
+    set_unnamed(context, text, change.shape);
+    if (symbol.size() > 0) {
+        text = wrap(context, context.register(UNNAMED), symbol, change.shape, change.removed, is_special, input);
+        set_unnamed(context, text, change.shape);
+    }
+    type_keys(context, "\"\"" + change.put + "`[");
+    str line = context.line(context.cursor().row);
+    if (line.size() > 0 && is_blank_only(line) && is_blank_line_start(change.keeper)) {
+        type_keys(context, "cc");
+    }
+    set_unnamed(context, change.original.text, change.original.shape);
+}
+
+bool is_blank_only(str text) {
+    return leading_blanks(text).size() == text.size();
+}
+
+// '^\s*\n': the text starts with blanks and a newline
+bool is_blank_line_start(str keeper) {
+    int index = 0;
+    while (index < keeper.size() && is_blank_byte(keeper.byte_at(index))) {
+        index = index + 1;
+    }
+    return index < keeper.size() && keeper.byte_at(index) == 10;
+}
+
+// substitute(keeper, '\%^\n'.oldhead.'\(\s*.\{-\}\)\n\s*\%$', '\1', '')
+str strip_wrapping_lines(str keeper, str oldhead) {
+    if (!keeper.starts_with("\n" + oldhead)) {
+        return keeper;
+    }
+    str rest = keeper.substr(1 + oldhead.size(), keeper.size());
+    int newline = last_newline(rest);
+    if (newline < 0) {
+        return keeper;
+    }
+    str tail = rest.substr(newline + 1, rest.size());
+    if (!is_blank_only(tail)) {
+        return keeper;
+    }
+    return rest.substr(0, newline);
+}
+
+// substitute(substitute(keeper,'^/\*\s\=','',''),'\s\=\*$','','')
+str strip_comment(str keeper) {
+    str text = keeper;
+    if (text.starts_with("/*")) {
+        text = text.substr(2, text.size());
+        if (text.starts_with(" ") || text.starts_with("\t")) {
+            text = text.substr(1, text.size());
+        }
+    }
+    if (text.ends_with("*")) {
+        text = text.substr(0, text.size() - 1);
+        if (text.ends_with(" ") || text.ends_with("\t")) {
+            text = text.substr(0, text.size() - 1);
+        }
+    }
+    return text;
+}
+
+// ------------------------------------------------------------------ ys, yS, Visual S and gS
+
+// The last line of `yss` with its count.
+int last_row_of(MED_ext.Operation operation) {
+    if (operation.count > 1) {
+        return operation.area.from.row + operation.count - 1;
+    }
+    return operation.area.from.row;
+}
+
+/* s:opfunc: wrap the text of the operation; `is_lines`: of the [count] lines from the cursor on (`yss`). As in surround.vim it becomes the Visual area, is yanked, and is put back over
+ * itself. */
+void surround_area(MED_ext.Ctx context, MED_ext.Operation operation, Typed typed, bool is_special, bool is_lines) {
+    Saved saved = save_unnamed(context);
+    str shape = "char";
+    if (operation.is_visual) {
+        if (operation.is_block) {
+            shape = "block";
+        } else if (operation.area.is_linewise) {
+            shape = "line";
+        }
+        type_keys(context, "gv");
+    } else {
+        MED_buffer.Pos first = operation.area.from;
+        MED_buffer.Pos last = operation.area.stop;
+        str start = "v";
+        if (is_lines || operation.is_doubled && !is_special) {
+            // yss: from the first to the last character that is no blank
+            if (is_lines) {
+                last = MED_buffer.Pos(last_row_of(operation), 0);
+            }
+            first = MED_buffer.Pos(first.row, leading_blanks(context.line(first.row)).size());
+            last = MED_buffer.Pos(last.row, strip_trailing_blanks(context.line(last.row)).size());
+            if (last.col > 0) {
+                last = place_before(context, last);
+            }
+        } else if (operation.area.is_linewise) {
+            shape = "line";
+            start = "V";
+        } else if (last.col > 0 || !operation.is_inclusive) {
+            last = place_before(context, last);
+        }
+        context.set_cursor(first);
+        type_keys(context, start);
+        context.set_cursor(last);
+    }
+    type_keys(context, "\"\"y");
+    str keeper = context.register(UNNAMED);
+    str append = "";
+    if (shape == "char" && !operation.is_visual) {
+        // trailing blanks stay outside the surroundings
+        str kept = strip_trailing_blanks(keeper);
+        if (!kept.ends_with("\n")) {
+            append = keeper.substr(kept.size(), keeper.size());
+            keeper = kept;
+        }
+    }
+    if (shape == "block" && keeper.ends_with("\n")) {
+        // surround.vim writes the text back with setreg(), which drops the empty last line of a block
+        keeper = keeper.substr(0, keeper.size() - 1);
+    }
+    set_unnamed(context, wrap(context, keeper, typed.new, shape, "", is_special, typed.text) + append, shape);
+    type_keys(context, "gvp`[");
+    set_unnamed(context, saved.text, saved.shape);
+}
+
+// ------------------------------------------------------------------ the commands
+
+type Surround {
+    /// What the last `ds` or `cs` took away.
+    str last_removed = "";
+    /// The `cs` commands that wait for a tag, function or environment, one for each cursor, by where they began.
+    Map<str, Change> waiting = {};
+}
+
+Result<bool, str> Surround.add(MED_ext.Ctx context, MED_ext.Operation operation, bool is_special, bool is_lines) {
+    if (is_lines || operation.is_doubled) {
+        // `.` goes on from where the cursor is
+        if (is_special) {
+            operation.repeat = "yS_".chars();
+        } else {
+            operation.repeat = "ysg_".chars();
+        }
+    }
+    surround_area(context, operation, read(operation.input, false, true, last_removed), is_special, is_lines);
+    return Result<bool, str>.Ok(true);
+}
+
+// `ds`, `cs` and `cS`. Nothing to take away is no error.
+Result<bool, str> Surround.change(MED_ext.Ctx context, MED_ext.Operation operation, bool has_new, bool is_special) {
+    Typed typed = read(operation.input, true, has_new, last_removed);
+    Option<Change> taken = Option<Change>.None;
+    bool was_off = did_set_startofline(context);
+    if (typed.prompt == NO_PROMPT) {
+        context.set_cursor(operation.area.from);
+        taken = take(context, typed.old, has_new, operation.count);
+    } else {
+        taken = waiting.get(place_of(operation));
+        waiting.remove(place_of(operation));
+    }
+    match (taken) {
+        case Some(Change change): {
+            put_back(context, change, typed.new, typed.text, is_special);
+            last_removed = change.removed;
+        }
+        case None: {
+        }
+    }
+    restore_startofline(context, was_off);
+    return Result<bool, str>.Ok(true);
+}
+
+Result<bool, str> Surround.activate(MED_ext.Registry api) {
+    Surround state = this;
+    MED_ext.InputFn add = AddInput(state);
+    MED_ext.InputFn change = ChangeInput(state);
+    api.did_operator(MED_ext.OperatorSpec("ys", input: add, desc: "+surround add (ys{motion}{char})", option: "surround"), (MED_ext.Ctx context, MED_ext.Operation operation) => state.add(context, operation, false, false));
+    api.did_operator(MED_ext.OperatorSpec("yss", has_motion: false, input: LineInput(state), desc: "surround the line", option: "surround"), (MED_ext.Ctx context, MED_ext.Operation operation) => state.add(context, operation, false, true));
+    api.did_operator(MED_ext.OperatorSpec("ds", has_motion: false, input: DeleteInput(), desc: "surround delete (ds{char})", option: "surround"), (MED_ext.Ctx context, MED_ext.Operation operation) => state.change(context, operation, false, false));
+    api.did_operator(MED_ext.OperatorSpec("cs", has_motion: false, input: change, desc: "surround change (cs{old}{new})", option: "surround"), (MED_ext.Ctx context, MED_ext.Operation operation) => state.change(context, operation, true, false));
+    api.did_operator(MED_ext.OperatorSpec("yS", line_keys: "Ss", input: add, desc: "surround add, on own lines", option: "surround"), (MED_ext.Ctx context, MED_ext.Operation operation) => state.add(context, operation, true, false));
+    api.did_operator(MED_ext.OperatorSpec("cS", has_motion: false, input: change, option: "surround"), (MED_ext.Ctx context, MED_ext.Operation operation) => state.change(context, operation, true, true));
+    // lines go on lines of their own with S, other text with gS
+    api.did_operator(MED_ext.OperatorSpec("S", mode: MED_ext.MapMode.Visual, input: add, option: "surround"), (MED_ext.Ctx context, MED_ext.Operation operation) => state.add(context, operation, operation.area.is_linewise, false));
+    api.did_operator(MED_ext.OperatorSpec("gS", mode: MED_ext.MapMode.Visual, input: add, option: "surround"), (MED_ext.Ctx context, MED_ext.Operation operation) => state.add(context, operation, !operation.area.is_linewise, false));
+    return Result<bool, str>.Ok(true);
+}
+
+str place_of(MED_ext.Operation operation) {
+    return operation.area.from.row.to_str() + ":" + operation.area.from.col.to_str();
+}
+
+// `take` and `put_back` work with 'startofline' on, as surround.vim sets it. Whether it was off.
+bool did_set_startofline(MED_ext.Ctx context) {
+    if (context.is_option_on("startofline")) {
+        return false;
+    }
+    return context.did_run_ex("set startofline");
+}
+
+void restore_startofline(MED_ext.Ctx context, bool was_off) {
+    if (was_off) {
+        context.did_run_ex("set nostartofline");
+    }
+}
+
+/// `ys`, `yS`, Visual `S` and `gS`: the new surroundings are typed.
+type AddInput {
+    Surround state;
+}
+
+MED_ext.Want AddInput.next(MED_ext.Ctx context, MED_ext.Operation operation) {
+    return want_for(read(operation.input, false, true, state.last_removed));
+}
+
+/// `yss`, which begins at the first non-blank whether or not there are [count] lines.
+type LineInput {
+    Surround state;
+}
+
+MED_ext.Want LineInput.next(MED_ext.Ctx context, MED_ext.Operation operation) {
+    if (last_row_of(operation) >= context.line_count()) {
+        int row = operation.area.from.row;
+        context.set_cursor(MED_buffer.Pos(row, leading_blanks(context.line(row)).size()));
+        return MED_ext.Want.Cancel;
+    }
+    return want_for(read(operation.input, false, true, state.last_removed));
+}
+
+/// `ds`: the old ones are.
+type DeleteInput {
+}
+
+MED_ext.Want DeleteInput.next(MED_ext.Ctx context, MED_ext.Operation operation) {
+    return want_for(read(operation.input, true, false, ""));
+}
+
+/// `cs` and `cS`: both are; before a prompt the old ones go.
+type ChangeInput {
+    Surround state;
+}
+
+MED_ext.Want ChangeInput.next(MED_ext.Ctx context, MED_ext.Operation operation) {
+    Typed typed = read(operation.input, true, true, state.last_removed);
+    if (typed.prompt != NO_PROMPT && typed.prompt_keys == 0) {
+        state.waiting.remove(place_of(operation));
+        context.set_cursor(operation.area.from);
+        bool was_off = did_set_startofline(context);
+        Option<Change> taken = take(context, typed.old, true, operation.count);
+        restore_startofline(context, was_off);
+        match (taken) {
+            case Some(Change change): {
+                state.waiting.set(place_of(operation), change);
+            }
+            case None: {
+                // nothing to change: no prompt, and `change` finds nothing waiting
+                return MED_ext.Want.Ready;
+            }
+        }
+    }
+    return want_for(typed);
+}
+
+MED_ext.Want want_for(Typed typed) {
+    if (typed.is_complete) {
+        return MED_ext.Want.Ready;
+    }
+    if (typed.prompt != NO_PROMPT) {
+        return MED_ext.Want.Text;
+    }
+    return MED_ext.Want.Key;
+}
+
+// A leader key of the profiles that have the owner's Neovim keys.
+MED_ext.MapSpec leader(MED_ext.MapMode mode, str keys, str typed, str desc) {
+    return MED_ext.MapSpec(mode, "<Space>" + keys, MED_ext.Action.Keys(typed), desc: desc, profiles: "nvim legacy");
+}
+
+pub void register(MED_ext.Registry api) {
+    MED_ext.Spec spec = MED_ext.Spec("surround", summary: "ys ds cs and visual S");
+    spec.options.push(MED_ext.new_option("surround", "bool", "true", "the keys ys yS ds cs cS and Visual S gS; off: they are the editor's own"));
+    spec.maps.push(leader(MED_ext.MapMode.Normal, "sa", "ys", "Surround add (ys{motion}{char})"));
+    spec.maps.push(leader(MED_ext.MapMode.Visual, "sa", "S", "Surround selection (S{char})"));
+    spec.maps.push(leader(MED_ext.MapMode.Normal, "sd", "ds", "Surround delete (ds{char})"));
+    spec.maps.push(leader(MED_ext.MapMode.Normal, "sr", "cs", "Surround replace (cs{old}{new})"));
+    api.did_plugin(spec, Surround());
+}

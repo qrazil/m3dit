@@ -69,7 +69,6 @@ str run_case(str line) {
         }
     }
     MED_editor.Editor editor = MED_editor.new("");
-    editor.opts.set("surround", "false");
     editor.opts.set("autopairs", "false");
     editor.buffer.lines = text.split("\n");
     editor.init_marks();

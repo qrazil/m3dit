@@ -137,27 +137,6 @@ void save(MED_editor.Editor editor, MED_sel.Cursor into) {
     into.blk_ind_col = editor.blk_ind_col;
     into.blk_ind_vcol = editor.blk_ind_vcol;
     into.blk_current_col = editor.blk_current_col;
-    into.sur_command = editor.sur_command;
-    into.sur_stage = editor.sur_stage;
-    into.sur_keys = editor.sur_keys;
-    into.sur_kind = editor.sur_kind;
-    into.sur_old = editor.sur_old;
-    into.sur_new = editor.sur_new;
-    into.sur_input = editor.sur_input;
-    into.sur_last_deleted = editor.sur_last_deleted;
-    into.sur_count = editor.sur_count;
-    into.sur_lines = editor.sur_lines;
-    into.is_sur_prepared = editor.is_sur_prepared;
-    into.was_sur_startofline = editor.was_sur_startofline;
-    into.is_sur_special = editor.is_sur_special;
-    into.is_sur_orig_empty = editor.is_sur_orig_empty;
-    into.sur_orig = editor.sur_orig;
-    into.sur_keeper = editor.sur_keeper;
-    into.sur_okeeper = editor.sur_okeeper;
-    into.sur_removed = editor.sur_removed;
-    into.sur_regtype = editor.sur_regtype;
-    into.sur_pcmd = editor.sur_pcmd;
-    into.sur_oldlnum = editor.sur_oldlnum;
     into.measure();
 }
 
@@ -242,27 +221,6 @@ void load(MED_editor.Editor editor, MED_sel.Cursor from) {
     editor.blk_ind_col = from.blk_ind_col;
     editor.blk_ind_vcol = from.blk_ind_vcol;
     editor.blk_current_col = from.blk_current_col;
-    editor.sur_command = from.sur_command;
-    editor.sur_stage = from.sur_stage;
-    editor.sur_keys = from.sur_keys;
-    editor.sur_kind = from.sur_kind;
-    editor.sur_old = from.sur_old;
-    editor.sur_new = from.sur_new;
-    editor.sur_input = from.sur_input;
-    editor.sur_last_deleted = from.sur_last_deleted;
-    editor.sur_count = from.sur_count;
-    editor.sur_lines = from.sur_lines;
-    editor.is_sur_prepared = from.is_sur_prepared;
-    editor.was_sur_startofline = from.was_sur_startofline;
-    editor.is_sur_special = from.is_sur_special;
-    editor.is_sur_orig_empty = from.is_sur_orig_empty;
-    editor.sur_orig = from.sur_orig;
-    editor.sur_keeper = from.sur_keeper;
-    editor.sur_okeeper = from.sur_okeeper;
-    editor.sur_removed = from.sur_removed;
-    editor.sur_regtype = from.sur_regtype;
-    editor.sur_pcmd = from.sur_pcmd;
-    editor.sur_oldlnum = from.sur_oldlnum;
 }
 
 // Let `cursor` run in the editor; `leave` parks it again.
@@ -281,11 +239,8 @@ void leave(MED_editor.Editor editor, MED_sel.Cursor cursor) {
 }
 
 // What must be equal for two cursors to understand a key alike.
-int state_of(int mode, int sur_stage, int restart_edit, MED_plugkeys.Wait wait) {
+int state_of(int mode, int restart_edit, MED_plugkeys.Wait wait) {
     int state = mode * 8;
-    if (sur_stage != 0) {
-        state = state + 1;
-    }
     if (restart_edit != 0) {
         state = state + 2;
     }
@@ -296,11 +251,11 @@ int state_of(int mode, int sur_stage, int restart_edit, MED_plugkeys.Wait wait) 
 }
 
 int editor_state(MED_editor.Editor editor) {
-    return state_of(editor.mode, editor.sur_stage, editor.restart_edit, editor.op_wait);
+    return state_of(editor.mode, editor.restart_edit, editor.op_wait);
 }
 
 int cursor_state(MED_sel.Cursor cursor) {
-    return state_of(cursor.mode, cursor.sur_stage, cursor.restart_edit, cursor.op_wait);
+    return state_of(cursor.mode, cursor.restart_edit, cursor.op_wait);
 }
 
 /// What the cursors do in one turn.
@@ -604,7 +559,7 @@ int turn_of(MED_editor.Editor editor, int key) {
     if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
         return insert_turn(editor, key);
     }
-    if (editor.sur_stage != 0 || editor.op_wait.is_active) {
+    if (editor.op_wait.is_active) {
         return EVERY;
     }
     if (key == MED_key.ESC && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.restart_edit == 0) {
@@ -615,16 +570,12 @@ int turn_of(MED_editor.Editor editor, int key) {
     }
     List<int> keys = editor.pending.slice(0, editor.pending.size());
     int count = keys.size();
-    if (editor.mode == MED_editor.NORMAL && count > 0 && (key == 115 || key == 83) && (keys[count - 1] == 100 || keys[count - 1] == 99) && editor.is_option_on("surround", true)) {
-        // ds cs cS: the engine takes them before the parser
-        return EVERY;
-    }
     keys.push(key);
     if (key == 61 && count > 0 && keys[count - 1] == 34) {
         // `"=` asks for an expression
         return PRIMARY;
     }
-    MED_parse.Parsed parsed = MED_parse.parse(keys, editor.mode == MED_editor.VISUAL, editor.plugin_keys);
+    MED_parse.Parsed parsed = MED_parse.parse(keys, editor.mode == MED_editor.VISUAL, editor.live_plugin_keys());
     if (parsed.status == MED_parse.NEED_MORE) {
         return WAIT;
     }

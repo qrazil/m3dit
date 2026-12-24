@@ -30,6 +30,7 @@ import engine.MED_search;
 import engine.MED_regex;
 import engine.MED_text;
 import engine.MED_num;
+import engine.MED_plugkeys;
 import engine.MED_register;
 import engine.MED_key;
 import engine.MED_case;
@@ -40,7 +41,6 @@ import engine.MED_expr;
 import engine.MED_cursors;
 import engine.MED_listing;
 import engine.MED_option;
-import engine.MED_surround;
 
 // ------------------------------------------------------------------- driver
 
@@ -700,32 +700,6 @@ pub void drain(MED_editor.Editor editor) {
         if (editor.ex_queue.size() > 0) {
             str line = editor.ex_queue[0];
             editor.ex_queue.remove_at(0);
-            if (line == "\x04surround-begin") {
-                editor.sur_stage = 0;
-                if (MED_surround.did_begin_change(editor)) {
-                    str tag_default = "";
-                    if (editor.sur_new == "T" || editor.sur_new == " T") {
-                        int open = editor.sur_last_deleted.index_of("<").or(-1);
-                        int tag_end = editor.sur_last_deleted.index_of(">").or(-1);
-                        if (open >= 0 && tag_end > open) {
-                            tag_default = editor.sur_last_deleted.substr(open + 1, tag_end);
-                        }
-                    }
-                    editor.sur_input = tag_default;
-                    editor.sur_stage = 3;
-                } else {
-                    editor.sur_stage = 0;
-                    editor.sur_command = "";
-                }
-                continue;
-            }
-            if (line == "\x04surround") {
-                MED_surround.apply(editor);
-                if (editor.ex_depth == 0 && editor.mode == MED_editor.NORMAL) {
-                    editor.end_block();
-                }
-                continue;
-            }
             bool is_typed = line.size() > 0 && (line.byte_at(0) == 1 || line.byte_at(0) == 2);
             bool is_remembered = line.size() > 0 && line.byte_at(0) == 1;
             if (is_typed) {
@@ -2834,6 +2808,9 @@ pub bool did_type_commands(MED_editor.Editor editor, List<int> keys) {
     int saved_macro_holds = editor.macro_holds;
     int saved_mode = editor.mode;
     str saved_message = editor.message;
+    // the keys are not input for the operator that has them typed
+    MED_plugkeys.Wait saved_wait = editor.op_wait;
+    editor.op_wait = MED_plugkeys.Wait();
     editor.ex_queue = [];
     editor.resume = [];
     editor.pending = [];
@@ -2860,6 +2837,7 @@ pub bool did_type_commands(MED_editor.Editor editor, List<int> keys) {
     editor.ex_queue = saved_queue;
     editor.resume = saved_resume;
     editor.pending = saved_pending;
+    editor.op_wait = saved_wait;
     return is_ok;
 }
 

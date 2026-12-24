@@ -1,0 +1,110 @@
+/* The `surround` plugin through the App: the commands, `.`, undo, the prompts, several cursors, the switches and the leader keys.
+ * The differential check against surround.vim is tests/oracles/corpus/88_ to 90_, which needs that plugin; this runs anywhere. */
+
+import engine.MED_editor;
+import engine.MED_key;
+import term;
+import tests.MED_check;
+import ui.MED_app;
+
+MED_check.Check check = MED_check.Check();
+
+void type_keys(MED_app.App app, str keys) {
+    for (int code in MED_key.parse(keys)) {
+        if (code == 13) {
+            app.handle(term.Event.Key(term.Key(term.Code.Enter, 0)));
+        } else if (code == 27) {
+            app.handle(term.Event.Key(term.Key(term.Code.Escape, 0)));
+        } else if (code == 127) {
+            app.handle(term.Event.Key(term.Key(term.Code.Backspace, 0)));
+        } else if (code < 32) {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code + 96), term.CTRL)));
+        } else {
+            app.handle(term.Event.Key(term.Key(term.Code.Char(code), 0)));
+        }
+    }
+}
+
+/// `keys` typed at the start of a new buffer with `text`: the text ("|" between lines).
+str run(MED_app.App app, str text, str keys) {
+    type_keys(app, "<Esc><Esc>:enew!<CR>i");
+    app.handle(term.Event.Paste(text));
+    type_keys(app, "<Esc>gg0" + keys);
+    return app.editor.buffer.lines.join("|");
+}
+
+void same(MED_check.Check check, MED_app.App app, str text, str keys, str want) {
+    check.eq_str(keys + " on " + text, run(app, text, keys), want);
+}
+
+match (MED_app.open("")) {
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        app.ext_started();
+        check.eq_str("nothing was refused", app.ext.problems.join("; "), "");
+        check.eq_str("active", app.ext.state_text(app.ext.find_plugin("surround")), "active");
+        app.editor.view_height = 20;
+        same(check, app, "hello world", "ysiw)", "(hello) world");
+        same(check, app, "hello world", "ysiw(", "( hello ) world");
+        same(check, app, "hello world", "wysiw\"", "hello \"world\"");
+        same(check, app, "hello world", "ysw]", "[hello] world");
+        same(check, app, "  hello world", "fwyss)", "  (hello world)");
+        same(check, app, "one\ntwo", "ySS)", "(|\tone|)|two");
+        same(check, app, "one\ntwo", "ySs}", "{|\tone|}|two");
+        same(check, app, "hello", "ysiw<lt>em>", "<em>hello</em>");
+        same(check, app, "hello", "ysiwtex<BS>m<CR>", "<em>hello</em>");
+        same(check, app, "hello", "ysiwfprint<CR>", "print(hello)");
+        same(check, app, "a (b c) d", "fbds)", "a b c d");
+        same(check, app, "say \"hi\" now", "fids\"", "say hi now");
+        same(check, app, "((b))", "fb2ds)", "(b)");
+        same(check, app, "a (b c) d", "fbcs)]", "a [b c] d");
+        same(check, app, "a (b c) d", "fbcs)(", "a ( b c ) d");
+        same(check, app, "say \"hi\" now", "fics\"'", "say 'hi' now");
+        same(check, app, "<p>text</p>", "fxcst<lt>div>", "<div>text</div>");
+        same(check, app, "<p>text</p>", "fxdst", "text");
+        same(check, app, "one two", "viwS]", "[one] two");
+        same(check, app, "one\ntwo\nthree", "VjS)", "(|\tone|\ttwo|)|three");
+        same(check, app, "one\ntwo", "l<C-v>jS)", "o(n)e|t(w)o");
+        // `.`, undo, the register
+        same(check, app, "a b", "ysiw)w.", "((a)) b");
+        same(check, app, "a b\nc d", "yss)jw.", "(a b)|c (d)");
+        same(check, app, "a b\nc d", "viwS)j0.", "(a) b|(c) d");
+        same(check, app, "<p>a</p>\n<p>b</p>", "facst<lt>i>jfb.", "<i>a</i>|<i>b</i>");
+        same(check, app, "hello", "ysiw)u", "hello");
+        same(check, app, "<p>a</p>", "facst<lt>i>u", "<p>a</p>");
+        run(app, "keep (b)", "yiwfbds)");
+        check.eq_str("the unnamed register is what it was", app.editor.regs.get("\"").is_some().to_str(), "true");
+        same(check, app, "keep (b)", "yiwfbds)P", "keep keepb");
+        // nothing to do, and given up
+        same(check, app, "hello", "ds)", "hello");
+        same(check, app, "hello", "cst", "hello");
+        same(check, app, "hello world", "ysiw<Esc>x", "ello world");
+        // `T` offers the tag that went last
+        same(check, app, "<b>a</b> c", "fadstwysiwT<CR>", "a <b>c</b>");
+        // each of several cursors has its own text between the two halves of `cs`
+        same(check, app, "x <p>y</p>\nx <b>y</b>", ":Cursors all<CR><Esc>fycst<lt>i>", "x <i>y</i>|x <i>y</i>");
+        type_keys(app, "<Esc>");
+        // the switches: with the option off the keys are the editor's own
+        same(check, app, "one\ntwo", ":set nosurround<CR>ysiw)<Esc>", "w)one|two");
+        same(check, app, "one\ntwo", "vSx<Esc>", "x|two");
+        same(check, app, "one\ntwo", ":set surround<CR>ysiw)", "(one)|two");
+        type_keys(app, ":PluginDisable surround<CR>");
+        check.eq_str("the switch is the option too", app.editor.opts.get("surround").or(""), "false");
+        same(check, app, "one\ntwo", "vSx<Esc>", "x|two");
+        type_keys(app, ":PluginEnable surround<CR>");
+        same(check, app, "one\ntwo", "ysiw)", "(one)|two");
+        // the leader keys of the nvim and legacy profiles
+        type_keys(app, ":Profile legacy<CR>");
+        same(check, app, "one two", " saiw\"", "\"one\" two");
+        same(check, app, "one\ntwo\nthree", "Vj sa(", "(|\tone|\ttwo|)|three");
+        same(check, app, "(one)", "l sd)", "one");
+        same(check, app, "(one)", "l sr)]", "[one]");
+        type_keys(app, ":Profile default<CR>");
+        check.eq_str("default has none", app.ext.desc_of_keys("n", " sa"), "");
+        check.ok("nothing waits", !app.editor.op_wait.is_active && app.editor.block_hold == 0 && app.editor.mode == MED_editor.NORMAL);
+    }
+    case Err(str message): {
+        check.ok("open: " + message, false);
+    }
+}
+check.finish("t_surround");

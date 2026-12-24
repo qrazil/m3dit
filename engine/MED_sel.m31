@@ -93,28 +93,7 @@ pub type Cursor {
     pub int blk_ind_col = 0;
     pub int blk_ind_vcol = 0;
     pub int blk_current_col = 0;
-    pub str sur_command = "";
-    pub int sur_stage = 0;
-    pub List<int> sur_keys = [];
-    pub str sur_kind = "";
-    pub str sur_old = "";
-    pub str sur_new = "";
-    pub str sur_input = "";
-    pub str sur_last_deleted = "";
-    pub int sur_count = 1;
-    pub int sur_lines = 0;
-    pub bool is_sur_prepared = false;
-    pub bool was_sur_startofline = false;
-    pub bool is_sur_special = false;
-    pub bool is_sur_orig_empty = true;
-    pub MED_register.Reg sur_orig = MED_register.Reg([], MED_register.CHAR);
-    pub str sur_keeper = "";
-    pub str sur_okeeper = "";
-    pub str sur_removed = "";
-    pub str sur_regtype = "";
-    pub str sur_pcmd = "";
-    pub int sur_oldlnum = 0;
-    /// The '[ and '] marks: an operator that waits for more keys (surround) keeps its range there.
+    /// The '[ and '] marks: where this cursor's last change or yank was.
     pub MED_buffer.Pos op_start = MED_buffer.Pos(0, 0);
     pub MED_buffer.Pos op_stop = MED_buffer.Pos(0, 0);
     /// The first and last line with a place of it, set by `measure`; a place at 0:0 is one that was never set and does not count.

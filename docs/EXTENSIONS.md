@@ -301,7 +301,7 @@ text. It gives the number of edits, or an Err that says why not (then nothing ch
 changes around it, and it is allowed while the user is typing. Used by mock_collab; without `is_remote` by editorconfig.
 
 **Options.** `Spec.options` is a list of `MED_ext.new_option(name, kind, default, summary)`; `kind` is "bool", "num" or "str". The
-name is flat and begins with the plugin's name and `_` (`collab_port`), which registration checks. `:set`, `:let &`,
+name is flat and begins with the plugin's name and `_` (`collab_port`), or is that name (0.13), which registration checks. `:set`, `:let &`,
 `exists("&name")`, Tab and the options picker know it as soon as the plugin is built in, before it activates and before the
 keymap file is read. `docs/OPTIONS.md` lists the bundled plugins' options; `scripts/options_doc.py --plugin-dir DIR --out FILE`
 writes the page with other plugins too (it reads the calls in the source, so write the four values as string literals).
@@ -595,6 +595,16 @@ what a list holds can be a plugin's. The `finder` plugin gives `files`, `grep`, 
 
 The service `file.visited` (`MED_service.VISITED`): a provider calls `did_count_visits(api, run)`, `run`: `(Ctx, str absolute) => void`; `Ctx.note_visit(absolute)`
 asks it. Without a provider a visit is not counted. Provider: finder; consumer: session.
+
+**Operators and options** (additions to 0.10 and 0.9).
+
+| addition | what it is | used by |
+|---|---|---|
+| `OperatorSpec.option` | a bool option that switches the operator, read at each key; while it is off the keys are the editor's own (Visual `S` is Vim's `S`) | surround |
+| `Operation.is_inclusive` | the motion was an inclusive one: tells `$` in an empty line (that line) from `w` there (nothing), where `area` is empty both times | surround |
+| `new_option(NAME, ...)` with the plugin's own name | an option may be called as the plugin is, with nothing after it: the switch of the whole feature | surround |
+
+`Ctx.did_type` may also be called from `InputFn.next`: the keys do not go to the operator that waits.
 
 ## 1. What an extension is
 

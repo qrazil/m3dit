@@ -395,7 +395,7 @@ MED_ext.Operation operation_of(MED_plugkeys.Call call) {
     for (MED_plugkeys.Area part in call.parts) {
         parts.push(area_to(part));
     }
-    return MED_ext.Operation(area_to(call.area), parts: parts, is_block: call.is_block, is_visual: call.is_visual, is_doubled: call.is_doubled, count: call.count, register: call.reg, input: call.input, repeat: call.repeat);
+    return MED_ext.Operation(area_to(call.area), parts: parts, is_block: call.is_block, is_visual: call.is_visual, is_doubled: call.is_doubled, is_inclusive: call.is_inclusive, count: call.count, register: call.reg, input: call.input, repeat: call.repeat);
 }
 
 /// The rows of one buffer that changed, taken out of it to be reported.

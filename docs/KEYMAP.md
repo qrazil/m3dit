@@ -133,6 +133,17 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `]H` | Normal | last git hunk | bracketed | m3 |
 | `[d` | Normal | previous diagnostic | bracketed | m3 |
 | `]d` | Normal | next diagnostic | bracketed | m3 |
+| `ys` | Normal | +surround add (ys{motion}{char}) | surround | m3 |
+| `yss` | Normal | surround the line | surround | m3 |
+| `ds` | Normal | surround delete (ds{char}) | surround | m3 |
+| `cs` | Normal | surround change (cs{old}{new}) | surround | m3 |
+| `yS` | Normal | surround add, on own lines | surround | m3 |
+| `if` | Operator, Visual | the body of a function | treesitter | m3 |
+| `af` | Operator, Visual | a function | treesitter | m3 |
+| `ic` | Operator, Visual | the body of a class or struct | treesitter | m3 |
+| `ac` | Operator, Visual | a class or struct | treesitter | m3 |
+| `in` | Operator, Visual | Visual: back to the smaller syntax node | treesitter | m3 |
+| `an` | Operator, Visual | the syntax node around the selection | treesitter | m3 |
 
 ## Leader (`<Space>`), `nvim` and `legacy` profiles
 
@@ -149,10 +160,6 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>se` | Normal | Equalize windows | core | config |
 | `<Space>sc` | Normal | Close window | core | config |
 | `<Space>sn` | Normal | Clear search highlight | core | m3 |
-| `<Space>sa` | Normal | Surround add (ys{motion}{char}) | surround | config |
-| `<Space>sa` | Visual | Surround selection (S{char}) | surround | config |
-| `<Space>sd` | Normal | Surround delete (ds{char}) | surround | config |
-| `<Space>sr` | Normal | Surround replace (cs{old}{new}) | surround | config |
 | `<Space>q` | Normal | +quit | core | m3 |
 | `<Space>qq` | Normal | Quit | core | m3 |
 | `<Space>qa` | Normal | Quit all | core | m3 |
@@ -237,6 +244,10 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `<Space>gb` | Normal | Branches (checkout) | git | m3 |
 | `<Space>gc` | Normal | Remote branches (checkout as local) | git | m3 |
 | `<Space>gC` | Normal | Commit history | git | m3 |
+| `<Space>sa` | Normal | Surround add (ys{motion}{char}) | surround | m3 |
+| `<Space>sa` | Visual | Surround selection (S{char}) | surround | m3 |
+| `<Space>sd` | Normal | Surround delete (ds{char}) | surround | m3 |
+| `<Space>sr` | Normal | Surround replace (cs{old}{new}) | surround | m3 |
 
 ## Other keys of the default plugins, `nvim` and `legacy` profiles
 
@@ -268,6 +279,17 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `]c` | Normal | next git change | bracketed | m3 |
 | `[d` | Normal | previous diagnostic | bracketed | m3 |
 | `]d` | Normal | next diagnostic | bracketed | m3 |
+| `ys` | Normal | +surround add (ys{motion}{char}) | surround | m3 |
+| `yss` | Normal | surround the line | surround | m3 |
+| `ds` | Normal | surround delete (ds{char}) | surround | m3 |
+| `cs` | Normal | surround change (cs{old}{new}) | surround | m3 |
+| `yS` | Normal | surround add, on own lines | surround | m3 |
+| `if` | Operator, Visual | the body of a function | treesitter | m3 |
+| `af` | Operator, Visual | a function | treesitter | m3 |
+| `ic` | Operator, Visual | the body of a class or struct | treesitter | m3 |
+| `ac` | Operator, Visual | a class or struct | treesitter | m3 |
+| `in` | Operator, Visual | Visual: back to the smaller syntax node | treesitter | m3 |
+| `an` | Operator, Visual | the syntax node around the selection | treesitter | m3 |
 
 ## Prefixes (g, z, [, ], CTRL-W, registers, marks, operators)
 
@@ -445,11 +467,6 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `ghD` | Normal | diff the buffer against the index | git | m3 |
 | `ghb` | Normal | blame the line | git | m3 |
 | `ghl` | Normal | hunks of the buffer in the generic list | git | m3 |
-| `ys` | Normal | +surround add (ys{motion}{char}) | surround | vim |
-| `yss` | Normal | surround the line | surround | vim |
-| `ds` | Normal | surround delete (ds{char}) | surround | vim |
-| `cs` | Normal | surround change (cs{old}{new}) | surround | vim |
-| `yS` | Normal | surround add, on own lines | surround | vim |
 
 ## Other
 

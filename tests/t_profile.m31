@@ -99,8 +99,6 @@ match (MED_app.open_all([base + "-a.txt"])) {
         check.eq_str("and nothing changed", app.profile, "default");
         // the tables
         check.eq_int("minimal has no leader rows", MED_keymap.defaults("minimal").size(), 0);
-        check.ok("default has no <Space>sa surround row", MED_keymap.lookup(MED_keymap.defaults("default"), "sa") == MED_keymap.NO_BINDING);
-        check.ok("legacy keeps it", MED_keymap.lookup(MED_keymap.defaults("legacy"), "sa") == MED_keymap.IS_LEAF);
     }
     case Err(str message): {
         print("cannot open: " + message);

@@ -23,9 +23,6 @@ check.eq_str("ll", MED_keymap.leaf(table, "ll").action, "app:diag_float");
 check.eq_str("]]", MED_keymap.leaf(table, "]]").action, "app:diag_next");
 check.eq_str("ff", MED_keymap.leaf(table, "ff").action, "picker:files");
 check.eq_str("fr", MED_keymap.leaf(table, "fr").action, "picker:recent");
-// the surround aliases do not collide with the split keys
-check.eq_str("sa is surround", MED_keymap.leaf(table, "sa").plugin, "surround");
-check.eq_str("sa visual", MED_keymap.leaf(table, "sa", mode: "x").action, "keys:S");
 check.eq_int("s is a prefix", MED_keymap.lookup(table, "s"), MED_keymap.IS_PREFIX);
 check.eq_int("sv is a leaf", MED_keymap.lookup(table, "sv"), MED_keymap.IS_LEAF);
 check.eq_int("nothing", MED_keymap.lookup(table, "Z"), MED_keymap.NO_BINDING);
@@ -77,6 +74,8 @@ check.eq_str("full keys", MED_keymap.full_keys(MED_keymap.leaf(table, "ff")), "<
 MED_ext.Registry registry = MED_ext.Registry();
 MED_ext_enabled.install(registry);
 registry.finish_install();
+// operators and text objects are registered when a plugin starts
+registry.activate_eager();
 List<MED_keymap.Binding> plugin_keys = MED_keymap.plugin_rows(registry);
 bool is_harpoon_three = false;
 for (MED_keymap.Binding row in plugin_keys) {

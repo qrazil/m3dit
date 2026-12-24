@@ -25,3 +25,4 @@ explorer	explorer	file_tree,git_tree_letters	diff:file_tree;cmd:Neotree	ui/MED_t
 terminal	terminal	terminal_split	diff:terminal_split;cmd:Term;cmd:terminal	ui/MED_vt.m31	MED_vt[A-Za-z0-9_]*	-
 treesitter	treesitter	ts_highlight_c,ts_fold_c	diff:ts_highlight_c;diff:ts_fold_c;cmd:TSInfo	-	[A-Za-z0-9_]*[Tt]ree_?[Ss]itter[A-Za-z0-9_]*	-
 finder	finder	finder_files,finder_grep,finder_buffers,finder_query,narrow_60_finder,command_palette	diff:finder_files;diff:finder_grep;diff:command_palette;cmd:Files;cmd:Grep;cmd:Buffers;cmd:Recent;cmd:Commands	ui/MED_grep.m31,ui/MED_frecency.m31,ui/MED_ignore.m31	MED_(grep|frecency|ignore)\b|(files|grep)_command	-
+surround	surround	surround_and_pairs	diff:surround_and_pairs;keys:notes.md|ysiw)|(#) Notes	engine/MED_surround.m31,tests/t_surround.m31	(MED_|MEDX_|is_|did_)?sur_[a-z_]+|[A-Za-z0-9_]*[Ss]urround[A-Za-z0-9_]*	surround

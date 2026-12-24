@@ -82,7 +82,6 @@ const List<str> SPECS = [
     "joinspaces:js:bool:false",
     "startofline:sol:bool:false",
     "commentstring:cms:str:",
-    "surround::bool:true",
     "jk_escape::bool:true",
     "lsp::bool:true",
     "lspcomplete::str:manual",
@@ -232,8 +231,8 @@ pub List<str> names_with(List<Spec> extra) {
  * (`collab_port`), so two plugins never share one and `:set` needs no new syntax. */
 pub str problem(str owner, Spec spec) {
     str name = spec.name;
-    if (!name.starts_with(owner + "_") || name.size() <= owner.size() + 1) {
-        return "option '" + name + "' must be named " + owner + "_something";
+    if (name != owner && (!name.starts_with(owner + "_") || name.size() <= owner.size() + 1)) {
+        return "option '" + name + "' must be named " + owner + " or " + owner + "_something";
     }
     for (int index in 0 .. name.size()) {
         int code = name.byte_at(index);
