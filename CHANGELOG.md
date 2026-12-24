@@ -32,6 +32,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - docs/PLUGIN-GUIDE.md has a chapter on big plugins: a program that answers late, text that streams in, files that are elsewhere, two people in one text.
 - The options `semantictokens` (`lsp`), `indentguides` (`guides`), `bufferline` (`statusline`), `gitsigns` (`git`), `treeglyphs`, `treewidth`, `treehidden` (`explorer`) and
   `finderhalflife` (`finder`) belong to those plugins now, with the same names and defaults; a build without the plugin does not know them.
+- Security: **a project's `.m3.toml` could run ex commands** when a file of the project was opened (`colorcolumn = "80|w! x"`), in every version that reads the file. It now
+  only sets options, and no longer `grepprg`, `makeprg`, `keywordprg`, `lsp_registry` and `treesitter_source`, which name a program or a download address: set those in the keymap file.
 - Fixed: **`:set foldmethod=marker` ended m3** in a file with a character outside ASCII, and unsaved text was lost up to the last recovery file.
 - Fixed: a search after a block selection whose lines were shortened or deleted since could end m3.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).

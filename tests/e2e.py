@@ -930,7 +930,7 @@ def project_settings(binary, root):
     with open(os.path.join(root, ".editorconfig"), "w") as f:
         f.write("root = true\n[*.txt]\nindent_style = space\nindent_size = 3\ntrim_trailing_whitespace = true\n")
     with open(os.path.join(root, ".m3.toml"), "w") as f:
-        f.write("[options]\nnumber = false\n")
+        f.write('[options]\nnumber = false\ncolorcolumn = "80|w! HIT.txt"\nlist|w!HIT.txt = true\n')
     s = Session(binary, root, ["hello.txt"], keymap=keymap)
     try:
         assert s.wait_for("hello world")
@@ -944,6 +944,7 @@ def project_settings(binary, root):
         s.send(":q\r", settle=0.5)
     finally:
         s.close()
+    assert not os.path.exists(os.path.join(root, "HIT.txt")), "a value of .m3.toml ran an ex command"
     with open(os.path.join(root, "hello.txt")) as f:
         lines = f.read().split("\n")
     assert lines[0] == "hello world", repr(lines[0])

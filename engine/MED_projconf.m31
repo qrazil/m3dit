@@ -12,7 +12,10 @@
  *
  * `.m3.toml` (the nearest one up the tree): a small TOML subset, `[options]` and `[language.NAME]` tables of
  * `name = value` with booleans, integers and strings. Each pair is `:set name`, `:set noname` or `:set name=value`;
- * a `[language.NAME]` table applies only to files of that language (the `syntax` library's name). */
+ * a `[language.NAME]` table applies only to files of that language (the `syntax` library's name).
+ *
+ * The file comes with the project, so it is not trusted: a pair can set an option and nothing else. A name that is not
+ * one word, a value with a control character and the options of `UNSAFE` are left out, and a `|` never ends the `:set`. */
 
 import engine.MED_buffer;
 import engine.MED_editor;
@@ -20,6 +23,34 @@ import fs;
 import io;
 
 // -------------------------------------------------------------- .m3.toml
+
+// The options that name a program to run or a place to fetch from; only the user's own keymap file sets them.
+const List<str> UNSAFE = ["grepprg", "gp", "makeprg", "mp", "keywordprg", "kp", "lsp_registry", "treesitter_source"];
+
+/// Whether `.m3.toml` may set the option `key`: one word of letters, digits and `_`, and not one of UNSAFE.
+bool is_allowed(str key) {
+    if (key.size() == 0) {
+        return false;
+    }
+    for (int index in 0 .. key.size()) {
+        int code = key.byte_at(index);
+        bool is_letter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+        if (!is_letter && !(code >= 48 && code <= 57) && code != 95) {
+            return false;
+        }
+    }
+    return !UNSAFE.contains(key);
+}
+
+/// Whether `text` has a control character (CTRL-V would quote the backslash that quotes a `|`).
+bool has_control(str text) {
+    for (int index in 0 .. text.size()) {
+        if (text.byte_at(index) < 32 || text.byte_at(index) == 127) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /* The text of a TOML value as a `:set` argument tail ("" for a value that is not understood), `=` included
  * for values and "" for a true boolean; `is_false` is set for a false one. */
@@ -39,7 +70,12 @@ str toml_value(str value, Flag flag) {
             flag.is_bad = true;
             return "";
         }
-        return "=" + value.substr(1, stop).split(" ").join("\\ ");
+        str inner = value.substr(1, stop);
+        if (has_control(inner)) {
+            flag.is_bad = true;
+            return "";
+        }
+        return "=" + inner.split(" ").join("\\ ").split("|").join("\\|");
     }
     if (value.parse_int().is_some()) {
         return "=" + value;
@@ -87,6 +123,9 @@ pub List<str> m3toml(str text, str language) {
             continue;
         }
         str key = line.substr(0, equals).trim();
+        if (!is_allowed(key)) {
+            continue;
+        }
         str value = line.substr(equals + 1, line.size()).trim();
         // a trailing comment outside a string
         if (!value.starts_with("\"") && !value.starts_with("'")) {
