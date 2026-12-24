@@ -11,6 +11,7 @@
  *
  *   MED_util.matcher(query, is_fixed)       a smart-case search for lines, without a program (API 0.15.0)
  *   matcher.find_in(text, limit)            the lines of `text` it matches, as LineHit(row, column, text)
+ *   matcher.matches_in(line)                every match in one line, as LineMatch(from, stop, groups), to replace them
  *   MED_util.searchable(path)               the text of a file worth searching: not binary, not too big
  *
  * Generic path, process and time helpers are the standard library's business, not m3's (docs/EXTENSIONS.md lists what was asked of m31). */
@@ -267,6 +268,68 @@ pub List<LineHit> Matcher.find_in(str text, int limit) {
         }
     }
     return hits;
+}
+
+/// Whether the query is a regex; false for a substring, also when it was meant as a regex and does not compile.
+pub bool Matcher.is_regex() {
+    return patterns.size() > 0;
+}
+
+/** Every match in `line` (one line, no newline), from the left, none overlapping another; none for an empty query. A regex that matches
+ * nothing (`x*`) gives empty matches, as `find_all` of the standard library does. */
+pub List<LineMatch> Matcher.matches_in(str line) {
+    List<LineMatch> found = [];
+    if (needle.size() == 0) {
+        return found;
+    }
+    // folding keeps the number of code points, not that of bytes: count in code points
+    List<int> spelled = line.chars();
+    str compared = line;
+    if (is_folded) {
+        compared = lowered(line);
+    }
+    if (patterns.size() > 0) {
+        for (regex.Match one in patterns[0].find_all(compared)) {
+            List<str> groups = [str.from_chars(spelled.slice(one.whole.start, one.whole.end))];
+            for (int index in 1 .. one.groups.size()) {
+                match (one.groups[index]) {
+                    case Some(regex.Group group): {
+                        groups.push(str.from_chars(spelled.slice(group.start, group.end)));
+                    }
+                    case None: {
+                        groups.push("");
+                    }
+                }
+            }
+            int from = byte_offset(line, one.whole.start);
+            found.push(LineMatch(from, from + groups[0].size(), groups));
+        }
+        return found;
+    }
+    if (!compared.contains(needle)) {
+        return found;
+    }
+    int width = needle.chars().size();
+    int point = 0;
+    int from = 0;
+    List<str> pieces = compared.split(needle);
+    for (int index in 0 .. pieces.size() - 1) {
+        int start = point + pieces[index].chars().size();
+        from = from + str.from_chars(spelled.slice(point, start)).size();
+        point = start + width;
+        str text = str.from_chars(spelled.slice(start, point));
+        found.push(LineMatch(from, from + text.size(), [text]));
+        from = from + text.size();
+    }
+    return found;
+}
+
+/// One match in a line: the bytes `from` up to `stop` (not included).
+pub type LineMatch {
+    pub int from;
+    pub int stop;
+    /// What the match and each group of the regex took, as the line spells it: `groups[0]` is the match, "" a group that took no part.
+    pub List<str> groups;
 }
 
 pub Matcher matcher(str query, bool is_fixed) {

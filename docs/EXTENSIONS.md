@@ -628,6 +628,10 @@ Additive; plugins for `0.15` build and load unchanged (`Spec.api_patch: 1` asks 
 | `Ctx.pick_list_for(title, entries, query)` | `pick_list` with a query typed already | lsp (completions in the finder) |
 | `Spec.lines` with `ProfileLine(profiles, line)` | ex lines that run when a keymap profile comes into force, after the maps: options and the plugin's own commands | lsp (the formatters of `nvim`) |
 
+Also in `MED_util`, for a plugin that replaces what it found: `Matcher.matches_in(line)`, every match in one line as `LineMatch(from, stop, groups)` (bytes, `stop` not
+included; `groups[0]` is the match and the others the groups of the regex, as the line spells them), and `Matcher.is_regex()`, false when the query is taken as plain text.
+Used by search.
+
 `Ctx.rename_buffer` works for several buffers in one handler and for hidden ones. An option a plugin declares may be named like the plugin (`lsp`) or begin
 with its name (`lspcomplete`, `lsp_registry`). The host's side: `Registry.sign_at`, `source_wait`, `profile_lines`, `StatusFeed.load_buffer`, `rename_buffer`.
 

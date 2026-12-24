@@ -96,7 +96,7 @@ the reasons, is the section "What ships where" of docs/CORE-AND-PLUGINS.md.
 | LSP: client, diagnostics, hover, semantic tokens, the completion source, format-on-save, `:Lsp`, `:Formatter`, Symbols; snippets | bundled plugins `lsp`, `snippets` | `lsp`: done (`plugins/lsp`); snippets: done, code in `engine/MED_snippet.m31` | 0.36.0 (C15) |
 | `:LspInstall` (user-local servers, the owner's mason) | part of the `lsp` plugin | done (`plugins/lsp`) | 0.36.0 (C16) |
 | Tree-sitter: highlights, structural text objects, indent, folds, incremental selection, with no server | bundled plugin `treesitter` (grove compiled in, Q2 = B) | spike done | 0.37.0 (C18) |
-| Project search and replace; `:diffthis` | bundled plugins `search`, `diff` | partly (`:ldo`, `:lfdo` on the list) | 0.38.0 (C20) |
+| Project search and replace; `:diffthis` | bundled plugins `search`, `diff` | `search` done; `diff` open | 0.38.0 (C20) |
 | Miller columns on `<Space>E`; file icons (`:set icons`, an ASCII fallback, docs/FONTS.md); statusline extras through service slots | bundled plugins `miller`, `icons`, `statusline` | missing | 0.38.0 (C21) |
 | Extension API: buffer handle, ranged change events, remote transactions, plugin options (0.11); operator, text-object and insert hooks, key capture (0.12); virtual text, highlight namespaces, fold, indent and completion providers, toolkit widgets (0.13); process service, JSON-RPC, HTTP, service slots, write hooks, buffer sources (0.14); plugin cursors (0.15); freeze (1.0.0) | the API | 0.10.0 | 0.34.0 to 1.0.0-rc1 |
 | Every bundled plugin on the toolkit (docs/TOOLKIT-ADOPTION.md) | plugins | none ported | 0.39.0 (C26) |
