@@ -22,6 +22,7 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
   already allowed: `which_key_leader`, `keys_browser`, `command_palette`.
 - **Snippets are a plugin** (`plugins/snippets`): `<Tab>` and `<S-Tab>`, `snippets.json`, `snippets/LANGUAGE.json` and the language server's snippets work as before.
   New: CTRL-Space lists your own snippets in the completion popup. Without the plugin a server's snippet goes in as plain text. Select mode stays in the core.
+  Golden screen re-recorded: `plugins_list`, which has one more plugin.
   API 0.15.0: `Registry.did_follower` and `Ctx.follow`, `Ctx.select`, `Ctx.start_insert`, `MED_util.vim_pattern`, `Registry.config_directory` (docs/EXTENSIONS.md section 0.13).
 - **The plugin manager** (docs/PLUGIN-MANAGER.md, docs/PLUGIN-GUIDE.md). Plugins from their own repositories are listed in `~/.config/m3/plugins.toml`;
   `:PluginSync` (`m3 --plugin-sync`) builds m3 again with them in the background, tests the result and swaps the binary in one step, `m3.lock` pins
