@@ -40,6 +40,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - **The smoke test of a plugin sync opens the editor once** (`m3 --self-test FILE`), so a plugin that compiles and crashes when it starts is not installed.
 - `:Keys`, which-key and docs/KEYMAP.md no longer list `g?`, `g8`, `gR` and `gs`, which m3 refuses. Golden screens `which_key_g` and `keys_browser` re-recorded.
 - Renaming or moving a folder in the file tree takes the open buffers below it along; before, `:w` failed with `E212` in them.
+- As in nvim: a `J`, `gJ`, `~` or `r` that fails leaves what `.` repeats; `<Del>`, or a `<BS>` that joins two lines, ends the autoindent of an insert; operators in a buffer without lines are an undo step.
 - Fixed crashes: a line over 2000 bytes with characters outside ASCII; `foldmethod=indent` on a line that begins with such a character; `CTRL-D` and `CTRL-U` after `$` in
   Visual mode; `:marks` with a mark in a line that is gone; `CTRL-V` and a digit, then a key like `<BS>`, in Insert mode; search matches in Visual mode after lines were deleted.
 - Fixed: `:nnoremap \o x` mapped `o`. A backslash in a mapping stays, as in nvim; only `CTRL-V` takes the next character as it is.
