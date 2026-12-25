@@ -295,7 +295,7 @@ def run_scenario(binary, scratch, spec):
         make_git(root)
     env = {"M3_NO_ANIM": "1", "TUI_WIDTH_PROBE": "off", "PWD": root, "GIT_CEILING_DIRECTORIES": os.path.dirname(root),
            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
-    if not name.startswith("ts_"):
+    if not name.startswith(("ts_", "miller_")):   # miller's goldens show a C file in the colours of its tree
         # the colours of the syntax tree come when the parser's thread is done, between any two frames: off where the bytes are compared
         env["M3_NO_TREESITTER"] = "1"
     env.update(EXTRA_ENV.get(name, {}))
