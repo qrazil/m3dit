@@ -61,9 +61,9 @@ pub type Node {
     pub Transform transform = Transform();
 }
 
-// The offset after the character that starts at `at`: a copy byte by byte must not cut one in half.
-int char_end(str text, int at) {
-    int end = at + 1;
+// The offset after the character that starts at `start`: a copy byte by byte must not cut one in half.
+int char_end(str text, int start) {
+    int end = start + 1;
     while (end < text.size() && text.byte_at(end) >= 128 && text.byte_at(end) < 192) {
         end = end + 1;
     }

@@ -39,11 +39,12 @@ python3 scripts/divergences.py --write docs/CORE-STATUS.md
 
 step "plugin rules, lint, format"
 bash scripts/check_plugins.sh
-lint=$("$LANGC" -lint . 2>&1 | tail -1)
+# a finding makes m31c exit 1: the case below reports it, set -e must not end the script first
+lint=$("$LANGC" -lint . 2>&1 | tail -1) || true
 echo "$lint"
 case "$lint" in
     "0 finding(s)"*) ;;
-    *) "$LANGC" -lint . 2>&1 | head -20; fail "m31c -lint . reports findings" ;;
+    *) { "$LANGC" -lint . 2>&1 | tail -20; } || true; fail "m31c -lint . reports findings" ;;
 esac
 fmt=$("$LANGC" -fmt --check --recursive . 2>&1 | grep -v '^warning' || true)
 if [ -n "$fmt" ]; then
