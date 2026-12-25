@@ -804,6 +804,10 @@ MED_sel.Area primary_area(MED_editor.Editor editor) {
 /// The Visual selections that touch line `row`.
 pub List<MED_sel.Area> areas_on(MED_editor.Editor editor, int row) {
     List<MED_sel.Area> found = [];
+    if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
+        // no cursor is in Visual mode then (see `align`)
+        return found;
+    }
     if (editor.mode == MED_editor.VISUAL) {
         MED_sel.Area own = primary_area(editor);
         if (row >= own.first.row && row <= own.last.row) {

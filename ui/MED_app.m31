@@ -4570,9 +4570,10 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
         }
     }
     if (is_active) {
-        for (MED_sel.Cursor other in subject.cursors) {
-            if (other.row == row) {
-                carets.push(MED_decor.Text(row, other.col, MED_decor.CARET, [MED_decor.Chunk("", scope: "ui.cursor." + cursor_mode())]));
+        for (int turn in 0 .. subject.cursors.size()) {
+            // (every row asks every cursor: a field read keeps no reference)
+            if (subject.cursors[turn].row == row) {
+                carets.push(MED_decor.Text(row, subject.cursors[turn].col, MED_decor.CARET, [MED_decor.Chunk("", scope: "ui.cursor." + cursor_mode())]));
             }
         }
     }

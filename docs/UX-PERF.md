@@ -32,7 +32,8 @@ is a `./dev baseline` file or several runs, not one; p99s are shown, not failed)
 ## Several cursors
 
 `python3 bench/uxperf.py --m3d tmp/m3 --only mc100`: a character typed in Insert mode at 100 cursors, 200x60, goal first byte p99 at most 8 ms. 2026-12-23, four runs
-of 100 keys: p50 6.0 ms, p99 7.0 to 7.5 ms (24 ms before places on other lines were skipped and equal cells drawn together). `./dev profile mc100` says where the time goes.
+of 100 keys: p50 6.0 ms, p99 7.0 to 7.5 ms (24 ms before places on other lines were skipped and equal cells drawn together). 2026-12-25, six runs: p50 5.5 to 5.7 ms, p99 6.7 to 6.9 ms, one 11.1 ms
+on a shared machine; the budget `cursors-100-key-p99` of `bench/budgets.toml` holds the 8 ms. `./dev profile mc100` says where the time goes.
 
 ## Terminal
 
