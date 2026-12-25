@@ -129,7 +129,7 @@ Additive; `0.5` plugins are refused until rebuilt (`Spec` defaults to `0.6`). Th
 | `Ctx.focus_panel()`, `blur_panel()`, `is_panel_focused()` | give the keys to the panel or take them back | explorer |
 | `Ctx.begin_command(text)` | open the command line with `text` typed (in a directory buffer: `:Rename OLD `) | explorer |
 | `Ctx.open_path(path, how)` | open a path here (0), in a window below (1) or beside (2) | explorer |
-| `Ctx.rename_buffer(from, to)` | the buffer of `from` is now the file `to` (a rename in the tree) | explorer |
+| `Ctx.rename_buffer(from, to)` | the buffer of `from` is now the file `to` (a rename in the tree); of a folder, so are the buffers of the files below it | explorer |
 | `Ctx.working_directory()` | the editor's working directory | explorer |
 
 ### 0.5 API 0.7.0 (m3 0.25.0): the generic list

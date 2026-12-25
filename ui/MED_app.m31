@@ -1082,17 +1082,22 @@ void App.edit(str target, bool is_forced) {
     }
 }
 
-/// `Ctx.rename_buffer`: the file `from` is `target` now.
+/// `Ctx.rename_buffer`: the file `from` is `target` now; a folder takes the buffers of the files below it along.
 void App.rename_file(str from, str target) {
     save_active();
+    str base = absolute_of(".");
+    str old = full_name(base, from);
     for (int position in 0 .. slots.size()) {
-        if (slots[position].path == from) {
-            slots[position].path = target;
-            slots[position].editor.buffer.path = target;
+        str known = full_name(base, slots[position].path);
+        if (known.size() > 0 && (known == old || known.starts_with(old + "/"))) {
+            str renamed = target + known.substr(old.size(), known.size());
+            slots[position].path = renamed;
+            slots[position].editor.buffer.path = renamed;
         }
     }
-    if (path == from) {
-        path = target;
+    str current = full_name(base, path);
+    if (current.size() > 0 && (current == old || current.starts_with(old + "/"))) {
+        path = target + current.substr(old.size(), current.size());
     }
 }
 
@@ -7407,6 +7412,14 @@ bool App.did_tick_procs() {
         is_changed = true;
     }
     return is_changed;
+}
+
+// `file` below the working directory `base`, without asking the disk (it may just have been renamed).
+str full_name(str base, str file) {
+    if (file.size() == 0 || file.starts_with("/")) {
+        return file;
+    }
+    return base + "/" + file;
 }
 
 // Whether one of the selections holds the character at (`row`, `col`), shown from display column `spot`.

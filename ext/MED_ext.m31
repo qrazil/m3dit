@@ -5210,7 +5210,7 @@ pub void Ctx.open_directory(str directory, str focus, int how) {
     directory_ops.push(DirectoryOp(directory, focus, how));
 }
 
-/// The buffer of `from` is now the file `to` (the file was renamed on disk) (0.6.0).
+/// The buffer of `from` is now the file `to` (the file was renamed on disk) (0.6.0); when it is a folder, so are the buffers of the files below it.
 pub void Ctx.rename_buffer(str from, str target) {
     registry.feed.rename_buffer(from, target);
 }

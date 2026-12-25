@@ -272,7 +272,7 @@ void move_path(State state, MED_ext.Ctx context, str from, str target) {
         return;
     }
     str failure = MEDX_explorer_tree.rename_path(from, target);
-    if (failure.size() == 0 && context.file == from) {
+    if (failure.size() == 0) {
         context.rename_buffer(from, target);
     }
     finish(state, context, failure, target, "Moved to " + target);
@@ -457,8 +457,15 @@ void tree_key(State state, MED_ext.Ctx context, int key) {
 /// `p`: paste the yanked or cut path into the folder under the cursor.
 void paste(State state, MED_ext.Ctx context) {
     List<str> made = [];
+    str cut = "";
+    if (state.tree.is_cut) {
+        cut = state.tree.clipboard;
+    }
     str failure = state.tree.paste_into(target_directory(state), made);
     str path = made.join("");
+    if (failure.size() == 0 && cut.size() > 0) {
+        context.rename_buffer(cut, path);
+    }
     finish(state, context, failure, path, "Pasted " + path);
 }
 
