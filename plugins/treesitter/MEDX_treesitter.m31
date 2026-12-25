@@ -1,5 +1,5 @@
-/* The `treesitter` plugin: colours, text objects, folds, indents and growing selections from a real parse of the file, for c, lua and
- * json and the grammars of `:TSInstall`. grove does the parsing (MEDX_treesitter_engine.m31), on a thread of its own
+/* The `treesitter` plugin: colours, text objects, folds, indents and growing selections from a real parse of the file, for the
+ * languages of MEDX_treesitter_data and the grammars of `:TSInstall`. grove does the parsing (MEDX_treesitter_engine.m31), on a thread of its own
  * (MEDX_treesitter_work.m31).
  *
  * The key path never waits for it. A file is drawn at once with the editor's own colours; the tree's are laid over them, as marks
@@ -17,6 +17,7 @@ import ext.MED_ui;
 import plugins.treesitter.MEDX_treesitter_data;
 import plugins.treesitter.MEDX_treesitter_engine;
 import plugins.treesitter.MEDX_treesitter_install;
+import plugins.treesitter.MEDX_treesitter_layers;
 import plugins.treesitter.MEDX_treesitter_work;
 import timer;
 
@@ -40,6 +41,7 @@ const int SIZE_ROWS = 4096;
 /// What is known of one buffer.
 type Track {
     int id;
+    /// The name of its grammar.
     str language;
     /// The change counter of the text the marks and the folds are for.
     int tick = -1;
@@ -86,7 +88,7 @@ type Treesitter {
 
 Option<Track> Treesitter.track_of(MED_ext_buf.Buf buffer) {
     int id = buffer.buffer_id();
-    str language = buffer.filetype();
+    str language = MEDX_treesitter_layers.grammar_of(buffer.filetype(), buffer.name());
     match (tracks.get(id)) {
         case Some(Track known): {
             if (known.language == language) {
@@ -606,7 +608,7 @@ void Treesitter.did_change(MED_ext.Ctx context, List<str> names, str text) {
     if (names.size() == 0) {
         return;
     }
-    find_languages();
+    find_languages(context);
     for (str name in names) {
         if (worker.is_home()) {
             worker.engine().unload(name);
@@ -615,7 +617,7 @@ void Treesitter.did_change(MED_ext.Ctx context, List<str> names, str text) {
         }
     }
     for (MED_ext_buf.Buf buffer in context.buffers()) {
-        if (names.contains(buffer.filetype())) {
+        if (names.contains(MEDX_treesitter_layers.grammar_named(buffer.filetype()))) {
             tracks.remove(buffer.buffer_id());
             context.layer(buffer, "syntax").clear();
             note(context, buffer);
@@ -623,7 +625,10 @@ void Treesitter.did_change(MED_ext.Ctx context, List<str> names, str text) {
     }
 }
 
-void Treesitter.find_languages() {
+void Treesitter.find_languages(MED_ext.Ctx context) {
+    if (context.environment("M3_NO_TREESITTER") != "") {
+        return;
+    }
     languages = MEDX_treesitter_data.NAMES.slice(0, MEDX_treesitter_data.NAMES.size);
     for (str name in MEDX_treesitter_install.installed(directory)) {
         languages.push(name);
@@ -645,7 +650,7 @@ Result<bool, str> Treesitter.began(MED_ext.Ctx context) {
     directory = MEDX_treesitter_install.directory_of(context);
     worker.engine().directory = clone(directory);
     installer = Option<MEDX_treesitter_install.Installer>.Some(MEDX_treesitter_install.new_installer(directory, this));
-    find_languages();
+    find_languages(context);
     is_coloured = context.is_option_on("treesitter_highlight");
     for (MED_ext_buf.Buf buffer in context.buffers()) {
         note(context, buffer);
@@ -684,6 +689,9 @@ Result<bool, str> Treesitter.activate(MED_ext.Registry api) {
     api.did_text_object(MED_ext.TextObjectSpec("n", desc_inner: "Visual: back to the smaller syntax node", desc_around: "the syntax node around the selection"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => node(context, query));
     List<str> names = MEDX_treesitter_data.NAMES.slice(0, MEDX_treesitter_data.NAMES.size);
     for (str name in MEDX_treesitter_install.catalogue_names()) {
+        names.push(name);
+    }
+    for (str name in MEDX_treesitter_layers.FILETYPES) {
         names.push(name);
     }
     for (str name in names) {

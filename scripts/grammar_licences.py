@@ -14,6 +14,10 @@ A licence is classified from its text: MIT, Apache-2.0, MPL-2.0, or `unknown`. E
 `unknown` or not one of the three allowed licences, or a grammar.json is missing. --markdown writes the
 per-file table that docs/GRAMMAR-LICENCES.md holds; --check DOC fails when DOC lacks a row of that table.
 
+What is vendored (plugins/treesitter/grammars/LANG) is compared with it: the grammar.json is that of the revision, and the
+licence beside it is an allowed one (`m31` is the owner's own grammar and has only that). NOTICE.md there says which query
+files are changed.
+
 Network: raw.githubusercontent.com only, one request per file, cached in --cache (default
 $TMPDIR/grammar-licences). No authentication, a generic user agent.
 """
@@ -27,7 +31,11 @@ import urllib.error
 import urllib.request
 
 ALLOWED = ("MIT", "Apache-2.0", "MPL-2.0")
-DEFAULT_LANGS = "c,lua,json,python,javascript,typescript,tsx,cpp,java,rust,html,vim,vimdoc,query,groovy"
+DEFAULT_LANGS = ("c,lua,json,python,javascript,typescript,tsx,cpp,java,rust,html,vim,vimdoc,query,groovy,"
+                 "yaml,toml,markdown,markdown_inline,c_sharp,go,sql,bash,css,xml,ini,dockerfile,make,diff")
+# written by m3's owner, not from a repository of parsers.lua: the licence beside the files is all there is
+OWN = ("m31",)
+VENDORED = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "treesitter", "grammars")
 TEXTOBJECTS_URL = "https://github.com/nvim-treesitter/nvim-treesitter-textobjects"
 TEXTOBJECTS_REV = "5ca4aaa6efdcc59be46b95a3e876300cfead05ef"
 NVIM_TS_URL = "https://github.com/nvim-treesitter/nvim-treesitter"
@@ -175,6 +183,33 @@ def audit(args):
     return rows, problems
 
 
+def check_vendored(rows, cache):
+    """Problems of the files that are in this repository."""
+    fetch = Fetcher(cache)
+    sources = {row[1]: row for row in rows if row[0] == "grammar"}
+    problems = []
+    for lang in sorted(os.listdir(VENDORED)):
+        directory = os.path.join(VENDORED, lang)
+        if not os.path.isdir(directory):
+            continue
+        licence = "unknown"
+        for name in LICENCE_NAMES:
+            if os.path.exists(os.path.join(directory, name)):
+                licence = classify(open(os.path.join(directory, name), encoding="utf-8").read())
+        if licence not in ALLOWED:
+            problems.append("%s: licence %s" % (directory, licence))
+        if lang in OWN:
+            continue
+        if lang not in sources:
+            problems.append("%s: not one of --langs" % directory)
+            continue
+        _, _, path, url, rev = sources[lang][:5]
+        with open(os.path.join(directory, "grammar.json"), encoding="utf-8") as f:
+            if json.load(f) != json.loads(fetch.get(raw(url, rev, path)) or "null"):
+                problems.append("%s: grammar.json is not that of %s" % (directory, rev))
+    return problems
+
+
 def markdown(rows):
     lines = ["| language | kind | file | source | commit | licence | note |", "|---|---|---|---|---|---|---|"]
     for kind, lang, path, url, rev, licence, note in rows:
@@ -197,6 +232,7 @@ def main():
         with open(args.markdown, "w") as f:
             f.write(table)
     if args.check:
+        problems.extend(check_vendored(rows, args.cache))
         doc = open(args.check, encoding="utf-8").read()
         for line in table.splitlines()[2:]:
             if line not in doc:

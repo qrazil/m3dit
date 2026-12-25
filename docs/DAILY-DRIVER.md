@@ -35,7 +35,7 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 | The generic list, `:grep`, `:vimgrep`, `:make` | core (0.20.0, the list since 0.25.0) | `:l`, `:lnext`, `[l ]l`, docs/LIST.md, docs/VI-CORE.md | the finder's `<C-q>`, LSP references and hunks fill it too; `:make` output is parsed as `file:line:col: text`, `file:line: text` or `file(line,col): text`; `'errorformat'` is not read |
 | Multi-buffer / project search and replace | plugin `search`; core (0.19.0) | `:Search PATTERN`, `:Replace TEXT`, `<Space>sr`; `:ldo` `:lfdo` `:bufdo` `:windo` `:argdo` `:tabdo` | `:Replace` shows what changes in each file and asks (`y` `n` `a` `q`); buffers change, `:wa` writes, `u` undoes. Or send any hits to the list (`<C-q>` or `:grep`), then `:ldo s/old/new/ \| update` |
 | Diff mode (two windows) | plugin `diff` | `:diffthis`, `:diffoff`, `]c [c`, `do dp` | two buffers; no `foldmethod=diff`; `:Git diff` and `ghd`/`ghD` show a file against git |
-| Tree-sitter text objects, folds, indent, highlights | plugin `treesitter` | docs/TREE-SITTER.md | c, lua and json built in, java and groovy with `:TSInstall`; everything else, python, javascript and typescript included, has the lexical `syntax` library |
+| Tree-sitter text objects, folds, indent, highlights | plugin `treesitter` | docs/TREE-SITTER.md | 24 languages built in (plugins/treesitter/README.md), groovy with `:TSInstall`; everything else has the lexical `syntax` library |
 | Miller-column file browser | plugin `miller` | `:Miller`, `<Space>E` | browsing and opening with a preview; files are added, renamed and deleted in the tree |
 | Virtual text (inline diagnostics, blame, inlay hints inline) | the API has it (`Ctx.layer`); **missing** in `git` and `lsp` | | hints and diagnostics are drawn at line end |
 | Spell checking | **declined** | NORTH-STAR section 3 | not in 1.x |
@@ -45,9 +45,8 @@ is a Vim command: nothing here is proposed as a look-alike with other behaviour.
 
 ## Gaps, in the order they hurt a daily user
 
-1. **Tree-sitter for python, javascript, typescript and tsx**: their grammars need scanners that grove does not have in a release yet.
-2. **LSP navigation**: type definition, implementation, call hierarchy, symbols from the server.
-3. **The owner's own keys and plugins**: docs/NVIM-GAP.md, the accepted rows that are not marked done.
-4. **`:help` topics**: `:help` opens the key list.
+1. **LSP navigation**: type definition, implementation, call hierarchy, symbols from the server.
+2. **The owner's own keys and plugins**: docs/NVIM-GAP.md, the accepted rows that are not marked done.
+3. **`:help` topics**: `:help` opens the key list.
 
 What the owner actually misses while working takes precedence over this order: see docs/DOGFOOD.md.

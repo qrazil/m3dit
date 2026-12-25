@@ -94,13 +94,12 @@ row_6() {
 }
 row_7() {
     local one
-    for one in ts_highlight_c ts_fold_c; do grep -q "\"$one\"" tests/golden/screens.json || { echo "no golden $one"; return 1; }; done
+    for one in ts_highlight_c ts_fold_c ts_fold_python; do grep -q "\"$one\"" tests/golden/screens.json || { echo "no golden $one"; return 1; }; done
     for one in plugins/treesitter/grammars/*/; do
         one=$(basename "$one")
         grep -q "$one" docs/GRAMMAR-LICENCES.md || { echo "docs/GRAMMAR-LICENCES.md does not name $one"; return 1; }
         echo "grammar: $one"
     done
-    echo "not shipped: python, javascript, typescript, tsx (section 8 row 7)"
     part_of_suite treesitter_tests
 }
 treesitter_tests() { ./dev unit t_treesitter && default_binary && in_scratch python3 plugins/treesitter/tests/ts_pty.py tmp/m3; }

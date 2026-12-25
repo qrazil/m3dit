@@ -1,6 +1,6 @@
 # Tree-sitter in m3: the feasibility spike
 
-Status: **route decided 2026-12-21 (section 9): tree-sitter is the bundled plugin `treesitter` on grove, compiled into the one binary, parsing in a background job off the key path, the first frame lexical; no `m3-ts` helper executable (owner's answer Q2 = B). It ships in 0.37.0.** The spike of 2026-12-17 (section 8) is the record of the numbers; its design-B decision was superseded by section 9. No grammar is vendored yet; the licence table is in docs/GRAMMAR-LICENCES.md. Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
+Status: **route decided 2026-12-21 (section 9): tree-sitter is the bundled plugin `treesitter` on grove, compiled into the one binary, parsing in a background job off the key path, the first frame lexical; no `m3-ts` helper executable (owner's answer Q2 = B). Shipped in 1.0.0-rc1 with 24 languages built in (section 9, "Core grammars").** The spike of 2026-12-17 (section 8) is the record of the numbers; its design-B decision was superseded by section 9. The licence table is in docs/GRAMMAR-LICENCES.md. Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
 the options; section 7 (2026-12-15) holds the owner's answer and the gates the spike must pass. Written 2026-11-09 at m3 0.32. The owner's decision: tree-sitter is a must before 1.0 (Helix, Zed and nvim all depend on it); structural
 text objects, indent, folds and injections have to work with no language server. This replaces the earlier "declined" in ROADMAP, DAILY-DRIVER and NORTH-STAR. The questions at the end are for the
 owner; grammar vendoring starts only after they are answered.
@@ -265,14 +265,16 @@ second asset. This replaces the design-B decision of section 8; the spike's numb
   decode about 90 ms for C, so the first tree-sitter frame of a file comes after the lexical one. Neither may delay a key,
   a frame or start-up: the tables are decoded in the background job when the first file of a language opens, never at
   start-up (the plugin-cost start-up budget of `bench/budgets.toml` covers it). The measured first tree-sitter frame is
-  recorded as the `ts-first-highlight` budget and compared with the 50 ms figure in the commit that lands it.
-- **Core grammars.** Planned: c, lua, json, python, javascript, typescript and tsx, embedded as grove tables. **Shipped: c, lua and json**, packed to
-  0.55 MB of text in the binary (grove's own table text of c alone is 4 MB). python, javascript, typescript and tsx need grove's external
-  scanners, which exist only as uncommitted work in the grove checkout (section 8, "What grove needs", point 3). When they are released: move the
-  grove pin in `deps`, put the files of docs/GRAMMAR-LICENCES.md under `plugins/treesitter/grammars/`, add the names to `LANGUAGES` in
-  `scripts/gen_treesitter.py` and run it. Until then these languages keep the lexical colours.
+  held by the `ts-first-highlight` budgets (`bench/tsbench.py`): 117 ms after the lexical frame for 1,000 lines of C, against
+  the 50 ms figure.
+- **Core grammars.** Shipped: java, python, javascript, typescript, tsx, m31, c, cpp, lua, json, yaml, toml, markdown with its inline grammar, c_sharp, go,
+  rust, sql, bash, html, css, xml, ini, dockerfile, make and diff. The grammar, the packed tables and the queries of a language are text constants in
+  `plugins/treesitter/data/`: 12.9 MB for all (grove's own table text is 81 MB), 13.6 MB of the binary, against gate C's 15. A constant is no work at the start; the
+  thread unpacks a language when the first file of it, or the first fence, is seen. That takes 90 ms for sql (its keyword list is long), 60 for tsx and typescript, 46 for bash, 42 for c_sharp, under 30 for every other.
+- **Languages in languages.** `injections.scm` names them; each piece is a layer of grove (`GRV_layer`) with a tree of its own, three deep at most. The thread finds and
+  parses the layers of the rows it is asked to colour, and keeps the trees of those an edit did not touch (`MEDX_treesitter_layers.m31`).
 - **Run-time grammars.** Grammar tables are data that grove reads, not code, so a run-time grammar needs no shared object and no `dlopen`.
-  `:TSInstall NAME...` (groovy and java; the other rows of the licence table need a scanner grove lacks, or are for files m3 has no language for):
+  `:TSInstall NAME...` (groovy; of the other rows of the licence table, vim needs a scanner grove lacks, and vimdoc and query are for files m3 has no language for):
   1. each file is fetched with `curl` (`MED_util.fetch`) at the commit of docs/GRAMMAR-LICENCES.md into `~/.local/share/m3/grammars/.new/NAME/`
      (`$XDG_DATA_HOME` in place of `~/.local/share` when set; `treesitter_source` names a mirror);
   2. a thread builds the tables and writes them beside it as `table.txt`, with a hash of the grammar;
@@ -290,4 +292,4 @@ second asset. This replaces the design-B decision of section 8; the spike's numb
   docs/GRAMMAR-LICENCES.md lists every file with a permissive licence (MIT, Apache-2.0 or MPL-2.0) and its commit;
   `python3 scripts/grammar_licences.py --check docs/GRAMMAR-LICENCES.md` exits 0.
 - **The 1.0 bar.** Row 7 of docs/NORTH-STAR.md section 8: `bash plugins/treesitter/tests/test.sh`, the goldens
-  `ts_highlight_c` and `ts_fold_python` (`ts_fold_c` until python is built in), the lexical first frame (`ts_fallback`), and the licence table.
+  `ts_highlight_c`, `ts_fold_c` and `ts_fold_python`, the lexical first frame (`ts_fallback`), and the licence table.

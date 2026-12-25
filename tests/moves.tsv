@@ -25,7 +25,7 @@ git	git	git_gutter_status,git_hunk_jump,git_branches	diff:git_gutter_status;diff
 explorer	explorer	file_tree,git_tree_letters	diff:file_tree;cmd:Neotree	ui/MED_tree.m31	MED_tree[A-Za-z0-9_]*	-
 explore	explorer	explore_directory	diff:explore_directory;cmd:Explore;cmd:Vexplore;keys:|:Explore\r:Mkdir zz\r|zz/	-	[SV]explore|explore_directory|dotfiles_listed|listing_file_command|up_listing|listing_entry	-
 terminal	terminal	terminal_split	diff:terminal_split;cmd:Term;cmd:terminal;keys:notes.md| ?opentermi|Open a terminal	ui/MED_vt.m31	MED_vt[A-Za-z0-9_]*	-
-treesitter	treesitter	ts_highlight_c,ts_fold_c	diff:ts_highlight_c;diff:ts_fold_c;cmd:TSInfo	-	[A-Za-z0-9_]*[Tt]ree_?[Ss]itter[A-Za-z0-9_]*	treesitter_source
+treesitter	treesitter	ts_highlight_c,ts_fold_c,ts_fold_python	diff:ts_highlight_c;diff:ts_fold_c;diff:ts_fold_python;cmd:TSInfo	-	[A-Za-z0-9_]*[Tt]ree_?[Ss]itter[A-Za-z0-9_]*	treesitter_source
 finder	finder	finder_files,finder_grep,finder_buffers,finder_query,narrow_60_finder,command_palette	diff:finder_files;diff:finder_grep;diff:command_palette;cmd:Files;cmd:Grep;cmd:Buffers;cmd:Recent;cmd:Commands	ui/MED_grep.m31,ui/MED_frecency.m31,ui/MED_ignore.m31	MED_(grep|frecency|ignore)\b|(files|grep)_command	-
 lsp	lsp	lsp_diagnostics,lsp_hover,lsp_completion_popup,lsp_signature	diff:lsp_diagnostics;diff:lsp_hover;diff:lsp_completion_popup;cmd:Lsp;cmd:Formatter;cmd:Symbols;cmd:LspInstall	ui/MED_lsp.m31,engine/MED_semtok.m31	[A-Za-z0-9_]*([Ll]sp|LSP|[Ss]emtok)[A-Za-z0-9_]*	LSP,Lsp,lsp,lsp_registry,lspcomplete
 autopairs	autopairs	surround_and_pairs	diff:surround_and_pairs;keys:notes.md|O(x|(x)	engine/MED_autopair.m31	[A-Za-z0-9_]*[Aa]uto_?[Pp]air[A-Za-z0-9_]*|ap_return_row	autopairs

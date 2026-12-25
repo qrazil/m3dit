@@ -153,6 +153,10 @@ Answer done_order(MEDX_treesitter_engine.Engine engine, Order order, Halt halt) 
         return answer;
     }
     if (order.last >= order.first) {
+        if (!engine.did_parse_layers(order.id, order.first, order.last, halt)) {
+            answer.problem = "stopped";
+            return answer;
+        }
         answer.first = order.first;
         answer.last = order.last;
         answer.marks = engine.highlights(order.id, order.first, order.last);

@@ -177,6 +177,7 @@ SCENARIOS = [
     ("explorer_icons", ["main.py"], ROWS, COLS, False, [":set icons\r", LEADER + "e"]),
     ("ts_highlight_c", ["ts.c"], ROWS, COLS, False, [(WAIT, 0.6)]),
     ("ts_fold_c", ["ts.c"], ROWS, COLS, False, [":set foldmethod=expr\r", (WAIT, 0.6), "zM", "9G"]),
+    ("ts_fold_python", ["ts.py"], ROWS, COLS, False, [":set foldmethod=expr\r", (WAIT, 0.6), "zM", "9G"]),
     ("diff_two_windows", ["old.txt"], ROWS, COLS, False, [":diffthis\r", ":vsplit new.txt\r", ":diffthis\r", "2]c"]),
 ]
 MOCK = [
@@ -194,6 +195,9 @@ TS_C = ("#include <stdio.h>\n\n/* one item */\nstruct item {\n    int size;\n   
         "int total(struct item *it, int extra)\n{\n    int sum = it->size;\n    if (extra > 0) {\n        sum += extra;\n    }\n"
         "    printf(\"%s\\n\", it->name);\n    return sum;\n}\n")
 EXTRA_FILES.update({name: {"ts.c": TS_C} for name in ("ts_highlight_c", "ts_fold_c")})
+TS_PY = ("import os\n\n\nclass Item:\n    size = 0\n\n    def total(self, extra):\n        if extra > 0:\n            return self.size + extra\n"
+         "        return self.size\n\n\ndef main():\n    for name in os.listdir(\".\"):\n        print(f\"{name}\")\n\n\nmain()\n")
+EXTRA_FILES["ts_fold_python"] = {"ts.py": TS_PY}
 SAME_LINES = "".join("line %d\n" % i for i in range(30))
 EXTRA_FILES["diff_two_windows"] = {
     "old.txt": "title\n\nfirst line of the text\nsecond line\nthird line\nonly in the old text\n" + SAME_LINES,
@@ -291,6 +295,9 @@ def run_scenario(binary, scratch, spec):
         make_git(root)
     env = {"M3_NO_ANIM": "1", "TUI_WIDTH_PROBE": "off", "PWD": root, "GIT_CEILING_DIRECTORIES": os.path.dirname(root),
            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+    if not name.startswith(("ts_", "miller_")):   # miller's goldens show a C file in the colours of its tree
+        # the colours of the syntax tree come when the parser's thread is done, between any two frames: off where the bytes are compared
+        env["M3_NO_TREESITTER"] = "1"
     env.update(EXTRA_ENV.get(name, {}))
     if LSP in steps:
         # the command line shows the server's command: a short relative name keeps the screen the same in every scratch
@@ -346,7 +353,7 @@ TIMING_SENSITIVE = ("git_tree_letters",)
 # A language server, a child process or the parser's thread answers in its own time: where its answer falls among the editor's frames moves
 # the byte count and the byte stream, never the settled screen (text, styles, cursor), which is compared exactly.
 ASYNC_FRAMES = ("lsp_diagnostics", "lsp_hover", "lsp_completion_popup", "lsp_signature", "snippet_expand",
-                "statusline_full", "statusline_extras", "terminal_split", "ts_highlight_c", "ts_fold_c")
+                "statusline_full", "statusline_extras", "terminal_split", "ts_highlight_c", "ts_fold_c", "ts_fold_python")
 
 
 def diff_text(old, new):

@@ -18,7 +18,8 @@
 #   id            the name --set and the report use
 #   what          one line for people
 #   source        "uxperf" (bench/uxperf.py in a pty at `size`), "bench" (bench/bench.py, m3 only),
-#                 "termbench" (bench/termbench.py: the terminal under `yes | head -c 50M`, 100x30) or
+#                 "termbench" (bench/termbench.py: the terminal under `yes | head -c 50M`, 100x30),
+#                 "tsbench" (bench/tsbench.py: the colours of the syntax tree, 80x24) or
 #                 "plugincost" (the default build against the --no-plugins build: `--check-budgets --core BIN`)
 #   size          COLSxROWS of the uxperf run
 #   section       uxperf section: key, wrap, hold, resize, idle, mc100
@@ -148,6 +149,41 @@ metric = "flood_frame_gap_max_ms"
 max = 50.0
 unit = "ms"
 
+# The syntax tree (docs/TREE-SITTER.md 9): the first frame of a file is lexical, the tree's colours follow it off the key path
+# (bench/tsbench.py --m3d ./m3 --check). The 50 ms of gate B in TREE-SITTER.md section 7 are the figure to compare with, not the limit.
+
+[[budget]]
+id = "ts-first-highlight"
+what = "from the first frame of the file to the colours of the syntax tree, a C file of 1,000 lines"
+source = "tsbench"
+metric = "first_highlight_ms"
+max = 250.0
+unit = "ms"
+
+[[budget]]
+id = "ts-first-highlight-10k"
+what = "the same, a C file of 10,000 lines"
+source = "tsbench"
+metric = "first_highlight_10k_ms"
+max = 600.0
+unit = "ms"
+
+[[budget]]
+id = "ts-first-highlight-largest"
+what = "the same, a small C# file: the largest tables that are built in"
+source = "tsbench"
+metric = "first_highlight_largest_ms"
+max = 250.0
+unit = "ms"
+
+[[budget]]
+id = "ts-key-10k-p99"
+what = "key to first byte, typing in a C file of 10,000 lines while it is parsed again, p99"
+source = "tsbench"
+metric = "key_p99_ms"
+max = 8.0
+unit = "ms"
+
 # What the default plugins cost (docs/CORE-AND-PLUGINS.md 7.4 gate 6): the default build against the core alone
 # (`scripts/build.sh --no-plugins`), the same uxperf and bench.py steps run one after the other on one machine
 # (`./dev budgets` builds tmp/m3-core when it is missing or older than tmp/m3). Every move of plan core-1.0 keeps them.
@@ -182,11 +218,11 @@ unit = "x"
 
 [[budget]]
 id = "binary-size-default"
-what = "the size of the default binary (recorded: 4562744 B for 0.32.3 on Linux x86-64; 7149296 B for 1.0.0-rc1 with the tree-sitter grammars of c, lua and json compiled in; the ceiling catches a jump, not a drift)"
+what = "the size of the default binary (recorded: 4562744 B for 0.32.3 on Linux x86-64; 7149296 B for 1.0.0-rc1 with the tree-sitter grammars of c, lua and json compiled in; 19688440 B with all 26 grammars, 6.1 MB without the plugin; the ceiling catches a jump, not a drift)"
 source = "plugincost"
 metric = "binary_bytes"
-max = 7500000
-recorded = 7149296
+max = 21100000
+recorded = 19688440
 unit = "B"
 
 # Ratio guards: m3 time / nvim time for the same bench/bench.py step on the same machine, so a slow CI

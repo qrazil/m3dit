@@ -35,6 +35,20 @@ is a `./dev baseline` file or several runs, not one; p99s are shown, not failed)
 of 100 keys: p50 6.0 ms, p99 7.0 to 7.5 ms (24 ms before places on other lines were skipped and equal cells drawn together). 2026-12-25, six runs: p50 5.5 to 5.7 ms, p99 6.7 to 6.9 ms, one 11.1 ms
 on a shared machine; the budget `cursors-100-key-p99` of `bench/budgets.toml` holds the 8 ms. `./dev profile mc100` says where the time goes.
 
+## Syntax tree
+
+The first frame of a file has the built-in highlighter's colours; those of the tree follow from the parser's thread (docs/TREE-SITTER.md 9). `bench/tsbench.py`
+measures both in a real m3 (80x24), and the budgets with `source = "tsbench"` hold them:
+
+    heavy --mem 1G -- python3 bench/tsbench.py --m3d tmp/m3 --check
+
+| what | budget | 2026-12-25, shared host in the heavy slot |
+|---|---|---|
+| from the first frame of the file to the colours of its tree, C, 1,000 lines | 250 ms | 117 ms |
+| the same, 10,000 lines | 600 ms | 343 ms |
+| the same, a small C# file (the largest tables) | 250 ms | 132 ms |
+| key to first byte, typing in the 10,000 lines while they are parsed again, p99 | 8 ms | 3.1 ms (p50 2.3 ms) |
+
 ## Terminal
 
 Since 0.32.3 the terminal plugin (float, splits, one float per project) is held to two budgets of `bench/budgets.toml`
