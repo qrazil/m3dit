@@ -5225,8 +5225,8 @@ List<int> count_keys(int count) {
 }
 
 /* Run `keys` as if typed. A failing command stops the rest (macros, dot). A
- * command that queued an ex line also stops it: the keys after it are parked in
- * `ed.park` and MED_ex continues them once the ex line has run. */
+ * command that queued an ex line, or a macro of its own (`run_macro`), also stops
+ * it: the keys after it are parked in `ed.park` and run once that is done. */
 pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
     editor.replay_runs = editor.replay_runs + 1;
     bool is_saved = editor.is_replaying;
@@ -5241,7 +5241,7 @@ pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
             is_ok = false;
             break;
         }
-        if (editor.ex_queue.size() > 0) {
+        if (editor.ex_queue.size() > 0 || editor.nested_macro.size() > 0) {
             editor.park = keys.slice(spot, keys.size());
             editor.is_park_set = true;
             break;
@@ -5255,29 +5255,85 @@ pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
     return is_ok;
 }
 
-// Run `first`, then `again` more rounds of `full`; park the rest when an ex line interrupts.
+/// The macros a macro may run before `run_keys` asks whether they get anywhere.
+const int FREE_MACROS = 10000;
+
+/* Whether a macro that has run `calls` others may go on. One that repeats a change to the end of the file ends at a
+ * command that fails, after at most a call per character; more than that is a loop, which nvim leaves to CTRL-C. */
+bool is_macro_endless(MED_editor.Editor editor, int calls) {
+    if (calls < FREE_MACROS || calls % FREE_MACROS != 0) {
+        return false;
+    }
+    int size = FREE_MACROS;
+    for (int row in 0 .. editor.buffer.line_count()) {
+        size = size + editor.buffer.line(row).size() + 1;
+    }
+    return calls > size;
+}
+
+/* Run `first`, then `again` more rounds of `full`; park the rest when an ex line interrupts. A macro that one of the keys
+ * runs takes its place in the list of what is still to run, as in Vim's typeahead, so that one that calls itself needs no
+ * stack; it leaves nothing there when it was the last key. */
 pub void run_keys(MED_editor.Editor editor, List<int> first, List<int> full, int again) {
+    // the innermost last
+    List<MED_editor.Resume> waiting = [];
+    // what belongs to the callers goes behind it
+    int callers = editor.resume.size();
+    bool was_nesting = editor.is_nesting;
     List<int> keys = first;
+    List<int> round = full;
     int left = again;
+    int calls = 0;
     while (true) {
-        if (!did_replay(editor, keys)) {
+        editor.is_nesting = true;
+        bool is_ok = did_replay(editor, keys);
+        editor.is_nesting = was_nesting;
+        List<MED_editor.Resume> nested = editor.nested_macro;
+        editor.nested_macro = [];
+        List<int> rest = editor.park;
+        bool is_parked = editor.is_park_set;
+        editor.park = [];
+        editor.is_park_set = false;
+        if (!is_ok) {
             return;
         }
-        if (editor.is_park_set) {
-            editor.is_park_set = false;
-            if (editor.park.size() > 0 || left > 0) {
-                MED_editor.Resume resume = MED_editor.Resume(editor.park, full);
-                resume.again = left;
-                editor.resume.push(resume);
+        if (is_parked && (rest.size() > 0 || left > 0)) {
+            MED_editor.Resume resume = MED_editor.Resume(rest, round);
+            resume.again = left;
+            waiting.push(resume);
+        }
+        if (nested.size() > 0) {
+            calls = calls + 1;
+            if (is_macro_endless(editor, calls)) {
+                editor.message = "E169: Command too recursive";
+                editor.is_failed = true;
+                editor.pending = [];
+                return;
             }
-            editor.park = [];
+            keys = nested[0].keys;
+            round = nested[0].full;
+            left = nested[0].again;
+            continue;
+        }
+        if (is_parked) {
+            int place = editor.resume.size() - callers;
+            for (int index in 0 .. waiting.size()) {
+                editor.resume.insert(place, waiting[index]);
+            }
             return;
         }
-        if (left == 0) {
+        if (left > 0) {
+            left = left - 1;
+            keys = round;
+            continue;
+        }
+        if (waiting.size() == 0) {
             return;
         }
-        left = left - 1;
-        keys = full;
+        MED_editor.Resume next = waiting.pop();
+        keys = next.keys;
+        round = next.full;
+        left = next.again;
     }
 }
 
@@ -5311,6 +5367,13 @@ void run_macro(MED_editor.Editor editor, str name, int count) {
         case Some(MED_register.Reg reg): {
             editor.last_macro = reg_name;
             List<int> keys = MED_key.decode(reg.text());
+            if (editor.is_nesting && editor.restart_edit == 0) {
+                // `run_keys` runs it next (a command of CTRL-O runs it here, before Insert mode goes on)
+                MED_editor.Resume nested = MED_editor.Resume(keys, keys);
+                nested.again = count1(count) - 1;
+                editor.nested_macro = [nested];
+                return;
+            }
             editor.block_hold = editor.block_hold + 1;
             editor.macro_holds = editor.macro_holds + 1;
             run_keys(editor, keys, keys, count1(count) - 1);

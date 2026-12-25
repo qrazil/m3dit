@@ -601,6 +601,11 @@ pub type Editor {
     pub SubRun sub_run = SubRun();
     /// How many of the `block_hold`s belong to running macros (`@a` is one undo step).
     pub int macro_holds = 0;
+    /// `run_keys` types: a macro one of the keys runs is left to it in `nested_macro` (none or one).
+    pub bool is_nesting = false;
+    pub List<Resume> nested_macro = [];
+    /// The command lines that run inside one another (`:normal`, `:@a`, `:execute`).
+    pub int line_depth = 0;
     /// Undo-tree states (node seq) at which the buffer was written, oldest first.
     pub List<int> saved_nodes = [];
     /// Set while a typed `:` line runs when Vim would not remember it in the `:` register.

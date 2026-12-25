@@ -1353,8 +1353,23 @@ Split split_bar_expr(str arg) {
 
 // ------------------------------------------------------------------ one line
 
+/// The command lines that may run inside one another, as in nvim (a register that runs itself with `:@a` or `:normal @a`).
+const int MAX_LINE_DEPTH = 200;
+
 /// Run a command line: commands separated by `|`. False when one of them failed.
 pub bool did_run_line(MED_editor.Editor editor, str line) {
+    if (editor.line_depth >= MAX_LINE_DEPTH) {
+        editor.message = "E169: Command too recursive";
+        editor.is_failed = true;
+        return false;
+    }
+    editor.line_depth = editor.line_depth + 1;
+    bool is_ok = did_run_commands(editor, line);
+    editor.line_depth = editor.line_depth - 1;
+    return is_ok;
+}
+
+bool did_run_commands(MED_editor.Editor editor, str line) {
     str text = line;
     while (true) {
         Step step = run_one(editor, text);
@@ -2788,7 +2803,7 @@ Step cmd_at(MED_editor.Editor editor, Cmd cmd) {
     }
     for (str line in text.split("\n")) {
         if (!did_run_line(editor, line)) {
-            return fail(editor, "");
+            return fail(editor, editor.message);
         }
     }
     return done();

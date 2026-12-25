@@ -5,6 +5,7 @@ import engine.MED_map;
 import engine.MED_ex;
 import engine.MED_key;
 import engine.MED_editor;
+import engine.MED_register;
 
 MED_editor.Editor fresh(str text) {
     MED_editor.Editor editor = MED_editor.new("");
@@ -121,4 +122,19 @@ check.ok("the local table is empty and the global kept", !editor.local_maps.has_
 check.ok("a listing marks local maps", MED_ex.did_run_line(editor, "nnoremap <buffer> c x") && MED_ex.did_run_line(editor, "nmap <buffer>") && editor.message.contains("@"));
 // the editor's own table of UI commands is data
 check.ok("UI commands are in the editor", editor.ui_commands.contains("Registers") && editor.ui_commands.contains("Plugins") && !editor.ui_commands.contains("substitute"));
+// a macro that a macro runs needs no stack: one that repeats a change to the end of the file, and one that never ends
+MED_editor.Editor long_text = fresh("line\n".repeat(20000) + "end");
+press(long_text, "qaqqaAZz<Esc>j@aqgg@a");
+check.eq_int("a recursive macro reaches the last line", long_text.row, 20000);
+check.eq_str("and changed it", long_text.buffer.line(19999), "lineZz");
+press(long_text, "u");
+check.eq_str("in one undo step", long_text.buffer.line(19999), "line");
+MED_editor.Editor short_text = fresh("ab");
+press(short_text, "qaqqa~@aq@a");
+check.ok("a macro without an end is E169", short_text.message.starts_with("E169"));
+short_text = fresh("a b\nc d");
+press(short_text, "0y$");
+short_text.regs.set_named("a", MED_register.Reg([":@a"], MED_register.CHAR));
+MED_ex.did_run_line(short_text, "@a");
+check.ok("a register that runs itself with :@ is E169", short_text.message.starts_with("E169"));
 check.finish("t_map");
