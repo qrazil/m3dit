@@ -6,6 +6,7 @@
  *   engine.did_load(name)                     the grammar, built in or installed (`directory`); False: `problem_of(name)`
  *   engine.set_text(id, name, tick, text)     the buffer's text now; the old tree is moved over the difference
  *   engine.did_parse(id, stop)                parse what `set_text` left to do; False: it was told to stop
+ *   engine.did_parse_layers(id, first, last, stop)   parse the other languages in the rows (injections.scm), for `highlights`
  *   engine.highlights(id, first, last)        [row, from, stop, class, ...]: each byte of the rows that is no blank, once
  *   engine.folds(id)                          [first, last, ...] rows
  *   engine.objects(id, kind, row, col)        the ranges of a capture of textobjects.scm around a place, the smallest first
@@ -19,6 +20,7 @@ import grove.core.GRV_edit;
 import grove.core.GRV_glr;
 import grove.core.GRV_grammar;
 import grove.core.GRV_lang;
+import grove.core.GRV_layer;
 import grove.core.GRV_lexer;
 import grove.core.GRV_lr;
 import grove.core.GRV_query;
@@ -26,10 +28,11 @@ import grove.core.GRV_tree;
 import fs;
 import io;
 import plugins.treesitter.MEDX_treesitter_data;
+import plugins.treesitter.MEDX_treesitter_layers;
 import plugins.treesitter.MEDX_treesitter_pack;
 
 /// The query files the plugin uses, by the name before `.scm`.
-pub const List<str> QUERIES = ["highlights", "textobjects", "folds", "indents"];
+pub const List<str> QUERIES = ["highlights", "textobjects", "folds", "indents", "injections"];
 /// The file grove's tables of an installed grammar are in.
 pub const str TABLE_FILE = "table.txt";
 /// How long the parser runs before it looks whether it should stop.
@@ -61,6 +64,8 @@ type Doc {
     bool is_pending = false;
     /// The nodes the tree had after its first parse.
     int first_size = 0;
+    /// The pieces in other languages, of the rows `did_parse_layers` was last asked for: outer ones first.
+    List<GRV_layer.Layer> layers = [];
 }
 
 int Doc.offset(int row, int col) {
@@ -260,6 +265,14 @@ pub void Engine.set_text(int id, str language, int tick, str text) {
                 starts.push(doc.starts[row] + size - old_size);
             }
             doc.starts = starts;
+            List<GRV_layer.Layer> kept = [];
+            for (GRV_layer.Layer layer in doc.layers) {
+                // to the byte: the marks of a quote before the line are not in the layer
+                if (layer.did_follow_edit(same, old_size - tail, size - tail, text)) {
+                    kept.push(layer);
+                }
+            }
+            doc.layers = kept;
         }
         case None: {
             doc.starts = [0];
@@ -345,6 +358,56 @@ Option<Asked> Engine.asked(int id, str kind) {
     }
 }
 
+/** Find the pieces of the rows that are in another language (code in markdown, css in html) and parse them, those inside of them as
+ * well. Loads their languages; a piece in a language that is not there is left out. False when `stopper` ended it. */
+pub bool Engine.did_parse_layers(int id, int first, int last, Stopper stopper) {
+    match (asked(id, "injections")) {
+        case None: {
+        }
+        case Some(Asked subject): {
+            Doc doc = subject.doc;
+            int from = start_of(doc.starts, first, doc.text.size());
+            int stop = start_of(doc.starts, last + 1, doc.text.size());
+            MEDX_treesitter_layers.Search search = MEDX_treesitter_layers.Search(doc.text, doc.layers);
+            search.find(whole(doc), subject.tree, subject.query, from, stop);
+            int next = 0;
+            while (next < search.layers.size()) {
+                GRV_layer.Layer layer = search.layers[next];
+                next = next + 1;
+                if (!did_load(layer.language)) {
+                    continue;
+                }
+                match (languages.get(layer.language)) {
+                    case None: {
+                    }
+                    case Some(Language language): {
+                        while (!layer.has_parsed_after(language.lexer, SLICE_NS)) {
+                            if (stopper.is_stopped()) {
+                                return false;
+                            }
+                        }
+                        match (layer.tree) {
+                            case Some(GRV_tree.Tree tree): {
+                                match (language.queries.get("injections")) {
+                                    case Some(GRV_query.Query query): {
+                                        search.find(layer, tree, query, from, stop);
+                                    }
+                                    case None: {
+                                    }
+                                }
+                            }
+                            case None: {
+                            }
+                        }
+                    }
+                }
+            }
+            doc.layers = search.layers;
+        }
+    }
+    return true;
+}
+
 pub List<int> Engine.highlights(int id, int first, int last) {
     List<int> marks = [];
     match (asked(id, "highlights")) {
@@ -358,84 +421,33 @@ pub List<int> Engine.highlights(int id, int first, int last) {
             }
             int from = doc.starts[first];
             int stop = start_of(doc.starts, end, doc.text.size() + 1) - 1;
-            // the class of every byte of the rows
-            List<int> painted = [PLAIN; stop - from];
-            Map<str, int> known = {};
-            List<GRV_query.Found> found = GRV_query.run(subject.query, subject.tree, doc.text, from, stop);
-            // a later capture goes over an earlier one, and over both the one with the higher priority
-            List<int> levels = [];
-            List<int> levels_of = [];
-            for (GRV_query.Found one in found) {
-                int level = 100;
-                if (one.pattern < subject.query.properties.size()) {
-                    level = subject.query.properties[one.pattern].get("priority").or("100").parse_int().or(100);
-                }
-                levels_of.push(level);
-                int slot = 0;
-                while (slot < levels.size() && levels[slot] < level) {
-                    slot = slot + 1;
-                }
-                if (slot == levels.size() || levels[slot] != level) {
-                    levels.insert(slot, level);
-                }
-            }
-            for (int level in levels) {
-                for (int index in 0 .. found.size()) {
-                    if (levels_of[index] != level) {
-                        continue;
-                    }
-                    GRV_query.Found one = found[index];
-                    int class_value = known.get(one.name).or(-2);
-                    if (class_value == -2) {
-                        class_value = class_of(one.name);
-                        known.set(one.name, class_value);
-                    }
-                    if (class_value < 0) {
-                        continue;
-                    }
-                    int place = one.start;
-                    if (place < from) {
-                        place = from;
-                    }
-                    int until = smaller(one.stop, stop);
-                    while (place < until) {
-                        painted[place - from] = class_value;
-                        place = place + 1;
+            Painter painter = Painter(from, stop, [PLAIN; stop - from]);
+            painter.paint(subject.query, subject.tree, whole(doc));
+            for (GRV_layer.Layer layer in doc.layers) {
+                if (layer.is_meeting(from, stop)) {
+                    match (layer.tree) {
+                        case None: {
+                        }
+                        case Some(GRV_tree.Tree tree): {
+                            match (languages.get(layer.language)) {
+                                case None: {
+                                }
+                                case Some(Language language): {
+                                    match (language.queries.get("highlights")) {
+                                        case Some(GRV_query.Query query): {
+                                            painter.paint(query, tree, layer);
+                                        }
+                                        case None: {
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
             for (int row in first .. end) {
-                str line = doc.line(row);
-                int base = doc.starts[row] - from;
-                int run_from = -1;
-                int run_stop = 0;
-                int run_class = 0;
-                for (int col in 0 .. line.size()) {
-                    int byte = line.byte_at(col);
-                    if (byte == 32 || byte == 9) {
-                        continue;
-                    }
-                    int here = painted[base + col];
-                    if (run_from >= 0 && here == run_class) {
-                        run_stop = col + 1;
-                        continue;
-                    }
-                    if (run_from >= 0) {
-                        marks.push(row);
-                        marks.push(run_from);
-                        marks.push(run_stop);
-                        marks.push(run_class);
-                    }
-                    run_from = col;
-                    run_stop = col + 1;
-                    run_class = here;
-                }
-                if (run_from >= 0) {
-                    marks.push(row);
-                    marks.push(run_from);
-                    marks.push(run_stop);
-                    marks.push(run_class);
-                }
+                painter.add_marks(marks, row, doc.starts[row], doc.line(row));
             }
         }
     }
@@ -758,13 +770,117 @@ int Asked.indent(int row, int width) {
     return columns;
 }
 
+// The document as the layer that all others are in.
+GRV_layer.Layer whole(Doc doc) {
+    return GRV_layer.Layer(doc.language, [0], [doc.text.size()], doc.text);
+}
+
+// The class of every byte of the document from `from` up to `stop`.
+type Painter {
+    int from;
+    int stop;
+    List<int> painted;
+    Map<str, int> known = {};
+}
+
+int Painter.class_named(str name) {
+    int value = known.get(name).or(-2);
+    if (value == -2) {
+        value = class_of(name);
+        known.set(name, value);
+    }
+    return value;
+}
+
+// Lay the captures of one tree over what is there. A later one goes over an earlier one, and over both the one with the higher priority.
+void Painter.paint(GRV_query.Query query, GRV_tree.Tree tree, GRV_layer.Layer layer) {
+    if (tree.root < 0) {
+        return;
+    }
+    List<GRV_query.Found> found = GRV_query.run(query, tree, layer.text, layer.offset_of(from), layer.offset_of(stop));
+    List<int> levels = [];
+    List<int> levels_of = [];
+    for (GRV_query.Found one in found) {
+        int level = 100;
+        if (one.pattern < query.properties.size()) {
+            level = query.properties[one.pattern].get("priority").or("100").parse_int().or(100);
+        }
+        levels_of.push(level);
+        int slot = 0;
+        while (slot < levels.size() && levels[slot] < level) {
+            slot = slot + 1;
+        }
+        if (slot == levels.size() || levels[slot] != level) {
+            levels.insert(slot, level);
+        }
+    }
+    for (int level in levels) {
+        for (int index in 0 .. found.size()) {
+            if (levels_of[index] != level) {
+                continue;
+            }
+            int class_value = class_named(found[index].name);
+            if (class_value < 0) {
+                continue;
+            }
+            List<int> starts = [];
+            List<int> stops = [];
+            layer.add_ranges(found[index].start, found[index].stop, starts, stops);
+            for (int part in 0 .. starts.size()) {
+                int place = starts[part];
+                if (place < from) {
+                    place = from;
+                }
+                int until = smaller(stops[part], stop);
+                while (place < until) {
+                    painted[place - from] = class_value;
+                    place = place + 1;
+                }
+            }
+        }
+    }
+}
+
+// Add the runs of one class in `line`, which begins at the byte `start` of the document, without its blanks.
+void Painter.add_marks(List<int> marks, int row, int start, str line) {
+    int run_from = -1;
+    int run_stop = 0;
+    int run_class = 0;
+    for (int col in 0 .. line.size()) {
+        int byte = line.byte_at(col);
+        if (byte == 32 || byte == 9) {
+            continue;
+        }
+        int here = painted[start - from + col];
+        if (run_from >= 0 && here == run_class) {
+            run_stop = col + 1;
+            continue;
+        }
+        if (run_from >= 0) {
+            marks.push(row);
+            marks.push(run_from);
+            marks.push(run_stop);
+            marks.push(run_class);
+        }
+        run_from = col;
+        run_stop = col + 1;
+        run_class = here;
+    }
+    if (run_from >= 0) {
+        marks.push(row);
+        marks.push(run_from);
+        marks.push(run_stop);
+        marks.push(run_class);
+    }
+}
+
 pub const int PLAIN = 0;
 /** The theme scope of each class. The names are those the built-in highlighter uses (ui/MED_theme.m31), so a word has the same
  * colour before and after the parse. */
-pub const List<str> SCOPES = ["variable", "comment", "string", "constant.numeric", "keyword", "type", "function", "keyword.directive", "constant", "operator", "string.special", "variable.other.member", "function.call", "variable.builtin", "attribute", "tag", "markup.heading", "markup.link.url", "markup.raw"];
+pub const List<str> SCOPES = ["variable", "comment", "string", "constant.numeric", "keyword", "type", "function", "keyword.directive", "constant", "operator", "string.special", "variable.other.member", "function.call", "variable.builtin", "attribute", "tag", "markup.heading", "markup.link.url", "markup.raw", "markup.bold", "markup.italic", "markup.strikethrough", "markup.quote", "markup.list", "diff.plus", "diff.minus", "namespace", "label", "punctuation.special"];
 /** The classes of the captures of nvim-treesitter's queries: "beginning=class", the first that fits. What fits nothing
- * (`variable`, `punctuation`) is plain. */
-const List<str> CLASSES = ["string.escape=10", "string.special=10", "character.special=10", "keyword.directive=7", "keyword.import=7", "keyword=4", "function.call=12", "function.method=12", "function.macro=12", "function.builtin=12", "constructor=12", "function=6", "type=5", "string=2", "character=2", "comment=1", "number=3", "boolean=8", "constant=8", "variable.builtin=13", "variable.member=11", "property=11", "attribute=14", "tag.attribute=14", "tag=15", "operator=9", "markup.heading=16", "markup.link=17", "markup.raw=18", "markup.list=10", "markup.quote=1"];
+ * (`variable`, `punctuation`, `none`) is plain. */
+const List<str> CLASSES = ["string.escape=10", "string.special.url=17", "string.special=10", "string.regexp=10", "character.special=10", "keyword.directive=7", "keyword.import=7", "keyword=4", "function.call=12", "function.method=12", "function.macro=12", "function.builtin=12", "constructor=12", "function=6", "type=5", "string=2", "character=2", "comment=1", "number=3", "boolean=8", "constant=8", "variable.builtin=13", "variable.member=11", "property=11", "attribute=14", "tag.attribute=14", "tag.delimiter=0", "tag=15", "operator=9", "markup.heading=16", "markup.link=17", "markup.raw=18", "markup.strong=19", "markup.italic=20", "markup.strikethrough=21", "markup.quote=22", "markup.list=23", "diff.plus=24", "diff.minus=25", "module=26", "label=27", "punctuation.special=28"];
 
 /// The class of the capture `name`; -1 for one that says nothing about colour.
 pub int class_of(str name) {

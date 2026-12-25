@@ -20,7 +20,7 @@ const str QUERY_SOURCE = "nvim-treesitter/nvim-treesitter/cf12346a3414fa1b06af75
 const str OBJECT_SOURCE = "nvim-treesitter/nvim-treesitter-textobjects/5ca4aaa6efdcc59be46b95a3e876300cfead05ef";
 /** What can be installed: "NAME repository/commit query files". Of docs/GRAMMAR-LICENCES.md, the grammars that need no external scanner
  * which grove lacks and whose files m3 knows by a language of that name. */
-const List<str> CATALOGUE = ["groovy murtaza64/tree-sitter-groovy/86911590a8e46d71301c66468e5620d9faa5b6af highlights folds indents", "java tree-sitter/tree-sitter-java/a7db5227ec40fcfe94489559d8c9bc7c8181e25a highlights folds indents textobjects"];
+const List<str> CATALOGUE = ["groovy murtaza64/tree-sitter-groovy/86911590a8e46d71301c66468e5620d9faa5b6af highlights folds indents"];
 
 pub List<str> catalogue_names() {
     List<str> names = [];

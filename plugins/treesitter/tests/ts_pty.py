@@ -24,6 +24,39 @@ GRAMMAR = "murtaza64/tree-sitter-groovy/86911590a8e46d71301c66468e5620d9faa5b6af
 QUERIES = "nvim-treesitter/nvim-treesitter/cf12346a3414fa1b06af75c79faebe7f76df080a/queries/groovy/"
 
 
+# a small file for each built-in language: its name -> the grammar, its text
+FILES = {
+    "One.java": ("java", "class One {\n    @Override\n    int two(int x) { return x + this.y; }\n}\n"),
+    "one.py": ("python", "class One:\n    def two(self, x):\n        return f\"{x} {self.y}\"\n"),
+    "one.js": ("javascript", "const one = `a ${two.three} b`;\nfunction four({ five }) { return <p id=\"a\">{five.six}</p>; }\n"),
+    "one.ts": ("typescript", "interface One { y: number }\nfunction two(x: One): number { return x.y; }\n"),
+    "one.tsx": ("tsx", "function Two(x: One) {\n    return <p className=\"a\">{x.y}</p>;\n}\n"),
+    "one.m31": ("m31", "import io;\n\npub int two(int x) {\n    return x.y + 1;\n}\n"),
+    "one.cpp": ("cpp", "namespace one {\ntemplate <typename T> struct Two { T y; int z() { return this->y; } };\n}\n"),
+    "one.lua": ("lua", "local one = {}\nfunction one.two(x)\n    return x.y\nend\n"),
+    "one.json": ("json", "{\"one\": [1, true, \"two\"]}\n"),
+    "one.yml": ("yaml", "one: &a\n  two: [1, true, 'three']\n  four: *a\n"),
+    "one.toml": ("toml", "[one.two]\nthree = 1\nfour = [\"a\", 2020-01-01]\n"),
+    "one.md": ("markdown", "# One\n\nSome *two* and `three`.\n\n```c\nint four;\n```\n"),
+    "One.cs": ("c_sharp", "namespace One;\nclass Two { int Y { get; set; } int Z(int x) => x + this.Y; }\n"),
+    "one.go": ("go", "package one\n\ntype Two struct{ y int }\n\nfunc (t Two) Z(x int) int { return t.y + x }\n"),
+    "one.rs": ("rust", "struct One<'a> { y: &'a str }\nimpl One<'_> {\n    fn two(&self) -> usize { self.y.len() }\n}\n"),
+    "one.sql": ("sql", "SELECT o.two, count(*) AS three\nFROM one o WHERE o.id = 4;\n"),
+    ".bashrc": ("bash", "one() {\n    local two=\"${1:-three}\"\n    echo \"$two\" | grep -v four\n}\n"),
+    "one.html": ("html", "<p class=\"one\">two &amp; three</p>\n<style>\nb { color: red; }\n</style>\n"),
+    "one.css": ("css", ".one > a:hover {\n    color: #fff;\n    margin: 1px var(--two);\n}\n"),
+    "one.xml": ("xml", "<?xml version=\"1.0\"?>\n<one two=\"three\"><four/>&amp;</one>\n"),
+    "one.ini": ("ini", "; one\n[two]\nthree = four\n"),
+    "Dockerfile": ("dockerfile", "FROM one:1.2 AS two\nENV THREE=four\nRUN echo \"$THREE\" && ls\n"),
+    "Makefile": ("make", "ONE := two\n\nall: one.o\n\t@echo $(ONE) $@\n"),
+    "one.mk": ("make", "ONE ?= $(shell ls)\n"),
+    "one.patch": ("diff", "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1,2 +1,2 @@\n-two\n+three\n four\n"),
+}
+
+
+FILES = {name: row for name, row in FILES.items() if os.path.isdir(os.path.join(HERE, "..", "grammars", row[0]))}
+
+
 def project():
     root = os.path.realpath(tempfile.mkdtemp(prefix="m3-ts-"))
     with open(os.path.join(root, "a.c"), "w") as handle:
@@ -79,6 +112,57 @@ def changes_are_coloured(binary, root):
         assert colour_at(s, "size;") != plain, "and the old one still"
         s.send(":set notreesitter_highlight\r", settle=0.6)
         assert colour_at(s, "q;") == plain, "the option takes the colours away"
+    finally:
+        s.close()
+
+
+def colours(session):
+    """The foreground of every cell of the text."""
+    return [[session.screen.buffer[row][col].fg for col in range(6, session.screen.columns)] for row in range(1, 8)]
+
+
+@scenario
+def languages(binary, root):
+    """A small file of each language: the tree is there, and the colours are not the built-in highlighter's."""
+    problems = []
+    for name, (grammar, text) in FILES.items():
+        with open(os.path.join(root, name), "w") as handle:
+            handle.write(text)
+    s = Session(binary, root, ["a.c"])
+    try:
+        assert s.wait_for("struct item {"), s.text()
+        for name, (grammar, text) in FILES.items():
+            s.send(":set notreesitter_highlight\r:e! %s\r" % name, settle=0.3)
+            before = colours(s)
+            s.send(":set treesitter_highlight\r", settle=0.2)
+            end = time.time() + 5
+            while time.time() < end and colours(s) == before and grammar != "json":
+                s.pump(0.05)
+            if colours(s) == before and grammar != "json":   # there the two agree
+                problems.append("%s: no colours of the tree" % name)
+            s.send(":TSInfo\r", settle=0.3)
+            if "This buffer   %s: parsed" % grammar not in s.text():
+                problems.append("%s: %s" % (name, s.text()))
+            s.send("q", settle=0.1)
+        assert not problems, "\n".join(problems)
+    finally:
+        s.close()
+
+
+@scenario
+def injections(binary, root):
+    """The languages inside of markdown and html have their colours."""
+    with open(os.path.join(root, "one.md"), "w") as handle:
+        handle.write("---\ntitle: 5\n---\n\nSome *two* and `three`.\n\n```json\n{\"four\": true}\n```\n\n<style>\nb { width: 6px; }\n</style>\n")
+    s = Session(binary, root, ["one.md"])
+    try:
+        assert s.wait_for("Some"), s.text()
+        plain = colour_at(s, "Some")
+        for needle in ("title", "three", "\"four", "true", "width"):
+            wait_until(s, lambda: colour_at(s, needle) != plain, needle + " is coloured")
+        assert colour_at(s, "\"four") != colour_at(s, "true"), "a key and a value"
+        s.send(":8\r0wcw\"six, 7\x1b", settle=0.3)
+        wait_until(s, lambda: colour_at(s, "7") != plain, "and after a change")
     finally:
         s.close()
 

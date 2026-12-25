@@ -1,0 +1,44 @@
+/* How long each built-in language takes to be ready, which the `treesitter` plugin does on its thread when the first file of the
+ * language is opened. One line for each: the grammar read and lowered, the packed tables unpacked, the whole `did_load`.
+ *
+ *   ts_decode [LANG...]        built and run by bench/ts_decode.sh */
+
+import grove.core.GRV_grammar;
+import grove.core.GRV_lang;
+import grove.core.GRV_lr;
+import os;
+import plugins.treesitter.MEDX_treesitter_data;
+import plugins.treesitter.MEDX_treesitter_engine;
+import plugins.treesitter.MEDX_treesitter_pack;
+import timer;
+
+str ms_since(int began) {
+    int tenths = (timer.monotonic_ns() - began) / 100000;
+    return (tenths / 10).to_str() + "." + (tenths % 10).to_str();
+}
+
+List<str> names = os.arguments();
+names.remove_at(0);
+if (names.size() == 0) {
+    names = MEDX_treesitter_data.NAMES.slice(0, MEDX_treesitter_data.NAMES.size);
+}
+for (str name in names) {
+    int began = timer.monotonic_ns();
+    match (GRV_grammar.load(MEDX_treesitter_data.text_of(name, "grammar"))) {
+        case Err(str reason): {
+            print(name + ": " + reason + "\n");
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            GRV_lang.Lang lang = GRV_lang.build(grammar);
+            str lowered = ms_since(began);
+            str packed = MEDX_treesitter_data.text_of(name, "table");
+            began = timer.monotonic_ns();
+            GRV_lr.Table table = MEDX_treesitter_pack.unpack(packed, lang);
+            str unpacked = ms_since(began);
+            MEDX_treesitter_engine.Engine engine = MEDX_treesitter_engine.Engine();
+            began = timer.monotonic_ns();
+            engine.did_load(name);
+            print(name + ": grammar " + lowered + " ms, tables " + unpacked + " ms (" + packed.size().to_str() + " bytes, " + table.state_count().to_str() + " states, " + table.entries.size().to_str() + " entries), all " + ms_since(began) + " ms " + engine.problem_of(name) + "\n");
+        }
+    }
+}
