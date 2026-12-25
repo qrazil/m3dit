@@ -282,11 +282,16 @@ str literal(List<int> chars, int index) {
     return str.from_chars([char_code]);
 }
 
+// Whether `\|` stands at `index`: a bar that does not end the command, without its backslash on both sides of a mapping.
+bool is_escaped_bar(List<int> chars, int index) {
+    return chars[index] == 92 && index + 1 < chars.size() && chars[index + 1] == 124;
+}
+
 /** Split the argument of a map command. The left-hand side ends at the first
  * white space; CTRL-V makes the next character literal; a backslash is an
- * ordinary character, as in nvim (`:nnoremap \o ...` maps the keys `\` `o`;
- * the command line has already made `|` of `\|`); the right-hand side is the
- * rest, without leading white space. */
+ * ordinary character, as in nvim (`:nnoremap \o ...` maps the keys `\` `o`),
+ * but `\|` is a bar; the right-hand side is the rest, without leading white
+ * space. */
 pub Args split_arguments(str text) {
     Args parsed = Args();
     List<int> chars = text.chars();
@@ -325,7 +330,7 @@ pub Args split_arguments(str text) {
     }
     str lhs = "";
     while (index < chars.size() && chars[index] != 32 && chars[index] != 9) {
-        if (chars[index] == 22 && index + 1 < chars.size()) {
+        if ((chars[index] == 22 && index + 1 < chars.size()) || is_escaped_bar(chars, index)) {
             index = index + 1;
             lhs = lhs + literal(chars, index);
         } else {
@@ -338,7 +343,7 @@ pub Args split_arguments(str text) {
     }
     str rhs = "";
     while (index < chars.size()) {
-        if (chars[index] == 22 && index + 1 < chars.size()) {
+        if ((chars[index] == 22 && index + 1 < chars.size()) || is_escaped_bar(chars, index)) {
             index = index + 1;
             rhs = rhs + literal(chars, index);
         } else {
