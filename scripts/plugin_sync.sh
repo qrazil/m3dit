@@ -41,7 +41,7 @@ if ! mkdir "$lock" 2>/dev/null; then
 fi
 echo $$ > "$lock/pid"
 new=$home/.m3.new.$$
-trap 'rm -rf "$lock" "$new" "$new.prev"' EXIT
+trap 'rm -rf "$lock" "$new" "$new.prev" "$cache/self-test"' EXIT
 
 # checkout NAME URL TAG PIN: CACHE/plugins/NAME at the commit; prints the commit
 checkout() {
@@ -117,7 +117,8 @@ if ! bash scripts/build.sh "${selection[@]}" -o "$new" > "$cache/sync.log" 2>&1;
     die "the build failed (the whole output: $cache/sync.log)"
 fi
 
-# the smoke test: it runs, it is this version, and every plugin registered (a refused one is not listed)
+# the smoke test: it runs, it is this version, every plugin registered (a refused one is not listed), and the editor opens
+# a file with them (a plugin that compiles may still crash when it is activated)
 version=$("$new" --version 2>&1 < /dev/null) || die "smoke test failed: the new binary does not run: $version"
 expected=$(awk '$1 == "version" { print $2 }' deps)
 case "$version" in "m3 $expected "*) ;; *) die "smoke test failed: expected m3 $expected, and got: $version" ;; esac
@@ -127,6 +128,22 @@ if [ "$listed" != "$names" ]; then
         printf '%s\n' "$listed" | grep -qx "$name" || echo "plugin $name was refused by m3 (does its Spec require a plugin its plugin.txt does not name?)" >&2
     done
     die "smoke test failed: the new binary does not contain every plugin; the old one stays"
+fi
+mkdir -p "$cache/self-test"
+printf 'one\ntwo\n' > "$cache/self-test/file.txt"
+(cd "$cache/self-test" && exec "$new" --self-test file.txt) > "$cache/self-test/out" 2>&1 < /dev/null &
+tester=$!
+waited=0
+while kill -0 "$tester" 2>/dev/null && [ "$waited" -lt 60 ]; do
+    sleep 1
+    waited=$((waited + 1))
+done
+kill -9 "$tester" 2>/dev/null && echo "no end after 60 seconds" >> "$cache/self-test/out"
+status=0
+wait "$tester" 2>/dev/null || status=$?
+if [ "$status" != 0 ] || ! grep -q '^self-test: ok$' "$cache/self-test/out"; then
+    tail -5 "$cache/self-test/out" >&2
+    die "smoke test failed: the new binary cannot open a file (does a plugin crash when it is activated?); the old one stays"
 fi
 
 pin=$(sed -n 's/^ *M31_REF: *\(v[0-9.]*\) *$/\1/p' .github/workflows/test.yml | head -1)

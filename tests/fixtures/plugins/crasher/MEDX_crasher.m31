@@ -1,0 +1,16 @@
+/* Fixture plugin for tests/test_pluginmgr.sh: it compiles and m3 lists it, but its activate ends the program, so the
+ * plugin manager's smoke test, which opens the editor once, must keep the old binary. */
+
+import ext.MED_ext;
+
+type Crasher {
+}
+
+Result<bool, str> Crasher.activate(MED_ext.Registry api) {
+    List<int> none = [];
+    return Result<bool, str>.Ok(none[7] == 1);
+}
+
+pub void register(MED_ext.Registry api) {
+    api.did_plugin(MED_ext.Spec("crasher", summary: "fixture: compiles, and crashes when it is activated"), Crasher());
+}

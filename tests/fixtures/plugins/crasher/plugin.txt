@@ -1,0 +1,2 @@
+name: crasher
+summary: fixture: compiles, and crashes when it is activated
