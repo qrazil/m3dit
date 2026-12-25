@@ -12,6 +12,7 @@
  *   m3 --plugin-sync  build m3 again with the plugins of plugins.toml when needed (docs/PLUGIN-MANAGER.md)
  *   m3 --plugin-update  the same after moving the plugins' pins in m3.lock
  *   m3 --plugin-rollback   put the m3 from before the last sync back
+ *   m3 --self-test FILE    open FILE once without a terminal and exit (the smoke test of a sync)
  *
  * The keymap file holds ex lines (`nnoremap`, `let mapleader`, `set` ...); by
  * default it is $XDG_CONFIG_HOME/m3/keymap.vim (~/.config/...).
@@ -157,6 +158,7 @@ table.flag("list-plugins", help: "write the plugins compiled into this binary (n
 table.flag("plugin-sync", help: "make m3 contain the plugins of $XDG_CONFIG_HOME/m3/plugins.toml, building it again when needed, and exit (:PluginSync does the same)");
 table.flag("plugin-update", help: "move the plugins of plugins.toml to the newest commit of their tag or default branch, then do what --plugin-sync does");
 table.flag("plugin-rollback", help: "put the m3 from before the last plugin sync back and exit");
+table.flag("self-test", help: "open FILE once without a terminal and without the user's configuration, and exit (the smoke test of --plugin-sync)");
 table.flag("dump-sample", help: "write the theme (every built-in one without --theme) drawn on sample code as ANSI text and exit");
 table.flag("clean", help: "a clean run: no keymap file, no state files, no session (the same as --keymap NONE --no-session; nvim's --clean)");
 table.flag("no-session", help: "start with an empty buffer instead of the files the project had open at its last exit");
@@ -247,7 +249,8 @@ if (is_dump) {
     }
     os.exit(0);
 }
-if (!term.is_terminal(0) || !term.is_terminal(1)) {
+bool is_self_test = given.is_flag_set("self-test");
+if (!is_self_test && (!term.is_terminal(0) || !term.is_terminal(1))) {
     io.eprint("m3: needs a terminal on standard input and output\n");
     os.exit(1);
 }
@@ -266,12 +269,13 @@ match (given.value("keymap")) {
     case None: {
     }
 }
-if (given.is_flag_set("clean")) {
+bool is_clean = given.is_flag_set("clean") || is_self_test;
+if (is_clean) {
     keymap = "";
     is_keymap_required = false;
 }
 bool is_mouse = os.env("M3_NO_MOUSE").or("") == "" && !given.is_flag_set("no-mouse");
-bool is_session = !given.is_flag_set("no-session") && !given.is_flag_set("clean");
+bool is_session = !given.is_flag_set("no-session") && !is_clean;
 bool is_no_anim = given.is_flag_set("no-anim");
 /* `m3` with no file starts the project's session (the files it had open at its last exit) when there is one;
  * a clean run (--keymap NONE) and --no-session start with an empty buffer */
@@ -291,6 +295,19 @@ if (is_project_session) {
 }
 if (files.size() == 0) {
     files.push("");
+}
+
+/** `--self-test`: the editor has started; a moment of its life without a terminal. The plugins have activated in it, so a
+ * plugin that crashes there ends this process instead of the user's next one. */
+void test_once(MED_app.App app) {
+    TUI_buffer.Buffer screen = TUI_buffer.Buffer.sized(80, 24);
+    app.render(screen, screen.area());
+    app.handle(term.Event.Key(term.Key(term.Code.Char(106), 0)));
+    for (int turn in 0 .. 10) {
+        app.tick(50);
+        app.render(screen, screen.area());
+    }
+    app.ext_stop();
 }
 
 // A light terminal background, as COLORFGBG ("foreground;background") says.
@@ -368,6 +385,11 @@ match (MED_app.open_all(files)) {
             startup_lines.insert(0, "recover");
         }
         app.run_startup(startup_lines);
+        if (is_self_test) {
+            test_once(app);
+            say("self-test: ok\n");
+            os.exit(0);
+        }
         app.pace.loop = loop;
         MED_shorten.Shortener shortener = MED_shorten.Shortener();
         loop.after_frame = Option<TUI_app.AfterFrame>.Some(shortener);

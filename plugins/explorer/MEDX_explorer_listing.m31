@@ -97,8 +97,11 @@ Result<bool, str> change(Listing listing, MED_ext.Ctx context, str name, str arg
     str failure = "";
     if (name == "Rename") {
         str renamed = given.substr(space + 1, given.size()).trim();
-        failure = MEDX_explorer_tree.rename_path(MEDX_explorer_tree.joined(directory, given.substr(0, space)), MEDX_explorer_tree.joined(directory, renamed));
+        str from = MEDX_explorer_tree.joined(directory, given.substr(0, space));
+        str target = MEDX_explorer_tree.joined(directory, renamed);
+        failure = MEDX_explorer_tree.rename_path(from, target);
         if (failure.size() == 0) {
+            context.rename_buffer(from, target);
             context.open_directory(directory, renamed, 0);
         }
     } else if (name == "Delete") {

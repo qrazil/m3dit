@@ -4,7 +4,7 @@
 #   GIT_ALLOW_PROTOCOL=file bash tests/test_pluginmgr.sh [M3]     M3: a default build to start from (built when missing)
 #
 # Needs M31_ROOT and LANGC, and the dependencies in .m31-deps (any build leaves them there) or $M3_DEPS_DIR. It builds
-# m3 three times (four without M3): run it under heavy. tests/test.sh sources this file, which then runs itself.
+# m3 four times (five without M3): run it under heavy. tests/test.sh sources this file, which then runs itself.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then
     if out=$(GIT_ALLOW_PROTOCOL=file LANGC="$LANGC" bash tests/test_pluginmgr.sh "$WORK/m3" 2>&1); then
         note "$(printf '%s\n' "$out" | tail -1)"
@@ -70,6 +70,7 @@ mirror_m3 "v$version" > /dev/null
 hello_sha=$(mirror hello tests/fixtures/plugins/hello)
 greeter_sha=$(mirror greeter tests/fixtures/plugins/greeter v1)
 broken_sha=$(mirror broken tests/fixtures/plugins/broken)
+crasher_sha=$(mirror crasher tests/fixtures/plugins/crasher)
 export M3_SOURCE_URL=$(mirror_url m3) M3_DEPS_DIR=$deps
 toml=$XDG_CONFIG_HOME/m3/plugins.toml
 lock=$XDG_CONFIG_HOME/m3/m3.lock
@@ -169,6 +170,15 @@ check "two builds" [ "$(builds)" = 2 ]
 if python3 -c 'import pyte' 2>/dev/null; then
     if out=$(python3 tests/pluginmgr_pty.py "$m3" --status "broken was refused" 2>&1); then ok ":PluginStatus shows the error"; else bad ":PluginStatus" "$out"; fi
 fi
+
+# --- a plugin that compiles and registers, and crashes when it is activated: the same
+config true
+printf '\n[[plugin]]\nname = "crasher"\nsource = "%s"\nrev = "%s"\n' "$(mirror_url crasher)" "$crasher_sha" >> "$toml"
+out=$("$m3" --plugin-sync 2>&1); status=$?
+check "a plugin that crashes at the start fails the smoke test" [ "$status" = 1 ]
+case "$out" in *"index out of range"*"cannot open a file"*) ok "and the message has the crash" ;; *) bad "crash text" "$out" ;; esac
+check "the old binary stays" [ "$(sum "$m3")" = "$second" ]
+check "and so does the lock" cmp -s "$lock" "$PM/lock.first"
 check "nothing is left beside the binary" [ -z "$(find "$PM/bin" -name '.m3*' -o -name '*.swap*')" ]
 
 # --- rollback, and back again

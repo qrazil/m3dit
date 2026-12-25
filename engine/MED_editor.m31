@@ -777,11 +777,14 @@ pub void Editor.follow_cursors(MED_buffer.Pos from, str removed, str text) {
         return;
     }
     MED_sel.Move move = MED_sel.new_move(from, removed, text);
+    int edited = move.from.row;
+    bool is_line_only = move.is_in_line && edited > 0;
     for (int index in 0 .. cursors.size()) {
-        MED_sel.Cursor one = cursors[index];
-        if (!one.is_live) {
-            one.follow(move);
+        // with 100 cursors a key comes here 10000 times: most are on other lines, and reading a field keeps no reference
+        if (cursors[index].is_live || cursors[index].last_row < edited || (is_line_only && cursors[index].first_row > edited)) {
+            continue;
         }
+        cursors[index].follow(move);
     }
 }
 

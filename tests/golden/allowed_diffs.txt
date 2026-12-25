@@ -18,3 +18,5 @@ plugins_list	*	the row whichkey no longer says "(core; old name)": the popup is 
 keys_browser	0	the title counts the keys: <Space>sr of the plugin search is one more (C20)
 command_palette	0	the title counts the commands: the row of the plugin search is one more (C20)
 plugins_list	*	the list is longer than the screen, so it stops at "-- More --" instead of "Press ENTER" (B11 of the 1.0 checks)
+which_key_g	22-26	the popup of g lists no `g?` any more, which m3 refuses, so the rows after it move up; `g8`, `gR` and `gs` were below the screen (R3-4)
+keys_browser	0	the title counts the keys: `g?`, `g8`, `gR` and `gs`, which m3 refuses, are four less (R3-4)

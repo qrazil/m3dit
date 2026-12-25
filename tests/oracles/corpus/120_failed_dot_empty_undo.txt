@@ -1,0 +1,37 @@
+# a J, gJ, ~ or r that fails leaves what `.` repeats, and a count over the end is cut for it
+AB cd\n\nxY	0,0	guwj~.k.
+AB cd\n\nxY	0,0	gulj~k.
+AB cd\n\nxY	0,0	guljrzk.
+AB cd\n\nxY	0,0	gulj5rzk.
+AB cd\n\nxY	0,0	guljxk.
+AB cd\n\nxY	0,0	gulGJgg.
+AB cd\n\nxY	0,0	gulGgJgg.
+AB cd\n\nxY	0,0	gulG3Jgg.
+AB cd\n\nxY	0,0	gul$5rzh.
+AB cd\n\nxY	0,0	jguuj~k.j.
+say "hi there" ok\nMr. Smith (see.) Ok	1,5	3lg~jguhJ..>fa
+say "hi there" ok\nMr. Smith (see.) Ok	1,5	3lguhJ..x
+say "hi there" ok\nMr. Smith (see.) Ok	1,5	J.
+# in a buffer without lines every operator but d leaves an undo step
+[x] {y} (z)\n   \n!!\nit's	3,4	dggguWtotahxu
+[x] {y} (z)\n   \n!!\nit's	3,4	dggguWuu
+[x] {y} (z)\n   \n!!\nit's	3,4	dgg>>u
+[x] {y} (z)\n   \n!!\nit's	3,4	dgg==u
+[x] {y} (z)\n   \n!!\nit's	3,4	dgggqqu
+[x] {y} (z)\n   \n!!\nit's	3,4	dgggUUixx<Esc>u
+[x] {y} (z)\n   \n!!\nit's	3,4	dggdlu
+[x] {y} (z)\n   \n!!\nit's	3,4	dggdwu
+[x] {y} (z)\n   \n!!\nit's	3,4	dggddu
+[x] {y} (z)\n   \n!!\nit's	3,4	dgg~u
+[x] {y} (z)\n   \n!!\nit's	3,4	dgggJu
+# <Del>, and a <BS> or CTRL-U that joins two lines, keep the blanks of the line (no autoindent to take away any more)
+\n   \nword1 word2\nfoo bar	1,2	o<Del><CR><Esc>dGgU}yypc$<Del>  <Esc>
+\n   \nword1 word2\nfoo bar	1,2	o<Del><CR><Esc>
+\n   \nword1 word2\nfoo bar	1,2	o<Del><Esc>
+if (a) { b }\na	0,11	2JDc2w<CR><C-u><Esc>2guw
+if (a) { b }\na	0,11	2JDc2w<CR><BS><Esc>
+  a \nb	0,3	a<CR><BS><Esc>
+  a \nb	0,3	o<C-u><BS><Esc>
+# the autoindent of one insert is over when it ends: a later r<CR> keeps the blanks before it
+if (a) { b }\nfoo	0,8	Ix<CR><Esc>wr<CR>
+if (a) { b }\nfoo	0,8	Ix<CR>y<CR><Esc>wr<CR>a(x)<Esc>
