@@ -52,9 +52,9 @@ def load(path=DEFAULT):
         elif b["source"] == "bench":
             if not b.get("items") or not b.get("only"):
                 sys.exit("budgets: %s: bench budget %s needs items and only" % (path, b["id"]))
-        elif b["source"] == "termbench":
+        elif b["source"] in ("termbench", "tsbench"):
             if "metric" not in b:
-                sys.exit("budgets: %s: termbench budget %s needs metric" % (path, b["id"]))
+                sys.exit("budgets: %s: %s budget %s needs metric" % (path, b["source"], b["id"]))
         elif b["source"] == "plugincost":
             if b.get("metric") not in PLUGINCOST_METRICS:
                 sys.exit("budgets: %s: plugincost budget %s needs a metric of %s"
@@ -89,6 +89,8 @@ def plan(budgets):
             sizes.setdefault(b["size"], set()).add(b["section"])
         elif b["source"] == "termbench":
             terminal = True
+        elif b["source"] == "tsbench":
+            pass   # its own run, in measure()
         elif b["source"] == "plugincost":
             if b["metric"] == "key_p99_delta_ms":
                 for target in (sizes, core_sizes):
@@ -249,6 +251,11 @@ def measure(binary, budgets, runs=30, bench_runs=5, lines=100000, core=None):
                            check=True)
             with open(out) as f:
                 summary["termbench"] = json.load(f)
+        if any(b["source"] == "tsbench" for b in budgets):
+            out = os.path.join(work, "tsbench.json")
+            subprocess.run([sys.executable, os.path.join(HERE, "tsbench.py"), "--m3d", binary, "--json", out], check=True)
+            with open(out) as f:
+                summary["tsbench"] = json.load(f)
     finally:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
@@ -259,6 +266,8 @@ def values(budget, summary):
     """[(label, value or None)] for each item the budget covers."""
     if budget["source"] == "termbench":
         return [("terminal", (summary.get("termbench") or {}).get(budget["metric"]))]
+    if budget["source"] == "tsbench":
+        return [("syntax tree", (summary.get("tsbench") or {}).get(budget["metric"]))]
     if budget["source"] == "plugincost":
         label = "default" if budget["metric"] == "binary_bytes" else "default vs core"
         return [(label, (summary.get("plugincost") or {}).get(budget["metric"]))]
@@ -282,6 +291,10 @@ def check(budgets, summary, out=sys.stdout):
             # a stored summary (bench/baseline/*.json) has no terminal run: bench/termbench.py --check measures these;
             # measure() always sets the key, so a measured run without them still fails as NOT MEASURED
             print("| %s | terminal | - | %g %s | not in this summary (bench/termbench.py --check) |"
+                  % (b["id"], b["max"], b["unit"]), file=out)
+            continue
+        if b["source"] == "tsbench" and "tsbench" not in summary:
+            print("| %s | syntax tree | - | %g %s | not in this summary (bench/tsbench.py --check) |"
                   % (b["id"], b["max"], b["unit"]), file=out)
             continue
         if b["source"] == "plugincost" and "plugincost" not in summary:
