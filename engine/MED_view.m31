@@ -33,6 +33,10 @@ pub int rows_of(MED_editor.Editor editor, int row) {
 
 // The screen rows of the text of line `row` alone.
 int text_rows_of(MED_editor.Editor editor, int row) {
+    // most lines fit: asked for every line of the window after every key, so before any option is looked up
+    if (MED_text.is_short(editor.buffer.line(row), editor.view_width, editor.tab) && !editor.buffer.decor.has_inline(row)) {
+        return 1;
+    }
     if (!editor.is_option_on("wrap", true) || editor.view_width < 1) {
         return 1;
     }

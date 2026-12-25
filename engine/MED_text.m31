@@ -17,6 +17,7 @@
  *   MED_text.cell_width(line, col, at, tab) -> int     width of the cluster at `col` when it starts at screen column `at`
  *   MED_text.col_at_display(line, want, tab) -> int    the cluster start covering screen column `want`
  *   MED_text.line_width(line, tab)       -> int
+ *   MED_text.is_short(line, width, tab)  -> bool       ASCII that fits in `width` cells
  *   MED_text.first_nonblank(line)        -> int        offset of the first non-blank, or the end
  *   MED_text.cut(line, limit)            -> str        at most `limit` bytes, never half a character
  *   MED_text.char_end(line, at)          -> int        the offset after the code point that starts at `at`
@@ -39,25 +40,6 @@ pub bool is_ascii(str line) {
     return true;
 }
 
-/// The start offset of every grapheme cluster of `line`, then `line.size()`.
-pub List<int> starts(str line) {
-    List<int> result = [];
-    if (is_ascii(line)) {
-        for (int i in 0 .. line.size()) {
-            result.push(i);
-        }
-        result.push(line.size());
-        return result;
-    }
-    int offset = 0;
-    for (str cluster in unicode.graphemes(line)) {
-        result.push(offset);
-        offset = offset + cluster.size();
-    }
-    result.push(offset);
-    return result;
-}
-
 // The byte length of the UTF-8 sequence that starts with `lead`.
 int sequence_length(int lead) {
     if (lead < 128) {
@@ -72,6 +54,167 @@ int sequence_length(int lead) {
     return 2;
 }
 
+// What a code point says about the cluster boundary beside it, whatever else is on the line (UAX #29).
+/// Nothing: the characters around it decide.
+const int UNSURE = 0;
+/// A letter or a sign that never joins the character before it: one cluster of its own unless a mark follows.
+const int LETTER = 1;
+/// A picture: joins the character before it only when that is a zero width joiner.
+const int PICTURE = 2;
+/// Joins the character before it, never the letter after it.
+const int MARK = 3;
+
+int kind_of(int code_point) {
+    if (code_point < 768) {
+        // a soft hyphen, (c) and (r) have rules of their own
+        if (code_point < 32 || (code_point >= 127 && code_point < 161) || code_point == 169 || code_point == 173 || code_point == 174) {
+            return UNSURE;
+        }
+        return LETTER;
+    }
+    if (code_point < 880) {
+        return MARK;
+    }
+    if (code_point < 4352) {
+        // Greek, Cyrillic, Hebrew, Arabic, Thai
+        if ((code_point >= 913 && code_point <= 1154) || (code_point >= 1162 && code_point <= 1327) || (code_point >= 1488 && code_point <= 1514)) {
+            return LETTER;
+        }
+        if ((code_point >= 1569 && code_point <= 1610) || (code_point >= 1632 && code_point <= 1647) || (code_point >= 1649 && code_point <= 1747)) {
+            return LETTER;
+        }
+        if ((code_point >= 3585 && code_point <= 3632) || code_point == 3634 || (code_point >= 3647 && code_point <= 3654)) {
+            return LETTER;
+        }
+        if ((code_point >= 1155 && code_point <= 1161) || (code_point >= 1611 && code_point <= 1631) || code_point == 3633 || (code_point >= 3635 && code_point <= 3642) || (code_point >= 3655 && code_point <= 3662)) {
+            return MARK;
+        }
+        return UNSURE;
+    }
+    if ((code_point >= 7840 && code_point <= 7935) || (code_point >= 8208 && code_point <= 8231) || (code_point >= 8240 && code_point <= 8251)) {
+        // Vietnamese letters, dashes, quotes, dots
+        return LETTER;
+    }
+    if ((code_point >= 8352 && code_point <= 8384) || (code_point >= 9472 && code_point <= 9631)) {
+        // currency, box drawing and blocks
+        return LETTER;
+    }
+    if (code_point < 12289) {
+        if ((code_point >= 8592 && code_point < 11264)) {
+            return PICTURE;
+        }
+        return UNSURE;
+    }
+    if (code_point <= 12329 || (code_point >= 12353 && code_point <= 12438) || (code_point >= 12448 && code_point <= 12543)) {
+        // CJK punctuation, hiragana, katakana
+        return LETTER;
+    }
+    if ((code_point >= 13312 && code_point <= 19903) || (code_point >= 19968 && code_point <= 40959) || (code_point >= 44032 && code_point <= 55203)) {
+        // ideographs, hangul syllables
+        return LETTER;
+    }
+    if ((code_point >= 65281 && code_point <= 65376) || (code_point >= 131072 && code_point <= 195103)) {
+        return LETTER;
+    }
+    if (code_point >= 65024 && code_point <= 65039) {
+        return MARK;
+    }
+    if (code_point >= 127995 && code_point <= 127999) {
+        // skin tones
+        return MARK;
+    }
+    if ((code_point >= 126976 && code_point < 127462) || (code_point >= 127744 && code_point < 129792)) {
+        return PICTURE;
+    }
+    return UNSURE;
+}
+
+// The offset of the character (one code point) that ends before `offset`.
+int char_before(str line, int offset) {
+    int start = offset - 1;
+    while (start > 0 && line.byte_at(start) >= 128 && line.byte_at(start) < 192) {
+        start = start - 1;
+    }
+    return start;
+}
+
+/* Whether a cluster starts at `offset` whatever the rest of the line is: the two characters around it say so. False when it
+ * takes more than them to know. This is what keeps a step on a long line from reading the whole of it. */
+bool is_sure_start(str line, int offset) {
+    if (offset <= 0 || offset >= line.size()) {
+        return true;
+    }
+    int byte = line.byte_at(offset);
+    if (byte < 128) {
+        if (line.byte_at(offset - 1) < 128) {
+            return true;
+        }
+    } else if (byte < 192) {
+        return false;
+    }
+    int kind = kind_of(cp_at(line, offset));
+    if (kind != LETTER && kind != PICTURE) {
+        return false;
+    }
+    int previous = cp_at(line, char_before(line, offset));
+    if (previous == ZERO_WIDTH_JOINER) {
+        return kind == LETTER;
+    }
+    return previous < 128 || kind_of(previous) != UNSURE;
+}
+
+const int ZERO_WIDTH_JOINER = 8205;
+
+// The last sure start at or before `col`.
+int sure_before(str line, int col) {
+    int offset = col;
+    while (!is_sure_start(line, offset)) {
+        offset = offset - 1;
+    }
+    return offset;
+}
+
+// The first sure start after `col`.
+int sure_after(str line, int col) {
+    int offset = char_end(line, col);
+    while (!is_sure_start(line, offset)) {
+        offset = char_end(line, offset);
+    }
+    return offset;
+}
+
+// The start of every cluster of `line` from the sure start `from` to the sure start `stop`, without `stop`.
+void push_starts(List<int> into, str line, int from, int stop) {
+    if (stop == char_end(line, from)) {
+        into.push(from);
+        return;
+    }
+    int offset = from;
+    for (str cluster in unicode.graphemes(line.substr(from, stop))) {
+        into.push(offset);
+        offset = offset + cluster.size();
+    }
+}
+
+/// The start offset of every grapheme cluster of `line`, then `line.size()`.
+pub List<int> starts(str line) {
+    List<int> result = [];
+    int size = line.size();
+    int offset = 0;
+    while (offset < size) {
+        if (line.byte_at(offset) < 128 && (offset + 1 >= size || line.byte_at(offset + 1) < 128)) {
+            result.push(offset);
+            offset = offset + 1;
+            continue;
+        }
+        int stop = sure_after(line, offset);
+        push_starts(result, line, offset, stop);
+        offset = stop;
+    }
+    result.push(size);
+    return result;
+}
+
 /// The start of the cluster after the one at `col`, or `line.size()`.
 pub int next_col(str line, int col) {
     int size = line.size();
@@ -81,12 +224,38 @@ pub int next_col(str line, int col) {
     if (line.byte_at(col) < 128 && (col + 1 >= size || line.byte_at(col + 1) < 128)) {
         return col + 1;
     }
-    for (int offset in starts(line)) {
+    int stop = sure_after(line, col);
+    int from = sure_before(line, col);
+    if (stop == char_end(line, from)) {
+        return stop;
+    }
+    List<int> offsets = [];
+    push_starts(offsets, line, from, stop);
+    for (int offset in offsets) {
         if (offset > col) {
             return offset;
         }
     }
-    return size;
+    return stop;
+}
+
+// The last cluster start before `limit`, which is not 0.
+int start_before(str line, int limit) {
+    int from = sure_before(line, limit - 1);
+    int stop = sure_after(line, from);
+    if (stop == char_end(line, from)) {
+        return from;
+    }
+    List<int> offsets = [];
+    push_starts(offsets, line, from, stop);
+    int found = from;
+    for (int offset in offsets) {
+        if (offset >= limit) {
+            break;
+        }
+        found = offset;
+    }
+    return found;
 }
 
 /// The start of the cluster before `col`, or 0.
@@ -94,17 +263,18 @@ pub int previous_col(str line, int col) {
     if (col <= 0) {
         return 0;
     }
-    if (col <= line.size() && line.byte_at(col - 1) < 128 && (col == line.size() || line.byte_at(col) < 128)) {
+    int size = line.size();
+    if (col <= size && line.byte_at(col - 1) < 128 && (col == size || line.byte_at(col) < 128)) {
         return col - 1;
     }
-    int found = 0;
-    for (int offset in starts(line)) {
-        if (offset >= col) {
-            break;
-        }
-        found = offset;
+    if (size == 0) {
+        return 0;
     }
-    return found;
+    if (col > size) {
+        // (a position from before an edit: as if the end were a start)
+        return size;
+    }
+    return start_before(line, col);
 }
 
 /// The start of the last cluster, 0 for the empty line.
@@ -116,8 +286,7 @@ pub int last_col(str line) {
     if (line.byte_at(size - 1) < 128 && (size == 1 || line.byte_at(size - 2) < 128)) {
         return size - 1;
     }
-    List<int> offsets = starts(line);
-    return offsets[offsets.size() - 2];
+    return start_before(line, size);
 }
 
 /// The cluster start at or before `col` (`col` itself when it is one).
@@ -128,14 +297,7 @@ pub int snap(str line, int col) {
     if (col >= line.size()) {
         return line.size();
     }
-    int found = 0;
-    for (int offset in starts(line)) {
-        if (offset > col) {
-            break;
-        }
-        found = offset;
-    }
-    return found;
+    return start_before(line, col + 1);
 }
 
 /// The end offset of the cluster that starts at `col`.
@@ -335,9 +497,9 @@ pub str cut(str line, int limit) {
     return line.substr(0, end);
 }
 
-/// The offset just after the character (one code point) that starts at `at`, for a walk that copies text byte by byte.
-pub int char_end(str line, int at) {
-    int end = at + 1;
+/// The offset just after the character (one code point) that starts at `start`, for a walk that copies text byte by byte.
+pub int char_end(str line, int start) {
+    int end = start + 1;
     while (end < line.size() && line.byte_at(end) >= 128 && line.byte_at(end) < 192) {
         end = end + 1;
     }
@@ -360,6 +522,13 @@ pub int cell_width(str line, int col, int spot, int tab) {
         return 1;
     }
     int end = next_col(line, col);
+    if (end - col == sequence_length(line.byte_at(col)) && kind_of(code_point) == LETTER) {
+        // one letter without marks: the scripts of `kind_of` need no table
+        if (code_point >= 12289) {
+            return 2;
+        }
+        return 1;
+    }
     int measured = unicode.width(line.substr(col, end));
     if (measured < 1) {
         return 1;
@@ -374,11 +543,13 @@ pub int display_col(str line, int col, int tab) {
     // a position kept from before an edit can be past the end
     int stop = MED_num.smaller(col, line.size());
     int place = 0;
+    int last_spot = 0;
     while (place < stop) {
         int byte = line.byte_at(place);
         if (byte >= 128) {
             break;
         }
+        last_spot = spot;
         if (byte == 9) {
             spot = spot + tab - (spot % tab);
         } else if (byte < 32 || byte == 127) {
@@ -392,14 +563,14 @@ pub int display_col(str line, int col, int tab) {
     if (place >= stop && (stop == line.size() || line.byte_at(stop) < 128)) {
         return spot;
     }
-    spot = 0;
-    List<int> offsets = starts(line);
-    for (int offset_value in offsets) {
-        if (offset_value >= col) {
-            break;
-        }
-        spot = spot + cell_width(line, offset_value, spot, tab);
-        offset = offset_value;
+    // the last ASCII character may carry a mark: its cluster is measured again
+    if (place > 0) {
+        offset = place - 1;
+        spot = last_spot;
+    }
+    while (offset < col && offset < line.size()) {
+        spot = spot + cell_width(line, offset, spot, tab);
+        offset = next_col(line, offset);
     }
     return spot;
 }
@@ -407,6 +578,29 @@ pub int display_col(str line, int col, int tab) {
 /// Total display width of the line.
 pub int line_width(str line, int tab) {
     return display_col(line, line.size(), tab);
+}
+
+/** Whether `line` is ASCII and fits in `width` cells: one screen row, whatever the wrap options are. False says nothing
+ * about a line with other characters. */
+pub bool is_short(str line, int width, int tab) {
+    int size = line.size();
+    if (size > width) {
+        return false;
+    }
+    int spot = 0;
+    for (int index in 0 .. size) {
+        int byte = line.byte_at(index);
+        if (byte >= 32 && byte < 127) {
+            spot = spot + 1;
+        } else if (byte == 9) {
+            spot = spot + tab - (spot % tab);
+        } else if (byte < 128) {
+            spot = spot + 2;
+        } else {
+            return false;
+        }
+    }
+    return spot <= width;
 }
 
 /** The byte offsets where each screen row of `line` starts when it wraps at

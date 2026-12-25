@@ -2,6 +2,7 @@
 
 import engine.MED_text;
 import tests.MED_check;
+import text.unicode;
 
 MED_check.Check check = MED_check.Check();
 check.eq_int("ascii next", MED_text.next_col("abc", 1), 2);
@@ -36,4 +37,76 @@ check.eq_int("col at display", MED_text.col_at_display("a日b", 2, 8), 1);
 check.eq_int("first nonblank", MED_text.first_nonblank("  \tx"), 3);
 // a position from before an edit (the last Visual area) can be past the end: a trap in 0.32.3
 check.eq_int("display col past the end", MED_text.display_col("ab", 9, 8), 2);
+check.ok("short", MED_text.is_short("ab\tc", 9, 8));
+check.ok("a tab too wide", !MED_text.is_short("ab\tcd", 9, 8));
+check.ok("a control character is two cells", !MED_text.is_short("a\x01b", 3, 8));
+
+/* The steps on a line read only what is near: they agree with unicode.graphemes and unicode.width for every character
+ * after a letter, a mark, a joiner, a flag, a picture, a prefix, a consonant with its virama, a hangul lead ... */
+const List<List<int>> BEFORE = [[97], [233], [97, 769], [8205], [128512, 8205], [127462], [2325, 2381], [1536], [4352], [44032], [3585], [28450], [128512], [97, 65039]];
+
+str near_error(str line) {
+    List<int> wanted = [];
+    int offset = 0;
+    int spot = 0;
+    for (str cluster in unicode.graphemes(line)) {
+        wanted.push(offset);
+        int cells = unicode.width(cluster);
+        if (cells < 1 || cluster.byte_at(0) < 128) {
+            cells = 1;
+        }
+        if (cluster.byte_at(0) >= 128 && MED_text.cell_width(line, offset, 0, 8) != cells) {
+            return "cell_width";
+        }
+        if (MED_text.next_col(line, offset) != offset + cluster.size()) {
+            return "next_col";
+        }
+        if (MED_text.previous_col(line, offset + cluster.size()) != offset) {
+            return "previous_col";
+        }
+        if (MED_text.snap(line, offset + cluster.size() - 1) != offset) {
+            return "snap";
+        }
+        if (cluster.byte_at(0) >= 128 && MED_text.display_col(line, offset, 8) != spot) {
+            return "display_col";
+        }
+        offset = offset + cluster.size();
+        spot = spot + cells;
+    }
+    wanted.push(offset);
+    List<int> made = MED_text.starts(line);
+    if (made.size() != wanted.size()) {
+        return "starts";
+    }
+    for (int index in 0 .. made.size()) {
+        if (made[index] != wanted[index]) {
+            return "starts";
+        }
+    }
+    return "";
+}
+
+str first_error() {
+    for (int code_point in 128 .. 205744) {
+        if (code_point >= 55296 && code_point < 57344) {
+            continue;
+        }
+        for (int turn in 0 .. BEFORE.size()) {
+            // all of them after every prefix in the blocks with rules, else one prefix in turn
+            if (code_point > 13312 && turn != code_point % BEFORE.size() && !(code_point > 126976 && code_point < 129792)) {
+                continue;
+            }
+            List<int> chars = BEFORE[turn].slice(0, BEFORE[turn].size());
+            chars.push(code_point);
+            chars.push(233);
+            str wrong = near_error(str.from_chars(chars));
+            if (wrong != "") {
+                return wrong + " at " + code_point.to_str() + " after prefix " + turn.to_str();
+            }
+        }
+    }
+    return "";
+}
+
+check.eq_str("the steps agree with the Unicode tables", first_error(), "");
 check.finish("t_text");
