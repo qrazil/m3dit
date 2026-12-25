@@ -121,6 +121,15 @@ def scenario(fn):
     return fn
 
 
+def need_plugins(binary, *names):
+    """Skip the scenario on a build without one of the plugins `names` (scripts/build.sh --without)."""
+    listed = subprocess.run([binary, "--list-plugins"], capture_output=True, text=True).stdout
+    built = [line.split("\t")[0].strip() for line in listed.splitlines()]
+    missing = [name for name in names if name not in built]
+    if missing:
+        raise Skip("this build has no %s" % ", ".join(missing))
+
+
 def project():
     root = tempfile.mkdtemp(prefix="m3d-e2e-")
     with open(os.path.join(root, "hello.txt"), "w") as f:
@@ -177,6 +186,7 @@ def jk_escape(binary, root):
 
 @scenario
 def plugins_command(binary, root):
+    need_plugins(binary, "finder", "icons")
     s = Session(binary, root, ["hello.txt"])
     try:
         assert s.wait_for("hello world")
@@ -210,6 +220,7 @@ def git(root, *args):
 
 @scenario
 def finder_files(binary, root):
+    need_plugins(binary, "finder")
     s = Session(binary, root, ["hello.txt"], cols=130)
     try:
         assert s.wait_for("hello world")
@@ -225,6 +236,7 @@ def finder_files(binary, root):
 
 @scenario
 def finder_grep_and_quickfix(binary, root):
+    need_plugins(binary, "finder")
     s = Session(binary, root, ["hello.txt"])
     try:
         assert s.wait_for("hello world")
@@ -243,6 +255,7 @@ def finder_grep_and_quickfix(binary, root):
 
 @scenario
 def finder_lines_and_marks(binary, root):
+    need_plugins(binary, "finder")
     s = Session(binary, root, ["hello.txt"])
     try:
         assert s.wait_for("hello world")
@@ -467,6 +480,7 @@ def session_layout_restore(binary, root):
 
 @scenario
 def state_recent_harpoon_position(binary, root):
+    need_plugins(binary, "finder", "harpoon", "session")
     keymap = os.path.join(root, "empty.vim")
     open(keymap, "w").close()
     s = Session(binary, root, ["src/main.py"], keymap=keymap)
