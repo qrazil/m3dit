@@ -16,6 +16,7 @@ keeps summaries (p50/p99 per action), not raw samples, plus the host (sysinfo,
 CPU model, load before and after) and the quiet-machine note, so a later run
 can be compared with it (bench/compare.py, M4). Run it through heavy
 (./dev baseline) on a quiet machine: no build or test suite at the same time.
+The clock is held up meanwhile (bench/hold_clock.py).
 The fixtures live outside any git work tree (m3 walks up to a repository).
 """
 import argparse
@@ -30,6 +31,10 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import hold_clock  # noqa: E402
+
 ROOT = os.path.dirname(HERE)
 
 
@@ -188,12 +193,13 @@ def cmd_run(args):
     os.makedirs(keep, exist_ok=True)
     load_before = open("/proc/loadavg").read().split()[:3] if os.path.exists("/proc/loadavg") else None
     try:
-        ux, bench = measure(args, env, keep, "")
         repeats = []
-        for i in range(args.repeats):          # m3 alone: the spread bench/compare.py allows for
-            r_ux, r_bench = measure(args, env, keep, "repeat%d-" % (i + 1), editors="m3")
-            repeats.append({"uxperf": {size: summarize_ux(r) for size, r in r_ux.items()},
-                            "bench": summarize_bench(r_bench)})
+        with hold_clock.held():
+            ux, bench = measure(args, env, keep, "")
+            for i in range(args.repeats):          # m3 alone: the spread bench/compare.py allows for
+                r_ux, r_bench = measure(args, env, keep, "repeat%d-" % (i + 1), editors="m3")
+                repeats.append({"uxperf": {size: summarize_ux(r) for size, r in r_ux.items()},
+                                "bench": summarize_bench(r_bench)})
         merge(args, ux, bench, load_before, repeats)
     finally:
         shutil.rmtree(work, ignore_errors=True)

@@ -139,8 +139,8 @@ unit = "ms"
 # (`scripts/build.sh --no-plugins`), the same uxperf and bench.py steps run one after the other on one machine
 # (`./dev budgets` builds tmp/m3-core when it is missing or older than tmp/m3). Every move of plan core-1.0 keeps them.
 # Metrics (bench/budgets.py PLUGINCOST_METRICS): startup_delta_ms (the median difference of five ABBA start-up rounds, 21
-# starts per leg), key_p99_delta_ms (the mean over `items`), rss_ratio, binary_bytes (recorded: `recorded` is the
-# size when the budget was written, `max` a ceiling).
+# starts per leg), key_p99_delta_ms (the mean over `items`; a miss is measured twice more and the median counts),
+# rss_ratio, binary_bytes (recorded: `recorded` is the size when the budget was written, `max` a ceiling).
 
 [[budget]]
 id = "plugin-cost-startup"

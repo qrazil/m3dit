@@ -193,6 +193,26 @@ def plugin_cost(budgets, default_bin, summary, core_summary, lines, startup=None
     return out
 
 
+def key_delta_rounds(budgets, default_bin, core_bin, summary, core_summary, runs, work):
+    """The key-p99 difference of the two builds again when the first one missed: a p99 over a few hundred keys is one or
+    two slow keys, and the same two binaries gave -0.6 to 1.2 ms. Two more rounds, the core first in the first of them;
+    returns every difference (the budget takes their median), or [] when the first one was within the limit."""
+    limits = [b for b in budgets if b["source"] == "plugincost" and b["metric"] == "key_p99_delta_ms"]
+
+    def delta(one, other):
+        return plugin_cost(limits, default_bin, {"uxperf": one}, {"uxperf": other}, 0).get("key_p99_delta_ms")
+
+    first = delta(summary["uxperf"], core_summary["uxperf"]) if limits else None
+    if first is None or first <= limits[0]["max"]:
+        return []
+    out = [first]
+    for number, order in enumerate(((core_bin, default_bin), (default_bin, core_bin))):
+        legs = {leg: {PLUGINCOST_SIZE: run_ux(leg, PLUGINCOST_SIZE, {"key"}, os.path.join(work, "again-%d-%d.json" % (number, i)),
+                                              runs)} for i, leg in enumerate(order)}
+        out.append(delta(legs[default_bin], legs[core_bin]))
+    return out
+
+
 def measure(binary, budgets, runs=30, bench_runs=5, lines=100000, core=None):
     """Run uxperf.py per size and bench.py (m3 only) for what the budgets need; return a summary. With plugincost
     budgets, `core` (a --no-plugins build) runs the same uxperf and bench steps right after the default binary's."""
@@ -217,6 +237,11 @@ def measure(binary, budgets, runs=30, bench_runs=5, lines=100000, core=None):
                                                 for b in budgets):
                 startup = startup_rounds(binary, core, work)
             summary["plugincost"] = plugin_cost(budgets, binary, summary, core_summary, lines, startup)
+            if core_summary is not None:
+                deltas = key_delta_rounds(budgets, binary, core, summary, core_summary, runs, work)
+                if deltas:
+                    summary["plugincost"]["key_p99_rounds"] = deltas
+                    summary["plugincost"]["key_p99_delta_ms"] = median(deltas)
             summary["plugincost"]["core"] = core_summary
         if terminal:
             out = os.path.join(work, "termbench.json")

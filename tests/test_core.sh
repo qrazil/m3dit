@@ -120,6 +120,15 @@ rounds = [[0.030, 0.025, 0.025, 0.030], [0.040, 0.036, 0.036, 0.040], [0.080, 0.
 summary = dict(leg(0, 0, 0), plugincost=b.plugin_cost(budgets, "m3.m31", leg(2.5, 0.090, 53.0), core, 100000, rounds))
 assert summary["plugincost"]["startup_delta_ms"] == 5.0, summary["plugincost"]
 assert run(summary)[0] == 0
+# a missed key p99 is measured twice more (3.5 - 2 = 1.5 ms, then 0.5 ms twice): the median passes; one within the limit is not
+calls = []
+def fake_ux(binary, size, sections, out, runs):
+    calls.append(binary)
+    return leg(2.5 if binary == "m3.m31" else 2.0, 0, 0)["uxperf"]["80x24"]
+b.run_ux = fake_ux
+deltas = b.key_delta_rounds(budgets, "m3.m31", "core", leg(3.5, 0, 0), core, 1, ".")
+assert deltas == [1.5, 0.5, 0.5] and len(deltas) == 3 and len(calls) == 4, deltas
+assert b.key_delta_rounds(budgets, "m3.m31", "core", leg(2.5, 0, 0), core, 1, ".") == []
 print("ok")
 PY
     ); then

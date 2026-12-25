@@ -7,6 +7,9 @@
 # (default 80x24) for SECTIONS (default key,wrap,hold) and bench/bench.py for m3 alone
 # (BENCH_ONLY, default startup,typing). It then prints bench/compare.py for A vs B in each round
 # and A vs A, B vs B across rounds (the noise floor). Raw JSON and the summaries stay in OUTDIR.
+#
+# bench/hold_clock.py keeps the processor's clock up all the time, so that a binary that idles more cheaply is not timed at
+# a lower clock than the other one.
 # Run it in the heavy slot: ~/mine/ai-kit/toolkit/bin/heavy --mem 1G -- bash bench/ab.sh ...
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,6 +23,9 @@ only=${7:-startup,typing}
 cols=${size%x*}
 rows=${size#*x}
 mkdir -p "$out"
+python3 "$here/hold_clock.py" &
+clock=$!
+trap 'kill "$clock" 2>/dev/null || true' EXIT
 
 run() { # NAME BINARY ROUND
     local tag="$1-$3"

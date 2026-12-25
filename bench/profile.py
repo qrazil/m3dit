@@ -638,6 +638,19 @@ def scen_typing(args, root, counting=False, binary=None):
                    counting, binary, rows=24, cols=80, reps=min(args.runs, 3))
 
 
+def scen_scroll(args, root, counting=False, binary=None):
+    return _repeat(args, [_big_c(root)], root, "scroll%s" % ("-c" if counting else ""), [], [("\x04" * 200, 0.15, "gg"), ("\x06" * 200, 0.15, "gg")],
+                   counting, binary, rows=24, cols=80)
+
+
+def scen_prose(args, root, counting=False, binary=None):
+    path = os.path.join(root, "prose.md")
+    with open(path, "w") as handle:
+        handle.write("Il a \u00e9t\u00e9 not\u00e9 que la for\u00eat \u00e9tait tr\u00e8s \u00e2g\u00e9e. " * 40 + "\n")
+    return _repeat(args, [path], root, "prose%s" % ("-c" if counting else ""), [], [("l", 0.05, None)],
+                   counting, binary, rows=24, cols=80, reps=args.runs * 5)
+
+
 def scen_edits(args, root, counting=False, binary=None):
     return _repeat(args, [_big_c(root)], root, "edits%s" % ("-c" if counting else ""), [], [("jx" * 1000, 0.15, None)],
                    counting, binary, rows=24, cols=80, reps=1)
@@ -687,6 +700,8 @@ SCENARIOS = collections.OrderedDict([
     ("edits", (scen_edits, "`jx` 1000 times in a 100k-line C file (bench.py's memory case)")),
     ("searchn", (scen_searchn, "`n` 20 times in a 100k-line C file, --runs times")),
     ("ctype", (scen_ctype, "300 characters typed 50 ms apart in a 10k-line C file (tree-sitter)")),
+    ("scroll", (scen_scroll, "<C-d> 200 times, then <C-f> 200 times in a 100k-line C file (bench.py's), --runs times")),
+    ("prose", (scen_prose, "`l` on a wrapped line of 1800 characters of French, 5 times --runs times")),
     ("wide", (scen_wide, "`l` on a line of 9000 characters, mostly wide ones, --runs times")),
     ("startup", (scen_startup, "spawn to the end of the first frame on 1k lines, --runs processes")),
     ("idle", (scen_idle, "an idle editor for --idle-seconds")),
