@@ -1512,6 +1512,15 @@ pub bool App.did_use_theme(str name) {
     }
 }
 
+/// The theme of a start-up without another choice: `default`, or `default-light` for `background=light` when a plugin has it.
+pub void App.use_default_theme() {
+    str wanted = MED_theme.default_for(editor.opts.get("background").or("dark") == "light", false);
+    if (!theme_names().contains(wanted)) {
+        wanted = MED_theme.DARK;
+    }
+    did_use_theme(wanted);
+}
+
 /** `:theme` shows the theme in use, `:theme NAME` (and `:colorscheme NAME`)
  * switches to it. */
 void App.run_theme_command(str name) {
@@ -3783,7 +3792,7 @@ pub TUI_app.Action App.handle(term.Event event) {
     keys = alt_key_of(event, keys);
     notice = "";
     if (overlay.size() > 0) {
-        int room = screen_rect().height - FOOTER_ROWS - 1;
+        int room = MED_more.room_in(screen_rect().height - FOOTER_ROWS);
         bool is_more = overlay_top + room < overlay.size();
         if (keys.size() == 1) {
             int top = MED_more.turned(overlay_top, overlay.size(), room, keys[0]);
@@ -3794,6 +3803,8 @@ pub TUI_app.Action App.handle(term.Event event) {
         }
         // the listing goes away with the next key; Enter, Space and Esc only dismiss it, and at the More prompt q and CTRL-C do too
         overlay = [];
+        // the message line keeps its first line only: the whole text would open the listing again after the next key
+        editor.message = first_line(editor.message);
         if (keys.size() == 1 && (keys[0] == MED_key.CARRIAGE_RETURN || keys[0] == 32 || keys[0] == MED_key.ESC || (is_more && (keys[0] == 113 || keys[0] == 3)))) {
             overlay_top = 0;
             return TUI_app.Action.Redraw;
@@ -4405,7 +4416,11 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
     int offset = from;
     bool is_laid = subject.is_wrap_special();
     MED_wrapmap.Layout laid = MED_wrapmap.Layout();
-    int line_end_spot = MED_text.line_width(line, subject.tab);
+    // (only the row with the end of the line asks for it: the other rows of a long line need not measure the whole of it)
+    int line_end_spot = 0;
+    if (stop_at >= line.size()) {
+        line_end_spot = MED_text.line_width(line, subject.tab);
+    }
     if (dress.has_pads) {
         is_laid = true;
         laid = dress.layout;
@@ -4696,7 +4711,7 @@ void App.draw_message(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int y) {
 void App.draw_overlay(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int rows) {
     TUI_style.Style plain = theme.look("ui.popup");
     TUI_style.Style prompt = theme.over("ui.popup", "ui.prompt");
-    int room = MED_num.larger(rows - 1, 0);
+    int room = MED_more.room_in(rows);
     // the listing may have got shorter (:PluginStatus follows its job), the screen taller
     overlay_top = MED_num.larger(MED_num.smaller(overlay_top, overlay.size() - room), 0);
     List<str> lines = overlay.slice(overlay_top, MED_num.smaller(overlay_top + room, overlay.size()));
@@ -4707,7 +4722,7 @@ void App.draw_overlay(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, int rows
     int top = area.y + rows - shown_lines;
     for (int position in 0 .. shown_lines) {
         buffer.fill(TUI_geometry.Rect(area.x, top + position, area.width, 1), " ", plain);
-        if (position < shown_lines - 1) {
+        if (position < lines.size()) {
             buffer.set_str(area.x, top + position, lines[position], plain, max: area.width);
         } else {
             buffer.set_str(area.x, top + position, MED_more.prompt(overlay_top, overlay.size(), room), prompt, max: area.width);

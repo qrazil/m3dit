@@ -322,8 +322,8 @@ match (MED_app.open_all(files)) {
         if (keymap != "") {
             app.load_plugin_config();
         }
-        // the plugins' themes are known now: at 16 colours the default is its 16-colour twin
-        app.did_use_theme(MED_theme.DARK);
+        // the plugins' themes are known now: a light terminal has a default of its own, 16 colours their twins
+        app.use_default_theme();
         str profile_name = given.value("profile").or("");
         if (profile_name != "") {
             if (MED_profile.is_known(profile_name)) {

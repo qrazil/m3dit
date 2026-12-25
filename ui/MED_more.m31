@@ -5,6 +5,7 @@
 // ---
 /*   MED_more.turned(top, count, room, key)   the first line shown after `key`, or CLOSE when the key is not for the pager
  *   MED_more.prompt(top, count, room)        the prompt under the listing
+ *   MED_more.room_in(rows)                   how many lines fit in `rows` rows with the prompt
  *
  * `count` is the number of lines, `room` how many of them fit above the prompt. */
 
@@ -50,4 +51,9 @@ pub str prompt(int top, int count, int room) {
         return "-- More -- SPACE/d/j: screen/page/line down, b/u/k: up, q: quit";
     }
     return "Press ENTER or type command to continue";
+}
+
+/// One line at least: a window of one row shows a line and no prompt.
+pub int room_in(int rows) {
+    return MED_num.larger(rows - 1, 1);
 }
