@@ -120,3 +120,5 @@ int main() {\n    if (x) {\n        foo(a, b);\n    }\n    return 0;\n}\n\nsecon
 int main() {\n    if (x) {\n        foo(a, b);\n    }\n    return 0;\n}\n\nsecond para line one\nsecond line two\n\nthird para\n		:x<CR>
 # quitting: the oracle has no result after :x and :q in nvim (the process exits), the engine reports a quit
 int main() {\n    if (x) {\n        foo(a, b);\n    }\n    return 0;\n}\n\nsecond para line one\nsecond line two\n\nthird para\n		:w<CR>:q<CR>
+# CTRL-U at the start of an insert joins the line above; nvim then no longer knows where the insert began, so the next CTRL-U (here from the count) deletes the old text too; the engine stops where the insert began
+<b>x</b> <i>y</i>\n<div><p>a</p></div>	1,13	2gUj^3gi<C-u>  <Esc>4cw<Down>é<Esc>g~,

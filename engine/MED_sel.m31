@@ -10,7 +10,6 @@
 
 import engine.MED_buffer;
 import engine.MED_plugkeys;
-import engine.MED_num;
 import engine.MED_register;
 
 /// The fields have the names and the meaning they have in MED_editor.Editor; MED_cursors swaps them in and out.
@@ -106,13 +105,8 @@ pub type Cursor {
     pub bool is_gone = false;
 }
 
-/// The places after the replaced text move. Places in it keep their distance to its start.
+/// The places after the replaced text move. Places in it keep their distance to its start. (Editor.follow_cursors asks only the cursors with a place the edit moves.)
 pub void Cursor.follow(Move move) {
-    int edited = move.from.row;
-    // the usual case with many cursors: they type on other lines
-    if (last_row < edited || (move.is_in_line && first_row > edited && edited > 0)) {
-        return;
-    }
     bool is_between = mode == 1 || mode == 2;
     if (!did_run && !is_between && move.text == "" && move.is_deleted(MED_buffer.Pos(row, col))) {
         is_gone = true;
@@ -137,18 +131,39 @@ pub void Cursor.follow(Move move) {
 pub void Cursor.measure() {
     first_row = row;
     last_row = row;
-    List<MED_buffer.Pos> places = [MED_buffer.Pos(vrow, vcol), last_vstart, last_vend, op_start, op_stop, ins_start, ins_mark, ins_next];
-    for (MED_buffer.Pos place in places) {
-        if (place.row == 0 && place.col == 0) {
-            continue;
-        }
-        first_row = MED_num.smaller(first_row, place.row);
-        last_row = MED_num.larger(last_row, place.row);
+    cover(vrow, vcol);
+    cover(last_vstart.row, last_vstart.col);
+    cover(last_vend.row, last_vend.col);
+    cover(op_start.row, op_start.col);
+    cover(op_stop.row, op_stop.col);
+    cover(ins_start.row, ins_start.col);
+    cover(ins_mark.row, ins_mark.col);
+    cover(ins_next.row, ins_next.col);
+}
+
+// The place (`at_row`, `at_col`) is one of its places.
+void Cursor.cover(int at_row, int at_col) {
+    if (at_row == 0 && at_col == 0) {
+        return;
+    }
+    if (at_row < first_row) {
+        first_row = at_row;
+    }
+    if (at_row > last_row) {
+        last_row = at_row;
     }
 }
 
 /// `removed` at `from` became `text`, for the `follow` of every cursor.
 pub Move new_move(MED_buffer.Pos from, str removed, str text) {
+    if (removed.size() == 0 && text.index_of("\n").is_none()) {
+        // typing
+        Move typed = Move(from, removed, text);
+        typed.stop = from;
+        typed.end = MED_buffer.Pos(from.row, from.col + text.size());
+        typed.is_in_line = true;
+        return typed;
+    }
     // what is the same at both ends did not change
     int head = 0;
     int shorter = removed.size();
@@ -182,13 +197,13 @@ bool is_inside_char(str text, int index) {
 
 /// One replacement, without the text that is the same before and after.
 pub type Move {
-    MED_buffer.Pos from;
+    pub MED_buffer.Pos from;
     str removed;
     str text;
     MED_buffer.Pos stop = MED_buffer.Pos(0, 0);
     MED_buffer.Pos end = MED_buffer.Pos(0, 0);
     /// No line break went or came: only places on the line of `from` move.
-    bool is_in_line = false;
+    pub bool is_in_line = false;
 }
 
 // Whether the character at `place` was deleted. An empty line at the end of which a line break went is still there.

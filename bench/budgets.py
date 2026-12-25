@@ -14,7 +14,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT = os.path.join(HERE, "budgets.toml")
-UX_SECTIONS = {"key", "wrap", "hold", "resize", "idle"}
+UX_SECTIONS = {"key", "wrap", "hold", "resize", "idle", "mc100"}
 # source = "plugincost": what the default plugins cost over the core alone (`scripts/build.sh --no-plugins`), measured on
 # the same machine one leg after the other (docs/CORE-AND-PLUGINS.md 7.4 gate 6)
 PLUGINCOST_METRICS = {
@@ -288,6 +288,11 @@ def check(budgets, summary, out=sys.stdout):
             # a stored summary has no core leg: a measured run (--m3d with --core) always sets the key
             print("| %s | %s | - | %g %s | not in this summary (--check-budgets --core BIN) |"
                   % (b["id"], values(b, summary)[0][0], b["max"], b["unit"]), file=out)
+            continue
+        if b.get("section") == "mc100" and "mc100" not in ((summary.get("uxperf") or {}).get(b["size"]) or {}):
+            # bench/baseline.py does not record the 100 cursors; a measured run stops when uxperf.py cannot make them
+            print("| %s | 100 cursors | - | %g %s | not in this summary (uxperf.py --only mc100) |"
+                  % (b["id"], b["max"], b["unit"]), file=out)
             continue
         for label, value in values(b, summary):
             if value is None or value != value:

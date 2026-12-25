@@ -21,7 +21,7 @@
 #                 "termbench" (bench/termbench.py: the terminal under `yes | head -c 50M`, 100x30) or
 #                 "plugincost" (the default build against the --no-plugins build: `--check-budgets --core BIN`)
 #   size          COLSxROWS of the uxperf run
-#   section       uxperf section: key, wrap, hold, resize, idle
+#   section       uxperf section: key, wrap, hold, resize, idle, mc100
 #   items         rows of that section (key actions, held keys); none for resize and idle,
 #                 whose metrics are plain numbers; for bench: bench.py measurement labels
 #   only          bench.py --only names the items need (bench only)
@@ -64,6 +64,19 @@ metric = "bytes_all_p50"
 max = 150
 unit = "B"
 # met since C12 of plan core-1.0 (ui/MED_shorten.m31): j 148, l 80, w 83, a typed character 142 (187 in 0.32.1 to 0.32.3)
+
+[[budget]]
+id = "cursors-100-key-p99"
+what = "a character typed in Insert mode at 100 cursors, 200x60, p99 (docs/UX-PERF.md, Several cursors)"
+source = "uxperf"
+size = "200x60"
+section = "mc100"
+items = ["100 cursors: type a character"]
+metric = "first_byte_p99_ms"
+max = 8.0
+unit = "ms"
+# 1.0.0-rc1, six runs of 100 keys after the cursors on other lines were left alone without a reference count: p50 5.5 to
+# 5.7, p99 6.7 to 6.9, one run 11.1 (another job). Before: p50 6.3 to 6.4, p99 7.2 to 10.5
 
 [[budget]]
 id = "scroll-bytes-per-frame"

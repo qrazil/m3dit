@@ -58,7 +58,8 @@ used, even when the branch or the tag has moved; `:PluginUpdate` moves the pins.
 3. Checks out each plugin at its commit and refuses one that breaks the plugin rules (`scripts/check_plugins.sh`: only `ext/`, no
    `proc`, `os` or `term`). A plugin named in `requires` must come with m3 or be in plugins.toml too.
 4. Fetches the pinned m31 SDK unless `M31_ROOT` and `LANGC` are set, and builds with `scripts/build.sh`. One sync runs at a time.
-5. **Smoke test**: the new binary runs, has the right version, and registered every plugin.
+5. **Smoke test**: the new binary runs, has the right version, registered every plugin, and opens a small file with them
+   (`m3 --self-test FILE`: without a terminal and without your configuration).
 6. **Swap**: the new binary is built in the directory of the old one, the old one gets the second name `m3.prev`, and one `rename()` puts
    the new one in place. The name `m3` is never missing. When any step before this fails, the old binary and the lock are unchanged.
 
@@ -99,5 +100,5 @@ the processes; `scripts/plugin_sync.sh` builds. `bundle()` in the generated `ext
 ## Limits
 
 * Extensions compiled in with `build.sh --ext` are not kept by a sync.
-* The smoke test runs `--version` and `--list-plugins`; it does not open the editor. A plugin that breaks later is what the rollback is for.
+* The smoke test opens the editor once. It does not run the commands of a plugin; one that breaks later is what the rollback is for.
 * `:PluginUpdate` moves every plugin without a `rev`; to hold one back, give it a `rev`.

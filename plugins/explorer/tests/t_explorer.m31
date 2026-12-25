@@ -172,5 +172,34 @@ match (MED_app.open_all([side + "/main.txt"])) {
         type_text(app, ":Neotree close\n");
     }
 }
+// a renamed folder takes the buffers below it along: the one in the window and one nobody sees
+match (MED_app.open_all([side + "/lib/util.txt", side + "/main.txt"])) {
+    case Err(str message): {
+        check.ok("open for the rename tests: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        app.ext_install();
+        app.ext_started();
+        type_text(app, ":Neotree " + side + "\n");
+        type_text(app, "hr2\n");
+        check.ok("r renames a folder", fs.is_file(side + "/lib2/util.txt"));
+        check.eq_str("the buffer in the window follows", app.path, side + "/lib2/util.txt");
+        type_text(app, "\x17lxx:w\n");
+        check.ok("and can be written", !app.is_modified() && fs.stat(side + "/lib2/util.txt").is_ok() && app.notice.contains("written"));
+        type_text(app, ":e " + side + "/main.txt\n");
+        type_text(app, ":Neotree reveal\n");
+        type_text(app, "kr3\n");
+        check.ok("a second rename", fs.is_file(side + "/lib23/util.txt"));
+        check.eq_str("the other buffer stays", app.path, side + "/main.txt");
+        type_text(app, "\x17l:bp\n");
+        check.eq_str("the hidden buffer follows", app.path, side + "/lib23/util.txt");
+        // cut and paste: into the folder above
+        type_text(app, ":Neotree reveal\n");
+        type_text(app, "xj");
+        type_text(app, "p");
+        check.eq_str("so does the one of a file that is cut and pasted", app.path, side + "/util.txt");
+        type_text(app, ":Neotree close\n");
+    }
+}
 rm_tree(side);
 check.finish("t_explorer");

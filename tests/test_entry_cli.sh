@@ -60,6 +60,7 @@ if [ -x "$WORK/m3" ]; then
     [ "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" -ge 2 ] && note "m3 usage errors carry the usage line" || bad "m3 usage error shape" "$err"
     m3_run file.txt;     m3_expect "no terminal is exit 1, not a usage error" 1 "" "needs a terminal"
     m3_run ./-odd.txt;   m3_expect "a file called -odd.txt is passed as ./-odd.txt" 1 "" "needs a terminal"
+    m3_run --self-test ./-odd.txt; m3_expect "--self-test needs no terminal" 0 "self-test: ok"
     m3_run --keymap NONE --no-mouse --theme tokyonight --dump-sample --colors 16; m3_expect "--dump-sample with every option" 0
 
     # -u / --keymap, --no-mouse, M3_NO_MOUSE: through a real terminal

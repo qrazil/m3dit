@@ -67,7 +67,7 @@ def summarize_key(samples):
 
 def summarize_ux(report):
     out = {"rows": report.get("rows"), "cols": report.get("cols")}
-    for section in ("key", "wrap", "pum"):
+    for section in ("key", "wrap", "pum", "mc100"):
         if section in report:
             out[section] = {name: summarize_key(s) for name, s in report[section].items()}
     if "hold" in report:

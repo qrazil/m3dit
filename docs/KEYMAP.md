@@ -320,12 +320,10 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `gu` | Normal | lowercase | core | vim |
 | `gU` | Normal | uppercase | core | vim |
 | `g~` | Normal | swap case | core | vim |
-| `g?` | Normal | rot13 | core | vim |
 | `gv` | Normal | reselect visual | core | vim |
 | `g;` | Normal | older change position | core | vim |
 | `g,` | Normal | newer change position | core | vim |
 | `ga` | Normal | ascii of character | core | vim |
-| `g8` | Normal | utf-8 bytes of character | core | vim |
 | `gf` | Normal | edit file under cursor | core | vim |
 | `gn` | Normal | search match as selection | core | vim |
 | `gN` | Normal | previous match as selection | core | vim |
@@ -335,8 +333,6 @@ replaces the leader tree and the plugins' keys, it does not add to them.
 | `g+` | Normal | newer text state | core | vim |
 | `g*` | Normal | search word, no boundaries | core | vim |
 | `g#` | Normal | search word backwards, no boundaries | core | vim |
-| `gR` | Normal | virtual replace mode | core | vim |
-| `gs` | Normal | sleep | core | vim |
 | `gc` | Normal | +comment (gc{motion}, gcc) | comment | vim |
 | `gcc` | Normal | toggle comment on the line | comment | vim |
 | `z` | Normal | +view and folds | core | vim |

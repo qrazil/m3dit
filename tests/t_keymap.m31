@@ -1,6 +1,7 @@
 /* Unit checks for MED_keymap and MED_plugin: the leader tree, prefix help,
  * plugin filtering, and that docs/KEYMAP.md is the generated table. */
 
+import engine.MED_removed;
 import ext.MED_ext;
 import ext.MED_ext_enabled;
 import io;
@@ -67,6 +68,9 @@ check.ok("core is core", MED_plugin.is_core("core"));
 List<MED_keymap.Binding> prefixes = MED_keymap.prefixes();
 List<TUI_menu.Item> g_items = MED_keymap.next_items(prefixes, "g");
 check.ok("g has items", g_items.size() > 10);
+for (MED_keymap.Binding row in prefixes) {
+    check.eq_str("the help names no key the engine refuses: " + MED_keymap.full_keys(row), MED_removed.key_hint(row.keys), "");
+}
 List<TUI_menu.Item> w_items = MED_keymap.next_items(prefixes, str.from_chars([23]));
 check.ok("ctrl-w has items", w_items.size() > 10);
 check.eq_str("shown ctrl-w", MED_keymap.shown_key(str.from_chars([23])), "<C-w>");
