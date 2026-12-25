@@ -160,7 +160,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | LSP client: diagnostics, hover, definition, references, rename, code action, the completion source, semantic tokens, format-on-save, `:Lsp`, `:Formatter`, Symbols | BUNDLED PLUGIN `lsp` (process service and JSON-RPC, API 0.14) | done (`plugins/lsp`) | 1.0.0-rc1 (C15) |
 | Snippets (VS Code grammar) | BUNDLED PLUGIN `snippets` | done, in `plugins/snippets` | 1.0.0-rc1 (C15) |
 | `:LspInstall` (user-local servers) | part of the `lsp` plugin | done (`plugins/lsp`) | 1.0.0-rc1 (C16) |
-| Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | done for c, lua and json (`plugins/treesitter`); python, javascript, typescript and tsx wait for grove | 1.0.0-rc1 (C18) |
+| Tree-sitter: highlights, text objects, indent, folds, incremental selection | BUNDLED PLUGIN `treesitter` (grove compiled in, Q2 = B, docs/TREE-SITTER.md section 9) | done, 24 languages (`plugins/treesitter`) | 1.0.0-rc1 (C18) |
 | Project search and replace | BUNDLED PLUGIN `search` | done: `plugins/search` (`:Search`, `:Replace`, `<Space>sr`) | - |
 | Two-window diff (`:diffthis`) | BUNDLED PLUGIN `diff` | done (`plugins/diff`) | 1.0.0-rc1 (C20) |
 | Miller columns (`<Space>E`) | BUNDLED PLUGIN `miller` | done (`plugins/miller`) | 1.0.0-rc1 (C21) |
@@ -1263,7 +1263,7 @@ the process and service half of D is 0.14.
 | new: `editorconfig` | done: `plugins/editorconfig` over `Registry.did_file_settings` (API 0.15) | - |
 | new: `guides` | done, on the render hook of API 0.13 | C10, C11 |
 | new: `lsp` (with Symbols, format-on-save, `:Formatter`) and `snippets`; `:LspInstall` | done (`plugins/lsp`, `plugins/snippets`), on the process service and JSON-RPC of API 0.14 | C14, C15, C16 (1.0.0-rc1) |
-| new: `treesitter` | done for c, lua and json (`plugins/treesitter`, Q2 = B, grove compiled in) | C18 (1.0.0-rc1) |
+| new: `treesitter` | done, 24 languages (`plugins/treesitter`, Q2 = B, grove compiled in) | C18 (1.0.0-rc1) |
 | new: `search`, `diff` | done (`plugins/search`, `plugins/diff`) | C20 (1.0.0-rc1) |
 | new: `miller` | done (`plugins/miller`), on the views of API 0.13 | C21 (1.0.0-rc1) |
 

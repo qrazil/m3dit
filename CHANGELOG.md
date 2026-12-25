@@ -23,7 +23,7 @@ on, so the editor that starts looks and works like 0.32.3, plus what is new belo
 - *If you wrote a plugin*: build it against API 1.0. `Ctx.editor` is replaced by the calls of `Ctx` and by `Ctx.buffer()`, the git summary calls by the service `vcs.summary`,
   `Ctx.set_toasts` by floats, and `Spec.api_patch` by nothing (docs/EXTENSIONS.md section 0.16).
 
-**Not in it:** tree-sitter for python, javascript, typescript and tsx, which have the built-in highlighter. Known limits that wait for m31: the terminal is not restored
+**Not in it:** known limits that wait for m31: the terminal is not restored
 after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspend (docs/NORTH-STAR.md section 8).
 
 - **The extension API is 1.0** (docs/EXTENSIONS.md section 0.16) and frozen: within 1.x it only grows, and a plugin written for API 1.M runs on every m3 with API 1.N,
@@ -87,9 +87,12 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   `animatetime`, `animatescroll`, `animatefade` and `animateflash` keep their names; a build without the plugin shows every state at once and does not know these options.
   Extension API 0.15.2: `Registry.did_animate`, and `MED_ext.new_kept_option` for an option that keeps its name when it moves into a plugin. Golden screen
   re-recorded in rows already allowed: `plugins_list`.
-- **Tree-sitter** (the default plugin `treesitter`, docs/TREE-SITTER.md section 9), on grove, compiled in. In c, lua and json files: colours, the text objects `af if ac ic`,
+- **Tree-sitter** (the default plugin `treesitter`, docs/TREE-SITTER.md section 9), on grove, compiled in, with 24 languages in the one binary:
+  java, python, javascript, typescript, tsx, m31, c, cpp, lua, json, yaml, toml, markdown, c_sharp, go, rust, sql, bash, html, css, xml, ini, dockerfile, make and diff. Colours, the text objects `af if ac ic`,
   growing selections (`an`, `in` in Visual mode), folds with `foldmethod=expr` and indents for `=` and new lines, all from a parse that runs beside the editor.
-  `:TSInstall java groovy` adds these two, `--rollback` takes them back. Everything else keeps the built-in highlighter. python, javascript and typescript wait for grove.
+  Code in a language inside of another one has its colours too: fences and front matter in markdown, css and javascript in html, shell in a Dockerfile or a Makefile. The grammars
+  add 13.6 MB to the binary and nothing to the start: one is unpacked, on the parser's thread, when the first file of its language is opened (at most 90 ms).
+  `:TSInstall groovy` adds that one, `--rollback` takes it back. Everything else keeps the built-in highlighter.
 - **The directory buffer is the plugin `explorer`'s** (`:Explore`, `:Sexplore`, `:Vexplore`, `:e DIR`, `m3 DIR`, and `:Rename :Delete :Create :Mkdir` in it), with the same look
   and keys. `:Rename` no longer replaces a file that exists. A build without the plugin says that DIR is a directory. API 0.15.0: `Registry.did_directories`, `Ctx.open_directory`.
 - The file tree asks for names, the filter and a deletion in a prompt over the text instead of the command line, and its preview (`P`) and help (`?`) are popups that

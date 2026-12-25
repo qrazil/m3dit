@@ -3,7 +3,12 @@
 Default plugin (0.37.0). A parse of the file, by [grove](https://github.com/qrazil/grove) (tree-sitter grammars in pure m31, compiled into m3),
 gives colours, text objects, folds, indents and growing selections. No server and no helper program.
 
-* **Languages.** Built in: `c`, `lua`, `json`. To be installed: `groovy`, `java`. In any other file the plugin does nothing.
+* **Languages.** Built in: `java` `python` `javascript` `typescript` `tsx` `m31` `c` `cpp` `lua` `json` `yaml` `toml` `markdown` `c_sharp` `go` `rust`
+  `sql` `bash` `html` `css` `xml` `ini` `dockerfile` `make` `diff`. To be installed: `groovy`. In any other file the plugin does nothing.
+* **Which file is what** says the editor's own detection (name, extension, `#!`, modeline, `:set syntax=`): `.bashrc` and zsh files are `bash`, `*.mk` is
+  `make`, `*.yml` is `yaml`, `*.patch` is `diff`. `*.tsx` is `tsx`, and jsonc is read as `json`.
+* **Languages in languages** (`injections.scm`): the code in markdown's fences, its yaml or toml front matter, css and javascript in html, shell in
+  Dockerfiles and Makefiles are parsed for the rows on the screen and coloured. Text objects, folds and indents go by the language of the file.
 * **Colours** over those of the built-in highlighter, which draws the first frame and everything without a tree. Marks of other plugins
   (diagnostics, search) lie over them. `:set notreesitter_highlight` leaves the rest of the plugin on.
 * **Text objects** `af` `if` (function) and `ac` `ic` (class, struct), with counts for the ones further out, `.`, and in Visual mode the
@@ -22,11 +27,17 @@ gives colours, text objects, folds, indents and growing selections. No server an
 | `treesitter_maxline` | 10000 | no tree for a file with a longer line |
 | `treesitter_source` | | a mirror for `:TSInstall` in place of `https://raw.githubusercontent.com` |
 
+With `M3_NO_TREESITTER=1` in the environment the plugin does nothing (the golden screens are drawn so).
+
 Parsing never holds up a key: it runs on a thread, and the plugin looks for the result with `Ctx.poll`. Only a text object or `=` waits for the first
 parse of a file, 0.3 s at most, and then does without.
 
-Modules: `MEDX_treesitter` (events, marks, objects), `MEDX_treesitter_engine` (grove: trees and queries), `MEDX_treesitter_work` (the thread),
-`MEDX_treesitter_install` (`:TSInstall`), `MEDX_treesitter_pack` and `MEDX_treesitter_data` (the built-in tables, made by `scripts/gen_treesitter.py`
-from `grammars/`). To add a built-in language: its files under `grammars/`, its name in `LANGUAGES` of that script, run it.
+A grammar costs nothing until the first file of its language is opened; then the thread unpacks its tables (at most 90 ms, for sql; 42 for c_sharp, whose LR tables are the largest, `bench/ts_decode.sh`).
+
+Modules: `MEDX_treesitter` (events, marks, objects), `MEDX_treesitter_engine` (grove: trees and queries), `MEDX_treesitter_layers` (languages in languages, and
+which grammar is for which file), `MEDX_treesitter_work` (the thread), `MEDX_treesitter_install` (`:TSInstall`), `MEDX_treesitter_pack` (unpacks the built-in
+tables), `MEDX_treesitter_data` and `data/` (these tables, made by `scripts/gen_treesitter.py` from `grammars/`). To add a built-in language that
+grove has: `python3 scripts/gen_treesitter.py --copy GROVE NAME`, its name in `LANGUAGES` of that script, run it, and its rows in docs/GRAMMAR-LICENCES.md
+and `grammars/NOTICE.md`. When the editor calls its files something else: `ALIASES` and `FILETYPES` in `MEDX_treesitter_layers`.
 
 Tests: `plugins/treesitter/tests/` (`t_treesitter`, `ts_pty.py`).
