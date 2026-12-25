@@ -154,9 +154,7 @@ row_20() {
     local status=0
     default_binary || return 1
     if [ -z "$only" ]; then [ "$row6" = PASS ] || { echo "row 6 failed"; status=1; }; else ./dev budgets || status=1; fi
-    # 0.32.3 was released without stored numbers: the version before it stands in
     local base=bench/baseline/0.32.3.json
-    [ -f "$base" ] || base=bench/baseline/0.32.2.json
     echo "compared with $base"
     ./dev baseline "$logs/now.json" && ./dev compare "$base" "$logs/now.json" || status=1
     return "$status"
