@@ -44,6 +44,6 @@ The query files, except those of m31, are Apache-2.0 (`LICENSE-queries`):
 
 * `make/highlights.scm`: one pattern is added at the end, for the `)` of `$(shell ...)`; the reason is there.
 * A file whose original says `; inherits: NAME` has the inherited files in front of its own text, in place of that line:
-  html (`html_tags`), and python, javascript, typescript, tsx, cpp, c_sharp, java and go where they have such a line
-  (`ecma`, `jsx`, `c`). A comment, or the first lines, say where each part is from.
+  html (`html_tags`), javascript, typescript and tsx (`ecma`, `jsx`), and cpp (`c`). Comments in them say where a part is from, except
+  in cpp, where the whole C file comes first. The patterns are not changed.
 * All others are unchanged.
