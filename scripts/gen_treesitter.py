@@ -38,8 +38,8 @@ from collections import Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "treesitter")
 TABLES = os.path.join(ROOT, "tmp", "ts-tables")
-LANGUAGES = ["c", "lua", "json", "python", "javascript", "typescript", "tsx", "bash", "css", "diff", "dockerfile", "html", "ini", "m31", "make", "markdown", "markdown_inline",
-             "rust", "sql", "toml", "xml", "yaml"]
+LANGUAGES = ["java", "python", "javascript", "typescript", "tsx", "m31", "c", "cpp", "lua", "json", "yaml", "toml", "markdown",
+             "markdown_inline", "c_sharp", "go", "rust", "sql", "bash", "html", "css", "xml", "ini", "dockerfile", "make", "diff"]
 QUERIES = ["highlights", "textobjects", "folds", "indents", "injections"]
 SPAN = 1 << 24
 CHUNK = 4096

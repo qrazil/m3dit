@@ -54,9 +54,6 @@ FILES = {
 }
 
 
-FILES = {name: row for name, row in FILES.items() if os.path.isdir(os.path.join(HERE, "..", "grammars", row[0]))}
-
-
 def project():
     root = os.path.realpath(tempfile.mkdtemp(prefix="m3-ts-"))
     with open(os.path.join(root, "a.c"), "w") as handle:
@@ -140,10 +137,14 @@ def languages(binary, root):
                 s.pump(0.05)
             if colours(s) == before and grammar != "json":   # there the two agree
                 problems.append("%s: no colours of the tree" % name)
-            s.send(":TSInfo\r", settle=0.3)
-            if "This buffer   %s: parsed" % grammar not in s.text():
-                problems.append("%s: %s" % (name, s.text()))
-            s.send("q", settle=0.1)
+            while True:   # the colours can change before the tree is there: the built-in ones are drawn late too
+                s.send(":TSInfo\r", settle=0.3)
+                info = s.text()
+                s.send("q", settle=0.1)
+                if "This buffer   %s: parsed" % grammar in info or time.time() > end:
+                    break
+            if "This buffer   %s: parsed" % grammar not in info:
+                problems.append("%s: %s" % (name, info))
         assert not problems, "\n".join(problems)
     finally:
         s.close()
