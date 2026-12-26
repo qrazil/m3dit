@@ -2,10 +2,9 @@
 """The bugs that test round 4 found in the treesitter plugin, one scenario each, in a real m3 in a pty (needs pyte).
 
     python3 plugins/treesitter/tests/ts_regress.py ./m3 [--only NAME]
-    python3 plugins/treesitter/tests/ts_regress.py ./m3 --fuzz FILE... [--minutes N] [--seed S] [--session K]
+    python3 plugins/treesitter/tests/ts_regress.py ./m3 --fuzz FILE... [--minutes N | --sessions N] [--seed S] [--session K]
 
-Not run by tests/test.sh: a scenario fails until its bug is fixed. Then it belongs in ts_pty.py or into test.sh next to it. Memory is
-read from /proc (Linux).
+tests/test.sh runs the scenarios and a few sessions of --fuzz with a fixed seed. Memory is read from /proc (Linux).
 
 --fuzz types random edits into copies of FILE, undoes all of them and compares the colours with those of a fresh m3 on the same file;
 half of the sessions compare the edited text instead ("edited"): there a broken text may be read in two ways, look before you
@@ -194,6 +193,26 @@ def indent_aligns_and_leaves_comments(binary, root):
 
 
 @scenario
+def equal_sign_keeps_what_it_does_not_know(binary, root):
+    """R4: `=` moved the lines of languages without rules for indents, and css inside html."""
+    problems = []
+    for name, text in (("Makefile", "all: a b\n\techo one \\\n\t  two\n"), ("a.sh", "if a; then\n   b\nfi\n"), ("a.md", "# A\n\n* one\n  two\n\n      code\n"),
+                       ("a.html", "<html>\n    <style>\n      p {\n        color: red;\n      }\n    </style>\n</html>\n")):
+        write(root, name, text)
+        s = Session(binary, root, [name], env=ENV)
+        try:
+            assert wait_parsed(s), s.text()
+            s.send(":set sw=4 et\rgg=G:w\r", settle=0.8)
+            with open(os.path.join(root, name)) as handle:
+                got = handle.read()
+            if got != text:
+                problems.append("%s:\n%s" % (name, got))
+        finally:
+            s.close()
+    assert not problems, "\n".join(problems)
+
+
+@scenario
 def equal_sign_is_quick(binary, root):
     """R4: `=` parses the text again for every row whose blanks change or for which indents.scm has no opinion, on the key path."""
     problems = []
@@ -301,6 +320,7 @@ def fuzz(binary):
     stop = next((at for at in range(start, len(sys.argv)) if sys.argv[at].startswith("--")), len(sys.argv))
     seed, only = int(argument("--seed", "1")), argument("--session", None)
     end = time.time() + 60 * float(argument("--minutes", "1"))
+    most = int(argument("--sessions", "0"))
     number, failed = int(only or 0), 0
     while True:
         wrong, name, typed = fuzz_session(binary, seed, number, sys.argv[start:stop])
@@ -308,7 +328,7 @@ def fuzz(binary):
             failed += 1
             print("FAIL %s (--seed %d --session %d): %s\n  keys: %r" % (name, seed, number, wrong, typed), flush=True)
         number += 1
-        if only is not None or time.time() >= end:
+        if only is not None or (number >= most if most else time.time() >= end):
             break
     print("ts_regress --fuzz: %d sessions, %d failed" % (1 if only is not None else number, failed))
     return 1 if failed else 0
