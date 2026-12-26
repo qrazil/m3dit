@@ -12,7 +12,7 @@ import syntax.core.SYN_detect;
 import syntax.core.SYN_highlight;
 import syntax.core.SYN_registry;
 
-/** The language of the buffer: `:set syntax=NAME`, else by file name, modeline
+/** The language of the buffer: `:set syntax=NAME` or `:set filetype=NAME`, else by file name, modeline
  * or shebang; "" when highlighting is off or the file type is not known. */
 pub str language(MED_editor.Editor editor) {
     if (editor.opts.get("syntaxenabled").or("true") == "false") {
@@ -21,6 +21,9 @@ pub str language(MED_editor.Editor editor) {
     str named = editor.opts.get("syntax").or("");
     if (named == "off" || named == "none") {
         return "";
+    }
+    if (named == "") {
+        named = editor.opts.get("filetype").or("");
     }
     if (named != "") {
         // a name, or a Vim file type / alias ("js", "py", "bash", "md")
@@ -33,6 +36,23 @@ pub str language(MED_editor.Editor editor) {
         return "";
     }
     return file_language(editor.buffer, editor.buffer.path);
+}
+
+/** The file type of the buffer, which is the file `path`, for plugins and the status line: what `:set syntax=` or `:set filetype=`
+ * names, else that of the file. A name the highlighter does not know stays as it is: a plugin may. */
+pub str filetype(MED_editor.Editor editor, str path) {
+    str named = editor.opts.get("syntax").or("");
+    if (named == "" || named == "off" || named == "none") {
+        named = editor.opts.get("filetype").or("");
+    }
+    if (named == "") {
+        return file_language(editor.buffer, path);
+    }
+    str alias = SYN_detect.alias_of(named);
+    if (alias == "") {
+        return named;
+    }
+    return alias;
 }
 
 /** The language of the text in `buffer` as the file `path`, by file name, modeline or shebang; "" when it is not known. It is
