@@ -21,6 +21,7 @@ import grove.core.GRV_cache;
 import grove.core.GRV_edit;
 import grove.core.GRV_glr;
 import grove.core.GRV_grammar;
+import grove.core.GRV_indent;
 import grove.core.GRV_lang;
 import grove.core.GRV_layer;
 import grove.core.GRV_lexer;
@@ -671,9 +672,7 @@ pub List<int> Engine.indents(int id, int first, int last, int width, int tab) {
         case None: {
         }
         case Some(Asked subject): {
-            for (int row in first .. smaller(last + 1, subject.doc.line_count())) {
-                columns.push(subject.indent(row, width));
-            }
+            columns = GRV_indent.Indenter(subject.tree, subject.query, subject.doc.text, subject.doc.starts, width, tab).columns(first, last);
             keep_foreign(subject, columns, first);
         }
     }
@@ -838,126 +837,6 @@ type Asked {
     GRV_query.Query query;
 }
 
-// What indents.scm says of the nodes that touch the text `from` to `stop`: node -> a set of the bits above.
-Map<int, int> Asked.marks(int from, int stop) {
-    Map<int, int> found = {};
-    for (GRV_query.Found one in GRV_query.run(query, tree, doc.text, from, stop)) {
-        int bits = 0;
-        if (one.name == "indent.begin") {
-            bits = BEGIN;
-            if (query.properties[one.pattern].contains("indent.immediate")) {
-                bits = bits | IMMEDIATE;
-            }
-            if (query.properties[one.pattern].contains("indent.start_at_same_line")) {
-                bits = bits | SAME_LINE;
-            }
-        } else if (one.name == "indent.end") {
-            bits = END;
-        } else if (one.name == "indent.dedent") {
-            bits = DEDENT;
-        } else if (one.name == "indent.branch") {
-            bits = BRANCH;
-        } else if (one.name == "indent.ignore") {
-            bits = IGNORE;
-        } else if (one.name == "indent.zero") {
-            bits = ZERO;
-        } else if (one.name == "indent.auto") {
-            bits = AUTO;
-        }
-        if (bits != 0 && one.node >= 0) {
-            found.set(one.node, found.get(one.node).or(0) | bits);
-        }
-    }
-    return found;
-}
-
-// The smallest node with the byte `col` of line `row`.
-GRV_query.Link Asked.node_at(int row, int col) {
-    int from = doc.offset(row, col);
-    List<GRV_query.Link> links = GRV_query.links_at(tree, from, from + 1);
-    if (links.size() == 0) {
-        links = GRV_query.links_at(tree, 0, 0);
-        return links[0];
-    }
-    return links[links.size() - 1];
-}
-
-// nvim-treesitter's indent.lua, without `indent.align`.
-int Asked.indent(int row, int width) {
-    int previous = row;
-    bool is_blank = doc.line(row).trim() == "";
-    if (is_blank) {
-        while (previous >= 0 && doc.line(previous).trim() == "") {
-            previous = previous - 1;
-        }
-        if (previous < 0) {
-            return 0;
-        }
-    }
-    Map<int, int> known = marks(doc.starts[previous], doc.starts[row] + doc.line(row).size() + 1);
-    GRV_query.Link node = node_at(row, blanks(doc.line(row)));
-    if (is_blank) {
-        // an empty line goes by the last text above it
-        int lead = blanks(doc.line(previous));
-        node = node_at(previous, lead + doc.line(previous).trim().size() - 1);
-        if (node.name.contains("comment")) {
-            GRV_query.Link head = node_at(previous, lead);
-            if (head.node != node.node) {
-                str before = doc.line(previous).substr(0, node.start - doc.starts[previous]).trim();
-                node = node_at(previous, lead + before.size() - 1);
-            }
-        }
-        if ((known.get(node.node).or(0) & END) != 0) {
-            node = node_at(row, blanks(doc.line(row)));
-        }
-    }
-    List<GRV_query.Link> links = GRV_query.links_at(tree, node.start, node.stop);
-    int level = links.size() - 1;
-    while (level >= 0 && links[level].node != node.node) {
-        level = level - 1;
-    }
-    if (level < 0 || (known.get(node.node).or(0) & ZERO) != 0) {
-        return 0;
-    }
-    int columns = 0;
-    // one step for all the nodes that begin on one row
-    Map<int, bool> done_rows = {};
-    while (level >= 0) {
-        GRV_query.Link current = links[level];
-        int bits = known.get(current.node).or(0);
-        int first = doc.row_at(current.start);
-        int last = doc.row_at(current.stop);
-        bool is_begin = (bits & BEGIN) != 0;
-        bool is_inside = first < row && row <= last;
-        if (!is_begin && is_inside && (bits & AUTO) != 0) {
-            return -1;
-        }
-        if (!is_begin && is_inside && (bits & IGNORE) != 0) {
-            return 0;
-        }
-        if (!done_rows.contains(first)) {
-            bool is_step = false;
-            if (((bits & BRANCH) != 0 && first == row) || ((bits & DEDENT) != 0 && first != row)) {
-                columns = columns - width;
-                is_step = true;
-            }
-            bool is_broken = level > 0 && links[level - 1].has_error;
-            if (is_begin && (first != last || is_broken || (bits & IMMEDIATE) != 0) && (first != row || (bits & SAME_LINE) != 0)) {
-                columns = columns + width;
-                is_step = true;
-            }
-            if (is_step) {
-                done_rows.set(first, true);
-            }
-        }
-        level = level - 1;
-    }
-    if (columns < 0) {
-        return 0;
-    }
-    return columns;
-}
-
 // The document as the layer that all others are in.
 GRV_layer.Layer whole(Doc doc) {
     return GRV_layer.Layer(doc.language, [0], [doc.text.size()], doc.text);
@@ -1082,24 +961,4 @@ pub int class_of(str name) {
         }
     }
     return PLAIN;
-}
-
-// ------------------------------------------------------------------ indent
-
-const int BEGIN = 1;
-const int END = 2;
-const int DEDENT = 4;
-const int BRANCH = 8;
-const int IGNORE = 16;
-const int ZERO = 32;
-const int AUTO = 64;
-const int IMMEDIATE = 128;
-const int SAME_LINE = 256;
-
-int blanks(str line) {
-    int width = 0;
-    while (width < line.size() && (line.byte_at(width) == 32 || line.byte_at(width) == 9)) {
-        width = width + 1;
-    }
-    return width;
 }
