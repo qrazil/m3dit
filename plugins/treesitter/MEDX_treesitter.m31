@@ -31,6 +31,8 @@ const int PRIORITY = 10;
 /// How long a text object or `=` waits for an answer, and a new line.
 const int ASK_MS = 300;
 const int INDENT_MS = 5;
+/// After an answer that came too late the next questions of the same key are not asked: Enter between a pair has three.
+const int LATE_MS = 30;
 /// Languages without rules for indents whose lines the plain rule for braces suits all the same.
 const List<str> BRACES = ["c_sharp"];
 /** A change of a text with more rows than this is parsed when no other followed for PAUSE_MS: to copy the text takes the
@@ -80,6 +82,8 @@ type Track {
     List<int> indent_rows = [];
     int indent_row = -1;
     List<int> indents = [];
+    /// When a new line last got no answer in time.
+    int late_ns = 0;
     /// What `an` selected, for `in` to go back.
     List<MED_ext.Area> grown = [];
 }
@@ -626,11 +630,15 @@ Option<int> Treesitter.indent(MED_ext.Ctx context, int row) {
 }
 
 List<int> Treesitter.asked_indents(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, int first, int last, int width, int limit_ms) {
+    if (limit_ms == INDENT_MS && timer.monotonic_ns() - track.late_ns < LATE_MS * 1000000) {
+        return [];
+    }
     match (answer(context, buffer, track, "indents", MEDX_treesitter_engine.Range(first, 0, last, 0), limit_ms, width: width)) {
         case Some(MEDX_treesitter_work.Reply reply): {
             return reply.columns;
         }
         case None: {
+            track.late_ns = timer.monotonic_ns();
             return [];
         }
     }
