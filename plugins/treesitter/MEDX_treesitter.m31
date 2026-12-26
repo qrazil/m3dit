@@ -611,7 +611,12 @@ Option<int> Treesitter.indent(MED_ext.Ctx context, int row) {
             }
             bool is_same = track.indent_rows.size() == 2 && track.indent_rows[0] == rows[0] && track.indent_rows[1] == rows[1] && row > track.indent_row;
             if (!is_same) {
-                track.indents = asked_indents(context, buffer, track, rows[0], rows[1], width, ASK_MS);
+                int limit_ms = ASK_MS;
+                if (rows[1] - rows[0] < 2) {
+                    // the plugin autopairs does `=k` for Enter between a pair
+                    limit_ms = INDENT_MS;
+                }
+                track.indents = asked_indents(context, buffer, track, rows[0], rows[1], width, limit_ms);
                 track.indent_rows = rows;
             }
             track.indent_row = row;

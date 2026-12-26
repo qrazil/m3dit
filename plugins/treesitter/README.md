@@ -31,7 +31,7 @@ gives colours, text objects, folds, indents and growing selections. No server an
 With `M3_NO_TREESITTER=1` in the environment the plugin does nothing (the golden screens are drawn so).
 
 Parsing never holds up a key: it runs on a thread, and the plugin looks for the result with `Ctx.poll`. A new line waits 5 ms for its indent and then
-gets the plain one. A text object or `=` waits 0.3 s at most; then the text object does nothing, and `=` goes by the plain rule for all its lines.
+gets the plain one. So does `=` for one or two lines. A text object or `=` for more waits 0.3 s at most; then the text object does nothing, and `=` goes by the plain rule for all its lines.
 
 A parse is given up after 10 s, when it takes more memory than a text of that size may, and at once when its buffer is closed. The buffer then has the
 built-in colours, and is tried again 2 s after the next change. What only a closed buffer needed, its tree and grammar, is freed.
