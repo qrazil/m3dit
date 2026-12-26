@@ -221,8 +221,8 @@ id = "binary-size-default"
 what = "the size of the default binary (recorded: 4562744 B for 0.32.3 on Linux x86-64; 7149296 B for 1.0.0-rc1 with the tree-sitter grammars of c, lua and json compiled in; 19688440 B with all 26 grammars, 6.1 MB without the plugin; the ceiling catches a jump, not a drift)"
 source = "plugincost"
 metric = "binary_bytes"
-max = 21100000
-recorded = 19688440
+max = 14500000
+recorded = 13431448
 unit = "B"
 
 # Ratio guards: m3 time / nvim time for the same bench/bench.py step on the same machine, so a slow CI
