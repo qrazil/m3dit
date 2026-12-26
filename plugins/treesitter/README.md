@@ -5,7 +5,7 @@ gives colours, text objects, folds, indents and growing selections. No server an
 
 * **Languages.** Built in: `java` `python` `javascript` `typescript` `tsx` `m31` `c` `cpp` `lua` `json` `yaml` `toml` `markdown` `c_sharp` `go` `rust`
   `sql` `bash` `html` `css` `xml` `ini` `dockerfile` `make` `diff`. To be installed: `groovy`. In any other file the plugin does nothing.
-* **Which file is what** says the editor's own detection (name, extension, `#!`, modeline, `:set syntax=`): `.bashrc` and zsh files are `bash`, `*.mk` is
+* **Which file is what** says the editor's own detection (name, extension, `#!`, modeline, `:set filetype=`, `:set syntax=`): `.bashrc` and zsh files are `bash`, `*.mk` is
   `make`, `*.yml` is `yaml`, `*.patch` is `diff`. `*.tsx` is `tsx`, and jsonc is read as `json`.
 * **Languages in languages** (`injections.scm`): the code in markdown's fences, its yaml or toml front matter, css and javascript in html, shell in
   Dockerfiles and Makefiles are parsed for the rows on the screen and coloured. Text objects, folds and indents go by the language of the file.
@@ -15,7 +15,8 @@ gives colours, text objects, folds, indents and growing selections. No server an
   next larger one. `van` selects the syntax node around the character
   at the cursor, `an` again a larger one and `in` the smaller one again.
 * **Folds** with `:set foldmethod=expr`.
-* **Indents** for `=` and new lines.
+* **Indents** for `=` and new lines. A line the rules have no opinion on (in a comment) stays as it is, and so does with `=` every line of a language
+  without rules (`bash`, `make`, `diff`, `dockerfile`, `ini`, `markdown`); `c_sharp` goes by the editor's rule for braces.
 * **`:TSInstall NAME...`** fetches a grammar and its queries at the commits of docs/GRAMMAR-LICENCES.md into `~/.local/share/m3/grammars/` and builds
   its tables there; `:TSUpdate` does so for all that are installed; `:TSInstall --rollback` takes the last of these back. Nothing is fetched unasked and
   nothing fetched is run. `:TSInfo` shows the languages and the state of the buffer.
@@ -29,8 +30,11 @@ gives colours, text objects, folds, indents and growing selections. No server an
 
 With `M3_NO_TREESITTER=1` in the environment the plugin does nothing (the golden screens are drawn so).
 
-Parsing never holds up a key: it runs on a thread, and the plugin looks for the result with `Ctx.poll`. Only a text object or `=` waits for the first
-parse of a file, 0.3 s at most, and then does without.
+Parsing never holds up a key: it runs on a thread, and the plugin looks for the result with `Ctx.poll`. A new line waits 5 ms for its indent and then
+gets the plain one. A text object or `=` waits 0.3 s at most; then the text object does nothing, and `=` goes by the plain rule for all its lines.
+
+A parse is given up after 10 s, when it takes more memory than a text of that size may, and at once when its buffer is closed. The buffer then has the
+built-in colours, and is tried again 2 s after the next change. What only a closed buffer needed, its tree and grammar, is freed.
 
 A grammar costs nothing until the first file of its language is opened; then the thread unpacks its tables (at most 90 ms, for sql; 42 for c_sharp, whose LR tables are the largest, `bench/ts_decode.sh`).
 
@@ -40,4 +44,4 @@ tables), `MEDX_treesitter_data` and `data/` (these tables, made by `scripts/gen_
 grove has: `python3 scripts/gen_treesitter.py --copy GROVE NAME`, its name in `LANGUAGES` of that script, run it, and its rows in docs/GRAMMAR-LICENCES.md
 and `grammars/NOTICE.md`. When the editor calls its files something else: `ALIASES` and `FILETYPES` in `MEDX_treesitter_layers`.
 
-Tests: `plugins/treesitter/tests/` (`t_treesitter`, `ts_pty.py`).
+Tests: `plugins/treesitter/tests/` (`t_treesitter`, `ts_pty.py`, `ts_regress.py` with random edits).

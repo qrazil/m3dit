@@ -97,7 +97,7 @@ const str MARKDOWN = "---\na: 1\n---\n\nx *y*\n\n> ```json\n> [1,\n> true]\n> ``
 
 engine.did_load("markdown");
 engine.set_text(2, "markdown", 1, MARKDOWN);
-check.ok("markdown is parsed", engine.did_parse(2, Never()) && engine.did_parse_layers(2, 0, 9, Never()));
+check.ok("markdown is parsed", engine.did_parse(2, Never()) && engine.did_parse_layers(2, 0, 9, false, Never()));
 check.eq_str("yaml at the top", classes(engine, 2, 1, "a: 1"), "k. c");
 check.eq_str("the inline grammar", classes(engine, 2, 4, "x *y*"), ". ttt");
 check.eq_str("json in a quoted fence", classes(engine, 2, 7, "> [1,"), "| .c.");
@@ -105,7 +105,7 @@ check.eq_str("its second line", classes(engine, 2, 8, "> true]"), "| hhhh.");
 engine.set_text(2, "markdown", 2, MARKDOWN.split("[1,").join("[1, 22,"));
 check.ok("after a change", engine.did_parse(2, Never()));
 check.eq_str("the tree of the fence goes along", classes(engine, 2, 8, "> true]"), "| hhhh.");
-check.ok("and is parsed again", engine.did_parse_layers(2, 0, 9, Never()));
+check.ok("and is parsed again", engine.did_parse_layers(2, 0, 9, false, Never()));
 check.eq_str("a number more", classes(engine, 2, 7, "> [1, 22,"), "| .c. cc.");
 engine.set_text(1, "c", 1, C_TEXT);
 check.ok("not parsed yet", !engine.is_parsed(1));
@@ -124,28 +124,64 @@ for (int row in 0 .. 13) {
     str line = C_TEXT.split("a + b").join("a + 17").split("\n")[row];
     check.eq_str("an edited tree says what a fresh one says", classes(engine, 1, row, line), classes(fresh, 1, row, line));
 }
-check.eq_int("the indent inside the if", engine.indents(1, 9, 9, 4)[0], 8);
-check.eq_int("the closing brace", engine.indents(1, 10, 10, 4)[0], 4);
+check.eq_int("the indent inside the if", engine.indents(1, 9, 9, 4, 8)[0], 8);
+check.eq_int("the closing brace", engine.indents(1, 10, 10, 4, 8)[0], 4);
 engine.set_text(1, "c", 3, "int x;");
 check.ok("text taken away at the end", engine.did_parse(1, Never()));
+// ---- a language that no buffer needs any more
+engine.forget(2);
+engine.drop_unused();
+check.ok("the grammars of open buffers stay", engine.has_language("c") && !engine.has_language("markdown") && !engine.has_language("yaml"));
+
 // ---- the thread
+void wait_answers(MEDX_treesitter_work.Worker worker) {
+    int until = timer.monotonic_ns() + 10000000000;
+    while (!worker.did_return() && timer.monotonic_ns() < until) {
+        timer.sleep_ms(1);
+    }
+}
+
+MEDX_treesitter_work.Order about(int id, int tick, bool has_text, str text, int max_line = 100) {
+    return MEDX_treesitter_work.Order(id, "json", tick, has_text, text, [0, 0, 2, 2], true, max_line);
+}
+
 MEDX_treesitter_work.Worker worker = MEDX_treesitter_work.Worker();
-worker.queue.push(MEDX_treesitter_work.Order(5, "json", 1, true, "{\"a\": [\n1, 2\n]}", 0, 2, true, 100));
-check.ok("the engine goes off", worker.did_start());
-check.ok("and is away", !worker.is_home());
-int until = timer.monotonic_ns() + 5000000000;
-while (!worker.did_return() && timer.monotonic_ns() < until) {
-    timer.sleep_ms(1);
-}
+worker.orders.push(about(5, 1, true, "{\"a\": [\n1, 2\n]}"));
+worker.post();
+check.ok("the thread is at it", worker.is_busy());
+wait_answers(worker);
 check.eq_int("one answer", worker.answers.size(), 1);
+check.ok("and nothing more to come", !worker.is_busy());
 check.eq_str("no problem", worker.answers[0].problem, "");
-check.ok("with colours and folds", worker.answers[0].marks.size() > 0 && worker.answers[0].folds.size() > 0);
-worker.queue.push(MEDX_treesitter_work.Order(6, "json", 1, true, "[1, 2, 3, 4, 5, 6, 7]", 0, 2, true, 10));
-worker.did_start();
-while (!worker.did_return() && timer.monotonic_ns() < until) {
-    timer.sleep_ms(1);
-}
+check.ok("with colours for both stretches, and folds", worker.answers[0].marks.size() == 2 && worker.answers[0].marks[1].size() > 0 && worker.answers[0].folds.size() > 0);
+worker.answers = [];
+worker.orders.push(about(6, 1, true, "[1, 2, 3, 4, 5, 6, 7]", max_line: 10));
+worker.post();
+wait_answers(worker);
 check.eq_str("a long line", worker.answers[0].problem, "a line is longer than treesitter_maxline");
+worker.answers = [];
+worker.orders.push(about(7, 1, false, ""));
+worker.post();
+wait_answers(worker);
+check.ok("a text the thread does not have", worker.answers[0].is_lost);
+worker.answers = [];
+// a big text is under way when a question about another buffer comes, and when its own buffer is closed
+worker.orders.push(about(8, 1, true, "[\n" + "{\"a\": [1, 2, 3]},\n".repeat(40000) + "1]"));
+worker.post();
+worker.questions.push(MEDX_treesitter_work.Question(about(5, 1, false, ""), "chain", MEDX_treesitter_engine.Range(1, 0, 1, 0)));
+match (worker.ask(1000)) {
+    case Some(MEDX_treesitter_work.Reply reply): {
+        check.ok("a question does not wait for the parse of another buffer (" + str(reply.is_known) + " " + str(reply.ranges.size()) + " " + str(worker.is_busy()) + ")", reply.is_known && reply.ranges.size() > 0 && worker.is_busy());
+    }
+    case None: {
+        check.ok("no answer to a question", false);
+    }
+}
+worker.closed.push(8);
+worker.post();
+wait_answers(worker);
+check.ok("a buffer that is closed gives its parse up (" + str(worker.answers.size()) + " " + worker.answers[0].problem + ")", worker.answers.size() == 1 && worker.answers[0].is_lost);
+worker.stop();
 // ---- the keys
 match (MED_app.open("")) {
     case Ok(MED_app.App app): {

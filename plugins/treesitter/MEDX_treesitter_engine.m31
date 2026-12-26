@@ -1,17 +1,19 @@
 /* The parsed buffers of the `treesitter` plugin: grove (github.com/qrazil/grove, the tree-sitter runtime in m31) and what the
  * plugin asks of a tree. Nothing here knows the editor, and nothing here is quick by promise: the first parse of a file takes
  * 15 ms for each 1,000 lines of C and a grammar 50 ms to load, so the plugin runs `load` and `did_parse` on another thread
- * (MEDX_treesitter_work.m31). The questions (`highlights` of some rows, `objects`, `indent`) take a millisecond or two.
+ * (MEDX_treesitter_work.m31), which also asks the questions. The questions (`highlights` of some rows, `objects`, `indent`) take a millisecond or two.
  *
  *   engine.did_load(name)                     the grammar, built in or installed (`directory`); False: `problem_of(name)`
  *   engine.set_text(id, name, tick, text)     the buffer's text now; the old tree is moved over the difference
- *   engine.did_parse(id, stop)                parse what `set_text` left to do; False: it was told to stop
- *   engine.did_parse_layers(id, first, last, stop)   parse the other languages in the rows (injections.scm), for `highlights`
+ *   engine.did_parse(id, stop)                parse what `set_text` left to do; False: it was told to stop, and goes on where it
+ *                                             was when asked again, or gave up (`trouble_of`)
+ *   engine.did_parse_layers(id, first, last, is_more, stop)   parse the other languages in the rows (injections.scm), for `highlights`
  *   engine.highlights(id, first, last)        [row, from, stop, class, ...]: each byte of the rows that is no blank, once
  *   engine.folds(id)                          [first, last, ...] rows
  *   engine.objects(id, kind, row, col)        the ranges of a capture of textobjects.scm around a place, the smallest first
+ *   engine.text_objects(id, name, is_around, row, col)   the same for "function" or "class", or the bodies of those
  *   engine.chain(id, from, stop)              the nodes around a stretch of text, the smallest first
- *   engine.indents(id, first, last, width)    the columns indents.scm wants for each row; -1: no opinion
+ *   engine.indents(id, first, last, width, tab)   the columns indents.scm wants for each row; -1: no opinion
  *
  * Rows count from 0, columns are bytes, a range ends before its `stop`. */
 
@@ -30,13 +32,21 @@ import io;
 import plugins.treesitter.MEDX_treesitter_data;
 import plugins.treesitter.MEDX_treesitter_layers;
 import plugins.treesitter.MEDX_treesitter_pack;
+import timer;
 
 /// The query files the plugin uses, by the name before `.scm`.
 pub const List<str> QUERIES = ["highlights", "textobjects", "folds", "indents", "injections"];
 /// The file grove's tables of an installed grammar are in.
 pub const str TABLE_FILE = "table.txt";
 /// How long the parser runs before it looks whether it should stop.
-const int SLICE_NS = 5000000;
+const int SLICE_NS = 1000000;
+/** A parse is given up after this time, or when it made more nodes than MOST_NODES and NODES_PER_BYTE for each byte of the text: a
+ * file that is what it says needs one node for a byte or less, and a node takes about 100 bytes. */
+const int MOST_NS = 10000000000;
+const int MOST_NODES = 300000;
+const int NODES_PER_BYTE = 4;
+/// The same for one piece in another language.
+const int LAYER_NS = 1000000000;
 /// A tree is copied without its dead nodes when it holds this many times those of its first parse, and FLOOR more.
 const int GROWTH = 4;
 const int FLOOR = 100000;
@@ -56,16 +66,26 @@ type Language {
 type Doc {
     str language;
     int tick = -1;
+    /// The number of the text; a higher one is newer.
+    int serial = 0;
     str text = "";
     /** Where each line begins in `text`. There is no list of the lines: each object of the engine is looked at when it goes to
      * the other thread and back. */
     List<int> starts = [0];
     Option<GRV_tree.Tree> tree = Option<GRV_tree.Tree>.None;
     bool is_pending = false;
+    /// The parse under way, how long it ran and the nodes the arena held before it.
+    Option<GRV_glr.Parser> parser = Option<GRV_glr.Parser>.None;
+    int spent_ns = 0;
+    int nodes_before = 0;
+    /// Why the last parse was given up.
+    str trouble = "";
     /// The nodes the tree had after its first parse.
     int first_size = 0;
     /// The pieces in other languages, of the rows `did_parse_layers` was last asked for: outer ones first.
     List<GRV_layer.Layer> layers = [];
+    /// The texts of pieces whose parse was given up.
+    List<str> sick = [];
 }
 
 int Doc.offset(int row, int col) {
@@ -220,11 +240,61 @@ pub bool Engine.is_parsed(int id) {
     }
 }
 
+/// The number of the buffer's text (`set_text`); -1 when it has none.
+pub int Engine.serial_of(int id) {
+    match (docs.get(id)) {
+        case Some(Doc doc): {
+            return doc.serial;
+        }
+        case None: {
+            return -1;
+        }
+    }
+}
+
+/// Why the parse of the buffer was given up; "" when it was not.
+pub str Engine.trouble_of(int id) {
+    match (docs.get(id)) {
+        case Some(Doc doc): {
+            return clone(doc.trouble);
+        }
+        case None: {
+            return "";
+        }
+    }
+}
+
 pub void Engine.forget(int id) {
     docs.remove(id);
 }
 
-pub void Engine.set_text(int id, str language, int tick, str text) {
+pub bool Engine.has_language(str name) {
+    return languages.contains(name);
+}
+
+/// Forget the grammars that no buffer, and nothing in one, is written in.
+pub void Engine.drop_unused() {
+    Map<str, bool> used = {};
+    for (int id in docs.keys()) {
+        match (docs.get(id)) {
+            case Some(Doc doc): {
+                used.set(doc.language, true);
+                for (GRV_layer.Layer layer in doc.layers) {
+                    used.set(layer.language, true);
+                }
+            }
+            case None: {
+            }
+        }
+    }
+    for (str name in languages.keys()) {
+        if (!used.contains(name)) {
+            languages.remove(name);
+        }
+    }
+}
+
+pub void Engine.set_text(int id, str language, int tick, str text, int serial = 0) {
     Doc doc = Doc(language);
     match (docs.get(id)) {
         case Some(Doc known): {
@@ -236,10 +306,14 @@ pub void Engine.set_text(int id, str language, int tick, str text) {
         }
     }
     docs.set(id, doc);
+    bool is_known = doc.tick >= 0 && doc.text == text;
     doc.tick = tick;
-    if (doc.tree.is_some() && doc.text == text) {
+    doc.serial = serial;
+    if (is_known) {
         return;
     }
+    doc.parser = Option<GRV_glr.Parser>.None;
+    doc.trouble = "";
     match (doc.tree) {
         case Some(GRV_tree.Tree tree): {
             // the change: from the line both texts are the same up to, to the line from which on they are the same again
@@ -299,23 +373,23 @@ pub bool Engine.did_parse(int id, Stopper stopper) {
                     return false;
                 }
                 case Some(Language language): {
-                    GRV_glr.Parser parser = GRV_glr.begin(language.lexer, doc.text, doc.tree);
-                    while (!parser.has_finished_after(SLICE_NS)) {
-                        if (stopper.is_stopped()) {
-                            // the old tree was moved over the edit and is as good as before
-                            return false;
+                    match (doc.parser) {
+                        case None: {
+                            doc.spent_ns = 0;
+                            doc.nodes_before = nodes_of(doc.tree);
+                            doc.parser = Option<GRV_glr.Parser>.Some(GRV_glr.begin(language.lexer, doc.text, doc.tree));
+                        }
+                        case Some(_): {
                         }
                     }
-                    GRV_tree.Tree tree = parser.tree;
-                    if (doc.first_size == 0) {
-                        doc.first_size = tree.arena_size();
-                    } else if (tree.arena_size() > doc.first_size * GROWTH + FLOOR) {
-                        tree = tree.compact();
-                        doc.first_size = tree.arena_size();
+                    match (doc.parser) {
+                        case None: {
+                            return false;
+                        }
+                        case Some(GRV_glr.Parser parser): {
+                            return did_finish(doc, parser, stopper);
+                        }
                     }
-                    doc.tree = Option<GRV_tree.Tree>.Some(tree);
-                    doc.is_pending = false;
-                    return true;
                 }
             }
         }
@@ -359,8 +433,9 @@ Option<Asked> Engine.asked(int id, str kind) {
 }
 
 /** Find the pieces of the rows that are in another language (code in markdown, css in html) and parse them, those inside of them as
- * well. Loads their languages; a piece in a language that is not there is left out. False when `stopper` ended it. */
-pub bool Engine.did_parse_layers(int id, int first, int last, Stopper stopper) {
+ * well. Loads their languages; a piece in a language that is not there is left out. With `is_more` the pieces of other rows that are
+ * known stay. False when `stopper` ended it. */
+pub bool Engine.did_parse_layers(int id, int first, int last, bool is_more, Stopper stopper) {
     match (asked(id, "injections")) {
         case None: {
         }
@@ -370,21 +445,37 @@ pub bool Engine.did_parse_layers(int id, int first, int last, Stopper stopper) {
             int stop = start_of(doc.starts, last + 1, doc.text.size());
             MEDX_treesitter_layers.Search search = MEDX_treesitter_layers.Search(doc.text, doc.layers);
             search.find(whole(doc), subject.tree, subject.query, from, stop);
+            if (is_more) {
+                search.keep_outside(from, stop);
+            }
             int next = 0;
             while (next < search.layers.size()) {
                 GRV_layer.Layer layer = search.layers[next];
                 next = next + 1;
-                if (!did_load(layer.language)) {
+                if (!did_load(layer.language) || doc.sick.contains(layer.text)) {
                     continue;
                 }
+                int began = timer.monotonic_ns();
+                bool is_sick = false;
                 match (languages.get(layer.language)) {
                     case None: {
                     }
                     case Some(Language language): {
                         while (!layer.has_parsed_after(language.lexer, SLICE_NS)) {
                             if (stopper.is_stopped()) {
+                                // what was found so far goes on from here
+                                doc.layers = search.all();
                                 return false;
                             }
+                            if (timer.monotonic_ns() - began > LAYER_NS) {
+                                is_sick = true;
+                                break;
+                            }
+                        }
+                        if (is_sick) {
+                            doc.sick.push(layer.text);
+                            search.layers[next - 1] = GRV_layer.Layer(layer.language, layer.starts, layer.stops, layer.text);
+                            continue;
                         }
                         match (layer.tree) {
                             case Some(GRV_tree.Tree tree): {
@@ -508,6 +599,25 @@ pub List<Range> Engine.objects(int id, str kind, int row, int col) {
     return ranges;
 }
 
+/// The functions ("function") or classes ("class") around a place, the smallest first; not `is_around`: their bodies.
+pub List<Range> Engine.text_objects(int id, str name, bool is_around, int row, int col) {
+    List<Range> found = objects(id, name + ".outer", row, col);
+    if (is_around) {
+        return found;
+    }
+    List<Range> bodies = [];
+    for (Range outer in found) {
+        match (object_inside(id, name + ".inner", outer)) {
+            case Some(Range body): {
+                bodies.push(body);
+            }
+            case None: {
+            }
+        }
+    }
+    return bodies;
+}
+
 /// The first range of the capture `kind` inside `area`, if there is one (the body of a function whose head the cursor is on).
 pub Option<Range> Engine.object_inside(int id, str kind, Range area) {
     match (asked(id, "textobjects")) {
@@ -555,7 +665,7 @@ pub List<Range> Engine.chain(int id, Range area) {
     return ranges;
 }
 
-pub List<int> Engine.indents(int id, int first, int last, int width) {
+pub List<int> Engine.indents(int id, int first, int last, int width, int tab) {
     List<int> columns = [];
     match (asked(id, "indents")) {
         case None: {
@@ -564,12 +674,90 @@ pub List<int> Engine.indents(int id, int first, int last, int width) {
             for (int row in first .. smaller(last + 1, subject.doc.line_count())) {
                 columns.push(subject.indent(row, width));
             }
+            keep_foreign(subject, columns, first);
         }
     }
     return columns;
 }
 
+int nodes_of(Option<GRV_tree.Tree> tree) {
+    match (tree) {
+        case Some(GRV_tree.Tree known): {
+            return known.arena_size();
+        }
+        case None: {
+            return 0;
+        }
+    }
+}
+
+bool did_finish(Doc doc, GRV_glr.Parser parser, Stopper stopper) {
+    while (true) {
+        int began = timer.monotonic_ns();
+        bool is_finished = parser.has_finished_after(SLICE_NS);
+        doc.spent_ns = doc.spent_ns + timer.monotonic_ns() - began;
+        if (parser.tree.arena_size() - doc.nodes_before + parser.stack_size() > MOST_NODES + NODES_PER_BYTE * doc.text.size()) {
+            doc.trouble = "it takes too much memory to parse";
+        } else if (!is_finished && doc.spent_ns > MOST_NS) {
+            doc.trouble = "it takes too long to parse";
+        }
+        if (doc.trouble != "") {
+            doc.parser = Option<GRV_glr.Parser>.None;
+            doc.tree = Option<GRV_tree.Tree>.None;
+            return false;
+        }
+        if (is_finished) {
+            break;
+        }
+        if (stopper.is_stopped()) {
+            return false;
+        }
+    }
+    GRV_tree.Tree tree = parser.tree;
+    if (doc.first_size == 0) {
+        doc.first_size = tree.arena_size();
+    } else if (tree.arena_size() > doc.first_size * GROWTH + FLOOR) {
+        tree = tree.compact();
+        doc.first_size = tree.arena_size();
+    }
+    doc.tree = Option<GRV_tree.Tree>.Some(tree);
+    doc.parser = Option<GRV_glr.Parser>.None;
+    doc.is_pending = false;
+    return true;
+}
+
+/// The nodes with text in another language, which the rules of this one say nothing about (css in html).
+const List<str> FOREIGN = ["raw_text"];
+
+// No opinion on the rows inside a FOREIGN node.
+void keep_foreign(Asked subject, List<int> columns, int first) {
+    if (subject.doc.language != "html") {
+        return;
+    }
+    for (int index in 0 .. columns.size()) {
+        int from = subject.doc.starts[first + index];
+        List<GRV_query.Link> links = GRV_query.links_at(subject.tree, from, from + 1);
+        if (links.size() > 0 && FOREIGN.contains(links[links.size() - 1].name)) {
+            columns[index] = -1;
+        }
+    }
+}
+
 // ------------------------------------------------------------------ grammars
+
+/// Languages whose rules for indents are too few to go by: those of markdown know lists only, and would move indented code.
+const List<str> FREE_INDENTS = ["markdown"];
+
+/// Whether the language has rules for indents.
+pub bool has_indents(str directory, str name) {
+    if (FREE_INDENTS.contains(name)) {
+        return false;
+    }
+    if (directory != "" && fs.is_file(fs.join(fs.join(directory, name), "grammar.json"))) {
+        return fs.is_file(fs.join(fs.join(directory, name), "indents.scm"));
+    }
+    return MEDX_treesitter_data.text_of(name, "indents") != "";
+}
 
 str read_or(str path) {
     match (io.read(path)) {

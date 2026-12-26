@@ -1,14 +1,24 @@
-/* Parsing off the editor's thread. There is one engine (MEDX_treesitter_engine.m31) with all the trees. For a piece of work it is
- * moved to a thread, which loads grammars, parses and collects what is to be shown, and moved back with the answers; while it is
- * at home the editor may ask it directly. No thread waits for anything, so none holds up the end of the editor.
+/* Parsing off the editor's thread. There is one engine (MEDX_treesitter_engine.m31) with all the trees, and only the thread ever
+ * holds it: the runtime looks at every object of what is handed to another thread, and a few grammars have a million. The editor
+ * puts texts, orders and questions into a box and takes answers out of another one; it never waits for the engine without a limit.
  *
- *   worker.queue.push(Order(...))     what is to be done next
- *   worker.did_start()                send the engine off with it; False: it is away already, or there is nothing to do
- *   worker.did_return()               is it back? Never waits. Then `worker.answers` holds one Answer for each Order
- *   worker.engine()                   the engine, when it is at home
- *   worker.stop()                     what is under way is given up soon: the editor ends */
+ *   worker.orders.push(Order(...))      bring a tree up to date and say what it shows; the Answer comes in `answers`
+ *   worker.closed.push(id)              the buffer is gone: its parse stops, its tree and what only it needed are freed
+ *   worker.post()                       hand both over
+ *   worker.questions.push(Question(...)); worker.ask(limit_ms)
+ *                                       a question of a key, before everything else; None when the limit passed
+ *   worker.did_return()                 are there new `answers`? Never waits
+ *   worker.stop()                       everything under way is given up: the editor ends
+ *
+ * The thread ends when it had nothing to do for LINGER_MS and leaves the engine in a channel for the next one, so a program that
+ * forgets `stop` ends as well. A question interrupts the parse for an order; that goes on where it was. A newer question ends an
+ * older one, which nobody waits for any more. */
 
 import plugins.treesitter.MEDX_treesitter_engine;
+import timer;
+
+/// How long the thread waits for more work.
+const int LINGER_MS = 300;
 
 /// Bring the tree of one buffer up to date and say what it shows.
 pub type Order {
@@ -18,108 +28,366 @@ pub type Order {
     pub int tick;
     pub bool has_text;
     pub str text;
-    /// The rows to colour; none when `last` is before `first`.
-    pub int first;
-    pub int last;
+    /// The rows to colour: first, last, first, last ...
+    pub List<int> rows;
     pub bool needs_folds;
     /// No line may be longer than this many bytes.
     pub int max_line;
+    /// Texts are numbered as they are sent (`Worker` does it): an older one never replaces a newer one.
+    pub int serial = 0;
 }
 
 pub type Answer {
     pub int id;
+    pub str language;
     pub int tick;
     /// Why there is no tree; "" when there is one.
     pub str problem = "";
-    pub int first = 0;
-    pub int last = -1;
-    /// `Engine.highlights` of the rows.
-    pub List<int> marks = [];
+    /// The engine does not have the text: it is to be sent again.
+    pub bool is_lost = false;
+    /// The rows of the order, and `Engine.highlights` of each pair.
+    pub List<int> rows = [];
+    pub List<List<int>> marks = [];
     pub bool has_folds = false;
     pub List<int> folds = [];
 }
 
-type Parcel {
-    MEDX_treesitter_engine.Engine engine;
+/// What a key asks. `about` has the text it is about, as an order.
+pub type Question {
+    pub Order about;
+    /// "function" or "class" (a text object), "chain" (the nodes around `area`), "indents" (the rows of `area`).
+    pub str kind;
+    pub MEDX_treesitter_engine.Range area;
+    pub bool is_around = true;
+    /// One level of indent and a tab, in columns.
+    pub int width = 4;
+    pub int tab = 8;
+}
+
+pub type Reply {
+    pub int serial;
+    /// There was a tree to ask.
+    pub bool is_known = false;
+    pub List<MEDX_treesitter_engine.Range> ranges = [];
+    pub List<int> columns = [];
+}
+
+// What the editor wrote since the thread looked last.
+type Mail {
+    str directory = "";
     List<Order> orders = [];
+    List<Question> questions = [];
+    /// Buffer, number of the closing (`Order.serial`), buffer ...
+    List<int> closed = [];
+    List<str> unloaded = [];
+    bool is_over = false;
+    /// A thread is there to read it.
+    bool is_read = false;
+}
+
+type Results {
     List<Answer> answers = [];
+    List<Reply> replies = [];
 }
 
-/** A word from one thread to another that can be looked for without waiting, which `recv` cannot: put a 0 behind it and take the
- * first. */
-type Bell {
-    Chan<int> line = Chan<int>(4);
+pub type Worker {
+    /// To be handed over by `post`. (What goes to a thread must not be held by a name, so it is pushed here as it is made.)
+    pub List<Order> orders = [];
+    pub List<int> closed = [];
+    /// Languages whose files changed.
+    pub List<str> unloaded = [];
+    pub List<Question> questions = [];
+    pub List<Answer> answers = [];
+    /// Where installed grammars are; set before the first order.
+    pub str directory = "";
+    int serial = 0;
+    /// Orders without an answer yet.
+    int open_orders = 0;
+    // each box holds one object: who takes it out has it alone, and puts it back at once
+    Chan<Mail> box = Chan<Mail>(1);
+    Chan<Results> results = Chan<Results>(1);
+    Chan<MEDX_treesitter_engine.Engine> engines = Chan<MEDX_treesitter_engine.Engine>(1);
+    bool is_set_up = false;
 }
 
-void Bell.ring() {
-    send(line, 1);
+pub bool Worker.is_busy() {
+    return open_orders > 0;
 }
 
-bool Bell.is_rung() {
-    send(line, 0);
-    if (recv(line) == 1) {
-        recv(line);
+pub void Worker.post() {
+    if (!is_set_up) {
+        is_set_up = true;
+        send(results, Results());
+        send(engines, MEDX_treesitter_engine.Engine());
+        send(box, Mail(directory: clone(directory)));
+    }
+    Mail mail = recv(box);
+    while (closed.size() > 0) {
+        serial = serial + 1;
+        mail.closed.push(closed.pop());
+        mail.closed.push(serial);
+    }
+    while (orders.size() > 0) {
+        serial = serial + 1;
+        orders[0].serial = serial;
+        open_orders = open_orders + 1;
+        mail.orders.push(orders.remove_at(0));
+    }
+    while (questions.size() > 0) {
+        serial = serial + 1;
+        questions[0].about.serial = serial;
+        mail.questions = [questions.remove_at(0)];
+    }
+    while (unloaded.size() > 0) {
+        mail.unloaded.push(unloaded.pop());
+    }
+    bool is_read = mail.is_read;
+    mail.is_read = true;
+    send(box, mail);
+    if (!is_read) {
+        spawn work(box, results, engines);
+    }
+}
+
+pub void Worker.stop() {
+    if (is_set_up) {
+        Mail mail = recv(box);
+        mail.is_over = true;
+        send(box, mail);
+    }
+}
+
+Results Worker.fetched() {
+    Results got = recv(results);
+    send(results, Results());
+    for (Answer one in got.answers) {
+        answers.push(one);
+        open_orders = open_orders - 1;
+    }
+    return got;
+}
+
+pub bool Worker.did_return() {
+    if (open_orders > 0) {
+        fetched();
+    }
+    return answers.size() > 0;
+}
+
+pub Option<Reply> Worker.ask(int limit_ms) {
+    int until = timer.monotonic_ns() + limit_ms * 1000000;
+    post();
+    int mine = serial;
+    while (true) {
+        for (Reply reply in fetched().replies) {
+            if (reply.serial == mine) {
+                return Option<Reply>.Some(reply);
+            }
+        }
+        if (timer.monotonic_ns() >= until) {
+            return Option<Reply>.None;
+        }
+        timer.sleep_ms(1);
+    }
+}
+
+// ------------------------------------------------------------------ the thread
+
+type Desk {
+    MEDX_treesitter_engine.Engine engine;
+    Chan<Mail> box;
+    Chan<Results> results;
+    List<Order> orders = [];
+    List<Question> questions = [];
+    /// The buffer that is being parsed; -1 when it was closed meanwhile.
+    int current = -1;
+    /// Grammars may be there that no buffer needs.
+    bool is_untidy = false;
+    bool is_over = false;
+    // for the editor, handed over by `flush`
+    List<Answer> answers = [];
+    List<Reply> replies = [];
+}
+
+// Take what the editor wrote.
+void Desk.look() {
+    Mail mail = recv(box);
+    Mail empty = Mail(directory: mail.directory, is_over: mail.is_over, is_read: true);
+    mail.directory = "";
+    send(box, empty);
+    is_over = is_over || mail.is_over;
+    if (mail.questions.size() > 0) {
+        questions = mail.questions;
+    }
+    for (Order one in mail.orders) {
+        orders.push(one);
+    }
+    for (int index in 0 .. mail.closed.size() / 2) {
+        int id = mail.closed[index * 2];
+        int serial = mail.closed[index * 2 + 1];
+        if (engine.serial_of(id) < serial) {
+            engine.forget(id);
+            is_untidy = true;
+            if (current == id) {
+                current = -1;
+            }
+        }
+        List<Order> kept = [];
+        for (Order one in orders) {
+            if (one.id == id && one.serial < serial) {
+                // every order gets an answer
+                answers.push(Answer(id, clone(one.language), one.tick, is_lost: true));
+            } else {
+                kept.push(one);
+            }
+        }
+        orders = kept;
+    }
+    for (str name in mail.unloaded) {
+        engine.unload(name);
+    }
+}
+
+// The parser's stopper: a question comes first.
+bool Desk.is_stopped() {
+    look();
+    return is_over || questions.size() > 0 || current < 0;
+}
+
+void Desk.flush() {
+    if (answers.size() + replies.size() == 0) {
+        return;
+    }
+    Results all = recv(results);
+    while (answers.size() > 0) {
+        all.answers.push(answers.pop());
+    }
+    if (replies.size() > 0) {
+        all.replies = [replies.pop()];
+    }
+    send(results, all);
+}
+
+// Have the tree of the order's text. "" when it is there or the work was interrupted (`Engine.is_parsed` says which).
+str Desk.parsed(Order order) {
+    if (order.has_text && order.serial > engine.serial_of(order.id)) {
+        if (is_too_long(order.text, order.max_line)) {
+            engine.forget(order.id);
+            return "a line is longer than treesitter_maxline";
+        }
+        if (!engine.did_load(order.language)) {
+            return clone(engine.problem_of(order.language));
+        }
+        engine.set_text(order.id, order.language, order.tick, order.text, serial: order.serial);
+    }
+    current = order.id;
+    if (!engine.did_parse(order.id, this) && current >= 0) {
+        return engine.trouble_of(order.id);
+    }
+    return "";
+}
+
+// Carry out an order. False: something else comes first, and it is to be done again.
+bool Desk.did_serve(Order order) {
+    Answer answer = Answer(order.id, clone(order.language), order.tick);
+    answer.problem = parsed(order);
+    if (current < 0 && answer.problem == "") {
+        // `look` answered it
+        return true;
+    }
+    if (answer.problem != "") {
+        engine.forget(order.id);
+        is_untidy = true;
+        answers.push(answer);
+        return true;
+    }
+    if (!engine.is_parsed(order.id)) {
+        if (engine.tick_of(order.id) >= 0) {
+            return false;
+        }
+        answer.is_lost = true;
+        answers.push(answer);
+        return true;
+    }
+    answer.tick = engine.tick_of(order.id);
+    for (int index in 0 .. order.rows.size() / 2) {
+        int first = order.rows[index * 2];
+        int last = order.rows[index * 2 + 1];
+        if (!engine.did_parse_layers(order.id, first, last, order.rows.size() > 2, this)) {
+            return current < 0;
+        }
+    }
+    for (int index in 0 .. order.rows.size() / 2) {
+        answer.rows.push(order.rows[index * 2]);
+        answer.rows.push(order.rows[index * 2 + 1]);
+        answer.marks.push(engine.highlights(order.id, order.rows[index * 2], order.rows[index * 2 + 1]));
+    }
+    if (order.needs_folds) {
+        answer.has_folds = true;
+        answer.folds = engine.folds(order.id);
+    }
+    answers.push(answer);
+    return true;
+}
+
+void Desk.reply(Question question) {
+    Reply reply = Reply(question.about.serial);
+    int id = question.about.id;
+    str problem = parsed(question.about);
+    if (problem != "") {
+        // (the next order says so)
+        engine.forget(id);
+    } else if (engine.is_parsed(id) && engine.tick_of(id) == question.about.tick) {
+        reply.is_known = true;
+        MEDX_treesitter_engine.Range area = question.area;
+        if (question.kind == "chain") {
+            reply.ranges = engine.chain(id, area);
+        } else if (question.kind == "indents") {
+            reply.columns = engine.indents(id, area.row, area.stop_row, question.width, question.tab);
+        } else {
+            reply.ranges = engine.text_objects(id, question.kind, question.is_around, area.row, area.col);
+        }
+    }
+    replies.push(reply);
+}
+
+// Something to do was done.
+bool Desk.did_work() {
+    if (questions.size() > 0) {
+        Question question = questions[0];
+        questions = [];
+        reply(question);
+        return true;
+    }
+    if (orders.size() > 0) {
+        Order next = orders[0];
+        if (did_serve(next)) {
+            for (int index in 0 .. orders.size()) {
+                if (orders[index].serial == next.serial) {
+                    orders.remove_at(index);
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+    if (is_untidy) {
+        is_untidy = false;
+        engine.drop_unused();
         return true;
     }
     return false;
 }
 
-type Halt {
-    Bell bell;
-    bool is_over = false;
-}
-
-bool Halt.is_stopped() {
-    if (!is_over && bell.is_rung()) {
-        is_over = true;
+// Say that nobody reads the box any more, unless there is something in it.
+bool Desk.did_leave() {
+    Mail mail = recv(box);
+    bool is_empty = mail.orders.size() + mail.questions.size() + mail.closed.size() + mail.unloaded.size() == 0;
+    if (is_empty) {
+        mail.is_read = false;
     }
-    return is_over;
-}
-
-pub type Worker {
-    pub List<Order> queue = [];
-    pub List<Answer> answers = [];
-    /// The engine, when it is not away.
-    List<MEDX_treesitter_engine.Engine> home = [MEDX_treesitter_engine.Engine()];
-    Chan<Parcel> parcels = Chan<Parcel>(1);
-    Chan<Parcel> returns = Chan<Parcel>(1);
-    Bell done = Bell();
-    Bell halt = Bell();
-}
-
-pub bool Worker.is_home() {
-    return home.size() > 0;
-}
-
-/// Only while `is_home`, and not to be kept.
-pub MEDX_treesitter_engine.Engine Worker.engine() {
-    return home[0];
-}
-
-pub bool Worker.did_start() {
-    if (home.size() == 0 || queue.size() == 0) {
-        return false;
-    }
-    Parcel parcel = Parcel(home.pop());
-    parcel.orders = queue;
-    queue = [];
-    send(parcels, parcel);
-    spawn work(parcels, returns, done.line, halt.line);
-    return true;
-}
-
-pub bool Worker.did_return() {
-    if (home.size() > 0 || !done.is_rung()) {
-        return false;
-    }
-    Parcel parcel = recv(returns);
-    answers = parcel.answers;
-    home.push(parcel.engine);
-    return true;
-}
-
-pub void Worker.stop() {
-    halt.ring();
+    send(box, mail);
+    return is_empty;
 }
 
 bool is_too_long(str text, int limit) {
@@ -134,56 +402,54 @@ bool is_too_long(str text, int limit) {
     return false;
 }
 
-Answer done_order(MEDX_treesitter_engine.Engine engine, Order order, Halt halt) {
-    Answer answer = Answer(order.id, order.tick);
-    if (order.has_text) {
-        if (is_too_long(order.text, order.max_line)) {
-            engine.forget(order.id);
-            answer.problem = "a line is longer than treesitter_maxline";
-            return answer;
+void serve(Desk desk) {
+    int busy_ns = timer.monotonic_ns();
+    while (true) {
+        desk.look();
+        if (desk.is_over) {
+            return;
         }
-        if (!engine.did_load(order.language)) {
-            answer.problem = clone(engine.problem_of(order.language));
-            return answer;
+        bool did_work = desk.did_work();
+        desk.flush();
+        if (did_work) {
+            busy_ns = timer.monotonic_ns();
+            continue;
         }
-        engine.set_text(order.id, order.language, order.tick, order.text);
-    }
-    if (halt.is_stopped() || !engine.did_parse(order.id, halt)) {
-        answer.problem = "stopped";
-        return answer;
-    }
-    if (order.last >= order.first) {
-        if (!engine.did_parse_layers(order.id, order.first, order.last, halt)) {
-            answer.problem = "stopped";
-            return answer;
+        if (timer.monotonic_ns() - busy_ns > LINGER_MS * 1000000 && desk.did_leave()) {
+            return;
         }
-        answer.first = order.first;
-        answer.last = order.last;
-        answer.marks = engine.highlights(order.id, order.first, order.last);
+        timer.sleep_ms(1);
     }
-    if (order.needs_folds) {
-        answer.has_folds = true;
-        answer.folds = engine.folds(order.id);
-    }
-    return answer;
 }
 
-void serve(Parcel parcel, Halt halt) {
-    for (Order order in parcel.orders) {
-        parcel.answers.push(done_order(parcel.engine, order, halt));
+void work(Chan<Mail> box, Chan<Results> results, Chan<MEDX_treesitter_engine.Engine> engines) {
+    MEDX_treesitter_engine.Engine engine = recv(engines);
+    Mail first = recv(box);
+    if (first.directory != "") {
+        engine.directory = clone(first.directory);
     }
-    parcel.orders = [];
-}
-
-// The thread: a parameter cannot be moved on, so the parcel comes through a channel as well.
-void work(Chan<Parcel> parcels, Chan<Parcel> returns, Chan<int> done, Chan<int> halt) {
-    Parcel parcel = recv(parcels);
-    serve(parcel, Halt(Bell(line: halt)));
-    send(returns, parcel);
-    send(done, 1);
+    send(box, first);
+    serve(Desk(engine, box, results));
+    // the thread pays for the look at the engine
+    send(engines, engine);
 }
 
 // ------------------------------------------------------------------ building the tables of a grammar
+
+/** A word from one thread to another that can be looked for without waiting, which `recv` cannot: put a 0 behind it and take the
+ * first. */
+type Bell {
+    Chan<int> line = Chan<int>(4);
+}
+
+bool Bell.is_rung() {
+    send(line, 0);
+    if (recv(line) == 1) {
+        recv(line);
+        return true;
+    }
+    return false;
+}
 
 /// `MEDX_treesitter_engine.build_tables` on a thread.
 pub type Builder {

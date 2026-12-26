@@ -4,7 +4,8 @@
  *
  * The key path never waits for it. A file is drawn at once with the editor's own colours; the tree's are laid over them, as marks
  * in a layer, when the thread is done. After a change the marks move with the text until the new ones come, a frame or two later.
- * Only what the user asks for with a key (`daf`, `=`) waits, for a time that is limited, and does without the tree after that.
+ * Only what the user asks for with a key waits for it, for a time that is limited: a new line a few milliseconds, then it is indented
+ * as without the plugin; `daf` and `=` ASK_MS, then `daf` does nothing and `=` goes by the plain rule for all its lines.
  *
  * Marks are made for the rows on the screen and MARGIN more on both sides; the render hook says when others come into view. Their
  * priority is below that of every other plugin's marks, so diagnostics and searches lie over them. */
@@ -23,33 +24,49 @@ import timer;
 
 /// Rows coloured beyond the ones on the screen.
 const int MARGIN = 60;
-/// Rows coloured at most, for windows far apart on one buffer.
+/// Rows coloured at most in one stretch, and the stretches kept (each window has its own).
 const int MOST_ROWS = 800;
+const int MOST_PARTS = 6;
 const int PRIORITY = 10;
-/// How long a text object or the first indent of a file waits for the tree, and a later indent.
+/// How long a text object or `=` waits for an answer, and a new line.
 const int ASK_MS = 300;
-const int INDENT_MS = 20;
-/// The rows whose indents are fetched at once while `=` goes down the text.
-const int INDENT_ROWS = 100;
-/** A change of a text with more rows than this is parsed when no other followed for PAUSE_MS: to copy the text and to send the
- * engine off takes the editor's thread longer the larger the file, and a key would wait for it. */
+const int INDENT_MS = 5;
+/// Languages without rules for indents whose lines the plain rule for braces suits all the same.
+const List<str> BRACES = ["c_sharp"];
+/** A change of a text with more rows than this is parsed when no other followed for PAUSE_MS: to copy the text takes the
+ * editor's thread longer the larger the file, and a key would wait for it. After a parse that was given up the pause is SICK_MS. */
 const int LARGE_ROWS = 2000;
 const int PAUSE_MS = 150;
+const int SICK_MS = 2000;
 /// Rows whose size is added up at once.
 const int SIZE_ROWS = 4096;
 
 /// What is known of one buffer.
+// Rows with marks.
+type Part {
+    int first;
+    int last;
+    /// `Engine.highlights` of them.
+    List<int> marks;
+    /// Some of them were drawn since the marks last came.
+    bool is_seen = false;
+}
+
+// What the plugin knows of a buffer.
 type Track {
     int id;
-    /// The name of its grammar.
     str language;
-    /// The change counter of the text the marks and the folds are for.
+    bool has_indents;
+    /// The change counter of the text the marks are for, and of the one that was sent last.
     int tick = -1;
-    /// The rows that have marks, and those that were drawn without.
-    int first = 0;
-    int last = -1;
-    int missing_first = -1;
-    int missing_last = -1;
+    int sent_tick = -1;
+    /// An answer is to come.
+    bool is_asked = false;
+    /// There was a tree once.
+    bool has_tree = false;
+    List<Part> parts = [];
+    /// Rows drawn without marks: first, last, first, last ...
+    List<int> missing = [];
     bool needs_folds = false;
     int folds_tick = -1;
     List<MED_ext.FoldRange> folds = [];
@@ -59,14 +76,10 @@ type Track {
     /// The change counter seen last, and when it was new.
     int seen_tick = -1;
     int seen_ns = 0;
-    /// The first parse was waited for once.
-    bool has_waited = false;
-    /// `=`: the row asked for last, the indents of the rows from `indent_first` on, and their text then without its blanks.
-    int indent_row = -2;
-    int indent_first = 0;
-    int indent_count = 0;
+    /// `=`: its rows, the one asked for last, and the indents of all of them; none when there was no answer in time.
+    List<int> indent_rows = [];
+    int indent_row = -1;
     List<int> indents = [];
-    List<str> indent_lines = [];
     /// What `an` selected, for `in` to go back.
     List<MED_ext.Area> grown = [];
 }
@@ -77,8 +90,6 @@ type Treesitter {
     List<str> languages = [];
     str directory = "";
     Option<MEDX_treesitter_install.Installer> installer = Option<MEDX_treesitter_install.Installer>.None;
-    /// Languages whose files changed while the engine was away.
-    List<str> to_unload = [];
     bool is_coloured = true;
     /// A change waits for the typing to pause.
     bool is_pausing = false;
@@ -94,7 +105,7 @@ Option<Track> Treesitter.track_of(MED_ext_buf.Buf buffer) {
             if (known.language == language) {
                 return Option<Track>.Some(known);
             }
-            tracks.remove(id);
+            let_go(id);
         }
         case None: {
         }
@@ -102,7 +113,7 @@ Option<Track> Treesitter.track_of(MED_ext_buf.Buf buffer) {
     if (!languages.contains(language)) {
         return Option<Track>.None;
     }
-    Track fresh = Track(id, language);
+    Track fresh = Track(id, language, MEDX_treesitter_engine.has_indents(directory, language));
     tracks.set(id, fresh);
     return Option<Track>.Some(fresh);
 }
@@ -125,51 +136,74 @@ bool Treesitter.did_poll(MED_ext.Ctx context) {
         }
     }
     push(context);
-    return !worker.is_home() || is_installing || is_pausing;
+    return worker.is_busy() || is_installing || is_pausing;
 }
 
-// Put what the thread brought back on the screen.
+// Put what the thread found on the screen.
 void Treesitter.collect(MED_ext.Ctx context) {
     if (!worker.did_return()) {
         return;
     }
-    for (MEDX_treesitter_work.Answer answer in worker.answers) {
+    List<MEDX_treesitter_work.Answer> answers = worker.answers;
+    worker.answers = [];
+    for (MEDX_treesitter_work.Answer answer in answers) {
         match (tracks.get(answer.id)) {
             case None: {
             }
             case Some(Track track): {
                 match (context.buffer_of(answer.id)) {
                     case Some(MED_ext_buf.Buf buffer): {
-                        show(context, buffer, track, answer);
+                        // (not for the language the buffer had before)
+                        if (track.language == answer.language) {
+                            track.is_asked = false;
+                            show(context, buffer, track, answer);
+                        }
                     }
                     case None: {
-                        tracks.remove(answer.id);
+                        let_go(answer.id);
                     }
                 }
             }
         }
     }
-    worker.answers = [];
-    for (str name in to_unload) {
-        worker.engine().unload(name);
+}
+
+// The buffer is gone, or is in another language.
+void Treesitter.let_go(int id) {
+    if (tracks.contains(id)) {
+        tracks.remove(id);
+        worker.closed.push(id);
+        worker.post();
     }
-    to_unload = [];
 }
 
 void Treesitter.show(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, MEDX_treesitter_work.Answer answer) {
+    if (answer.is_lost) {
+        track.sent_tick = -1;
+        return;
+    }
     if (answer.problem != "") {
         if (track.problem != answer.problem) {
             context.notify(1, "treesitter: " + track.language + ": " + answer.problem);
         }
         track.problem = answer.problem;
         track.problem_tick = answer.tick;
+        track.sent_tick = -1;
+        track.has_tree = false;
+        track.parts = [];
+        track.missing = [];
         context.layer(buffer, "syntax").clear();
         return;
     }
     track.problem = "";
     track.problem_tick = -1;
+    track.has_tree = true;
     if (buffer.change_count() != answer.tick) {
         // the text went on meanwhile: the marks there are moved with it, and `push` asks again
+        if (track.sent_tick != answer.tick) {
+            // (the text of a question that nobody took up did not arrive)
+            track.sent_tick = -1;
+        }
         return;
     }
     if (answer.has_folds) {
@@ -180,28 +214,41 @@ void Treesitter.show(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, M
         track.folds_tick = answer.tick;
         buffer.refresh_folds();
     }
-    if (answer.last < answer.first) {
+    if (answer.rows.size() == 0) {
         return;
     }
+    List<Part> parts = [];
+    if (track.tick == answer.tick) {
+        // more rows of the text that is on the screen; what nobody looks at goes when there are too many
+        int spare = track.parts.size() + answer.marks.size() - MOST_PARTS;
+        for (Part part in track.parts) {
+            if (spare > 0 && !part.is_seen) {
+                spare = spare - 1;
+                continue;
+            }
+            parts.push(Part(part.first, part.last, part.marks));
+        }
+    }
+    for (int index in 0 .. answer.marks.size()) {
+        parts.push(Part(answer.rows[index * 2], answer.rows[index * 2 + 1], answer.marks[index]));
+    }
+    track.parts = parts;
     track.tick = answer.tick;
-    track.first = answer.first;
-    track.last = answer.last;
     if (!is_coloured) {
         return;
     }
     List<MED_ext_vt.Highlight> marks = [];
-    for (int index in 0 .. answer.marks.size() / 4) {
-        int row = answer.marks[index * 4];
-        marks.push(MED_ext_vt.Highlight(MED_buffer.Pos(row, answer.marks[index * 4 + 1]), MED_buffer.Pos(row, answer.marks[index * 4 + 2]), MEDX_treesitter_engine.SCOPES[answer.marks[index * 4 + 3]], priority: PRIORITY));
+    for (Part part in parts) {
+        for (int index in 0 .. part.marks.size() / 4) {
+            int row = part.marks[index * 4];
+            marks.push(MED_ext_vt.Highlight(MED_buffer.Pos(row, part.marks[index * 4 + 1]), MED_buffer.Pos(row, part.marks[index * 4 + 2]), MEDX_treesitter_engine.SCOPES[part.marks[index * 4 + 3]], priority: PRIORITY));
+        }
     }
     context.layer(buffer, "syntax").set_highlights(marks);
 }
 
-/// Send the engine off with everything that is not up to date.
+/// Ask for everything that is not up to date.
 void Treesitter.push(MED_ext.Ctx context) {
-    if (!worker.is_home()) {
-        return;
-    }
     is_pausing = false;
     for (int id in tracks.keys()) {
         match (tracks.get(id)) {
@@ -210,8 +257,7 @@ void Treesitter.push(MED_ext.Ctx context) {
             case Some(Track track): {
                 match (context.buffer_of(id)) {
                     case None: {
-                        worker.engine().forget(id);
-                        tracks.remove(id);
+                        let_go(id);
                     }
                     case Some(MED_ext_buf.Buf buffer): {
                         order(context, buffer, track);
@@ -220,62 +266,84 @@ void Treesitter.push(MED_ext.Ctx context) {
             }
         }
     }
-    worker.did_start();
+    if (worker.orders.size() > 0) {
+        worker.post();
+    }
 }
 
 void Treesitter.order(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track) {
     int tick = buffer.change_count();
     bool is_stale = track.tick != tick;
     bool is_folding = track.needs_folds && track.folds_tick != tick;
-    if ((!is_stale && !is_folding && track.missing_first < 0) || track.problem_tick == tick) {
+    if (track.is_asked || track.problem_tick == tick || (!is_stale && !is_folding && track.missing.size() == 0)) {
         return;
     }
-    bool has_text = worker.engine().tick_of(track.id) != tick || !worker.engine().is_parsed(track.id);
+    bool has_text = track.sent_tick != tick;
     if (has_text && !is_quiet(buffer, track, tick)) {
         is_pausing = true;
         return;
     }
-    // the rows on the screen: those of the active window, and those drawn without marks in others
-    int first = track.missing_first;
-    int last = track.missing_last;
-    if (track.id == context.buffer_id) {
-        List<int> shown = context.shown_rows();
-        if (first < 0 || shown[0] < first) {
-            first = shown[0];
+    List<int> rows = [];
+    int count = buffer.line_count();
+    if (is_stale) {
+        if (track.id == context.buffer_id) {
+            List<int> shown = context.shown_rows();
+            add_rows(rows, shown[0] - MARGIN, shown[1] + MARGIN, count);
         }
-        if (shown[1] > last) {
-            last = shown[1];
+        for (Part part in track.parts) {
+            if (part.is_seen) {
+                add_rows(rows, part.first, part.last, count);
+            }
         }
-        if (last - first > MOST_ROWS) {
-            first = shown[0];
-            last = shown[1];
+    } else {
+        for (Part part in track.parts) {
+            add_rows(rows, part.first, part.last, count);
         }
-    } else if (first < 0) {
-        first = track.first + MARGIN;
-        last = track.last - MARGIN;
     }
-    track.missing_first = -1;
-    track.missing_last = -1;
-    int rows = buffer.line_count();
-    first = limited(first - MARGIN, 0, rows - 1);
-    last = limited(last + MARGIN, first, limited(first + MOST_ROWS, 0, rows - 1));
+    int known = 0;
+    if (!is_stale) {
+        known = rows.size();
+    }
+    for (int index in 0 .. track.missing.size() / 2) {
+        add_rows(rows, track.missing[index * 2] - MARGIN, track.missing[index * 2 + 1] + MARGIN, count);
+    }
+    if (rows.size() == 0) {
+        // on no window
+        add_rows(rows, 0, MARGIN, count);
+    }
+    track.missing = [];
     str text = "";
     if (has_text) {
-        if (is_larger_than(buffer, context.option_number("treesitter_maxfile"))) {
-            track.problem = "the file is larger than treesitter_maxfile";
-            track.problem_tick = tick;
-            context.layer(buffer, "syntax").clear();
-            worker.engine().forget(track.id);
+        if (is_too_large(context, buffer, track, tick)) {
             return;
         }
         text = clone(buffer.text());
     }
-    worker.queue.push(MEDX_treesitter_work.Order(track.id, clone(track.language), tick, has_text, text, first, last, is_folding, context.option_number("treesitter_maxline")));
+    track.is_asked = true;
+    track.sent_tick = tick;
+    worker.orders.push(MEDX_treesitter_work.Order(track.id, clone(track.language), tick, has_text, text, rows.slice(known, rows.size()), is_folding, context.option_number("treesitter_maxline")));
 }
 
-// Whether the text may be parsed now: a small one, the first time, or when it did not change for PAUSE_MS.
+bool Treesitter.is_too_large(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, int tick) {
+    if (!is_larger_than(buffer, context.option_number("treesitter_maxfile"))) {
+        return false;
+    }
+    if (track.problem_tick < 0) {
+        context.layer(buffer, "syntax").clear();
+        worker.closed.push(track.id);
+        worker.post();
+    }
+    track.problem = "the file is larger than treesitter_maxfile";
+    track.problem_tick = tick;
+    track.sent_tick = -1;
+    track.has_tree = false;
+    track.parts = [];
+    return true;
+}
+
+// Whether the text may be parsed now: a small one, the first time, or when it did not change for PAUSE_MS (SICK_MS: the last was given up).
 bool Treesitter.is_quiet(MED_ext_buf.Buf buffer, Track track, int tick) {
-    if (buffer.line_count() <= LARGE_ROWS || (track.problem == "" && !worker.engine().is_parsed(track.id))) {
+    if (track.problem == "" && (buffer.line_count() <= LARGE_ROWS || !track.has_tree)) {
         return true;
     }
     int now = timer.monotonic_ns();
@@ -283,7 +351,11 @@ bool Treesitter.is_quiet(MED_ext_buf.Buf buffer, Track track, int tick) {
         track.seen_tick = tick;
         track.seen_ns = now;
     }
-    return now - track.seen_ns >= PAUSE_MS * 1000000;
+    int pause = PAUSE_MS;
+    if (track.problem != "") {
+        pause = SICK_MS;
+    }
+    return now - track.seen_ns >= pause * 1000000;
 }
 
 /// The render hook: it draws nothing, and sees which rows are on the screen without marks.
@@ -301,16 +373,42 @@ void Treesitter.saw(MED_ext.Ctx context, MED_ext_vt.Line line) {
             }
         }
         case Some(Track track): {
-            if ((line.row >= track.first && line.row <= track.last) || track.problem != "") {
+            if (track.problem != "") {
                 return;
             }
-            if (track.missing_first < 0 || line.row < track.missing_first) {
-                track.missing_first = line.row;
+            for (int index in 0 .. track.parts.size()) {
+                if (line.row >= track.parts[index].first && line.row <= track.parts[index].last) {
+                    track.parts[index].is_seen = true;
+                    return;
+                }
             }
-            if (line.row > track.missing_last) {
-                track.missing_last = line.row;
+            int size = track.missing.size();
+            if (size > 0 && line.row >= track.missing[size - 2] && line.row <= track.missing[size - 1] + MARGIN) {
+                if (line.row > track.missing[size - 1]) {
+                    track.missing[size - 1] = line.row;
+                }
+            } else if (size < MOST_PARTS * 2) {
+                track.missing.push(line.row);
+                track.missing.push(line.row);
             }
             context.poll((MED_ext.Ctx later) => did_poll(later));
+        }
+    }
+}
+
+// `:set filetype=` and `:set syntax=` put a buffer in another language.
+void Treesitter.follow_filetypes(MED_ext.Ctx context) {
+    for (MED_ext_buf.Buf buffer in context.buffers()) {
+        match (tracks.get(buffer.buffer_id())) {
+            case None: {
+            }
+            case Some(Track track): {
+                if (track.language != MEDX_treesitter_layers.grammar_of(buffer.filetype(), buffer.name())) {
+                    let_go(track.id);
+                    context.layer(buffer, "syntax").clear();
+                    note(context, buffer);
+                }
+            }
         }
     }
 }
@@ -335,39 +433,36 @@ void Treesitter.follow_option(MED_ext.Ctx context) {
     }
 }
 
-/** Whether the engine is at home with a tree of the buffer's text as it is now; waits for it, at most `limit_ms`. A change since the
- * last parse is parsed here: that takes less than sending it away. */
-bool Treesitter.is_ready(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, int limit_ms) {
-    int until = timer.monotonic_ns() + limit_ms * 1000000;
-    while (true) {
-        collect(context);
-        if (worker.is_home()) {
-            int tick = buffer.change_count();
-            if (track.problem_tick == tick) {
-                return false;
-            }
-            if (worker.engine().is_parsed(track.id)) {
-                return worker.engine().tick_of(track.id) == tick || is_parsed_again(buffer, track, tick);
-            }
-            // the engine leaves here: nothing may hold it
-            push(context);
-            if (worker.is_home()) {
-                return false;
-            }
-            note(context, buffer);
-        }
-        if (timer.monotonic_ns() > until) {
-            return false;
-        }
-        timer.sleep_ms(1);
+// Have the thread answer a question about the buffer's text as it is now; None when it does not within `limit_ms`, or there is no tree.
+Option<MEDX_treesitter_work.Reply> Treesitter.answer(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, str kind, MEDX_treesitter_engine.Range area, int limit_ms, bool is_around = true, int width = 0) {
+    Option<MEDX_treesitter_work.Reply> none = Option<MEDX_treesitter_work.Reply>.None;
+    int tick = buffer.change_count();
+    if (track.problem_tick == tick) {
+        return none;
     }
-}
-
-bool Treesitter.is_parsed_again(MED_ext_buf.Buf buffer, Track track, int tick) {
-    str text = clone(buffer.text());
-    MEDX_treesitter_engine.Engine engine = worker.engine();
-    engine.set_text(track.id, clone(track.language), tick, text);
-    return engine.did_parse(track.id, Never());
+    bool has_text = track.sent_tick != tick;
+    if (has_text && is_too_large(context, buffer, track, tick)) {
+        return none;
+    }
+    worker.questions.push(MEDX_treesitter_work.Question(MEDX_treesitter_work.Order(track.id, clone(track.language), tick, has_text, "", [], false, context.option_number("treesitter_maxline")), kind, MEDX_treesitter_engine.Range(area.row, area.col, area.stop_row, area.stop_col), is_around: is_around, width: width, tab: limited(context.option_number("tabstop"), 1, 100)));
+    if (has_text) {
+        // (no name may hold what goes to the thread)
+        worker.questions[0].about.text = clone(buffer.text());
+        track.sent_tick = tick;
+    }
+    // the colours of this text are still to come
+    note(context, buffer);
+    match (worker.ask(limit_ms)) {
+        case Some(MEDX_treesitter_work.Reply reply): {
+            if (reply.is_known) {
+                return Option<MEDX_treesitter_work.Reply>.Some(reply);
+            }
+            track.sent_tick = -1;
+        }
+        case None: {
+        }
+    }
+    return none;
 }
 
 /// `af`, `if`, `ac`, `ic`: `name` is "function" or "class".
@@ -379,10 +474,6 @@ Option<MED_ext.Area> Treesitter.object(MED_ext.Ctx context, MED_ext.ObjectQuery 
             return none;
         }
         case Some(Track track): {
-            if (!is_ready(context, buffer, track, ASK_MS)) {
-                return none;
-            }
-            MEDX_treesitter_engine.Engine engine = worker.engine();
             int row = query.position.row;
             // the indent of a line belongs to what begins there
             int col = query.position.col;
@@ -390,19 +481,14 @@ Option<MED_ext.Area> Treesitter.object(MED_ext.Ctx context, MED_ext.ObjectQuery 
             while (col < line.size() && (line.byte_at(col) == 32 || line.byte_at(col) == 9) && line.substr(0, col).trim() == "") {
                 col = col + 1;
             }
-            List<MEDX_treesitter_engine.Range> found = engine.objects(track.id, name + ".outer", row, col);
-            if (!query.is_around) {
-                List<MEDX_treesitter_engine.Range> bodies = [];
-                for (MEDX_treesitter_engine.Range outer in found) {
-                    match (engine.object_inside(track.id, name + ".inner", outer)) {
-                        case Some(MEDX_treesitter_engine.Range body): {
-                            bodies.push(body);
-                        }
-                        case None: {
-                        }
-                    }
+            List<MEDX_treesitter_engine.Range> found = [];
+            match (answer(context, buffer, track, name, MEDX_treesitter_engine.Range(row, col, row, col), ASK_MS, is_around: query.is_around)) {
+                case None: {
+                    return none;
                 }
-                found = bodies;
+                case Some(MEDX_treesitter_work.Reply reply): {
+                    found = reply.ranges;
+                }
             }
             MEDX_treesitter_engine.Range selected = range_of(buffer, query.selected);
             int left = query.count;
@@ -429,9 +515,6 @@ Option<MED_ext.Area> Treesitter.node(MED_ext.Ctx context, MED_ext.ObjectQuery qu
             return none;
         }
         case Some(Track track): {
-            if (!is_ready(context, buffer, track, ASK_MS)) {
-                return none;
-            }
             MEDX_treesitter_engine.Range selected = range_of(buffer, query.selected);
             int left = limited(query.count, 1, 1000);
             if (!query.is_around && query.is_visual) {
@@ -454,7 +537,16 @@ Option<MED_ext.Area> Treesitter.node(MED_ext.Ctx context, MED_ext.ObjectQuery qu
                 selected = MEDX_treesitter_engine.Range(query.position.row, query.position.col, query.position.row, query.position.col);
                 track.grown = [];
             }
-            for (MEDX_treesitter_engine.Range one in worker.engine().chain(track.id, selected)) {
+            List<MEDX_treesitter_engine.Range> around = [];
+            match (answer(context, buffer, track, "chain", selected, ASK_MS)) {
+                case None: {
+                    return none;
+                }
+                case Some(MEDX_treesitter_work.Reply reply): {
+                    around = reply.ranges;
+                }
+            }
+            for (MEDX_treesitter_engine.Range one in around) {
                 if (!is_larger(one, selected)) {
                     continue;
                 }
@@ -489,8 +581,8 @@ Option<List<MED_ext.FoldRange>> Treesitter.folds(MED_ext.Ctx context) {
     return Option<List<MED_ext.FoldRange>>.None;
 }
 
-/** The indent for `=` and for a new line. `=` asks for one row after the other and changes only their blanks, which the tree does not
- * depend on: the answers for the rows below are fetched with the second one and used while the text stays the same otherwise. */
+/** The indent for a new line and for `=`; -1: the line stays as it is. `=` asks for one row after the other: the first asks the thread
+ * for the indents of them all, and when no answer comes in time they all go by the plain rule. */
 Option<int> Treesitter.indent(MED_ext.Ctx context, int row) {
     Option<int> none = Option<int>.None;
     MED_ext_buf.Buf buffer = context.buffer();
@@ -499,40 +591,42 @@ Option<int> Treesitter.indent(MED_ext.Ctx context, int row) {
             return none;
         }
         case Some(Track track): {
-            bool is_next = row == track.indent_row + 1 && buffer.line_count() == track.indent_count;
-            track.indent_row = row;
-            track.indent_count = buffer.line_count();
-            int slot = row - track.indent_first;
-            if (is_next && slot > 0 && slot < track.indents.size() && buffer.line(row).trim() == track.indent_lines[slot] && buffer.line(row - 1).trim() == track.indent_lines[slot - 1]) {
-                return wanted(track.indents[slot]);
-            }
-            int limit = INDENT_MS;
-            if (!track.has_waited) {
-                limit = ASK_MS;
-                track.has_waited = true;
-            }
-            if (!is_ready(context, buffer, track, limit)) {
+            List<int> rows = context.reindent_rows();
+            bool is_operator = rows.size() == 2;
+            if (!track.has_indents) {
+                if (is_operator && !BRACES.contains(track.language)) {
+                    return Option<int>.Some(-1);
+                }
                 return none;
             }
             int width = context.option_number("shiftwidth");
             if (width <= 0) {
                 width = context.option_number("tabstop");
             }
-            int last = row;
-            if (is_next) {
-                last = limited(row + INDENT_ROWS, row, buffer.line_count() - 1);
+            if (!is_operator) {
+                if (!track.has_tree) {
+                    return none;
+                }
+                return column_at(asked_indents(context, buffer, track, row, row, width, INDENT_MS), 0, none);
             }
-            List<int> columns = worker.engine().indents(track.id, row, last, width);
-            if (columns.size() == 0) {
-                return none;
+            bool is_same = track.indent_rows.size() == 2 && track.indent_rows[0] == rows[0] && track.indent_rows[1] == rows[1] && row > track.indent_row;
+            if (!is_same) {
+                track.indents = asked_indents(context, buffer, track, rows[0], rows[1], width, ASK_MS);
+                track.indent_rows = rows;
             }
-            track.indent_first = row;
-            track.indents = columns;
-            track.indent_lines = [];
-            for (str line in buffer.lines(row, last + 1)) {
-                track.indent_lines.push(line.trim());
-            }
-            return wanted(columns[0]);
+            track.indent_row = row;
+            return column_at(track.indents, row - rows[0], Option<int>.Some(-1));
+        }
+    }
+}
+
+List<int> Treesitter.asked_indents(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, int first, int last, int width, int limit_ms) {
+    match (answer(context, buffer, track, "indents", MEDX_treesitter_engine.Range(first, 0, last, 0), limit_ms, width: width)) {
+        case Some(MEDX_treesitter_work.Reply reply): {
+            return reply.columns;
+        }
+        case None: {
+            return [];
         }
     }
 }
@@ -610,12 +704,9 @@ void Treesitter.did_change(MED_ext.Ctx context, List<str> names, str text) {
     }
     find_languages(context);
     for (str name in names) {
-        if (worker.is_home()) {
-            worker.engine().unload(name);
-        } else {
-            to_unload.push(name);
-        }
+        worker.unloaded.push(clone(name));
     }
+    worker.post();
     for (MED_ext_buf.Buf buffer in context.buffers()) {
         if (names.contains(MEDX_treesitter_layers.grammar_named(buffer.filetype()))) {
             tracks.remove(buffer.buffer_id());
@@ -648,7 +739,7 @@ Result<bool, str> Treesitter.opened(MED_ext.Ctx context, int id) {
 
 Result<bool, str> Treesitter.began(MED_ext.Ctx context) {
     directory = MEDX_treesitter_install.directory_of(context);
-    worker.engine().directory = clone(directory);
+    worker.directory = clone(directory);
     installer = Option<MEDX_treesitter_install.Installer>.Some(MEDX_treesitter_install.new_installer(directory, this));
     find_languages(context);
     is_coloured = context.is_option_on("treesitter_highlight");
@@ -659,15 +750,13 @@ Result<bool, str> Treesitter.began(MED_ext.Ctx context) {
 }
 
 Result<bool, str> Treesitter.closed(int id) {
-    tracks.remove(id);
-    if (worker.is_home()) {
-        worker.engine().forget(id);
-    }
+    let_go(id);
     return fine();
 }
 
 Result<bool, str> Treesitter.ticked(MED_ext.Ctx context) {
     follow_option(context);
+    follow_filetypes(context);
     return fine();
 }
 
@@ -705,6 +794,17 @@ Result<bool, str> Treesitter.activate(MED_ext.Registry api) {
     return fine();
 }
 
+// The indent at `place`; `other` when the rules have no opinion on it.
+Option<int> column_at(List<int> columns, int place, Option<int> other) {
+    if (place >= columns.size()) {
+        return Option<int>.None;
+    }
+    if (columns[place] < 0) {
+        return other;
+    }
+    return Option<int>.Some(columns[place]);
+}
+
 // Whether the text has more than `limit` bytes, without making it.
 bool is_larger_than(MED_ext_buf.Buf buffer, int limit) {
     int size = 0;
@@ -719,6 +819,25 @@ bool is_larger_than(MED_ext_buf.Buf buffer, int limit) {
     return size - 1 > limit;
 }
 
+/** Add the rows from `from` to `stop` of a text with `count` rows to `rows` (first, last, first, last ...), without those that are in it.
+ * A stretch that touches one of them on both sides stays whole in the middle only: the rest is asked for when it is drawn. */
+void add_rows(List<int> rows, int from, int stop, int count) {
+    int first = limited(from, 0, count - 1);
+    int last = limited(stop, first, limited(first + MOST_ROWS, 0, count - 1));
+    for (int index in 0 .. rows.size() / 2) {
+        if (first >= rows[index * 2] && first <= rows[index * 2 + 1]) {
+            first = rows[index * 2 + 1] + 1;
+        }
+        if (last >= rows[index * 2] && last <= rows[index * 2 + 1]) {
+            last = rows[index * 2] - 1;
+        }
+    }
+    if (first <= last) {
+        rows.push(first);
+        rows.push(last);
+    }
+}
+
 int limited(int value, int least, int most) {
     if (value > most) {
         return most;
@@ -730,13 +849,6 @@ int limited(int value, int least, int most) {
 }
 
 // ------------------------------------------------------------------ questions of a key
-
-type Never {
-}
-
-bool Never.is_stopped() {
-    return false;
-}
 
 MED_ext.Area area_of(MEDX_treesitter_engine.Range range) {
     return MED_ext.Area(MED_buffer.Pos(range.row, range.col), MED_buffer.Pos(range.stop_row, range.stop_col));
@@ -762,13 +874,6 @@ bool is_larger(MEDX_treesitter_engine.Range outer, MEDX_treesitter_engine.Range 
     int start = compared(outer.row, outer.col, inner.row, inner.col);
     int stop = compared(outer.stop_row, outer.stop_col, inner.stop_row, inner.stop_col);
     return start <= 0 && stop >= 0 && (start < 0 || stop > 0);
-}
-
-Option<int> wanted(int columns) {
-    if (columns < 0) {
-        return Option<int>.None;
-    }
-    return Option<int>.Some(columns);
 }
 
 // ------------------------------------------------------------------ commands

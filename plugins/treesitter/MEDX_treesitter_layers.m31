@@ -88,6 +88,30 @@ pub void Search.find(GRV_layer.Layer outer, GRV_tree.Tree tree, GRV_query.Query 
     }
 }
 
+/// Keep the layers the document had that have nothing in the bytes `from` to `stop`.
+pub void Search.keep_outside(int from, int stop) {
+    while (is_taken.size() < known.size()) {
+        is_taken.push(false);
+    }
+    for (int index in 0 .. known.size()) {
+        if (!is_taken[index] && !known[index].is_meeting(from, stop)) {
+            is_taken[index] = true;
+            layers.push(known[index]);
+        }
+    }
+}
+
+/// The layers found and those not looked for yet.
+pub List<GRV_layer.Layer> Search.all() {
+    List<GRV_layer.Layer> both = layers.slice(0, layers.size());
+    for (int index in 0 .. known.size()) {
+        if (index >= is_taken.size() || !is_taken[index]) {
+            both.push(known[index]);
+        }
+    }
+    return both;
+}
+
 // The layer for `piece`: the one that begins where it does, else one with the same text, else a new one.
 void Search.take(Piece piece, int depth) {
     if (piece.starts.size() == 0) {
