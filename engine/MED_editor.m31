@@ -554,6 +554,8 @@ pub type Editor {
     /// The rows (first, last; -1: none) of the last `gh` / `gH` operator, which the git plugin reads (`Ctx.operator_range`).
     pub int op_first = -1;
     pub int op_last = -1;
+    /// While `=` runs: its first and last row (`Ctx.reindent_rows`); else empty.
+    pub List<int> reindent_rows = [];
     /// Macros stopped for an ex command, first to continue first.
     pub List<Resume> resume = [];
     pub List<int> park = [];

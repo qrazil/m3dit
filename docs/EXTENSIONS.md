@@ -113,6 +113,7 @@ keep its own data per buffer.
 | `Ctx.change_count()` | how often the buffer text changed: equal numbers, equal text | git |
 | `Ctx.run_in(argv, cwd, input, timeout_ms)` | `Ctx.run` with a directory and standard input | git |
 | `MODE_NORMAL` | `Ctx.mode()` of Normal mode | git |
+| `Ctx.reindent_rows()` (1.0.0) | the first and last row `=` covers while it asks an indent provider, else [] | treesitter |
 | `Ctx.operator_range()` (0.23.0, additive) | the first and last row of the last Visual `ghs` / `ghr` (0.23.0: of the `gh` / `gH` operators), which the engine sets before it runs `:Hunk range-stage` / `range-reset` | git |
 
 `MapSpec.profiles` (0.5.0, additive) names the key profiles a map belongs to (space separated; "" means every profile but `minimal`); `:Profile NAME` unmaps the maps of the old profile and maps those of the new one, `MapSpec` duplicates for different profiles are allowed (`map_in` builds one). The git plugin imports only `ext.*` and m31git (`scripts/check_plugins.sh`); where the library cannot read a repository it runs `git`
@@ -422,7 +423,7 @@ measure the buffer. With no hook and no layer a frame does no extra work. Used b
 | addition | what it is | used by |
 |---|---|---|
 | `api.did_fold_provider(filetype, run)` | `(Ctx) => Option<List<FoldRange>>`, the folds of `:set foldmethod=expr` (rows, both included; nested, never crossing). Asked after a change, on the key path, so it answers from what is at hand: None keeps the folds there are, and `Buf.refresh_folds()` has it asked again when the parse is done. `'foldlevel'` and the z commands work as for `indent`. Without a provider `expr` is `manual`, as before | treesitter, lsp |
-| `api.did_indent_provider(filetype, run)` | `(Ctx, row) => Option<int>`, the columns line `row` is indented by: for `=`, and for a line opened with `o`, `O` or <CR>. None: the editor's own rule. `=` goes down line by line, so the lines above are done | treesitter |
+| `api.did_indent_provider(filetype, run)` | `(Ctx, row) => Option<int>`, the columns line `row` is indented by: for `=`, and for a line opened with `o`, `O` or <CR>. None: the editor's own rule. `=` goes down line by line, so the lines above are done; `Ctx.reindent_rows()` says which lines it covers. Below 0: the line stays as it is (1.0.0) | treesitter |
 | `api.did_completion_source(spec, run)` | rows for the completion popup, below | lsp, snippets |
 
 **Completion sources** (`ext/MED_ext_complete.m31`). The popup, its keys, the matching and the ranking are the core's; rows of several sources and of the

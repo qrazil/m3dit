@@ -1674,7 +1674,7 @@ int reindent_width(MED_editor.Editor editor, int row) {
     return width;
 }
 
-// The indent a plugin gives line `row` (nvim's 'indentexpr'), None without one.
+// The indent a plugin gives line `row` (nvim's 'indentexpr'), None without one; below 0: the line stays as it is.
 Option<int> plugin_indent(MED_editor.Editor editor, int row) {
     if (!editor.plugin_keys.has_indents) {
         return Option<int>.None;
@@ -1686,8 +1686,11 @@ Option<int> plugin_indent(MED_editor.Editor editor, int row) {
 bool did_indent_opened(MED_editor.Editor editor) {
     match (plugin_indent(editor, editor.row)) {
         case Some(int width): {
+            if (width < 0) {
+                return true;
+            }
             str line = editor.buffer.line(editor.row);
-            str fresh = make_indent(editor, MED_num.larger(width, 0));
+            str fresh = make_indent(editor, width);
             if (line.substr(0, editor.col) != fresh) {
                 editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
                 editor.col = fresh.size();
@@ -1707,16 +1710,22 @@ void op_reindent(MED_editor.Editor editor, Oap oap) {
     if (oap.end.row > oap.start.row) {
         editor.is_uline_off = true;
     }
+    editor.reindent_rows = [oap.start.row, oap.end.row];
     for (int row in oap.start.row .. oap.end.row + 1) {
         str line = editor.buffer.line(row);
         str replaced = "";
         if (!is_blank_line(line)) {
-            replaced = with_indent(editor, line, plugin_indent(editor, row).or(reindent_width(editor, row)));
+            int width = plugin_indent(editor, row).or(reindent_width(editor, row));
+            replaced = line;
+            if (width >= 0) {
+                replaced = with_indent(editor, line, width);
+            }
         }
         if (replaced != line) {
             editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
         }
     }
+    editor.reindent_rows = [];
     editor.is_uline_off = is_saved_off;
     int end_length = editor.buffer.line_size(oap.end.row);
     if (end_length > 0) {

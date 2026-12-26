@@ -2605,7 +2605,8 @@ pub Option<List<FoldRange>> Registry.folds_for(str filetype, Ctx context) {
     return Option<List<FoldRange>>.None;
 }
 
-/// Say how lines of the language `filetype` ("" for all) are indented (0.13.0). The first provider that knows a line has it.
+/** Say how lines of the language `filetype` ("" for all) are indented (0.13.0). The first provider that knows a line has it; an
+ * indent below 0 leaves the line as it is (1.0.0). */
 pub bool Registry.did_indent_provider(str filetype, IndentFn run) {
     if (current < 0) {
         problem("api.did_indent_provider called before a successful api.did_declare or outside activate");
@@ -5130,6 +5131,11 @@ pub List<int> Ctx.pane_size() {
 /// The first and last row the last plugin operator (`gh{motion}`, `gH{motion}`) covered; [-1, -1] before any (0.5.0).
 pub List<int> Ctx.operator_range() {
     return [editor.op_first, editor.op_last];
+}
+
+/// While `=` asks an indent provider: the first and last row it covers; else [] (1.0.0).
+pub List<int> Ctx.reindent_rows() {
+    return editor.reindent_rows.slice(0, editor.reindent_rows.size());
 }
 
 /** The first and last row of the Visual selection when the editor is in Visual mode (a mapping with `<Cmd>` keeps it), else both the cursor row;
