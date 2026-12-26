@@ -52,6 +52,10 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed crashes: a search after an empty block was put over an empty line (`CTRL-V` `y`, `gvp`, `/x`); `CTRL-V` `U` and the four digits of half a surrogate pair.
 - `:s///g` and `?` on one very long line take time in proportion to its length, not to its square.
 - `Makefile.debug` and other names that begin with `Makefile` are makefiles, as in nvim, unless their extension says something else.
+- `:set filetype=NAME` works, and like `:set syntax=NAME` it also changes the status line and the syntax tree; both belong to one buffer.
+- Tree-sitter: Enter waits 5 ms at most for its indent, `=` and text objects 0.3 s; a parse that takes too much time or memory is given up, and closing a
+  buffer ends its parse and frees its memory. `=` aligns arguments with their bracket and leaves lines alone that the grammar's rules do not know.
+- Fixed: an undo of many changes could leave lines in wrong colours until `:e!`.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

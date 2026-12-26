@@ -17,6 +17,8 @@ byte into the `pyte` emulator and compare, per scenario, the text of every row, 
 hash of the bytes themselves is compared too (the finder's streamed frames excepted; the animations are off, so the stream is deterministic on one
 machine; terminal width probing is off because the harness is no terminal that answers it).
 
+`ts_colours_LANGUAGE` compares only the colours of a small file of the language, once its syntax tree is there.
+
 The scenarios of MOCK show what only a plugin can put on the screen (docs/EXTENSIONS.md 0.11). They need a binary with the
 fixture plugin mock_ai: `--mocks` says that BINARY is one, and then only they run; without it they are left out.
 
@@ -198,6 +200,500 @@ EXTRA_FILES.update({name: {"ts.c": TS_C} for name in ("ts_highlight_c", "ts_fold
 TS_PY = ("import os\n\n\nclass Item:\n    size = 0\n\n    def total(self, extra):\n        if extra > 0:\n            return self.size + extra\n"
          "        return self.size\n\n\ndef main():\n    for name in os.listdir(\".\"):\n        print(f\"{name}\")\n\n\nmain()\n")
 EXTRA_FILES["ts_fold_python"] = {"ts.py": TS_PY}
+
+# The scenarios `ts_colours_LANGUAGE`: one file for each language without a golden of its own (c and python have theirs), at most 28 lines
+# with the kinds of words the language has. Only the colours are compared, and the golden file has them readable (Term.colours). A tab
+# is written as », because an editor or a formatter may take a real one for blanks.
+TS_SAMPLES = {
+    "java": ("Shape.java", r'''package one.two;
+
+import java.util.List;
+
+/** A shape. */
+@Deprecated
+public class Shape<T extends Number> implements Runnable {
+    private static final int SIDES = 0x1F;
+    private final List<T> items;
+
+    public Shape(List<T> items) {
+        this.items = items;
+    }
+
+    @Override
+    public void run() {
+        for (T item : items) {
+            if (item != null && item.intValue() > SIDES) {
+                System.out.println("big\n" + item);
+            } else {
+                throw new IllegalStateException('x' + "?"); // no
+            }
+        }
+    }
+}
+'''),
+    "javascript": ("a.js", r'''import { one } from "./one.js";
+
+// a class
+export class Item extends Base {
+  #size = 1.5e3;
+
+  constructor(name) {
+    super();
+    this.name = name;
+  }
+
+  async load(url = `x/${this.name}`) {
+    const answer = await fetch(url);
+    if (!answer.ok || answer === null) {
+      throw new Error("no" + '\n');
+    }
+    return /a[b-c]+/g.test(answer) ? true : undefined;
+  }
+}
+
+const twice = (value) => value * 2;
+one(twice(3), [1, null], { key: "v" });
+'''),
+    "typescript": ("a.ts", r'''import type { One } from "./one";
+
+/** what it is */
+interface Item<T = string> {
+  readonly name: T;
+  size?: number;
+}
+
+enum Kind { Small = 1, Big }
+
+type Both = Item & { kind: Kind } | null;
+
+export abstract class Box implements Item {
+  constructor(public name: string, private one: One) {}
+
+  static make<T>(value: T): Both {
+    const found = value as unknown as Both;
+    if (found !== null) {
+      return found!;
+    }
+    return { name: `box ${Kind.Big}`, kind: Kind.Small };
+  }
+}
+'''),
+    "tsx": ("a.tsx", r'''import React from "react";
+
+type Props = { title: string; count?: number };
+
+// a component
+export function Card({ title, count = 0 }: Props) {
+  const [open, setOpen] = React.useState<boolean>(false);
+  const text = count > 1 ? `${count} items` : "one";
+  return (
+    <section className="card" onClick={() => setOpen(!open)}>
+      <h1>{title}</h1>
+      {open && <Body text={text} />}
+      plain text
+    </section>
+  );
+}
+'''),
+    "m31": ("a.m31", r'''/* A module. */
+
+import io;
+
+const int MOST = 12;
+
+/// One thing.
+pub type Item {
+    pub str name;
+    int size = 0;
+}
+
+pub int Item.grown(int by) {
+    size = size + by;
+    if (size > MOST && name != "x\n") {
+        return MOST;
+    }
+    return size;
+}
+
+for (int index in 0 .. 3) {
+    print(str(Item("a").grown(index)));
+}
+'''),
+    "cpp": ("a.cpp", r'''#include <vector>
+#define LIMIT 10
+
+namespace shapes {
+
+// a template
+template <typename T>
+class Stack final : public Base {
+public:
+    explicit Stack(int size) : size_(size) {}
+    virtual ~Stack() = default;
+
+    const T &top() const noexcept {
+        if (items_.empty()) {
+            throw std::runtime_error("empty\n");
+        }
+        return items_.back();
+    }
+
+private:
+    std::vector<T> items_;
+    int size_ = LIMIT;
+};
+
+auto twice = [](int value) { return value * 2; };
+}  // namespace shapes
+'''),
+    "lua": ("a.lua", r'''local one = require("one")
+
+-- a table
+local M = { size = 0x10, name = 'x', [1] = true }
+
+function M.add(a, ...)
+  local sum = a
+  for _, value in ipairs({ ... }) do
+    if value ~= nil and value > 1.5 then
+      sum = sum + value
+    end
+  end
+  return sum
+end
+
+function M:show()
+  print(("%d\n"):format(self.size), [[long
+text]])
+  while not self.done do
+    self.done = true
+  end
+end
+
+return M
+'''),
+    "json": ("a.json", r'''{
+  "name": "one\ttwo",
+  "size": -1.5e3,
+  "flags": [true, false, null],
+  "inner": {
+    "empty": {},
+    "list": [1, "a", ["b"]]
+  }
+}
+'''),
+    "yaml": ("a.yaml", r'''%YAML 1.2
+---
+# a comment
+name: plain text
+base: &base
+  size: 12
+  ratio: 1.5
+  on: true
+  none: null
+copy:
+  <<: *base
+  quoted: "a\tb"
+  single: 'it''s'
+list:
+  - one
+  - key: value
+  - [a, 2, {b: c}]
+script: |
+  echo one
+  echo two
+...
+'''),
+    "toml": ("a.toml", r'''# a comment
+title = "one\ttwo"
+path = 'C:\x'
+
+[owner]
+name.first = "A"
+born = 1979-05-27T07:32:00Z
+on = true
+
+[[item]]
+size = 0xff
+ratio = 1.5
+list = [1, 2, "three"]
+inner = { a = 1, "b c" = false }
+text = """
+two
+lines"""
+'''),
+    "markdown": ("a.md", r'''# Title
+
+Some *italic*, **bold** and `code`, a [link](https://a.b).
+
+## Second
+
+* one
+* two
+  1. inner
+
+> a quote
+
+```json
+{"a": [1, true]}
+```
+
+| a | b |
+|---|---|
+| 1 | ~~2~~ |
+
+<b>html</b>
+
+---
+'''),
+    "c_sharp": ("a.cs", r'''using System;
+using System.Collections.Generic;
+
+namespace One.Two;
+
+/// <summary>A record.</summary>
+public record Point(int X, int Y);
+
+[Serializable]
+public class Shape<T> : IDisposable where T : class
+{
+    private readonly List<T> items = new();
+    public string Name { get; init; } = "none";
+
+    public async Task<int> Count(T? extra)
+    {
+        foreach (var item in items)
+        {
+            if (item is null) continue;
+            Console.WriteLine($"{item} {Name}\n");
+        }
+        return items.Count switch { 0 => 1, > 5 => 0x1F, _ => 2 }; // sum
+    }
+}
+'''),
+    "go": ("a.go", r'''package main
+
+import (
+»"fmt"
+»str "strings"
+)
+
+// Item is one.
+type Item struct {
+»Name string `json:"name"`
+»size int
+}
+
+const limit = 10
+
+func (item *Item) Grow(by int) (total int, err error) {
+»defer fmt.Println("done\n", 'x')
+»for index := range by {
+»»if index > limit || item == nil {
+»»»return 0, fmt.Errorf("big %d", index)
+»»}
+»»item.size += index
+»}
+»go func() { ch <- true }()
+»return item.size, nil
+}
+'''),
+    "rust": ("a.rs", r'''use std::collections::HashMap;
+
+/// An item.
+#[derive(Debug, Clone)]
+pub struct Item<'a, T: Copy> {
+    name: &'a str,
+    size: Option<T>,
+}
+
+const LIMIT: usize = 1_000;
+
+impl<'a, T: Copy> Item<'a, T> {
+    pub fn grow(&mut self, by: u32) -> Result<u32, String> {
+        let mut total = 0.5f32;
+        for index in 0..by {
+            match index {
+                0 | 1 => continue,
+                n if n > 5 => return Err(format!("big {}\n", n)),
+                _ => total += 1.0,
+            }
+        }
+        println!("{total}"); // a macro
+        Ok(by)
+    }
+}
+'''),
+    "sql": ("a.sql", r'''-- tables
+CREATE TABLE item (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR(20) NOT NULL DEFAULT 'none',
+    owner_id INTEGER REFERENCES owner (id) ON DELETE CASCADE,
+    FOREIGN KEY (owner_id) REFERENCES owner (id)
+);
+
+/* a query */
+SELECT i.name, count(*) AS total, sum(size) / 1.5
+FROM item AS i
+LEFT JOIN owner o ON o.id = i.owner_id
+WHERE i.size > 10 AND i.name LIKE 'a%' OR o.id IS NULL
+GROUP BY i.name
+ORDER BY total DESC
+LIMIT 5;
+
+INSERT INTO item (id, name) VALUES (1, 'one'), (2, NULL);
+UPDATE item SET name = 'two' WHERE id = 1;
+'''),
+    "bash": ("a.sh", r'''#!/bin/bash
+# a comment
+set -euo pipefail
+name="x ${1:-none} $HOME"
+export COUNT=3
+
+grow() {
+    local total=$((COUNT + 1))
+    for item in "$@" *.txt; do
+        if [ -f "$item" ] && [[ $item != 'a' ]]; then
+            echo "$(basename "$item")" | sed -e 's/a/b/' > /dev/null 2>&1
+        elif test -z "$name"; then
+            return 1
+        fi
+    done
+    case $total in
+        1|2) echo one ;;
+        *) printf '%s\n' "$total" ;;
+    esac
+}
+
+cat <<EOF
+text $name
+EOF
+'''),
+    "html": ("a.html", r'''<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title>One</title>
+    <style>
+      p { color: red; }
+    </style>
+    <script>
+      const one = "x"; // c
+    </script>
+  </head>
+  <body>
+    <!-- a comment -->
+    <h1 id=top>Title</h1>
+    <p class="a b">Text &amp; <b>bold</b><br/></p>
+    <a href="https://a.b">link</a>
+    <input disabled>
+  </body>
+</html>
+'''),
+    "css": ("a.css", r'''@import url("one.css");
+@media screen and (min-width: 40em) {
+  /* a comment */
+  ul > li.item:hover, #top::before {
+    color: #ff00aa;
+    margin: 0 auto 1.5rem;
+    content: "x\201C";
+    background: url(a.png) no-repeat;
+    width: calc(100% - var(--gap)) !important;
+  }
+}
+
+:root {
+  --gap: 10px;
+}
+
+a[href^="http"] {
+  transition: opacity 0.3s ease-in-out;
+}
+'''),
+    "xml": ("a.xml", r'''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE note [
+  <!ELEMENT note (to, body)>
+  <!ENTITY me "One">
+]>
+<!-- a comment -->
+<note id="1" xml:lang='en'>
+  <to>Two &amp; &me;</to>
+  <body>
+    text
+    <![CDATA[ a < b ]]>
+  </body>
+  <empty/>
+</note>
+'''),
+    "ini": ("a.ini", r'''; a comment
+# another
+root = true
+
+[section one]
+name = value
+size=12
+path = /a/b "c"
+
+[other]
+on = false
+'''),
+    "dockerfile": ("Dockerfile", r'''# syntax=docker/dockerfile:1
+ARG VERSION=3.19
+FROM alpine:${VERSION} AS build
+LABEL name="one" size=2
+ENV PATH=/a:$PATH
+WORKDIR /src
+COPY --from=base --chown=me:me . /src/
+RUN apk add --no-cache gcc \
+    && echo "done $VERSION" | tee log
+EXPOSE 80/tcp
+USER me
+HEALTHCHECK --interval=5s CMD curl -f http://a/
+ENTRYPOINT ["sh", "-c"]
+CMD ["run", "all"]
+'''),
+    "make": ("Makefile", r'''# a comment
+CC ?= gcc
+FILES := $(wildcard *.c)
+export PATH
+
+include rules.mk
+
+ifeq ($(DEBUG),1)
+CFLAGS += -g
+endif
+
+.PHONY: all clean
+
+all: $(FILES:.c=.o) | out
+»@echo "one $@ $<"
+»$(CC) $(CFLAGS) -o $@ $^
+
+%.o: %.c
+»$(CC) -c $< && echo done
+
+clean:
+»-rm -f *.o
+'''),
+    "diff": ("a.diff", r'''diff --git a/one.txt b/one.txt
+index 83db48f..bf269f4 100644
+--- a/one.txt
++++ b/one.txt
+@@ -1,4 +1,4 @@ context
+ same
+-old line
++new line
+ same
+diff --git a/two.txt b/two.txt
+new file mode 100644
+--- /dev/null
++++ b/two.txt
+@@ -0,0 +1 @@
++one
+'''),
+}
+PARSED = "parsed"  # a step: until `:TSInfo` says that the file has its tree
+for language, (file, text) in TS_SAMPLES.items():
+    EXTRA_FILES["ts_colours_" + language] = {file: text.replace("»", "\t")}
+    SCENARIOS.append(("ts_colours_" + language, [file], ROWS, COLS, False, [PARSED]))
 SAME_LINES = "".join("line %d\n" % i for i in range(30))
 EXTRA_FILES["diff_two_windows"] = {
     "old.txt": "title\n\nfirst line of the text\nsecond line\nthird line\nonly in the old text\n" + SAME_LINES,
@@ -207,6 +703,8 @@ EXTRA_FILES["diff_two_windows"] = {
 EXTRA_ENV = {"terminal_split": {"SHELL": "/bin/sh", "PS1": "$ "},
              # `:set icons` looks at the terminal and the locale to choose the symbols
              "explorer_icons": {"TERM_PROGRAM": "", "LC_ALL": "C.UTF-8"}}
+# a language server that is installed here would add its signs and colours
+EXTRA_ENV.update({"ts_colours_" + language: {"PATH": "/nonexistent"} for language in TS_SAMPLES})
 GOLDEN_LSP = os.path.join(HERE, "fixtures", "lsp", "golden_lsp.py")
 
 
@@ -278,6 +776,21 @@ class Term:
             "raw": hashlib.sha1(bytes(self.ed.raw)).hexdigest(),
         }
 
+    def colours(self):
+        """The colour of every character of the text rows, readable: a letter for each, and what the letters stand for."""
+        letters, rows = {}, []
+        for y in range(self.rows - 2):
+            row = []
+            for x in range(self.cols):
+                cell = self.screen.buffer[y][x]
+                if cell.data in ("", " "):
+                    row.append(" ")
+                    continue
+                look = " ".join([cell.fg] + [name for name in ("bold", "italics", "underscore", "strikethrough") if getattr(cell, name)])
+                row.append(letters.setdefault(look, chr(ord("a") + len(letters))))
+            rows.append("".join(row).rstrip())
+        return {"rows": rows, "looks": {letter: look for look, letter in letters.items()}}
+
     def close(self):
         self.ed.close()
 
@@ -307,6 +820,15 @@ def run_scenario(binary, scratch, spec):
         for step in steps:
             if step == LSP:
                 term.type(":Lsp server python python3 .golden_lsp.py\r")   # configures and starts it
+            elif step == PARSED:
+                for _ in range(100):
+                    term.ed.send(":TSInfo\r")
+                    term.settle(0.1)
+                    is_parsed = any("This buffer" in row and ": parsed" in row for row in term.screen_text())
+                    term.ed.send("q")
+                    term.settle(0.1)
+                    if is_parsed:
+                        break
             elif isinstance(step, tuple):
                 if step[0] == WAIT:
                     term.ed.settle(step[1], 8)
@@ -317,6 +839,8 @@ def run_scenario(binary, scratch, spec):
                 term.type(step)
         term.settle(0.4)
         term.settle_stable()
+        if name.startswith("ts_colours_"):
+            return term.colours()
         return term.snapshot()
     finally:
         term.close()
@@ -439,6 +963,12 @@ def main():
                 failures += 1
                 continue
             problems = []
+            if "looks" in gold:
+                if gold != now:
+                    failures += 1
+                    print("FAIL %s: colours differ; golden %s, now %s" % (name, gold["looks"], now["looks"]))
+                    print("\n".join(diff_text(gold["rows"], now["rows"])))
+                continue
             gold_text, now_text = gold["text"], now["text"]
             if name in ORDER_FREE:
                 gold_text, now_text = order_free(gold_text), order_free(now_text)

@@ -129,6 +129,16 @@ for (int index in 0 .. paths.size()) {
     }
     check.ok(paths[index] + " highlights something", is_any);
 }
+// --- several changes between two looks -------------------------------------------------------
+MED_editor.Editor twice = open("a.c", "int a;\nint b;\nint c;\nint d;\nint e;");
+classes_at(twice, 4);
+twice.change(MED_buffer.Pos(3, 0), MED_buffer.Pos(3, 0), "/* ");
+twice.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), " ");
+check.eq_int("a comment opened below another change", classes_at(twice, 4)[0], SYN_class.COMMENT);
+MED_editor.Editor whole = open("a.c", "int a;\nint b;\nint c;\nint d;\nint e;");
+classes_at(whole, 4);
+whole.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(3, 6), " int a;\nint b;\n/* c;\nint d;");
+check.eq_int("a comment opened in the third of four rows replaced at once", classes_at(whole, 4)[0], SYN_class.COMMENT);
 // --- speed: 20k lines, incremental ---------------------------------------------------------
 List<str> big = [];
 for (int row in 0 .. 20000) {

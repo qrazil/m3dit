@@ -4667,7 +4667,7 @@ void App.draw_status(TUI_buffer.Buffer buffer, MED_window.Placed frame, MED_edit
     int count = subject.buffer.line_count();
     int percent = (subject.row + 1) * 100 / count;
     str where = (subject.row + 1).to_str() + ":" + (vcol + 1).to_str() + "  " + percent.to_str() + "% ";
-    str lang = MED_hl.file_language(subject.buffer, file);
+    str lang = MED_hl.filetype(subject, file);
     if (lang.size() > 0) {
         where = lang + "  " + where;
     }

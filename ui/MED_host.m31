@@ -114,6 +114,10 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.is_smarttab = from.is_smarttab;
     into.is_shiftround = from.is_shiftround;
     for (str name in from.opts.keys()) {
+        if (name == "syntax" || name == "filetype") {
+            // they belong to the buffer
+            continue;
+        }
         into.opts.set(name, from.opts.get(name).or(""));
     }
     into.scroll_opt = from.scroll_opt;
@@ -176,7 +180,7 @@ pub str Buffers.filetype_of(int id) {
         return "";
     }
     Slot slot = slots[position];
-    return MED_hl.file_language(slot.editor.buffer, slot.path);
+    return MED_hl.filetype(slot.editor, slot.path);
 }
 
 pub bool Buffers.is_text(int id) {
