@@ -33,7 +33,6 @@ import engine.MED_profile;
 import engine.MED_errfmt;
 import engine.MED_fold;
 import syntax.core.SYN_class;
-import syntax.core.SYN_detect;
 import syntax.core.SYN_structure;
 import ui.MED_clip;
 import ui.MED_files;
@@ -7950,9 +7949,9 @@ MED_host.Slot slot_of(int id, str name, MED_fileio.Decoded decoded) {
 
 /** The 'commentstring' for a file name ("" when the language is unknown or
  * has no comments): the `syntax` library's comment forms for what
- * `SYN_detect` makes of the name. */
+ * `MED_hl` makes of the name. */
 pub str comment_for(str name) {
-    str lang = SYN_detect.language_of(name, "");
+    str lang = MED_hl.language_of(name, "");
     if (lang == "" || (lang == "markdown" && !name.contains("."))) {
         // no language, or an extensionless README: not worth a comment form
         return "";
