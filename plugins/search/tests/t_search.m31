@@ -28,7 +28,7 @@ void type_text(MED_app.App app, str text) {
 void wait_for_search(MED_app.App app) {
     int started = timer.monotonic_ns();
     app.tick(50);
-    while (app.ext.has_procs() && timer.monotonic_ns() - started < 5000000000) {
+    while ((app.ext.has_procs() || app.ext.has_polls()) && timer.monotonic_ns() - started < 5000000000) {
         app.tick(50);
     }
 }

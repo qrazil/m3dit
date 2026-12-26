@@ -49,6 +49,9 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - **`lsp_maxfile`** (1572864 bytes, 0 for no limit): a larger file gets no language server. Before, every change sent the server the whole text.
 - The hashes of `tests/golden/dump_sample_0.15.0.txt` are re-recorded: the drawn which-key menu has the group `p +plugins`.
 - Fixed: a search after a block selection whose lines were shortened or deleted since could end m3.
+- Fixed crashes: a search after an empty block was put over an empty line (`CTRL-V` `y`, `gvp`, `/x`); `CTRL-V` `U` and the four digits of half a surrogate pair.
+- `:s///g` and `?` on one very long line take time in proportion to its length, not to its square.
+- `Makefile.debug` and other names that begin with `Makefile` are makefiles, as in nvim, unless their extension says something else.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

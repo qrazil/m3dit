@@ -228,6 +228,7 @@ int line_length(MED_buffer.Buffer buffer, int row) {
 pub Hit searchit(MED_editor.Editor editor, MED_regex.Regex regex, int prow, int pcol, int directory, int count, bool is_at_start, bool is_at_end, bool is_no_offset) {
     MED_buffer.Buffer buffer = editor.buffer;
     int nlines = buffer.line_count();
+    MED_regex.Run scan = regex.runner(buffer);
     Hit hit = Hit();
     int current_row = prow;
     int current_col = pcol;
@@ -265,7 +266,7 @@ pub Hit searchit(MED_editor.Editor editor, MED_regex.Regex regex, int prow, int 
         for (int pass in 0 .. 2) {
             while (lnum >= 0 && lnum < nlines) {
                 bool is_stop_check = true;
-                MED_regex.Match match_value = regex.search_line(buffer, lnum, 0);
+                MED_regex.Match match_value = scan.search(regex, lnum, 0);
                 if (match_value.is_aborted) {
                     hit.error = "E363: Pattern uses more memory than 'maxmempattern'";
                     return hit;
@@ -308,7 +309,7 @@ pub Hit searchit(MED_editor.Editor editor, MED_regex.Regex regex, int prow, int 
                                 is_match_ok = false;
                                 break;
                             }
-                            MED_regex.Match match_item = regex.search_line(buffer, lnum, matchcol);
+                            MED_regex.Match match_item = scan.search(regex, lnum, matchcol);
                             if (!match_item.is_ok) {
                                 is_match_ok = false;
                                 break;
@@ -360,7 +361,7 @@ pub Hit searchit(MED_editor.Editor editor, MED_regex.Regex regex, int prow, int 
                             if (matchcol >= rlen) {
                                 break;
                             }
-                            MED_regex.Match match_item = regex.search_line(buffer, current_r, matchcol);
+                            MED_regex.Match match_item = scan.search(regex, current_r, matchcol);
                             if (!match_item.is_ok) {
                                 break;
                             }

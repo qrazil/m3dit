@@ -1,0 +1,51 @@
+/* Unit checks for `:s` on long lines: what the searches of one line remember of it (MED_regex.Run) is right after every kind of
+ * replacement, and the time grows with the line, not with its square. What `:s` does is compared with nvim (tests/test_engine.sh). */
+
+import engine.MED_editor;
+import engine.MED_ex;
+import engine.MED_key;
+import tests.MED_check;
+import timer;
+
+MED_check.Check check = MED_check.Check();
+
+str after(str text, str keys) {
+    MED_editor.Editor editor = MED_editor.new(text);
+    MED_ex.feed_keys(editor, MED_key.parse(keys));
+    MED_ex.flush_maps(editor);
+    return editor.buffer.lines.join("|");
+}
+
+int ms_of(str text, str keys) {
+    int started = timer.monotonic_ns();
+    after(text, keys);
+    return (timer.monotonic_ns() - started) / 1000000;
+}
+
+check.eq_str("all in a line", after("a.b.c", ":s/\\./--/g<CR>"), "a--b--c");
+check.eq_str("columns of characters that are not ASCII", after("\u{6f22}a\u{00e9}a\u{6f22}a", ":s/a/\u{00e9}\u{00e9}/g<CR>"), "\u{6f22}\u{00e9}\u{00e9}\u{00e9}\u{00e9}\u{00e9}\u{6f22}\u{00e9}\u{00e9}");
+check.eq_str("an empty match", after("\u{6f22}b", ":s/x*/-/g<CR>"), "-\u{6f22}-b");
+check.eq_str("line breaks put in", after("\u{6f22},b,c\nd", ":%s/,/x\\r/g<CR>"), "\u{6f22}x|bx|c|d");
+check.eq_str("line breaks put in several lines", after("a,b,c\nd,e\nf", ":%s/,/\\r/g<CR>"), "a|b|c|d|e|f");
+check.eq_str("and undone", after("a,b,c\nd,e\nf", ":%s/,/\\r/g<CR>u"), "a,b,c|d,e|f");
+check.eq_str("line breaks taken out", after("a\nb\nc\nd", ":%s/[ac]\\n/<lt>&>/g<CR>"), "<a|>b|<c|>d");
+check.eq_str("all lines joined", after("a\nb\nc", ":%s/\\n/,/<CR>"), "a,b,c,");
+check.eq_str("a part of the match", after("xaxbxaxb", ":s/x\\zsa\\zex/Q/g<CR>"), "xQxbxQxb");
+check.eq_str("what is before the match", after("aab\nab", ":%s/a\\@<lt>=b/B/g<CR>"), "aaB|aB");
+check.eq_str("groups", after("k=v k=w", ":s/\\(\\w\\)=\\(\\w\\)/\\2=\\1/g<CR>"), "v=k w=k");
+check.eq_str("asked for each match", after("a a a a", ":s/a/bbb/gc<CR>ynyn"), "bbb a bbb a");
+check.eq_str("asked, then all", after("a,a,a,a", ":s/,/\\r/gc<CR>na"), "a,a|a|a");
+check.eq_str("half of a surrogate pair is U+FFFD", after("", "i<C-v>Ud800 x<Esc>"), "\u{fffd} x");
+check.eq_str("an empty block put over an empty line", after("\nx", "<C-v>ygvp/x<CR>r-"), "|-");
+check.eq_str("and `] is on the line", after("\nx", "<C-v>ygvp`]iq<Esc>"), "q|x");
+// `:s` took 24.5 s before the line was kept between two searches
+int all_ms = ms_of("ab ".repeat(40000), ":%s/a/b/g<CR>");
+int break_ms = ms_of("ab ".repeat(40000), ":%s/ /\\r/g<CR>");
+int undo_ms = ms_of("ab ".repeat(40000), ":%s/ /\\r/g<CR>u");
+int last_ms = ms_of("ab ".repeat(40000), "G$?a<CR>");
+print("40000 matches in a line of 120 KB: " + all_ms.to_str() + " ms, with line breaks " + break_ms.to_str() + " ms, and undone " + undo_ms.to_str() + " ms, a search back " + last_ms.to_str() + " ms (budget 5000)");
+check.ok(":s/a/b/g in 120 KB within 5 s", all_ms < 5000);
+check.ok("with line breaks within 5 s", break_ms < 5000);
+check.ok("and undone within 5 s", undo_ms < 5000);
+check.ok("? in 120 KB within 5 s", last_ms < 5000);
+check.finish("t_substitute");
