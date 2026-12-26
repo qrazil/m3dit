@@ -2373,7 +2373,9 @@ bool did_put_block(MED_editor.Editor editor, MED_register.Reg reg, int directory
         last_textcol = textcol;
         last_totlen = totlen;
     }
-    set_op_marks(editor, MED_buffer.Pos(row0, cursor_col0), MED_buffer.Pos(row0 + reg.lines.size() - 1, last_textcol + last_totlen - 1));
+    // an empty block put at the start of a line has no last character: the mark is the start then, not column -1
+    int last_put_col = MED_num.larger(last_textcol + last_totlen - 1, 0);
+    set_op_marks(editor, MED_buffer.Pos(row0, cursor_col0), MED_buffer.Pos(row0 + reg.lines.size() - 1, last_put_col));
     if (is_cursor_end) {
         editor.row = row0 + reg.lines.size() - 1;
         editor.col = MED_num.smaller(last_textcol + last_totlen, buffer.line_size(editor.row));
@@ -4415,7 +4417,7 @@ int literal_step(MED_editor.Editor editor, int next_col) {
         if (editor.lit_cc > 255 && editor.lit_uni == 0) {
             editor.lit_cc = 255;
         }
-        if (editor.lit_cc > 1114111 || (editor.lit_uni == 85 && editor.lit_i >= 8 && editor.lit_cc >= 55296 && editor.lit_cc < 57344) || (editor.lit_uni == 117 && editor.lit_i >= 4 && editor.lit_cc >= 55296 && editor.lit_cc < 57344)) {
+        if (editor.lit_cc > 1114111) {
             editor.lit_cc = 65533;
         }
         if (editor.is_lit_hex) {
@@ -4432,6 +4434,10 @@ int literal_step(MED_editor.Editor editor, int next_col) {
         is_reuse = true;
     }
     int current_col = editor.lit_cc;
+    if (current_col >= 55296 && current_col < 57344) {
+        // half of a surrogate pair is no character, however many digits it was typed with
+        current_col = 65533;
+    }
     if (editor.lit_i == 0) {
         current_col = next_col;
     }
