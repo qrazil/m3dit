@@ -86,6 +86,8 @@ pub type SubRun {
     pub bool is_quit = false;
     pub bool is_ask = false;
     pub MED_regex.Regex regex = MED_regex.Regex();
+    /// The searches of `regex` in the line that is being changed.
+    pub MED_regex.Run scan = MED_regex.Run();
     pub MED_regex.Match match_value = MED_regex.Match();
     pub str pattern = "";
     pub str sub = "";
@@ -109,7 +111,9 @@ pub type SubRun {
     pub int copycol = 0;
     pub int matchcol = 0;
     pub bool is_new_has = false;
-    pub str new_start = "";
+    /// The new text of the line so far, in pieces, and its size.
+    pub List<str> new_parts = [];
+    pub int new_size = 0;
     pub bool did_sub = false;
     pub int nmatch_tl = 0;
     pub bool is_skip_match = false;

@@ -4332,9 +4332,10 @@ List<int> App.search_spans(MED_editor.Editor subject, MED_regex.Regex regex, int
     str line = subject.buffer.line(row);
     int from = 0;
     int guard = 0;
+    MED_regex.Run scan = regex.runner(subject.buffer);
     while (from <= line.size() && guard < 500) {
         guard = guard + 1;
-        MED_regex.Match found = regex.search_line(subject.buffer, row, from);
+        MED_regex.Match found = scan.search(regex, row, from);
         if (!found.is_ok || found.srow != row) {
             break;
         }

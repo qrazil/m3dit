@@ -3790,12 +3790,20 @@ void sub_key(MED_editor.Editor editor, int key) {
     }
 }
 
+// More of the new text of the line.
+void add_new(MED_editor.SubRun run, str piece) {
+    run.new_parts.push(piece);
+    run.new_size = run.new_size + piece.size();
+}
+
 Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
     bool is_resuming = answer != 0;
+    // the text may have changed while a prompt waited
+    run.scan.forget();
     while (is_resuming || (run.lnum <= run.line2 && run.lnum < editor.buffer.line_count() && !run.is_quit)) {
         bool is_in_match = is_resuming;
         if (!is_resuming) {
-            run.match_value = run.regex.search_line(editor.buffer, run.lnum, 0);
+            run.match_value = run.scan.search(run.regex, run.lnum, 0);
             is_in_match = run.match_value.is_ok;
         }
         if (is_in_match) {
@@ -3808,7 +3816,8 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                 run.copycol = 0;
                 run.matchcol = 0;
                 run.is_new_has = false;
-                run.new_start = "";
+                run.new_parts = [];
+                run.new_size = 0;
                 run.did_sub = false;
                 run.nmatch_tl = 0;
                 run.is_skip_match = false;
@@ -3867,7 +3876,7 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                         editor.col = run.match_value.scol;
                         if (run.is_new_has) {
                             // the line is shown with the substitutions made so far: the match moved with them
-                            editor.col = editor.col + run.new_start.size() - run.copycol;
+                            editor.col = editor.col + run.new_size - run.copycol;
                         }
                         editor.want_from_cursor();
                         return sub_prompt(editor, run);
@@ -3917,12 +3926,8 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                     if (run.nmatch > 1) {
                         run.nmatch_tl = run.nmatch_tl + run.nmatch - 1;
                     }
-                    str acc = "";
-                    if (run.is_new_has) {
-                        acc = run.new_start;
-                    }
                     if (run.match_value.scol > run.copycol) {
-                        acc = acc + run.sub_first.substr(run.copycol, run.match_value.scol);
+                        add_new(run, run.sub_first.substr(run.copycol, run.match_value.scol));
                     }
                     run.nsubs = run.nsubs + 1;
                     run.did_sub = true;
@@ -3953,8 +3958,11 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                             part.push(codes[index + 1]);
                             index = index + 2;
                         } else if (char_code == 13) {
-                            append_above(editor, run.lnum, acc + str.from_chars(part));
-                            acc = "";
+                            add_new(run, str.from_chars(part));
+                            append_above(editor, run.lnum, run.new_parts.join(""));
+                            run.scan.moved(run.lnum, 1);
+                            run.new_parts = [];
+                            run.new_size = 0;
                             part = [];
                             run.sub_row = run.sub_row + 1;
                             run.lnum = run.lnum + 1;
@@ -3966,7 +3974,7 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                             index = index + 1;
                         }
                     }
-                    run.new_start = acc + str.from_chars(part);
+                    add_new(run, str.from_chars(part));
                     run.is_new_has = true;
                 }
                 // skip:
@@ -3974,7 +3982,7 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                 run.nmatch = -1;
                 bool is_replace_now = is_lastone || run.nmatch_tl > 0;
                 if (!is_replace_now) {
-                    MED_regex.Match match_item = run.regex.search_line(editor.buffer, run.sub_row, run.matchcol);
+                    MED_regex.Match match_item = run.scan.search(run.regex, run.sub_row, run.matchcol);
                     if (match_item.is_ok) {
                         run.match_value = match_item;
                         run.base = run.sub_row;
@@ -3989,8 +3997,9 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                 if (is_replace_now) {
                     if (run.is_new_has) {
                         if (run.copycol < run.sub_first.size()) {
-                            run.new_start = run.new_start + run.sub_first.substr(run.copycol, run.sub_first.size());
+                            add_new(run, run.sub_first.substr(run.copycol, run.sub_first.size()));
                         }
+                        str new_line = run.new_parts.join("");
                         run.matchcol = run.sub_first.size() - run.matchcol;
                         run.previous_matchcol = run.sub_first.size() - run.previous_matchcol;
                         if (!run.is_uline_set && run.nmatch_tl == 0) {
@@ -3999,21 +4008,24 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                             editor.uline_text = editor.buffer.line(run.lnum);
                             editor.uline_col = 0;
                         }
-                        replace_row(editor, run.lnum, run.new_start);
+                        replace_row(editor, run.lnum, new_line);
                         if (run.nmatch_tl > 0) {
                             delete_rows(editor, run.lnum + 1, run.lnum + run.nmatch_tl);
                             run.line2 = run.line2 - run.nmatch_tl;
                             run.nmatch_tl = 0;
                         }
                         run.sub_row = run.lnum;
-                        run.sub_first = run.new_start;
+                        run.scan.forget();
+                        run.sub_first = new_line;
                         run.is_new_has = false;
+                        run.new_parts = [];
+                        run.new_size = 0;
                         run.matchcol = run.sub_first.size() - run.matchcol;
                         run.previous_matchcol = run.sub_first.size() - run.previous_matchcol;
                         run.copycol = 0;
                     }
                     if (run.nmatch == -1 && !is_lastone) {
-                        MED_regex.Match match_other = run.regex.search_line(editor.buffer, run.sub_row, run.matchcol);
+                        MED_regex.Match match_other = run.scan.search(run.regex, run.sub_row, run.matchcol);
                         if (match_other.is_ok) {
                             run.match_value = match_other;
                             run.base = run.sub_row;
@@ -4040,6 +4052,7 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
 
 Step sub_finish(MED_editor.Editor editor, MED_editor.SubRun run) {
     run.is_active = false;
+    run.scan = MED_regex.Run();
     editor.is_uline_off = false;
     if (run.is_hold) {
         run.is_hold = false;
@@ -4284,6 +4297,7 @@ Step cmd_sub(MED_editor.Editor editor, Cmd cmd_value) {
     editor.sub_replacement = sub;
     MED_editor.SubRun run = MED_editor.SubRun();
     run.regex = regex;
+    run.scan = regex.runner(editor.buffer);
     run.pattern = pattern;
     run.sub = sub;
     run.first_line = cmd_value.line1 - 1;

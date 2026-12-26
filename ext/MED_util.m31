@@ -388,8 +388,9 @@ pub List<VimMatch> VimPattern.find_all(str text, bool is_global) {
     List<VimMatch> found = [];
     int row = 0;
     int col = 0;
+    MED_regex.Run scan = compiled.runner(buffer);
     while (found.size() < 10000) {
-        MED_regex.Match one = compiled.search_line(buffer, row, col);
+        MED_regex.Match one = scan.search(compiled, row, col);
         if (!one.is_ok || one.srow != row) {
             break;
         }
