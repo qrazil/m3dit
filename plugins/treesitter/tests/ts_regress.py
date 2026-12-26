@@ -23,8 +23,10 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tests"))
 from e2e import Session, SCENARIOS, scenario  # noqa: E402
 
 SCENARIOS.clear()
-ENV = {"M3_NO_ANIM": "1"}
-SAME_VIEW = "\x1b\x1b:noh\r:set nobufferline nofoldenable\r"
+# (a language server that is installed would add signs and colours)
+ENV = {"M3_NO_ANIM": "1", "PATH": "/nonexistent"}
+# (the column of line numbers keeps the width it once had)
+SAME_VIEW = "\x1b\x1b:noh\r:set nobufferline nofoldenable nonumber norelativenumber\r"
 
 
 def write(root, name, text):
@@ -277,7 +279,7 @@ def fuzz_session(binary, seed, number, paths):
     with open(path, encoding="utf-8", errors="replace") as handle:
         lines = handle.read().split("\n")
     typed = []
-    s = Session(binary, root, [name], env=dict(ENV, PATH=os.path.join(root, ".none"), SHELL="/bin/false"))
+    s = Session(binary, root, [name], env=dict(ENV, SHELL="/bin/false"))
     try:
         s.pump(rng.choice([0.05, 0.3, 0.6]))
         for _ in range(rng.randint(5, 40)):
