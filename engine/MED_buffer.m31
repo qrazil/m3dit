@@ -89,6 +89,8 @@ pub type Buffer {
     /** The first row changed since the highlighter last looked (a big number
      * when none): lines above it keep their syntax state. */
     pub int dirty_row = 1000000000;
+    /// The rows from `dirty_row` on changed in more than one place, as by an undo of many changes.
+    pub bool is_dirty_below = false;
     /** What changed since the front end last took this list: neighbouring changes of one origin are one entry that covers
      * them all, so without a taker the list stays one entry long. */
     pub List<Change> changes = [];
@@ -140,6 +142,7 @@ pub void Buffer.replace_all(List<str> rows) {
         lines = [""];
     }
     dirty_row = 0;
+    is_dirty_below = true;
     tick = tick + 1;
     note_rows(0, before, lines.size());
 }
@@ -175,6 +178,9 @@ pub str Buffer.text(Pos from, Pos position) {
 pub Edit Buffer.splice(Pos from, Pos position, str replacement) {
     str removed = text(from, position);
     tick = tick + 1;
+    if (dirty_row < 1000000000 || (from.row < position.row && replacement.contains("\n"))) {
+        is_dirty_below = true;
+    }
     if (from.row < dirty_row) {
         dirty_row = from.row;
     }

@@ -55,7 +55,9 @@ pub List<int> classes_of(MED_editor.Editor editor, int row, str lang) {
         return [];
     }
     int dirty = editor.buffer.dirty_row;
+    bool is_dirty_below = editor.buffer.is_dirty_below;
     editor.buffer.dirty_row = 1000000000;
+    editor.buffer.is_dirty_below = false;
     if (editor.syn.language != lang) {
         editor.syn = SYN_highlight.Highlighter(language: lang);
         editor.syn.set_lines(editor.buffer.lines);
@@ -64,7 +66,17 @@ pub List<int> classes_of(MED_editor.Editor editor, int row, str lang) {
         if (from > editor.buffer.line_count()) {
             from = 0;
         }
-        editor.syn.update(from, editor.buffer.lines);
+        if (is_dirty_below) {
+            // `update` stops at the first row that begins as before, and would not see the changes below it
+            if (editor.syn.valid > from) {
+                editor.syn.valid = from;
+                editor.syn.starts = editor.syn.starts.slice(0, from + 1);
+            }
+            editor.syn.lines = editor.buffer.lines;
+            editor.syn.synced = editor.buffer.line_count();
+        } else {
+            editor.syn.update(from, editor.buffer.lines);
+        }
     }
     if (row >= editor.buffer.line_count()) {
         return [];
