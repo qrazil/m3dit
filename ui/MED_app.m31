@@ -3309,7 +3309,7 @@ List<MED_keymap.Binding> App.prefix_table(str typed) {
 pub TUI_app.Action App.tick(int elapsed_ms) {
     stream_quiet_ms = stream_quiet_ms + elapsed_ms;
     pace.is_streaming = (ext.is_pane_busy && stream_quiet_ms < MED_pace.STREAM_KEEP_MS) || ext.has_polls();
-    pace.is_app_busy = has_picker || is_leader || told_keys.size() > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_floats() || pum_wait_ms >= 0 || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
+    pace.is_app_busy = has_picker || is_leader || told_keys.size() > 0 || editor.ta_keys.size() > 0 || ext.is_pane_busy || ext.has_procs() || ext.has_polls() || ext.has_floats() || pum_wait_ms >= 0 || panel_columns(screen_rect().width) > 0 || is_grep_due || is_dragging || editor.mode == MED_editor.CMDLINE || editor.pending.size() > 0;
     bool is_frame_due = pace.did_tick(ext, elapsed_ms);
     if (did_autoscroll(elapsed_ms)) {
         is_frame_due = true;
@@ -3436,7 +3436,7 @@ bool App.did_tell_pending(int elapsed_ms) {
 TUI_app.Action App.tick_work(int elapsed_ms) {
     bool is_ext_changed = !ext.is_empty() && did_tick_ext(elapsed_ms);
     // the plugins' programs, panes and floats (a terminal) tick every time, whatever else the tick does
-    bool is_live_changed = ext.has_procs() && did_tick_procs();
+    bool is_live_changed = (ext.has_procs() || ext.has_polls()) && did_tick_procs();
     if (ext.is_panes_live() && did_pane_tick(elapsed_ms)) {
         is_live_changed = true;
     }

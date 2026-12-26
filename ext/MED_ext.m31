@@ -3500,7 +3500,7 @@ pub Result<bool, str> Registry.source_write(Ctx context, str name, str text) {
 
 /// Whether any program runs or has something to report (the host then ticks often enough).
 pub bool Registry.has_procs() {
-    return procs.size() > 0 || polls.size() > 0;
+    return procs.size() > 0;
 }
 
 /// Whether a plugin waits for work of its own (the host then ticks at the rate of frames).
@@ -3533,7 +3533,7 @@ void Registry.add_poll(int owner, PollFn run) {
     polls.push(PollEntry(owner, run));
 }
 
-/// Read what the programs wrote and call their handlers. True when one ran.
+/// Ask the plugins that wait for work of their own, read what the programs wrote and call their handlers. True when one ran.
 pub bool Registry.did_poll_procs(Ctx context) {
     bool did_run = false;
     if (polls.size() > 0) {
