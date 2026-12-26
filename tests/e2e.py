@@ -1111,6 +1111,7 @@ CRASHES = [
     ("search highlights in Visual mode after lines were deleted", "hello.txt", 8, ["VL#cG\x1b", "\x16G", "\x1b"]),
     ("several cursors on lines that were deleted", "hello.txt", 8, ["\x0eDdd", ":marks\r", "\r"]),
     ("a multibyte character on a shell command line", "hello.txt", 30, [":!echo \u6f22\r", "\r"]),
+    ("a block put over an empty line", "new.txt", 30, ["\x16y", "gvp", "/x"]),
 ]
 
 
@@ -1127,11 +1128,12 @@ def crashes(binary, root):
                     s.send(one, settle=0.1)
                 except OSError:
                     break
-            time.sleep(0.05)
-            status = s.proc.poll()
-            assert status is None, "%s: it ended with status %s:\n%s" % (what, status, s.text())
+            shown = s.text()
         finally:
             s.close()
+        # a trap is seen at the end only: writing its core file takes longer than the keys do
+        status = s.proc.returncode
+        assert status == 0, "%s: it ended with status %s:\n%s" % (what, status, shown)
 
 
 def children(pid):

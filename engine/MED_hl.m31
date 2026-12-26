@@ -55,12 +55,26 @@ pub str filetype(MED_editor.Editor editor, str path) {
     return alias;
 }
 
+/** The language of a file by its name and first line: `SYN_detect`, and a name with something after `Makefile` that has no
+ * language of its own (`Makefile.debug`, as in nvim); "" when it is not known. */
+pub str language_of(str path, str head) {
+    str found = SYN_detect.language_of(path, head);
+    if (found == "") {
+        List<str> parts = path.split("/");
+        str name = parts[parts.size() - 1];
+        if (name.starts_with("Makefile") || name.starts_with("makefile")) {
+            return "makefile";
+        }
+    }
+    return found;
+}
+
 /** The language of the text in `buffer` as the file `path`, by file name, modeline or shebang; "" when it is not known. It is
  * asked for several times for every key, and looked for again only when the name or the first line changed. */
 pub str file_language(MED_buffer.Buffer buffer, str path) {
     str head = MED_text.head(buffer.line(0));
     if (buffer.language_path != path || buffer.language_head != head) {
-        buffer.language = SYN_detect.language_of(path, head);
+        buffer.language = language_of(path, head);
         buffer.language_path = path;
         buffer.language_head = head;
     }

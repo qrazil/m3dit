@@ -39,6 +39,12 @@ check.eq_str("shebang", SYN_detect.language_of("tool", "#!/usr/bin/env python3")
 check.eq_str("unknown", SYN_detect.language_of("notes.txt", ""), "");
 check.eq_str("dotfile name", SYN_detect.language_of("/home/u/.bashrc", ""), "sh");
 check.eq_str("ts is typescript", SYN_detect.language_of("a.ts", ""), "typescript");
+List<str> makefiles = ["Makefile", "src/Makefile.debug", "makefile.old", "Makefile_a"];
+for (str name in makefiles) {
+    check.eq_str(name + " is a makefile", MED_hl.language_of(name, ""), "makefile");
+}
+check.eq_str("the extension comes first", MED_hl.language_of("Makefile.py", ""), "python");
+check.eq_str("only the last part of the path counts", MED_hl.language_of("Makefile.d/notes.txt", ""), "");
 // --- options ----------------------------------------------------------------
 MED_editor.Editor named = open("x.txt", "def f(): pass");
 check.eq_str("plain text has no language", MED_hl.language(named), "");

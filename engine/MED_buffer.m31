@@ -192,14 +192,21 @@ pub Edit Buffer.splice(Pos from, Pos position, str replacement) {
     if (removed != replacement) {
         is_empty = false;
     }
-    str head = lines[from.row].substr(0, from.col);
-    str tail = lines[position.row].substr(position.col, lines[position.row].size());
-    if (from.row == position.row && replacement.index_of("\n").is_none()) {
-        lines[from.row] = head + replacement + tail;
-        note_rows(from.row, from.row + 1, from.row + 1);
-        return Edit(from, removed, replacement);
+    List<str> pieces = [];
+    if (from.col == 0 && position.col == 0 && (from.row < position.row || replacement != "") && (replacement == "" || replacement.ends_with("\n"))) {
+        // whole lines come and go: the line after them, which can be long, is not copied
+        pieces = replacement.split("\n");
+        pieces[pieces.size() - 1] = lines[position.row];
+    } else {
+        str head = lines[from.row].substr(0, from.col);
+        str tail = lines[position.row].substr(position.col, lines[position.row].size());
+        if (from.row == position.row && replacement.index_of("\n").is_none()) {
+            lines[from.row] = head + replacement + tail;
+            note_rows(from.row, from.row + 1, from.row + 1);
+            return Edit(from, removed, replacement);
+        }
+        pieces = (head + replacement + tail).split("\n");
     }
-    List<str> pieces = (head + replacement + tail).split("\n");
     int count = position.row - from.row + 1;
     // the first and the last row may be as they were (a line inserted or deleted): they are not part of the change
     int same_head = 0;
