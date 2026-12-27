@@ -7,4 +7,4 @@ syntax https://github.com/qrazil/syntax 7107aac4c7d021378e34b4089773b7b1f8a9b53d
 # m31git 0.37.5 (built on m31 v0.14.2)
 m31git https://github.com/qrazil/m31git 9124433a4d86212a40307894dc328ac3ece6893a
 # grove 0.9.0, branch langs/main: the tree-sitter runtime of the `treesitter` plugin (docs/TREE-SITTER.md 9)
-grove https://github.com/qrazil/grove 6195d820c97305c55ad2e01179f2532731f76020
+grove https://github.com/qrazil/grove 20d82c8f469a6879b5d224ab2f6fa1cd377c72d7
