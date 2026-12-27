@@ -11,6 +11,15 @@ import engine.MED_text;
 import syntax.core.SYN_detect;
 import syntax.core.SYN_highlight;
 import syntax.core.SYN_registry;
+import syntax.core.SYN_structure;
+
+/// File types of nvim that the library has no name for. The React ones stay file types of their own: a plugin may have more for them.
+const Map<str, str> NAMES = {"javascriptreact": "javascript", "typescriptreact": "typescript", "dosini": "ini", "confini": "ini", "automake": "makefile", "plsql": "sql", "xslt": "xml"};
+
+// The language that a name, a Vim file type or an alias ("js", "py", "bash", "md") stands for; "" when none.
+str language_named(str name) {
+    return NAMES.get(name).or(SYN_detect.alias_of(name));
+}
 
 /** The language of the buffer: `:set syntax=NAME` or `:set filetype=NAME`, else by file name, modeline
  * or shebang; "" when highlighting is off or the file type is not known. */
@@ -26,8 +35,7 @@ pub str language(MED_editor.Editor editor) {
         named = editor.opts.get("filetype").or("");
     }
     if (named != "") {
-        // a name, or a Vim file type / alias ("js", "py", "bash", "md")
-        str alias = SYN_detect.alias_of(named);
+        str alias = language_named(named);
         for (str known in SYN_registry.names()) {
             if (known == alias) {
                 return alias;
@@ -48,11 +56,30 @@ pub str filetype(MED_editor.Editor editor, str path) {
     if (named == "") {
         return file_language(editor.buffer, path);
     }
-    str alias = SYN_detect.alias_of(named);
+    if (named == "typescriptreact" || named == "tsx") {
+        return "typescriptreact";
+    }
+    str alias = language_named(named);
     if (alias == "") {
         return named;
     }
     return alias;
+}
+
+/// The 'commentstring' for a file type or language ("" when it is unknown or has no comments): the library's comment forms.
+pub str comment_of(str filetype) {
+    str lang = language_named(filetype);
+    if (lang == "") {
+        return "";
+    }
+    List<str> forms = SYN_structure.comment_forms(lang);
+    if (forms[0] != "") {
+        return forms[0] + "%s";
+    }
+    if (forms[1] != "") {
+        return forms[1] + " %s " + forms[2];
+    }
+    return "";
 }
 
 /** The language of a file by its name and first line: `SYN_detect`, and a name with something after `Makefile` that has no

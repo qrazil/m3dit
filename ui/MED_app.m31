@@ -33,7 +33,6 @@ import engine.MED_profile;
 import engine.MED_errfmt;
 import engine.MED_fold;
 import syntax.core.SYN_class;
-import syntax.core.SYN_structure;
 import ui.MED_clip;
 import ui.MED_files;
 import engine.MED_key;
@@ -1812,10 +1811,10 @@ bool App.did_finish() {
     bool is_forced = editor.is_force_quit;
     editor.is_force_quit = false;
     bool is_one = editor.is_quit_one;
+    editor.is_quit_one = false;
     // (the notice is that of the write)
     bool is_written = editor.is_quit_written && !notice.starts_with("E");
     editor.is_quit_written = false;
-    editor.is_quit_one = false;
     if (is_one && wins.size() < 2 && pages.size() > 1) {
         close_page(page_index, is_forced || is_written);
         return false;
@@ -1842,9 +1841,9 @@ bool App.did_finish() {
             notice = "E162: No write since last change for buffer \"" + slot_name(slot) + "\" (add ! to override)";
             return false;
         }
+    }
     if (is_modified()) {
         forget_recovery();
-    }
     }
     return true;
 }
@@ -4445,25 +4444,25 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
     while (offset < line.size() && offset < stop_at) {
         if (is_uniform && spot >= left) {
             int most = MED_num.smaller(MED_num.smaller(line.size(), stop_at), offset + left + text_width - spot);
+            most = MED_render.same_until(dress, offset, most);
             int until = plain_run(line, syntax_classes, offset, most);
             if (until > offset) {
                 int variant = MED_theme.PLAIN;
                 if (is_cursor_line) {
                     variant = MED_theme.ON_CURSOR_LINE;
-            most = MED_render.same_until(dress, offset, most);
                 }
                 TUI_style.Style style = theme.text_look(variant);
                 if (offset < syntax_classes.size()) {
                     style = theme.class_look(syntax_classes[offset], variant);
+                }
+                if (dress.spans.size() > 0) {
+                    style = MED_render.styled(theme, dress, offset, style);
                 }
                 buffer.set_str(x_start + spot - left, y, line.substr(offset, until), style);
                 spot = spot + until - offset;
                 offset = until;
                 if (spot >= left + text_width && !subject.is_option_on("wrap", true)) {
                     break;
-                if (dress.spans.size() > 0) {
-                    style = MED_render.styled(theme, dress, offset, style);
-                }
                 }
                 continue;
             }
@@ -7958,23 +7957,14 @@ MED_host.Slot slot_of(int id, str name, MED_fileio.Decoded decoded) {
     return MED_host.Slot(id, loaded, name);
 }
 
-/** The 'commentstring' for a file name ("" when the language is unknown or
- * has no comments): the `syntax` library's comment forms for what
- * `MED_hl` makes of the name. */
+/// The 'commentstring' for a file name: that of the language `MED_hl` makes of it.
 pub str comment_for(str name) {
     str lang = MED_hl.language_of(name, "");
-    if (lang == "" || (lang == "markdown" && !name.contains("."))) {
-        // no language, or an extensionless README: not worth a comment form
+    if (lang == "markdown" && !name.contains(".")) {
+        // an extensionless README: not worth a comment form
         return "";
     }
-    List<str> forms = SYN_structure.comment_forms(lang);
-    if (forms[0] != "") {
-        return forms[0] + "%s";
-    }
-    if (forms[1] != "") {
-        return forms[1] + " %s " + forms[2];
-    }
-    return "";
+    return MED_hl.comment_of(lang);
 }
 
 // -------------------------------------------------------------- keymap file

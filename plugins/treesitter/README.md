@@ -5,7 +5,7 @@ gives colours, text objects, folds, indents and growing selections. No server an
 
 * **Languages.** Built in: `java` `python` `javascript` `typescript` `tsx` `m31` `c` `cpp` `lua` `json` `yaml` `toml` `markdown` `c_sharp` `go` `rust`
   `sql` `bash` `html` `css` `xml` `ini` `dockerfile` `make` `diff`. To be installed: `groovy`. In any other file the plugin does nothing.
-* **Which file is what** says the editor's own detection (name, extension, `#!`, modeline, `:set filetype=`, `:set syntax=`): `.bashrc` and zsh files are `bash`, `*.mk` is
+* **Which file is what** says the editor's own detection (name, extension, `#!`, modeline, `:set filetype=`, `:set syntax=`; nvim's names, as `typescriptreact`, do too): `.bashrc` and zsh files are `bash`, `*.mk` is
   `make`, `*.yml` is `yaml`, `*.patch` is `diff`. `*.tsx` is `tsx`, and jsonc is read as `json`.
 * **Languages in languages** (`injections.scm`): the code in markdown's fences, its yaml or toml front matter, css and javascript in html, shell in
   Dockerfiles and Makefiles are parsed for the rows on the screen and coloured. Text objects, folds and indents go by the language of the file.

@@ -10,9 +10,9 @@ import grove.core.GRV_tree;
 /// Layers in layers in layers are as deep as it goes.
 const int MAX_DEPTH = 3;
 /// The grammars whose name is not the word people, or the editor's file types, use.
-const Map<str, str> ALIASES = {"sh": "bash", "shell": "bash", "zsh": "bash", "ksh": "bash", "console": "bash", "makefile": "make", "mk": "make", "docker": "dockerfile", "containerfile": "dockerfile", "jsonc": "json", "importmap": "json", "js": "javascript", "mjs": "javascript", "cjs": "javascript", "jsx": "javascript", "node": "javascript", "ecmascript": "javascript", "module": "javascript", "ts": "typescript", "mts": "typescript", "py": "python", "python3": "python", "h": "c", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "hpp": "cpp", "cs": "c_sharp", "csharp": "c_sharp", "c#": "c_sharp", "golang": "go", "rs": "rust", "yml": "yaml", "htm": "html", "xhtml": "html", "svg": "xml", "md": "markdown", "patch": "diff", "conf": "ini"};
+const Map<str, str> ALIASES = {"sh": "bash", "shell": "bash", "zsh": "bash", "ksh": "bash", "console": "bash", "makefile": "make", "mk": "make", "docker": "dockerfile", "containerfile": "dockerfile", "jsonc": "json", "importmap": "json", "js": "javascript", "mjs": "javascript", "cjs": "javascript", "jsx": "javascript", "javascriptreact": "javascript", "node": "javascript", "ecmascript": "javascript", "module": "javascript", "ts": "typescript", "mts": "typescript", "typescriptreact": "tsx", "py": "python", "python3": "python", "h": "c", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "hpp": "cpp", "cs": "c_sharp", "csharp": "c_sharp", "c#": "c_sharp", "golang": "go", "rs": "rust", "yml": "yaml", "htm": "html", "xhtml": "html", "svg": "xml", "md": "markdown", "patch": "diff", "conf": "ini"};
 /// The editor's file types for which a grammar of another name is used.
-pub const List<str> FILETYPES = ["sh", "makefile", "jsonc", "csharp"];
+pub const List<str> FILETYPES = ["sh", "makefile", "jsonc", "csharp", "typescriptreact"];
 
 /// The grammar for a language as people write it after a fence or in a `type` attribute, or as the editor calls it.
 pub str grammar_named(str written) {

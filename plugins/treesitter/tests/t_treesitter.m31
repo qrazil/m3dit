@@ -90,6 +90,8 @@ for (str name in MEDX_treesitter_data.NAMES) {
 // ---- files and fences
 check.eq_str("sh is bash", MEDX_treesitter_layers.grammar_of("sh", "/a/.bashrc"), "bash");
 check.eq_str("tsx is a language of its own", MEDX_treesitter_layers.grammar_of("typescript", "a.tsx"), "tsx");
+check.eq_str("nvim's name for it", MEDX_treesitter_layers.grammar_of("typescriptreact", "a"), "tsx");
+check.eq_str("and for javascript with tags", MEDX_treesitter_layers.grammar_of("javascriptreact", "a.jsx"), "javascript");
 check.eq_str("a mime type", MEDX_treesitter_layers.grammar_named("text/JavaScript"), "javascript");
 
 // ---- other languages in the text
