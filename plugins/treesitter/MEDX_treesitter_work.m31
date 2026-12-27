@@ -316,11 +316,10 @@ bool Desk.did_serve(Order order) {
         if (!engine.did_parse_layers(order.id, first, last, order.rows.size() > 2, this)) {
             return current < 0;
         }
-    }
-    for (int index in 0 .. order.rows.size() / 2) {
-        answer.rows.push(order.rows[index * 2]);
-        answer.rows.push(order.rows[index * 2 + 1]);
-        answer.marks.push(engine.highlights(order.id, order.rows[index * 2], order.rows[index * 2 + 1]));
+        // at once: a piece that also reaches into the next rows goes when those are looked at
+        answer.rows.push(first);
+        answer.rows.push(last);
+        answer.marks.push(engine.highlights(order.id, first, last));
     }
     if (order.needs_folds) {
         answer.has_folds = true;

@@ -167,6 +167,12 @@ worker.post();
 wait_answers(worker);
 check.ok("a text the thread does not have", worker.answers[0].is_lost);
 worker.answers = [];
+// two stretches of a Dockerfile: the shell command reaches from one into the other
+worker.orders.push(MEDX_treesitter_work.Order(9, "dockerfile", 1, true, "FROM a\nRUN set -e; \\\n  rm -rf /a; \\\n  rm -rf /a; \\\n  rm -rf /a\n", [2, 2, 3, 3], false, 100));
+worker.post();
+wait_answers(worker);
+check.ok("both have the colours of the shell", worker.answers[0].marks[0].size() > 0 && worker.answers[0].marks[0].size() == worker.answers[0].marks[1].size());
+worker.answers = [];
 // a big text is under way when a question about another buffer comes, and when its own buffer is closed
 worker.orders.push(about(8, 1, true, "[\n" + "{\"a\": [1, 2, 3]},\n".repeat(40000) + "1]"));
 worker.post();

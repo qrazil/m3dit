@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The bugs that test round 4 found in the treesitter plugin, one scenario each, in a real m3 in a pty (needs pyte).
+"""The bugs that test rounds 4 and 5 found in the treesitter plugin, one scenario each, in a real m3 in a pty (needs pyte).
 
     python3 plugins/treesitter/tests/ts_regress.py ./m3 [--only NAME]
     python3 plugins/treesitter/tests/ts_regress.py ./m3 --fuzz FILE... [--minutes N | --sessions N] [--seed S] [--session K]
@@ -259,6 +259,36 @@ def enter_does_not_wait_for_a_parse(binary, root):
         assert waits[-1] < 50, "Enter: median %.0f ms, longest %.0f ms" % (waits[len(waits) // 2], waits[-1])
     finally:
         s.close()
+
+
+@scenario
+def injections_in_two_windows(binary, root):
+    """R5: an injection that two windows show (the shell of a long RUN) lost its colours in one of them after a change."""
+    script = "".join("function f%d(a) {\n  return `x${a}` + %d; // c\n}\n" % (number, number) for number in range(60))
+    hosts = {"Dockerfile": "FROM a\nRUN set -e; \\\n" + "".join("    apt-get install -y a%d && rm -rf /b; \\\n" % number for number in range(180)) + "    true\n",
+             "Makefile": "all: a\n" + "".join("\techo $(a%d) \"b\" && for i in a; do rm $$i; done; \\\n" % number for number in range(180)) + "\ttrue\n",
+             "a.md": MARKDOWN * 5, "a.html": "<html>\n<script>\n" + script + "</script>\n</html>\n",
+             "a.js": "/**\n" + " * @param {string} a the *thing*\n" * 180 + " */\n" + script}
+    problems = []
+    for name, text in hosts.items():
+        screens = []
+        for is_edited in (True, False):
+            write(root, name, text)
+            s = Session(binary, root, [name], rows=44, env=ENV)
+            try:
+                assert wait_parsed(s), s.text()
+                s.send(SAME_VIEW + ":split\r:46\rzt0\x17w:98\rzt0", settle=1.0)
+                if is_edited:
+                    s.send(">>:w!\r", settle=0.8)
+                    with open(os.path.join(root, name), encoding="utf-8") as handle:
+                        text = handle.read()
+                s.send(":noh\r", settle=0.3)
+                screens.append([[(cell.data, cell.fg if cell.data != " " else "") for cell in (s.screen.buffer[row][col] for col in range(s.screen.columns))]
+                                for row in range(s.screen.lines - 2)])
+            finally:
+                s.close()
+        problems += [name + ": " + found for found in differences(screens[0], screens[1]) if name not in found]
+    assert not problems, "%d rows: %s" % (len(problems), "\n".join(problems[:6]))
 
 
 # ------------------------------------------------------------------ --fuzz
