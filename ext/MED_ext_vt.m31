@@ -105,6 +105,10 @@ pub void Layer.set_highlights(List<Highlight> marks) {
     match (buffer.decor()) {
         case Some(MED_decor.Decor decor): {
             MED_decor.Layer known = decor.layer(buffer.owner_name(), name);
+            if (MED_decor.is_same(known.spans, spans)) {
+                // no frame for nothing: the next key would wait for it
+                return;
+            }
             known.spans = spans;
             decor.note(known);
             buffer.repaint();

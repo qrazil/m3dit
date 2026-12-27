@@ -4434,8 +4434,8 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
         laid = subject.wrap_layout(line);
         line_end_spot = laid.total();
     }
-    // no cell of the line looks different for where it is: only the syntax class decides, so equal ones are drawn together
-    bool is_uniform = !is_laid && !is_list && marks.size() == 0 && dress.spans.size() == 0 && spans.size() == 0 && inc_row < 0 && areas.size() == 0 && cursor_spot < 0 && color_columns.size() == 0;
+    // no cell looks different for where it is: only the syntax class and the marks of plugins decide, so equal ones are drawn together
+    bool is_uniform = !is_laid && !is_list && marks.size() == 0 && spans.size() == 0 && inc_row < 0 && areas.size() == 0 && cursor_spot < 0 && color_columns.size() == 0;
     while (offset < line.size() && offset < stop_at) {
         if (is_uniform && spot >= left) {
             int most = MED_num.smaller(MED_num.smaller(line.size(), stop_at), offset + left + text_width - spot);
@@ -4444,6 +4444,7 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
                 int variant = MED_theme.PLAIN;
                 if (is_cursor_line) {
                     variant = MED_theme.ON_CURSOR_LINE;
+            most = MED_render.same_until(dress, offset, most);
                 }
                 TUI_style.Style style = theme.text_look(variant);
                 if (offset < syntax_classes.size()) {
@@ -4454,6 +4455,9 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
                 offset = until;
                 if (spot >= left + text_width && !subject.is_option_on("wrap", true)) {
                     break;
+                if (dress.spans.size() > 0) {
+                    style = MED_render.styled(theme, dress, offset, style);
+                }
                 }
                 continue;
             }
