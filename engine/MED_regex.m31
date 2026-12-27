@@ -31,6 +31,7 @@
 
 import engine.MED_buffer;
 import engine.MED_case;
+import engine.MED_num;
 import engine.MED_text;
 
 const int OP_CHAR = 1;
@@ -1057,6 +1058,43 @@ bool Regex.can_be_empty(int count) {
     return true;
 }
 
+/// The most characters node `count` takes; -1 when there is no limit, it may cross a line break, or nobody looked.
+int Regex.widest(int count) {
+    int key = next_key[count];
+    if ((key == N_CHAR && node_first[count] != 10) || (key == N_ANY && node_first[count] == 0) || (key == N_CLASS && node_second[count] == 0) || (key == N_SET && !set_nl[node_first[count]])) {
+        return 1;
+    }
+    if (key == N_BOL || key == N_EOL || key == N_BOW || key == N_EOW || key == N_EMPTY) {
+        return 0;
+    }
+    if (key == N_GROUP) {
+        return widest(nkids[count][0]);
+    }
+    if (key == N_REPEAT) {
+        int each = widest(nkids[count][0]);
+        if (each < 0 || node_second[count] < 0) {
+            return -1;
+        }
+        return each * node_second[count];
+    }
+    if (key == N_CAT || key == N_ALT) {
+        int most = 0;
+        for (int kid in nkids[count]) {
+            int one = widest(kid);
+            if (one < 0) {
+                return -1;
+            }
+            if (key == N_CAT) {
+                most = most + one;
+            } else {
+                most = MED_num.larger(most, one);
+            }
+        }
+        return most;
+    }
+    return -1;
+}
+
 int Regex.emit(int opcode, int left, int right) {
     opcodes.push(opcode);
     program_a.push(left);
@@ -1144,7 +1182,7 @@ void Regex.gen(int count) {
         }
         int look = emit(OP_LOOK, node_first[count] + 8 * limit, 0);
         gen(nkids[count][0]);
-        emit(OP_SUBEND, 0, 0);
+        emit(OP_SUBEND, widest(nkids[count][0]) + 1, 0);
         program_b[look] = opcodes.size();
     } else if (key == N_REPEAT) {
         gen_repeat(count);
@@ -1456,6 +1494,10 @@ pub type Run {
     int known_row = -1;
     int known_index = 0;
     int known_byte = 0;
+    // the same for a cluster and its display column (`\%v`)
+    int shown_row = -1;
+    int shown_byte = 0;
+    int shown_col = 0;
 }
 
 /** `Regex.search_line` for many searches in one line: the line is read once, not once for each match. After a change of the
@@ -1494,6 +1536,7 @@ pub Match Run.search(Regex regex, int line_row, int col) {
 pub void Run.forget() {
     row = -1;
     known_row = -1;
+    shown_row = -1;
     nlines = buffer.line_count();
 }
 
@@ -1505,6 +1548,7 @@ pub void Run.moved(int from, int count) {
     }
     row = row + count;
     known_row = known_row + count;
+    shown_row = -1;
     nlines = nlines + count;
 }
 
@@ -1835,12 +1879,11 @@ bool Run.did_run_from(Regex regex, int pc0, int start_row, int first_char) {
             is_good = is_byte_col_ok(regex.program_b[from_col], regex.program_a[from_col], nbytes + 1);
             from_col = from_col + 1;
         } else if (opc == OP_VNUM) {
-            int nbytes = bytes_to(row, code_index);
-            is_good = is_byte_col_ok(regex.program_b[from_col], regex.program_a[from_col], MED_text.display_col(buffer.line(row), nbytes, 8) + 1);
+            is_good = is_byte_col_ok(regex.program_b[from_col], regex.program_a[from_col], shown_to(row, bytes_to(row, code_index)) + 1);
             from_col = from_col + 1;
         } else if (opc == OP_VISUAL_AREA) {
             int nbytes = bytes_to(row, code_index);
-            is_good = regex.is_in_visual(buffer, row, nbytes);
+            is_good = row < nlines && regex.is_in_visual(buffer, row, nbytes);
             from_col = from_col + 1;
         } else if (opc == OP_MARK) {
             int nbytes = bytes_to(row, code_index);
@@ -1880,18 +1923,30 @@ bool Run.did_run_from(Regex regex, int pc0, int start_row, int first_char) {
                 int here_row = here / SHIFT;
                 int here_col = here % SHIFT;
                 int limit = regex.program_a[from_col] / 8;
+                // the characters the look can take (its OP_SUBEND says so): no use to begin further back, or in the line before
+                int widest = regex.program_a[after - 1] - 1;
+                int taken = 0;
                 target = here;
                 int line_text = here_col;
                 while (line_text >= 0 && !is_found) {
                     if (limit > 0 && here_col - line_text > limit) {
                         break;
                     }
+                    if (widest >= 0 && line_text < here_col) {
+                        load(here_row);
+                        if (!is_combining(cps[line_text])) {
+                            taken = taken + 1;
+                        }
+                        if (taken > widest) {
+                            break;
+                        }
+                    }
                     is_found = did_run_from(regex, from_col + 1, here_row, line_text);
                     if (!is_found) {
                         line_text = line_text - 1;
                     }
                 }
-                if (!is_found && here_row > 0 && !is_aborted) {
+                if (!is_found && widest < 0 && here_row > 0 && !is_aborted) {
                     load(here_row - 1);
                     int plen = cps.size();
                     int other_start = plen;
@@ -1974,6 +2029,24 @@ int Run.bytes_to(int result, int x) {
     }
     known_index = lim;
     return known_byte;
+}
+
+// The display column of byte `col` of line `result`, with tabs of 8; 0 past the last line, where a match may end.
+int Run.shown_to(int result, int col) {
+    if (result >= nlines) {
+        return 0;
+    }
+    if (shown_row != result || shown_byte > col) {
+        shown_row = result;
+        shown_byte = 0;
+        shown_col = 0;
+    }
+    str line = buffer.line(result);
+    while (shown_byte < col && shown_byte < line.size()) {
+        shown_col = shown_col + MED_text.cell_width(line, shown_byte, shown_col, 8);
+        shown_byte = MED_text.next_col(line, shown_byte);
+    }
+    return shown_col;
 }
 
 int Run.cp_index(int result, int bytecol) {
