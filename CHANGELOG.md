@@ -57,7 +57,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `:x! FILE` and `:wq! FILE` quit when the text is written there, as in nvim.
 - Fixed: a search over the last line break with `\%Nv` or `\%V` could end m3. `\%<Nv` and `\@<=` on one very long line are quick.
 - Faster: lines with colours of plugins are drawn in stretches, not character by character, and new colours that are the old ones draw no frame.
-- Tree-sitter: Enter waits 5 ms at most for its indent, `=` and text objects 0.3 s; a parse that takes too much time or memory is given up, and closing a
+- Tree-sitter: a typed Enter waits 5 ms at most for its indent, a text object 0.3 s; `=`, and lines made by `.`, a count or a macro, 1 s, and a message
+  says when the plain rule was used. A parse that takes too much time or memory is given up, and closing a
   buffer ends its parse and frees its memory. `=` aligns arguments with their bracket and leaves lines alone that the grammar's rules do not know.
 - Fixed: an undo of many changes could leave lines in wrong colours until `:e!`.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).

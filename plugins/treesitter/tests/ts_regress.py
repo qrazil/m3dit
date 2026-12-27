@@ -291,6 +291,49 @@ def injections_in_two_windows(binary, root):
     assert not problems, "%d rows: %s" % (len(problems), "\n".join(problems[:6]))
 
 
+@scenario
+def text_does_not_depend_on_the_pace(binary, root):
+    """R5: lines that a count, `.` or a macro opens, and `=` right after the start, had the plain rule's indent when typed fast."""
+    text = "".join("def f%d(a):\n    if a:\n        b = [a,\n             1]\n    return a\n\n\n" % number for number in range(150))
+    problems = []
+    for keys in ("10ox = 1\x1b", "ox = 1\x1bj.j.j.j.j.j.j.", "qaofoo()\x1bjq12@a", "gg=G"):
+        made = []
+        for is_slow in (True, False):
+            write(root, "a.py", text)
+            s = Session(binary, root, ["a.py"], env=ENV)
+            try:
+                if is_slow or keys != "gg=G":
+                    assert wait_parsed(s), s.text()
+                s.send(":524\r", settle=0.3)
+                # (the first line of its own accord: a typed one waits 5 ms at most)
+                head = keys.index("\x1b") + 1 if keys.startswith("ox") else 0
+                s.send(keys[:head], settle=0.6)
+                for part in (keys[head:].replace(".j", ".|j").split("|") if is_slow else [keys[head:]]):
+                    s.send(part, settle=0.6 if is_slow else 0)
+                s.send("\x1b:w! done\r", settle=1.5)
+                with open(os.path.join(root, "done")) as handle:
+                    made.append(handle.read())
+                os.remove(os.path.join(root, "done"))
+            finally:
+                s.close()
+        if made[0] != made[1]:
+            problems.append("%r: %d lines differ" % (keys, sum(one != other for one, other in zip(made[0].split("\n"), made[1].split("\n")))))
+    assert not problems, "\n".join(problems)
+
+
+@scenario
+def equal_sign_says_when_it_goes_by_the_plain_rule(binary, root):
+    """R5: `=` in a file without a tree used the plain rule and said nothing."""
+    write(root, "a.py", "def f(a):\n    return a\n")
+    s = Session(binary, root, ["a.py"], env=ENV)
+    try:
+        s.send(":set treesitter_maxfile=10\rox\x1b", settle=0.8)
+        s.send("gg=G", settle=0.5)
+        assert "plain rule" in s.text(), s.text()
+    finally:
+        s.close()
+
+
 # ------------------------------------------------------------------ --fuzz
 
 MOVES = ["j", "k", "w", "b", "e", "0", "$", "5j", "7k", "gg", "G", "}", "{", "%", "\x04", "\x15", "zz", "zt", "10G", "50%"]
