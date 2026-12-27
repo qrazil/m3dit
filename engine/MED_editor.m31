@@ -114,6 +114,8 @@ pub type SubRun {
     /// The new text of the line so far, in pieces, and its size.
     pub List<str> new_parts = [];
     pub int new_size = 0;
+    /// How many bytes at the begin of the line the new text has unchanged.
+    pub int kept = 0;
     pub bool did_sub = false;
     pub int nmatch_tl = 0;
     pub bool is_skip_match = false;

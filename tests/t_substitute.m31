@@ -1,6 +1,7 @@
 /* Unit checks for `:s` on long lines: what the searches of one line remember of it (MED_regex.Run) is right after every kind of
  * replacement, and the time grows with the line, not with its square. What `:s` does is compared with nvim (tests/test_engine.sh). */
 
+import engine.MED_buffer;
 import engine.MED_editor;
 import engine.MED_ex;
 import engine.MED_key;
@@ -30,6 +31,11 @@ check.eq_str("line breaks put in several lines", after("a,b,c\nd,e\nf", ":%s/,/\
 check.eq_str("and undone", after("a,b,c\nd,e\nf", ":%s/,/\\r/g<CR>u"), "a,b,c|d,e|f");
 check.eq_str("line breaks taken out", after("a\nb\nc\nd", ":%s/[ac]\\n/<lt>&>/g<CR>"), "<a|>b|<c|>d");
 check.eq_str("all lines joined", after("a\nb\nc", ":%s/\\n/,/<CR>"), "a,b,c,");
+check.eq_str("all lines joined, and undone", after("a\nb\nc", ":%s/\\n/,/<CR>u"), "a|b|c");
+check.eq_str("undone and done again", after("ab\nbc\nc\u{e9}\nd", ":%s/b\\=\\n\\zec\\=/\u{e9}/<CR>u<C-r>"), after("ab\nbc\nc\u{e9}\nd", ":%s/b\\=\\n\\zec\\=/\u{e9}/<CR>"));
+check.eq_str("lines joined and broken at once", after("a,b\nc,d\ne", ":%s/,\\|\\n/x\\r/g<CR>u"), "a,b|c,d|e");
+check.eq_str("more matches before the one that joins", after("a,b,\nc,d,\ne", ":%s/,\\n\\=/-/g<CR>"), "a-b-c-d-e");
+check.eq_str("and those undone", after("a,b,\nc,d,\ne", ":%s/,\\n\\=/-/g<CR>u"), "a,b,|c,d,|e");
 check.eq_str("a part of the match", after("xaxbxaxb", ":s/x\\zsa\\zex/Q/g<CR>"), "xQxbxQxb");
 check.eq_str("what is before the match", after("aab\nab", ":%s/a\\@<lt>=b/B/g<CR>"), "aaB|aB");
 check.eq_str("groups", after("k=v k=w", ":s/\\(\\w\\)=\\(\\w\\)/\\2=\\1/g<CR>"), "v=k w=k");
@@ -52,6 +58,15 @@ check.eq_str("a look back over a group", after("abcabd", ":s/\\(ab\\|x\\)\\@<lt>
 check.eq_str("a look back over a mark", after("e\u{301}xe", ":s/.\\@<lt>=x/-/<CR>"), "e\u{301}-e");
 check.eq_str("a look back over a line break", after("ab\ncd", ":%s/b\\n\\@<lt>=c/-/e<CR>"), "ab|cd");
 check.eq_str("and one that is there", after("ab\ncd", ":%s/\\(b\\n\\)\\@<lt>=c/-/<CR>"), "ab|-d");
+// undo kept the whole line for each line that was joined to it: 1.1 GB for 8000 lines
+MED_editor.Editor joined = MED_editor.new("foo bar foo\n".repeat(4000));
+MED_ex.feed_keys(joined, MED_key.parse(":%s/\\n/ /<CR>"));
+int kept_bytes = 0;
+for (MED_buffer.Edit edit in joined.nodes[joined.current].edits) {
+    kept_bytes = kept_bytes + edit.removed.size() + edit.inserted.size();
+}
+check.eq_int("4000 lines joined", joined.buffer.line_count(), 1);
+check.ok("undo keeps what changed, not the line: " + kept_bytes.to_str() + " bytes", kept_bytes < 1000000);
 // `:s` took 24.5 s before the line was kept between two searches
 int all_ms = ms_of("ab ".repeat(40000), ":%s/a/b/g<CR>");
 int break_ms = ms_of("ab ".repeat(40000), ":%s/ /\\r/g<CR>");

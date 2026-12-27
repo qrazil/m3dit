@@ -51,6 +51,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: a search after a block selection whose lines were shortened or deleted since could end m3.
 - Fixed crashes: a search after an empty block was put over an empty line (`CTRL-V` `y`, `gvp`, `/x`); `CTRL-V` `U` and the four digits of half a surrogate pair.
 - `:s///g` and `?` on one very long line take time in proportion to its length, not to its square.
+- `:%s/\n/ /`, which joins lines, needs little memory: 8000 lines took 1.1 GB for undo, and more lines could use up the memory of the machine.
 - `Makefile.debug` and other names that begin with `Makefile` are makefiles, as in nvim, unless their extension says something else.
 - `:set filetype=NAME` works, and like `:set syntax=NAME` it also changes the status line and the syntax tree; both belong to one buffer.
 - `:setf NAME`, and `:set ft?` shows the type found by the file name. `gcc` goes by the type that was set. The names of nvim's file types are known: `typescriptreact`, `dosini` and the like.

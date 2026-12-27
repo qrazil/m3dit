@@ -3774,6 +3774,16 @@ void replace_row(MED_editor.Editor editor, int row, str text) {
     editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, editor.buffer.line_size(row)), text);
 }
 
+/* As `replace_row`, for a `text` that begins with the first `kept` bytes of the line: undo keeps only the rest. A `:s` that joins
+ * thousands of lines into one replaces that line once for each. */
+void replace_rest(MED_editor.Editor editor, int row, int kept, str text) {
+    editor.note_change(MED_buffer.Pos(row, 0));
+    bool is_saved = editor.is_change_unnoted;
+    editor.is_change_unnoted = true;
+    editor.change(MED_buffer.Pos(row, kept), MED_buffer.Pos(row, editor.buffer.line_size(row)), text.substr(kept, text.size()));
+    editor.is_change_unnoted = is_saved;
+}
+
 // Insert a line above row `row` (0-based); marks below it move, those on `row` stay (Vim's ml_append + mark_adjust).
 void append_above(MED_editor.Editor editor, int row, str text) {
     editor.is_adjust_off = true;
@@ -3963,6 +3973,9 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                     if (run.nmatch > 1) {
                         run.nmatch_tl = run.nmatch_tl + run.nmatch - 1;
                     }
+                    if (!run.is_new_has && run.copycol == 0 && run.sub_row == run.lnum) {
+                        run.kept = run.match_value.scol;
+                    }
                     if (run.match_value.scol > run.copycol) {
                         add_new(run, run.sub_first.substr(run.copycol, run.match_value.scol));
                     }
@@ -4001,6 +4014,7 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                             run.new_parts = [];
                             run.new_size = 0;
                             part = [];
+                            run.kept = 0;
                             run.sub_row = run.sub_row + 1;
                             run.lnum = run.lnum + 1;
                             run.line2 = run.line2 + 1;
@@ -4045,12 +4059,15 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                             editor.uline_text = editor.buffer.line(run.lnum);
                             editor.uline_col = 0;
                         }
-                        replace_row(editor, run.lnum, new_line);
                         if (run.nmatch_tl > 0) {
+                            replace_rest(editor, run.lnum, run.kept, new_line);
                             delete_rows(editor, run.lnum + 1, run.lnum + run.nmatch_tl);
                             run.line2 = run.line2 - run.nmatch_tl;
                             run.nmatch_tl = 0;
+                        } else {
+                            replace_row(editor, run.lnum, new_line);
                         }
+                        run.kept = 0;
                         run.sub_row = run.lnum;
                         run.scan.forget();
                         run.sub_first = new_line;
