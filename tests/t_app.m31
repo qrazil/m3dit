@@ -179,6 +179,23 @@ match (MED_app.open(path)) {
     }
 }
 remove_file(path);
+// `:x! FILE` writes the text there and gives up the buffer's own file, unless the write failed
+str typed = path + ".py";
+str beside = path + ".beside";
+write_file(typed, "one\n");
+match (MED_app.open(typed)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "x");
+        check.ok(":x FILE does not quit", !is_quit(type_text(app, ":x " + beside + "\n")));
+        check.ok(":x! FILE does not when it could not write", !is_quit(type_text(app, ":x! /nowhere/at/all\n")));
+        check.ok(":x! FILE quits", is_quit(type_text(app, ":x! " + beside + "\n")));
+    }
+}
+remove_file(typed);
+remove_file(beside);
 // the mouse
 match (MED_app.open("")) {
     case Err(str message): {

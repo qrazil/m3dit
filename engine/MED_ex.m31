@@ -1978,12 +1978,14 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "xit") {
+        editor.is_quit_written = cmd.is_bang;
         editor.requests.push("update " + cmd.arg);
         editor.is_quit = true;
         editor.is_quit_one = true;
         return done();
     }
     if (name == "wqall" || name == "xall") {
+        editor.is_quit_written = cmd.is_bang;
         editor.requests.push("wall");
         editor.is_quit = true;
         return done();

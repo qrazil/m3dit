@@ -1812,13 +1812,16 @@ bool App.did_finish() {
     bool is_forced = editor.is_force_quit;
     editor.is_force_quit = false;
     bool is_one = editor.is_quit_one;
+    // (the notice is that of the write)
+    bool is_written = editor.is_quit_written && !notice.starts_with("E");
+    editor.is_quit_written = false;
     editor.is_quit_one = false;
     if (is_one && wins.size() < 2 && pages.size() > 1) {
-        close_page(page_index, is_forced);
+        close_page(page_index, is_forced || is_written);
         return false;
     }
     if (is_one && wins.size() > 1) {
-        if (!is_forced && !is_close_allowed()) {
+        if (!is_forced && !is_written && !is_close_allowed()) {
             return false;
         }
         close_window(current_win);
@@ -1830,15 +1833,18 @@ bool App.did_finish() {
     }
     autowrite(true);
     save_active();
-    if (is_modified()) {
+    if (is_modified() && !is_written) {
         notice = "E37: No write since last change (add ! to override)";
         return false;
     }
     for (MED_host.Slot slot in slots) {
-        if (is_slot_modified(slot)) {
+        if (is_slot_modified(slot) && slot.id != current_id) {
             notice = "E162: No write since last change for buffer \"" + slot_name(slot) + "\" (add ! to override)";
             return false;
         }
+    if (is_modified()) {
+        forget_recovery();
+    }
     }
     return true;
 }
