@@ -19,6 +19,11 @@ import timer;
 
 /// How long the thread waits for more work.
 const int LINGER_MS = 300;
+/** `ask` sleeps only after so long without an answer. The runtime puts two threads that wake at the same moment on one thread of the
+ * system and moves neither, so the editor's could come to lie behind a parse and wait for its end. (The sleep is for the opposite: that
+ * this one lies behind the editor's.) */
+const int AWAKE_MS = 5;
+const int LOOK_NS = 100000;
 
 /// Bring the tree of one buffer up to date and say what it shows.
 pub type Order {
@@ -178,6 +183,7 @@ pub Option<Reply> Worker.ask(int limit_ms) {
     int until = timer.monotonic_ns() + limit_ms * 1000000;
     post();
     int mine = serial;
+    int awake_ns = timer.monotonic_ns();
     while (true) {
         for (Reply reply in fetched().replies) {
             if (reply.serial == mine) {
@@ -187,7 +193,13 @@ pub Option<Reply> Worker.ask(int limit_ms) {
         if (timer.monotonic_ns() >= until) {
             return Option<Reply>.None;
         }
-        timer.sleep_ms(1);
+        if (timer.monotonic_ns() - awake_ns > AWAKE_MS * 1000000) {
+            timer.sleep_ms(1);
+            awake_ns = timer.monotonic_ns();
+        }
+        int next = timer.monotonic_ns() + LOOK_NS;
+        while (timer.monotonic_ns() < next) {
+        }
     }
 }
 
