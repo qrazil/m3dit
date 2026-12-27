@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The bugs that test round 4 found in the treesitter plugin, one scenario each, in a real m3 in a pty (needs pyte).
+"""The bugs that test rounds 4 and 5 found in the treesitter plugin, one scenario each, in a real m3 in a pty (needs pyte).
 
     python3 plugins/treesitter/tests/ts_regress.py ./m3 [--only NAME]
     python3 plugins/treesitter/tests/ts_regress.py ./m3 --fuzz FILE... [--minutes N | --sessions N] [--seed S] [--session K]
@@ -257,6 +257,79 @@ def enter_does_not_wait_for_a_parse(binary, root):
                 s.pump(0.05)
         waits.sort()
         assert waits[-1] < 50, "Enter: median %.0f ms, longest %.0f ms" % (waits[len(waits) // 2], waits[-1])
+    finally:
+        s.close()
+
+
+@scenario
+def injections_in_two_windows(binary, root):
+    """R5: an injection that two windows show (the shell of a long RUN) lost its colours in one of them after a change."""
+    script = "".join("function f%d(a) {\n  return `x${a}` + %d; // c\n}\n" % (number, number) for number in range(60))
+    hosts = {"Dockerfile": "FROM a\nRUN set -e; \\\n" + "".join("    apt-get install -y a%d && rm -rf /b; \\\n" % number for number in range(180)) + "    true\n",
+             "Makefile": "all: a\n" + "".join("\techo $(a%d) \"b\" && for i in a; do rm $$i; done; \\\n" % number for number in range(180)) + "\ttrue\n",
+             "a.md": MARKDOWN * 5, "a.html": "<html>\n<script>\n" + script + "</script>\n</html>\n",
+             "a.js": "/**\n" + " * @param {string} a the *thing*\n" * 180 + " */\n" + script}
+    problems = []
+    for name, text in hosts.items():
+        screens = []
+        for is_edited in (True, False):
+            write(root, name, text)
+            s = Session(binary, root, [name], rows=44, env=ENV)
+            try:
+                assert wait_parsed(s), s.text()
+                s.send(SAME_VIEW + ":split\r:46\rzt0\x17w:98\rzt0", settle=1.0)
+                if is_edited:
+                    s.send(">>:w!\r", settle=0.8)
+                    with open(os.path.join(root, name), encoding="utf-8") as handle:
+                        text = handle.read()
+                s.send(":noh\r", settle=0.3)
+                screens.append([[(cell.data, cell.fg if cell.data != " " else "") for cell in (s.screen.buffer[row][col] for col in range(s.screen.columns))]
+                                for row in range(s.screen.lines - 2)])
+            finally:
+                s.close()
+        problems += [name + ": " + found for found in differences(screens[0], screens[1]) if name not in found]
+    assert not problems, "%d rows: %s" % (len(problems), "\n".join(problems[:6]))
+
+
+@scenario
+def text_does_not_depend_on_the_pace(binary, root):
+    """R5: lines that a count, `.` or a macro opens, and `=` right after the start, had the plain rule's indent when typed fast."""
+    text = "".join("def f%d(a):\n    if a:\n        b = [a,\n             1]\n    return a\n\n\n" % number for number in range(150))
+    problems = []
+    for keys in ("10ox = 1\x1b", "ox = 1\x1bj.j.j.j.j.j.j.", "qaofoo()\x1bjq12@a", "gg=G"):
+        made = []
+        for is_slow in (True, False):
+            write(root, "a.py", text)
+            s = Session(binary, root, ["a.py"], env=ENV)
+            try:
+                if is_slow or keys != "gg=G":
+                    assert wait_parsed(s), s.text()
+                s.send(":524\r", settle=0.3)
+                # (the first line of its own accord: a typed one waits 5 ms at most)
+                head = keys.index("\x1b") + 1 if keys.startswith("ox") else 0
+                s.send(keys[:head], settle=0.6)
+                for part in (keys[head:].replace(".j", ".|j").split("|") if is_slow else [keys[head:]]):
+                    s.send(part, settle=0.6 if is_slow else 0)
+                s.send("\x1b:w! done\r", settle=1.5)
+                with open(os.path.join(root, "done")) as handle:
+                    made.append(handle.read())
+                os.remove(os.path.join(root, "done"))
+            finally:
+                s.close()
+        if made[0] != made[1]:
+            problems.append("%r: %d lines differ" % (keys, sum(one != other for one, other in zip(made[0].split("\n"), made[1].split("\n")))))
+    assert not problems, "\n".join(problems)
+
+
+@scenario
+def equal_sign_says_when_it_goes_by_the_plain_rule(binary, root):
+    """R5: `=` in a file without a tree used the plain rule and said nothing."""
+    write(root, "a.py", "def f(a):\n    return a\n")
+    s = Session(binary, root, ["a.py"], env=ENV)
+    try:
+        s.send(":set treesitter_maxfile=10\rox\x1b", settle=0.8)
+        s.send("gg=G", settle=0.5)
+        assert "plain rule" in s.text(), s.text()
     finally:
         s.close()
 

@@ -324,6 +324,8 @@ pub type Editor {
     pub bool is_force_quit = false;
     /// The quit asked for closes one window (:q :wq :x ZZ ZQ), not the editor (:qa).
     pub bool is_quit_one = false;
+    /// `:x! file`, `:wq! file`: the text need not be in the buffer's own file, once it is written to that one.
+    pub bool is_quit_written = false;
     /// The count typed before the mapped keys whose `<Cmd>` line ran last (0: none); the front end takes it with the plugin command.
     pub int mapped_count = 0;
     /// Keys of the command being typed, and the last repeatable change.

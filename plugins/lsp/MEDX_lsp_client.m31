@@ -734,7 +734,7 @@ pub Result<bool, str> done() {
 
 /// The language a buffer is served in: the highlighter's, with TypeScript folded onto JavaScript (one server has both), else by extension.
 str served_language(str filetype, str path) {
-    if (filetype == "typescript") {
+    if (filetype == "typescript" || filetype == "typescriptreact") {
         return "javascript";
     }
     if (filetype.size() > 0) {

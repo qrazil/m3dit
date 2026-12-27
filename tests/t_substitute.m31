@@ -38,11 +38,30 @@ check.eq_str("asked, then all", after("a,a,a,a", ":s/,/\\r/gc<CR>na"), "a,a|a|a"
 check.eq_str("half of a surrogate pair is U+FFFD", after("", "i<C-v>Ud800 x<Esc>"), "\u{fffd} x");
 check.eq_str("an empty block put over an empty line", after("\nx", "<C-v>ygvp/x<CR>r-"), "|-");
 check.eq_str("and `] is on the line", after("\nx", "<C-v>ygvp`]iq<Esc>"), "q|x");
+// a match may end past the last line, where there is no text to count columns in
+List<str> atoms = ["\\%6v", "\\%>1v", "\\%<lt>3v", "\\%6c", "\\%6l", "\\%>1l", "\\%#", "\\%V", "\\%'a", "\\%>'a", "\\%<lt>'a", "\\%$", "$", "^", "\\<lt>", "\\>", "\\%[x]", "x\\@<lt>=", ".\\@<lt>!", "\\1"];
+for (str atom in atoms) {
+    str made = after("ab\ncd", "majlvh<Esc>:%s/\\(\\n\\)" + atom + "/-/e<CR>");
+    check.ok("a line break and " + atom, made.starts_with("ab"));
+    made = after("ab\ncd", "majl<C-v>h<Esc>/\\_s" + atom + "<CR>");
+    check.eq_str("a search for it with " + atom, made, "ab|cd");
+}
+check.eq_str("display columns count tabs of 8", after("\ta\u{6f22}bc", ":s/\\%12v./-/<CR>"), "\ta\u{6f22}-c");
+check.eq_str("and up to one", after("a\tbcd", ":s/\\%<lt>11v[a-z]/-/g<CR>"), "-\t--d");
+check.eq_str("a look back over a group", after("abcabd", ":s/\\(ab\\|x\\)\\@<lt>=./-/g<CR>"), "ab-ab-");
+check.eq_str("a look back over a mark", after("e\u{301}xe", ":s/.\\@<lt>=x/-/<CR>"), "e\u{301}-e");
+check.eq_str("a look back over a line break", after("ab\ncd", ":%s/b\\n\\@<lt>=c/-/e<CR>"), "ab|cd");
+check.eq_str("and one that is there", after("ab\ncd", ":%s/\\(b\\n\\)\\@<lt>=c/-/<CR>"), "ab|-d");
 // `:s` took 24.5 s before the line was kept between two searches
 int all_ms = ms_of("ab ".repeat(40000), ":%s/a/b/g<CR>");
 int break_ms = ms_of("ab ".repeat(40000), ":%s/ /\\r/g<CR>");
 int undo_ms = ms_of("ab ".repeat(40000), ":%s/ /\\r/g<CR>u");
 int last_ms = ms_of("ab ".repeat(40000), "G$?a<CR>");
+int shown_ms = ms_of("abcd ".repeat(24000), ":%s/\\%<lt>900v /-/g<CR>");
+int behind_ms = ms_of("abcd ".repeat(24000), ":%s/d\\@<lt>= /+/g<CR>");
+print("120 KB: a display column " + shown_ms.to_str() + " ms, a look back " + behind_ms.to_str() + " ms");
+check.ok("\\%<900v in 120 KB within 5 s", shown_ms < 5000);
+check.ok("\\@<= in 120 KB within 5 s", behind_ms < 5000);
 print("40000 matches in a line of 120 KB: " + all_ms.to_str() + " ms, with line breaks " + break_ms.to_str() + " ms, and undone " + undo_ms.to_str() + " ms, a search back " + last_ms.to_str() + " ms (budget 5000)");
 check.ok(":s/a/b/g in 120 KB within 5 s", all_ms < 5000);
 check.ok("with line breaks within 5 s", break_ms < 5000);

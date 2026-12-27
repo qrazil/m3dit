@@ -318,9 +318,16 @@ int Shift.line(int at_row) {
 void shift_spans(Layer layer, Shift change, bool is_same_lines) {
     int index = first_span(layer.spans, change.row);
     int count = layer.spans.size();
+    if (is_same_lines) {
+        // what ends before the change stays, and at the end of a line that is all there is
+        while (index < count && layer.spans[index].row == change.row && (layer.spans[index].is_line || (layer.spans[index].from < change.col && layer.spans[index].stop <= change.col))) {
+            index = index + 1;
+        }
+    }
     if (index >= count || (is_same_lines && layer.spans[index].row > change.row)) {
         return;
     }
+    int first = index;
     List<Span> moved = [];
     while (index < count && layer.spans[index].row <= change.old_row) {
         Span span = layer.spans[index];
@@ -352,7 +359,6 @@ void shift_spans(Layer layer, Shift change, bool is_same_lines) {
         }
     }
     int delta = change.new_row - change.old_row;
-    int first = first_span(layer.spans, change.row);
     if (is_same_lines && moved.size() == index - first) {
         for (int slot in 0 .. moved.size()) {
             layer.spans[first + slot] = moved[slot];
@@ -426,6 +432,21 @@ int first_span(List<Span> spans, int row) {
         }
     }
     return low;
+}
+
+/// Whether two lists of spans show the same.
+pub bool is_same(List<Span> one, List<Span> other) {
+    if (one.size() != other.size()) {
+        return false;
+    }
+    for (int index in 0 .. one.size()) {
+        Span left = one[index];
+        Span right = other[index];
+        if (left.row != right.row || left.from != right.from || left.stop != right.stop || left.priority != right.priority || left.is_line != right.is_line || left.scope != right.scope) {
+            return false;
+        }
+    }
+    return true;
 }
 
 int first_text(List<Text> texts, int row) {

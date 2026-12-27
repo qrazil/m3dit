@@ -33,7 +33,6 @@ import engine.MED_profile;
 import engine.MED_errfmt;
 import engine.MED_fold;
 import syntax.core.SYN_class;
-import syntax.core.SYN_structure;
 import ui.MED_clip;
 import ui.MED_files;
 import engine.MED_key;
@@ -1813,12 +1812,15 @@ bool App.did_finish() {
     editor.is_force_quit = false;
     bool is_one = editor.is_quit_one;
     editor.is_quit_one = false;
+    // (the notice is that of the write)
+    bool is_written = editor.is_quit_written && !notice.starts_with("E");
+    editor.is_quit_written = false;
     if (is_one && wins.size() < 2 && pages.size() > 1) {
-        close_page(page_index, is_forced);
+        close_page(page_index, is_forced || is_written);
         return false;
     }
     if (is_one && wins.size() > 1) {
-        if (!is_forced && !is_close_allowed()) {
+        if (!is_forced && !is_written && !is_close_allowed()) {
             return false;
         }
         close_window(current_win);
@@ -1830,15 +1832,18 @@ bool App.did_finish() {
     }
     autowrite(true);
     save_active();
-    if (is_modified()) {
+    if (is_modified() && !is_written) {
         notice = "E37: No write since last change (add ! to override)";
         return false;
     }
     for (MED_host.Slot slot in slots) {
-        if (is_slot_modified(slot)) {
+        if (is_slot_modified(slot) && slot.id != current_id) {
             notice = "E162: No write since last change for buffer \"" + slot_name(slot) + "\" (add ! to override)";
             return false;
         }
+    }
+    if (is_modified()) {
+        forget_recovery();
     }
     return true;
 }
@@ -4434,11 +4439,12 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
         laid = subject.wrap_layout(line);
         line_end_spot = laid.total();
     }
-    // no cell of the line looks different for where it is: only the syntax class decides, so equal ones are drawn together
-    bool is_uniform = !is_laid && !is_list && marks.size() == 0 && dress.spans.size() == 0 && spans.size() == 0 && inc_row < 0 && areas.size() == 0 && cursor_spot < 0 && color_columns.size() == 0;
+    // no cell looks different for where it is: only the syntax class and the marks of plugins decide, so equal ones are drawn together
+    bool is_uniform = !is_laid && !is_list && marks.size() == 0 && spans.size() == 0 && inc_row < 0 && areas.size() == 0 && cursor_spot < 0 && color_columns.size() == 0;
     while (offset < line.size() && offset < stop_at) {
         if (is_uniform && spot >= left) {
             int most = MED_num.smaller(MED_num.smaller(line.size(), stop_at), offset + left + text_width - spot);
+            most = MED_render.same_until(dress, offset, most);
             int until = plain_run(line, syntax_classes, offset, most);
             if (until > offset) {
                 int variant = MED_theme.PLAIN;
@@ -4448,6 +4454,9 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
                 TUI_style.Style style = theme.text_look(variant);
                 if (offset < syntax_classes.size()) {
                     style = theme.class_look(syntax_classes[offset], variant);
+                }
+                if (dress.spans.size() > 0) {
+                    style = MED_render.styled(theme, dress, offset, style);
                 }
                 buffer.set_str(x_start + spot - left, y, line.substr(offset, until), style);
                 spot = spot + until - offset;
@@ -7948,23 +7957,14 @@ MED_host.Slot slot_of(int id, str name, MED_fileio.Decoded decoded) {
     return MED_host.Slot(id, loaded, name);
 }
 
-/** The 'commentstring' for a file name ("" when the language is unknown or
- * has no comments): the `syntax` library's comment forms for what
- * `MED_hl` makes of the name. */
+/// The 'commentstring' for a file name: that of the language `MED_hl` makes of it.
 pub str comment_for(str name) {
     str lang = MED_hl.language_of(name, "");
-    if (lang == "" || (lang == "markdown" && !name.contains("."))) {
-        // no language, or an extensionless README: not worth a comment form
+    if (lang == "markdown" && !name.contains(".")) {
+        // an extensionless README: not worth a comment form
         return "";
     }
-    List<str> forms = SYN_structure.comment_forms(lang);
-    if (forms[0] != "") {
-        return forms[0] + "%s";
-    }
-    if (forms[1] != "") {
-        return forms[1] + " %s " + forms[2];
-    }
-    return "";
+    return MED_hl.comment_of(lang);
 }
 
 // -------------------------------------------------------------- keymap file

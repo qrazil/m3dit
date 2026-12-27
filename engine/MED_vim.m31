@@ -3926,6 +3926,7 @@ void finish_insert(MED_editor.Editor editor) {
         List<int> typed = editor.ins_keys;
         int replays = count - 1;
         bool is_saved = editor.is_replaying;
+        editor.is_replaying = true;
         for (int i in 0 .. replays) {
             if (editor.ins_cmd == 111 || editor.ins_cmd == 79) {
                 ins_cr_open(editor);

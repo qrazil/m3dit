@@ -5,7 +5,7 @@ gives colours, text objects, folds, indents and growing selections. No server an
 
 * **Languages.** Built in: `java` `python` `javascript` `typescript` `tsx` `m31` `c` `cpp` `lua` `json` `yaml` `toml` `markdown` `c_sharp` `go` `rust`
   `sql` `bash` `html` `css` `xml` `ini` `dockerfile` `make` `diff`. To be installed: `groovy`. In any other file the plugin does nothing.
-* **Which file is what** says the editor's own detection (name, extension, `#!`, modeline, `:set filetype=`, `:set syntax=`): `.bashrc` and zsh files are `bash`, `*.mk` is
+* **Which file is what** says the editor's own detection (name, extension, `#!`, modeline, `:set filetype=`, `:set syntax=`; nvim's names, as `typescriptreact`, do too): `.bashrc` and zsh files are `bash`, `*.mk` is
   `make`, `*.yml` is `yaml`, `*.patch` is `diff`. `*.tsx` is `tsx`, and jsonc is read as `json`.
 * **Languages in languages** (`injections.scm`): the code in markdown's fences, its yaml or toml front matter, css and javascript in html, shell in
   Dockerfiles and Makefiles are parsed for the rows on the screen and coloured. Text objects, folds and indents go by the language of the file.
@@ -30,8 +30,10 @@ gives colours, text objects, folds, indents and growing selections. No server an
 
 With `M3_NO_TREESITTER=1` in the environment the plugin does nothing (the golden screens are drawn so).
 
-Parsing never holds up a key: it runs on a thread, and the plugin looks for the result with `Ctx.poll`. A new line waits 5 ms for its indent and then
-gets the plain one. So does `=` for one or two lines. A text object or `=` for more waits 0.3 s at most; then the text object does nothing, and `=` goes by the plain rule for all its lines.
+Parsing never holds up a key: it runs on a thread, and the plugin looks for the result with `Ctx.poll`. A new line that is typed waits 5 ms for its
+indent and then gets the plain one. A text object waits 0.3 s at most, then it does nothing. `=`, and the new lines that `.`, a count, a macro or
+`:normal` makes, wait 1 s at most for the whole command, so that the text does not depend on how fast the keys come; the lines after that go by the
+plain rule, and a message says so.
 
 A parse is given up after 10 s, when it takes more memory than a text of that size may, and at once when its buffer is closed. The buffer then has the
 built-in colours, and is tried again 2 s after the next change. What only a closed buffer needed, its tree and grammar, is freed.

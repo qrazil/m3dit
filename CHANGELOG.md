@@ -53,7 +53,12 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `:s///g` and `?` on one very long line take time in proportion to its length, not to its square.
 - `Makefile.debug` and other names that begin with `Makefile` are makefiles, as in nvim, unless their extension says something else.
 - `:set filetype=NAME` works, and like `:set syntax=NAME` it also changes the status line and the syntax tree; both belong to one buffer.
-- Tree-sitter: Enter waits 5 ms at most for its indent, `=` and text objects 0.3 s; a parse that takes too much time or memory is given up, and closing a
+- `:setf NAME`, and `:set ft?` shows the type found by the file name. `gcc` goes by the type that was set. The names of nvim's file types are known: `typescriptreact`, `dosini` and the like.
+- `:x! FILE` and `:wq! FILE` quit when the text is written there, as in nvim.
+- Fixed: a search over the last line break with `\%Nv` or `\%V` could end m3. `\%<Nv` and `\@<=` on one very long line are quick.
+- Faster: lines with colours of plugins are drawn in stretches, not character by character, and new colours that are the old ones draw no frame.
+- Tree-sitter: a typed Enter waits 5 ms at most for its indent, a text object 0.3 s; `=`, and lines made by `.`, a count or a macro, 1 s, and a message
+  says when the plain rule was used. A parse that takes too much time or memory is given up, and closing a
   buffer ends its parse and frees its memory. `=` aligns arguments with their bracket and leaves lines alone that the grammar's rules do not know.
 - Fixed: an undo of many changes could leave lines in wrong colours until `:e!`.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).

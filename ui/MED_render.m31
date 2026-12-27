@@ -5,7 +5,7 @@
 // ---
 /*   MED_render.dress_of(ext, context, editor, row, is_active)   what line `row` wears, asked once for each line drawn
  *   MED_render.fill_line(...)       the background of highlights that cover the whole width
- *   MED_render.styled(...)          a character's style with the highlights on it
+ *   MED_render.styled(...)          a character's style with the highlights on it; `same_until` how far that is the same
  *   MED_render.draw_pads(...)       the texts between the characters
  *   MED_render.draw_after(...)      the texts after the end of the line
  *   MED_render.draw_caret(...)      a cursor that is not the terminal's: another one of the user's, or a plugin's
@@ -87,6 +87,19 @@ pub TUI_style.Style styled(MED_theme.Theme theme, Dress dress, int offset, TUI_s
         }
     }
     return made;
+}
+
+/// Up to where, `stop` at most, the same highlights are on the characters as on the one at byte `offset`.
+pub int same_until(Dress dress, int offset, int stop) {
+    int until = stop;
+    for (MED_decor.Span span in dress.spans) {
+        if (span.from > offset) {
+            until = MED_num.smaller(until, span.from);
+        } else if (span.stop > offset) {
+            until = MED_num.smaller(until, span.stop);
+        }
+    }
+    return until;
 }
 
 /* `chunks` from column `spot` of a line on, as far as it is inside the `columns` cells from column `left`, which stand at `x`.

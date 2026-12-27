@@ -5,7 +5,9 @@
  * The key path never waits for it. A file is drawn at once with the editor's own colours; the tree's are laid over them, as marks
  * in a layer, when the thread is done. After a change the marks move with the text until the new ones come, a frame or two later.
  * Only what the user asks for with a key waits for it, for a time that is limited: a new line a few milliseconds, then it is indented
- * as without the plugin; `daf` and `=` ASK_MS, then `daf` does nothing and `=` goes by the plain rule for all its lines.
+ * as without the plugin; `daf` ASK_MS, then it does nothing. `=`, and the new lines that `.`, a count or a macro makes, wait WAIT_MS
+ * for all their lines together, so that the text does not depend on how fast somebody types; then the plain rule does the rest, and
+ * a message says so.
  *
  * Marks are made for the rows on the screen and MARGIN more on both sides; the render hook says when others come into view. Their
  * priority is below that of every other plugin's marks, so diagnostics and searches lie over them. */
@@ -28,8 +30,10 @@ const int MARGIN = 60;
 const int MOST_ROWS = 800;
 const int MOST_PARTS = 6;
 const int PRIORITY = 10;
-/// How long a text object or `=` waits for an answer, and a new line.
+/** How long a text object waits for an answer, `=` and the lines of one repeated command together, and a typed new line. (CTRL-C
+ * cannot end a wait: the terminal is read when the key is done.) */
 const int ASK_MS = 300;
+const int WAIT_MS = 1000;
 const int INDENT_MS = 5;
 /// After an answer that came too late the next questions of the same key are not asked: Enter between a pair has three.
 const int LATE_MS = 30;
@@ -84,6 +88,8 @@ type Track {
     List<int> indents = [];
     /// When a new line last got no answer in time.
     int late_ns = 0;
+    /// How long the command that runs has waited for indents.
+    int waited_ns = 0;
     /// What `an` selected, for `in` to go back.
     List<MED_ext.Area> grown = [];
 }
@@ -130,6 +136,16 @@ void Treesitter.note(MED_ext.Ctx context, MED_ext_buf.Buf buffer) {
 
 /// Called for every tick while something is to be done: true for "again".
 bool Treesitter.did_poll(MED_ext.Ctx context) {
+    // a tick: the command that waited is done
+    for (int id in tracks.keys()) {
+        match (tracks.get(id)) {
+            case Some(Track track): {
+                track.waited_ns = 0;
+            }
+            case None: {
+            }
+        }
+    }
     collect(context);
     bool is_installing = false;
     match (installer) {
@@ -608,19 +624,14 @@ Option<int> Treesitter.indent(MED_ext.Ctx context, int row) {
                 width = context.option_number("tabstop");
             }
             if (!is_operator) {
-                if (!track.has_tree) {
+                if (!track.has_tree && context.is_typing()) {
                     return none;
                 }
-                return column_at(asked_indents(context, buffer, track, row, row, width, INDENT_MS), 0, none);
+                return column_at(asked_indents(context, buffer, track, row, row, width), 0, none);
             }
             bool is_same = track.indent_rows.size() == 2 && track.indent_rows[0] == rows[0] && track.indent_rows[1] == rows[1] && row > track.indent_row;
             if (!is_same) {
-                int limit_ms = ASK_MS;
-                if (rows[1] - rows[0] < 2) {
-                    // the plugin autopairs does `=k` for Enter between a pair
-                    limit_ms = INDENT_MS;
-                }
-                track.indents = asked_indents(context, buffer, track, rows[0], rows[1], width, limit_ms);
+                track.indents = asked_indents(context, buffer, track, rows[0], rows[1], width);
                 track.indent_rows = rows;
             }
             track.indent_row = row;
@@ -629,16 +640,36 @@ Option<int> Treesitter.indent(MED_ext.Ctx context, int row) {
     }
 }
 
-List<int> Treesitter.asked_indents(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, int first, int last, int width, int limit_ms) {
-    if (limit_ms == INDENT_MS && timer.monotonic_ns() - track.late_ns < LATE_MS * 1000000) {
+// The indents of the rows `first` to `last`; none when they did not come in time.
+List<int> Treesitter.asked_indents(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, int first, int last, int width) {
+    int began = timer.monotonic_ns();
+    bool is_typing = context.is_typing();
+    int limit_ms = INDENT_MS;
+    if (is_typing && began - track.late_ns < LATE_MS * 1000000) {
         return [];
     }
-    match (answer(context, buffer, track, "indents", MEDX_treesitter_engine.Range(first, 0, last, 0), limit_ms, width: width)) {
+    if (!is_typing) {
+        limit_ms = WAIT_MS - track.waited_ns / 1000000;
+        if (limit_ms <= 0) {
+            say_plain(context, "no time left");
+            return [];
+        }
+    }
+    Option<MEDX_treesitter_work.Reply> found = answer(context, buffer, track, "indents", MEDX_treesitter_engine.Range(first, 0, last, 0), limit_ms, width: width);
+    int now = timer.monotonic_ns();
+    track.waited_ns = track.waited_ns + now - began;
+    match (found) {
         case Some(MEDX_treesitter_work.Reply reply): {
             return reply.columns;
         }
         case None: {
-            track.late_ns = timer.monotonic_ns();
+            if (is_typing) {
+                track.late_ns = now;
+            } else if (track.problem == "") {
+                say_plain(context, "no answer in time");
+            } else if (last > first) {
+                say_plain(context, track.problem);
+            }
             return [];
         }
     }
@@ -805,6 +836,11 @@ Result<bool, str> Treesitter.activate(MED_ext.Registry api) {
     api.did_command("TSUpdate", "tree-sitter: fetch the installed grammars again, at the versions this m3 knows", (MED_ext.Ctx context, str arguments, bool is_bang) => update(context));
     api.did_complete("TSInstall", (MED_ext.Ctx context, str argument) => MEDX_treesitter_install.catalogue_names());
     return fine();
+}
+
+// Somebody will wonder why the lines are not where they should be.
+void say_plain(MED_ext.Ctx context, str reason) {
+    context.say("treesitter: " + reason + "; lines are indented by the plain rule");
 }
 
 // The indent at `place`; `other` when the rules have no opinion on it.

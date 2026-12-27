@@ -5138,6 +5138,13 @@ pub List<int> Ctx.reindent_rows() {
     return editor.reindent_rows.slice(0, editor.reindent_rows.size());
 }
 
+/** Whether what an indent provider is asked for belongs to a key the user types in a text and must be answered at once: a new line.
+ * False for `=`, and for what `.`, a count, a macro or `:normal` repeats: there an answer that is right is worth a wait (1.0.0). */
+pub bool Ctx.is_typing() {
+    // (autopairs types a `=` for Enter)
+    return !editor.is_replaying && (editor.reindent_rows.size() == 0 || editor.is_hook_typing);
+}
+
 /** The first and last row of the Visual selection when the editor is in Visual mode (a mapping with `<Cmd>` keeps it), else both the cursor row;
  * the rows are 0-based (0.10.0). */
 pub List<int> Ctx.selection_rows() {

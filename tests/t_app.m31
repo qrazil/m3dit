@@ -12,6 +12,7 @@ import tui.core.TUI_geometry;
 import tui.core.TUI_mouse;
 import ui.MED_app;
 import engine.MED_editor;
+import engine.MED_hl;
 import engine.MED_key;
 
 term.Event press(int code_point) {
@@ -179,6 +180,35 @@ match (MED_app.open(path)) {
     }
 }
 remove_file(path);
+// `:x! FILE` writes the text there and gives up the buffer's own file, unless the write failed
+str typed = path + ".py";
+str beside = path + ".beside";
+write_file(typed, "one\n");
+match (MED_app.open(typed)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "x");
+        check.ok(":x FILE does not quit", !is_quit(type_text(app, ":x " + beside + "\n")));
+        check.ok(":x! FILE does not when it could not write", !is_quit(type_text(app, ":x! /nowhere/at/all\n")));
+        check.ok(":x! FILE quits", is_quit(type_text(app, ":x! " + beside + "\n")));
+        type_text(app, ":set ft?\n");
+        check.eq_str("the type of the file name", app.editor.message.trim(), "filetype=python");
+        type_text(app, ":setf lua\n:set ft?\n");
+        check.eq_str(":setf", app.editor.message.trim(), "filetype=lua");
+        type_text(app, "gcc");
+        check.eq_str("gcc goes by the type that was set", app.editor.buffer.line(0), "-- ne");
+        type_text(app, "u:set ft=typescriptreact\ngcc");
+        check.eq_str("a name of nvim's", app.editor.buffer.line(0), "// ne");
+        check.eq_str("which colours as typescript", MED_hl.language(app.editor), "typescript");
+        check.eq_str("and says that it is more", MED_hl.filetype(app.editor, typed), "typescriptreact");
+        type_text(app, ":setf FALLBACK c\n");
+        check.eq_str(":setf FALLBACK", MED_hl.filetype(app.editor, typed), "typescriptreact");
+    }
+}
+remove_file(typed);
+remove_file(beside);
 // the mouse
 match (MED_app.open("")) {
     case Err(str message): {
