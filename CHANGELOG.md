@@ -17,6 +17,7 @@ on, so the editor that starts looks and works like 0.32.3, plus what is new belo
 - `<C-Up>` and `<C-Down>` add a cursor; to resize a window press `<C-w>+` and `<C-w>-`. The mouse wheel moves the cursor; `:set wheel=view` has the old way.
 - `:Neotree add`, `delete`, `rename`, `move`, `copy`, `paste` and `filter` are gone; the keys in the tree do that. `:Rename` in a directory buffer refuses a name that exists.
 - The harpoon menu is a small menu without a filter.
+- `:w FILE` on a file that is there needs `!` (`E13`).
 - *In the `nvim` profile* `<Space>e` opens miller columns; the tree is `:Neotree`.
 - *With `--no-plugins` or a reduced build*: an option of a plugin that is not built in is `E518: Unknown option`, so take its line out of the keymap file. These are the options
   of autopairs, surround, whichkey, smooth, guides, statusline, git, explorer, finder, lsp and todo; docs/OPTIONS.md lists them by plugin. Only the theme `default` is built in.
@@ -74,6 +75,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: an undo of many changes could leave lines in wrong colours until `:e!`.
 - **Fixed, text was lost:** `:2w ./a.txt` wrote one line over the whole file of the buffer when the file was named in another way (`./a.txt`, its absolute path, a symbolic link). It needs `!`
   now, as `:2w` does (`E140`). `:w` and `:e` with such a name also know that it is the buffer's own file.
+- **`:w FILE` does not write over a file that is there** (`E13`); `:w! FILE` does. The same holds for `:up`, `:wq` and `:x`, with or without a range, and for a file that somebody made after
+  `m3 FILE` began it. A directory is `E17`, a file that another buffer has is `E139`, also with `!`. `:up FILE` and `:x FILE` write only a buffer with changes. All as in nvim.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

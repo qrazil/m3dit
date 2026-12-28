@@ -371,11 +371,12 @@ void App.write_file(str given, List<int> rows, bool is_forced) {
         // the buffer's own file, however it is spelled
         target = "";
     }
+    str refusal = why_not_over(slot, target, rows.size() > 0, is_forced);
+    if (refusal.size() > 0) {
+        notice = refusal;
+        return;
+    }
     if (rows.size() > 0) {
-        if (!is_forced && target == "") {
-            notice = "E140: Use ! to write partial buffer";
-            return;
-        }
         notice = write_hooked(slot, target, rows: rows);
         return;
     }
@@ -385,6 +386,46 @@ void App.write_file(str given, List<int> rows, bool is_forced) {
     if (!notice.starts_with("E")) {
         save_undo(slot);
     }
+}
+
+/** Why the write to `target` ("": the buffer's own file) has to be refused, or "": a part of a file over the whole of it, another
+ * file or a new one that is there by now without `!`, and a file that another buffer has (nvim's check_overwrite). */
+str App.why_not_over(MED_host.Slot slot, str target, bool is_part, bool is_forced) {
+    if (slot.is_listing) {
+        return "";
+    }
+    str name = target;
+    if (name.size() == 0) {
+        if (is_part && !is_forced) {
+            return "E140: Use ! to write partial buffer";
+        }
+        if (slot.path.size() == 0 || slot.stamp.size() > 0) {
+            return "";
+        }
+        name = slot.path;
+    } else {
+        for (MED_host.Slot other in slots) {
+            if (other.id != slot.id && !other.is_listing && is_same_file(name, other.path)) {
+                return "E139: File is loaded in another buffer";
+            }
+        }
+    }
+    if (is_forced) {
+        return "";
+    }
+    if (ext.has_source(name)) {
+        if (source_stamp_or(name, "").size() > 0) {
+            return "E13: File exists (add ! to override)";
+        }
+        return "";
+    }
+    if (fs.is_directory(name)) {
+        return "E17: \"" + name + "\" is a directory";
+    }
+    if (fs.is_present(name)) {
+        return "E13: File exists (add ! to override)";
+    }
+    return "";
 }
 
 /// `:w` for every buffer that has changed (`:wall`).
@@ -1347,7 +1388,7 @@ void App.run_request(str request) {
     if (name == "write") {
         write_file(arg, ranged.rows, is_forced);
     } else if (name == "update") {
-        if (is_modified() || arg.trim().size() > 0) {
+        if (is_modified()) {
             write_file(arg, ranged.rows, is_forced);
         }
     } else if (name == "wall") {
