@@ -55,6 +55,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `Makefile.debug` and other names that begin with `Makefile` are makefiles, as in nvim, unless their extension says something else.
 - `:set filetype=NAME` works, and like `:set syntax=NAME` it also changes the status line and the syntax tree; both belong to one buffer.
 - `:setf NAME`, and `:set ft?` shows the type found by the file name. `gcc` goes by the type that was set. The names of nvim's file types are known: `typescriptreact`, `dosini` and the like.
+- `:set ft?` says `typescriptreact` for a `.tsx` file and `javascriptreact` for a `.jsx` file, as nvim does.
 - `:x! FILE` and `:wq! FILE` quit when the text is written there, as in nvim.
 - `:x`, `:wq` and `:wqa`, with or without `!`, say why the write failed (`E212`), not that the buffer has changes, and m3 stays open.
 - Fixed: a search over the last line break with `\%Nv` or `\%V` could end m3. `\%<Nv` and `\@<=` on one very long line are quick.

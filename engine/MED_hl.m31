@@ -66,6 +66,14 @@ pub str filetype(MED_editor.Editor editor, str path) {
     return alias;
 }
 
+/// What nvim calls the file type `lang` of the file `path`: its names for JavaScript and TypeScript with tags in it.
+pub str nvim_name(str lang, str path) {
+    if ((lang == "typescript" && path.ends_with(".tsx")) || (lang == "javascript" && path.ends_with(".jsx"))) {
+        return lang + "react";
+    }
+    return lang;
+}
+
 /// The 'commentstring' for a file type or language ("" when it is unknown or has no comments): the library's comment forms.
 pub str comment_of(str filetype) {
     str lang = language_named(filetype);

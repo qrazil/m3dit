@@ -212,6 +212,30 @@ match (MED_app.open(typed)) {
 }
 remove_file(typed);
 remove_file(beside);
+// `:set ft?` has nvim's names for files with tags in them, the rest goes by the language as before
+List<str> endings = ["tsx", "jsx"];
+for (str ending in endings) {
+    str tagged = path + "." + ending;
+    str language = "typescript";
+    if (ending == "jsx") {
+        language = "javascript";
+    }
+    write_file(tagged, "one\n");
+    match (MED_app.open(tagged)) {
+        case Err(str message): {
+            check.ok("open existing: " + message, false);
+        }
+        case Ok(MED_app.App app): {
+            type_text(app, ":set ft?\n");
+            check.eq_str("the type of a " + ending + " file", app.editor.message.trim(), "filetype=" + language + "react");
+            check.eq_str("its colours", MED_hl.language(app.editor), language);
+            check.eq_str("what plugins see", MED_hl.filetype(app.editor, tagged), language);
+            type_text(app, "gcc");
+            check.eq_str("its comments", app.editor.buffer.line(0), "// one");
+        }
+    }
+    remove_file(tagged);
+}
 // the mouse
 match (MED_app.open("")) {
     case Err(str message): {

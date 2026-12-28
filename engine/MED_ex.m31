@@ -2451,7 +2451,7 @@ void option_store(MED_editor.Editor editor, MED_option.Spec spec, str text) {
 str option_file_type(MED_editor.Editor editor) {
     str named = editor.opts.get("filetype").or("");
     if (named == "") {
-        return MED_hl.file_language(editor.buffer, editor.buffer.path);
+        return MED_hl.nvim_name(MED_hl.file_language(editor.buffer, editor.buffer.path), editor.buffer.path);
     }
     return named;
 }
