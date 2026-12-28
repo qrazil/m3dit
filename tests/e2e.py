@@ -1098,6 +1098,13 @@ FUZZ_LINES = ["%s/o/0/g", "g/i/m0", "v/e/d", "sp", "vs", "tabnew", "only", "bn",
               "Explorer", "Neotree", "Files", "Grep", "Keys", "Plugins", "messages", "reg", "marks", "copen", "cclose", "diffthis", "Term float /bin/cat", "w", "earlier 5",
               "Outline", "Miller", "help", "help dw", "PluginDisable finder", "PluginEnable finder", "theme tokyonight", "mksession! s.vim", "Search o", "999"]
 
+# what waits for one more character, and the keys that are none
+FUZZ_WAITING = ["g", "z", "r", "f", "'", "`", "@", '"', "m", "q", "d", "ci", "vr", "vS", "ds", "cs", "cs)", "ysiw", "i\x16", "i\x12", "i\x0b", "i\x0ba", "\x1b:\x16", "\x1b:\x12", "\x1b:\x0b"]
+FUZZ_SPECIAL = ["\x1b[1;5B", "\x1b[1;5A", "\x1b[1;2B", "\x1b[1;5D", "\x1b[15~", "\x1b[15;2~", "\x1b[3~", "\x1b[3;5~", "\x1b[6~", "\x1b[H", "\x1b[Z", "\x1b\u00e9"]
+# commands that look for a place in the text again, for the lines of mixed.txt
+FUZZ_PLACES = ["ds)", "ds]", "ds'", "ds\"", "dst", "cs)]", "cs']", "cs\"(", "cit", "vat", "ysiw)", "yss)", "gcc", "gcip", "vl\x1b", "2lvl\x1b", "gvd", "gvy", "gvrx", "dd", "yyp", "ddp", "J", "u", "ma", "`a", "`>", "gi\x1b", "$", "w"]
+MIXED = "abcdefgh\n\u65e5\u672c\u65e5\u672c\n\u65e5(b)\u672c\n\u00e9(\u65e5\u672c)\u00e9 [\u6f22]\n<\u00e9>\u65e5</\u00e9> '\u00e9'\n/*\u65e5\u672c*/\n\tb = '\u00e9\u65e5\u672c'\n"
+
 
 # Key sequences that once ended the editor with a trap, most of them found by --fuzz: (what, file, rows, keys).
 CRASHES = [
@@ -1112,6 +1119,11 @@ CRASHES = [
     ("several cursors on lines that were deleted", "hello.txt", 8, ["\x0eDdd", ":marks\r", "\r"]),
     ("a multibyte character on a shell command line", "hello.txt", 30, [":!echo \u6f22\r", "\r"]),
     ("a block put over an empty line", "new.txt", 30, ["\x16y", "gvp", "/x"]),
+    ("a special key where a character is waited for", "hello.txt", 30, [one + "\x1b[1;5B\x1b" for one in FUZZ_WAITING]),
+    ("the last Visual area on a line of wide characters", "mixed.txt", 30, ["2lvl\x1b", "dd", "gvd"]),
+    ("surroundings deleted before a wide character", "mixed.txt", 30, ["2jfbds)", "u", "cs)]"]),
+    ("a tag deleted between wide characters", "mixed.txt", 30, ["4jf\u65e5dst"]),
+    ("a comment around wide characters", "mixed.txt", 30, [":set cms=/*\\ %s\\ */\r", "5jgcc"]),
 ]
 
 
@@ -1120,6 +1132,8 @@ def crashes(binary, root):
     with open(os.path.join(root, "wide.txt"), "w") as f:
         f.write("\u6f22" * 700 + "\n" + "x" + "\u6f22" * 700 + "\n")
     for what, name, rows, keys in CRASHES:
+        with open(os.path.join(root, "mixed.txt"), "w") as f:
+            f.write(MIXED)
         s = Session(binary, root, [name], rows=rows)
         try:
             s.pump(0.3)
@@ -1161,8 +1175,10 @@ def fuzz_session(binary, seed, number):
     root = project()
     empty = os.path.join(root, ".bin")
     os.mkdir(empty)
+    with open(os.path.join(root, "mixed.txt"), "w") as f:
+        f.write(MIXED)
     typed = []
-    s = Session(binary, root, [rng.choice(["hello.txt", "main.py", "new.txt"])], env={"PATH": empty, "SHELL": "/bin/false"},
+    s = Session(binary, root, [rng.choice(["hello.txt", "main.py", "new.txt", "mixed.txt"])], env={"PATH": empty, "SHELL": "/bin/false"},
                 rows=rng.choice([30, 30, 8]), cols=rng.choice([100, 100, 24]))
     try:
         s.pump(0.3)
@@ -1172,6 +1188,10 @@ def fuzz_session(binary, seed, number):
                 keys = "\x1b:" + rng.choice(FUZZ_LINES) + "\r"
             elif kind < 0.4:
                 keys = rng.choice(FUZZ_CHORDS)
+            elif kind < 0.5:
+                keys = rng.choice(["", "\x1b"]) + rng.choice(FUZZ_WAITING) + rng.choice(FUZZ_SPECIAL)
+            elif kind < 0.65:
+                keys = "\x1b" + rng.choice(["", "", "j", "k", "G", "gg"]) + rng.choice(FUZZ_PLACES)
             else:
                 # no ":" here: what a command line runs comes from FUZZ_LINES
                 keys = "".join(rng.choice(FUZZ_KEYS) for _ in range(rng.randint(1, 8)))
