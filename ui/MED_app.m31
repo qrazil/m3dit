@@ -1812,9 +1812,12 @@ bool App.did_finish() {
     editor.is_force_quit = false;
     bool is_one = editor.is_quit_one;
     editor.is_quit_one = false;
-    // (the notice is that of the write)
-    bool is_written = editor.is_quit_written && !notice.starts_with("E");
+    bool is_written = editor.is_quit_written;
     editor.is_quit_written = false;
+    if (!is_forced && notice.starts_with("E")) {
+        // the write in front of the quit failed: the notice says why
+        return false;
+    }
     if (is_one && wins.size() < 2 && pages.size() > 1) {
         close_page(page_index, is_forced || is_written);
         return false;
@@ -7825,6 +7828,15 @@ str wrote_slot(MED_host.Slot slot, str name, str stamp, int count) {
     return "\"" + name + "\" " + slot.editor.buffer.line_count().to_str() + "L, " + count.to_str() + "B written";
 }
 
+/// `error` in words; a full disk is only a number to the library (ENOSPC is 28 everywhere).
+str why_not_written(io.Error error) {
+    str text = error.to_str();
+    if (text == "system error 28") {
+        return "no space left on device";
+    }
+    return text;
+}
+
 /** The bytes of `text` for the file `name`: as they are in the common case, else with the buffer's line ending,
  * encoding and byte order mark (MED_fileio). Err holds the message to show. */
 Result<int, str> write_text(MED_buffer.Buffer buffer, str name, str text) {
@@ -7834,7 +7846,7 @@ Result<int, str> write_text(MED_buffer.Buffer buffer, str name, str text) {
                 return Result<int, str>.Ok(count);
             }
             case Err(io.Error error): {
-                return Result<int, str>.Err("E212: Can't open file for writing: " + error.to_str());
+                return Result<int, str>.Err("E212: Can't open file for writing: " + why_not_written(error));
             }
         }
     }
@@ -7845,7 +7857,7 @@ Result<int, str> write_text(MED_buffer.Buffer buffer, str name, str text) {
                     return Result<int, str>.Ok(count);
                 }
                 case Err(io.Error error): {
-                    return Result<int, str>.Err("E212: Can't open file for writing: " + error.to_str());
+                    return Result<int, str>.Err("E212: Can't open file for writing: " + why_not_written(error));
                 }
             }
         }

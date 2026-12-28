@@ -192,6 +192,9 @@ match (MED_app.open(typed)) {
         type_text(app, "x");
         check.ok(":x FILE does not quit", !is_quit(type_text(app, ":x " + beside + "\n")));
         check.ok(":x! FILE does not when it could not write", !is_quit(type_text(app, ":x! /nowhere/at/all\n")));
+        check.ok("and says why", app.notice.starts_with("E212"));
+        check.ok("nor does :wq FILE", !is_quit(type_text(app, ":wq /nowhere/at/all\n")));
+        check.ok("which says it too", app.notice.starts_with("E212"));
         check.ok(":x! FILE quits", is_quit(type_text(app, ":x! " + beside + "\n")));
         type_text(app, ":set ft?\n");
         check.eq_str("the type of the file name", app.editor.message.trim(), "filetype=python");

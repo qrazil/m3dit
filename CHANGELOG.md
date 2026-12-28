@@ -56,6 +56,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `:set filetype=NAME` works, and like `:set syntax=NAME` it also changes the status line and the syntax tree; both belong to one buffer.
 - `:setf NAME`, and `:set ft?` shows the type found by the file name. `gcc` goes by the type that was set. The names of nvim's file types are known: `typescriptreact`, `dosini` and the like.
 - `:x! FILE` and `:wq! FILE` quit when the text is written there, as in nvim.
+- `:x`, `:wq` and `:wqa`, with or without `!`, say why the write failed (`E212`), not that the buffer has changes, and m3 stays open.
 - Fixed: a search over the last line break with `\%Nv` or `\%V` could end m3. `\%<Nv` and `\@<=` on one very long line are quick.
 - Faster: lines with colours of plugins are drawn in stretches, not character by character, and new colours that are the old ones draw no frame.
 - Tree-sitter: a typed Enter waits 5 ms at most for its indent, a text object 0.3 s; `=`, and lines made by `.`, a count or a macro, 1 s, and a message
