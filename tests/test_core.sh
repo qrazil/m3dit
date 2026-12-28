@@ -76,7 +76,7 @@ if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null
     base=bench/baseline/0.32.2.json
     # that version wrote more bytes than the budgets of today allow (met since C12 of plan core-1.0), and was timed without the
     # clock held up: its own limits
-    old=(--set one-cell-bytes=200 --set scroll-bytes-per-frame=1700 --set key-first-byte-p50=5 --set key-first-byte-p99=8)
+    old=(--set one-cell-bytes=200 --set scroll-bytes-per-frame=1700 --set key-first-byte-p50=5 --set key-first-byte-p99=8 --set startup-1k=0.06)
     if out=$(python3 bench/uxperf.py --check-budgets --summary "$base" "${old[@]}" 2>&1) &&
         printf '%s\n' "$out" | grep -q 'waived until m31' &&
         printf '%s\n' "$out" | grep -q '| plugin-cost-key-p99 | default vs core | - | .* | not in this summary' &&

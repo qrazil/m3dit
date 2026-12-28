@@ -118,13 +118,9 @@ only = "startup"
 items = ["startup 1k lines (s, median)"]
 max = 0.018
 unit = "s"
-# held 0.014 to 0.015, unheld 0.058 to 0.059 (limit 0.060 before)
-# met on a host with free memory (16 ms in 30 interleaved runs, 28.5 ms in the 0.32.1 baseline), missed under
-# memory pressure on the shared host (50 to 70 ms for 0.32.1 and 0.32.2 alike): 86 % of start-up is kernel time,
-# the runtime zero-filling a 4 MiB green-thread table and starting its carriers
-waived_until = "m31"
-reason = "86 % of start-up is the m31 runtime's kernel time (docs/M31-REQUESTS.md m31-5, owned by the m31 C-parity plan); re-measured on the m31 release that fixes it"
-baseline = 0.0605
+# held 0.014 to 0.015, unheld 0.058 to 0.059 (limit 0.060 before); waived for m31 until 1.0.0-rc1, because runs of 50 to 70 ms were
+# put down to memory pressure: with the clock held it is met, and a miss fails. 86 % of start-up is still kernel time of the m31
+# runtime, which zero-fills a 4 MiB green-thread table and starts its carriers (docs/M31-REQUESTS.md m31-5)
 
 [[budget]]
 id = "rss-100k-edits"

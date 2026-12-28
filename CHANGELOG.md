@@ -67,7 +67,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: a search over the last line break with `\%Nv` or `\%V` could end m3. `\%<Nv` and `\@<=` on one very long line are quick.
 - Faster: lines with colours of plugins are drawn in stretches, not character by character, and new colours that are the old ones draw no frame.
 - `./dev budgets`, and `--check` of `bench/tsbench.py` and `bench/termbench.py`, hold the processor's clock up, and the limits of the times are lower to match: 3.6 ms instead of 8 for a
-  key at 100 cursors. docs/UX-PERF.md has the numbers of an idle machine next to them.
+  key at 100 cursors. docs/UX-PERF.md has the numbers of an idle machine next to them. The start-up budget (`startup-1k`) is met that way and no longer waived: a miss fails.
 - Tree-sitter: a typed Enter waits 5 ms at most for its indent, a text object 0.3 s; `=`, and lines made by `.`, a count or a macro, 1 s, and a message
   says when the plain rule was used. A parse that takes too much time or memory is given up, and closing a
   buffer ends its parse and frees its memory. `=` aligns arguments with their bracket and leaves lines alone that the grammar's rules do not know.

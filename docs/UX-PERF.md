@@ -38,6 +38,9 @@ and the highest run (held 10 runs, 100 cursors 30, plugin costs 5; unheld 6, 100
 The other budgets (bytes, memory, the terminal, the tree of 10,000 lines) keep their limits: the clock does not make them better. `term-flood-echo-p99` is 0.5 ms higher with it (11.1 against 10.6 ms, limit 16) and
 `plugin-cost-rss` moves more (1.07 to 1.097 against 1.069, limit 1.10).
 
+`startup-1k` was waived for m31 until 1.0.0-rc1, because runs of 50 to 70 ms were put down to memory pressure. With the clock held it is met, so the waiver is gone and a miss fails
+the check. Only `idle-wakeups` is still waived.
+
 | what | budget | status |
 |---|---|---|
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), local pty | p50 under 5 ms, p99 under 8 ms on a quiet machine | 0.32.1: p50 2.3-2.4 ms, p99 3.3-4.0 ms at 80x24 (met); p50 4.3-5.2 ms, p99 6.0-8.2 ms at 200x60 |
