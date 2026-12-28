@@ -600,8 +600,8 @@ MED_motion.Motion mark_motion(MED_editor.Editor editor, int cmd, int name, bool 
             if (is_linewise) {
                 motion.is_linewise = true;
                 motion.col = first_nonblank_fix(editor.buffer.line(position.row));
-            } else if (motion.col > editor.buffer.line_size(position.row)) {
-                motion.col = editor.buffer.line_size(position.row);
+            } else {
+                motion.col = MED_text.snap(editor.buffer.line(position.row), motion.col);
             }
             return motion;
         }
@@ -706,8 +706,8 @@ MED_motion.Motion next_mark_motion(MED_editor.Editor editor, bool is_forward, bo
     if (is_linewise) {
         motion.is_linewise = true;
         motion.col = first_nonblank_fix(editor.buffer.line(row));
-    } else if (motion.col > editor.buffer.line_size(row)) {
-        motion.col = editor.buffer.line_size(row);
+    } else {
+        motion.col = MED_text.snap(editor.buffer.line(row), motion.col);
     }
     return motion;
 }
@@ -6035,7 +6035,7 @@ bool did_run_g(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> type
         match (mark) {
             case Some(MED_buffer.Pos position): {
                 editor.row = MED_num.smaller(position.row, editor.buffer.line_count() - 1);
-                editor.col = MED_num.smaller(position.col, editor.buffer.line_size(editor.row));
+                editor.col = MED_text.snap(editor.buffer.line(editor.row), position.col);
             }
             case None: {
             }
@@ -6686,7 +6686,8 @@ bool did_reselect(MED_editor.Editor editor) {
     editor.vkind = kind;
     int last = editor.buffer.line_count() - 1;
     editor.vrow = MED_num.smaller(position.row, last);
-    editor.vcol = MED_num.smaller(position.col, editor.buffer.line_size(editor.vrow));
+    // the line may have another text now, with a character over the kept column
+    editor.vcol = MED_text.snap(editor.buffer.line(editor.vrow), position.col);
     editor.row = MED_num.smaller(position_value.row, last);
     editor.col = MED_num.smaller(position_value.col, editor.buffer.line_size(editor.row));
     editor.want = want;

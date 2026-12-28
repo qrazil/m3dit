@@ -81,6 +81,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Marks and the last Visual area stay on their line, as in nvim, when a line is put below an empty line or the line is broken at its first column; they went down.
 - `gv`, `'<` and `'>` are right after the last lines of the text were deleted: `gv` does nothing when its lines are gone, and `ddp` on the last line keeps the area. The same after an undo that takes
   lines away.
+- Fixed: `gv` or a mark whose old column is inside a multibyte character of the new text ended m3. The character is selected.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

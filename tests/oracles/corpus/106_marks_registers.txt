@@ -562,3 +562,15 @@ a b\nc d\ne f\ng h		:m$<CR>V<Esc>u:'<d<CR>
 a b\nc d\ne f\ng h		:m$<CR>V<Esc>u`<x
 a b\nc d\ne f\ng h		:1,2t$<CR>V<Esc>ugvd
 a b\nc d\ne f\ng h		jddGpV<Esc>uugvd
+# kept columns on a line of wide characters
+abcdefgh\n日本日本\nabcdefgh		2lvl<Esc>dd:s/\%V./X/g<CR>
+abcdefgh\n日本日本\nabcdefgh		2lvl<Esc>dd`>x
+abcdefgh\n日本日本\nabcdefgh		2lmaddgg`ax
+abcdefgh\n日本日本\nabcdefgh		2lvl<Esc>yyjVpkgvd
+abcdefgh\n日本日本\nabcdefgh		jlvl<Esc>:m0<CR>gvc!<Esc>
+abcdefgh\n日本日本\nabcdefgh		2li<Esc>dd`^x
+abcdefgh\n日本日本\nabcdefgh		2lix<Esc>ddgix<Esc>
+abcdefgh\n日本日本\nabcdefgh		2lma:s/.*/é日/<CR>d`a
+abcdefgh\n日本日本\nabcdefgh		3lx`[ddy`]
+abcdefgh\n日本日本\nabcdefgh		2lvl<Esc>dd:'<,'>d<CR>
+abcdefgh\n日本日本\nabcdefgh		2lyl:s/.*/日本/<CR>`]x
