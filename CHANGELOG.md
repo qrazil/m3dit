@@ -77,6 +77,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   now, as `:2w` does (`E140`). `:w` and `:e` with such a name also know that it is the buffer's own file.
 - **`:w FILE` does not write over a file that is there** (`E13`); `:w! FILE` does. The same holds for `:up`, `:wq` and `:x`, with or without a range, and for a file that somebody made after
   `m3 FILE` began it. A directory is `E17`, a file that another buffer has is `E139`, also with `!`. `:up FILE` and `:x FILE` write only a buffer with changes. All as in nvim.
+- Fixed: `<Esc>` in Visual mode after `<C-o>` could put the text typed next one character too early.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.
