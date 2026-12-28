@@ -968,6 +968,13 @@ pub void Editor.mark_adjust(int left, int new_delete, int new_insert) {
     }
 }
 
+/// `count` lines from row `first` on, to the end of the text, were deleted by a change that began in the line before them.
+pub void Editor.adjust_last_lines(int first, int count) {
+    is_line_delete = true;
+    mark_adjust(first, count, 0);
+    is_line_delete = false;
+}
+
 /* Work out which whole lines a character edit deleted or inserted the way Vim's
  * line operations would have, and adjust the marks for it. `is_above` as for `change`. */
 pub void Editor.adjust_lines(MED_buffer.Pos from, MED_buffer.Pos position, str replacement, bool is_above) {
@@ -1154,7 +1161,9 @@ Landing Editor.apply_edit(MED_buffer.Edit edit, bool is_forward) {
     int moldsize = oldsize - (newsize - landing.mnew);
     if (moldsize != landing.mnew) {
         // u_undoredo(): the marks on the replaced lines go, the ones below move
+        is_line_delete = landing.mnew == 0;
         mark_adjust(landing.mtop, moldsize, landing.mnew);
+        is_line_delete = false;
     }
     return landing;
 }

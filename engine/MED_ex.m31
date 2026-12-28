@@ -2118,7 +2118,10 @@ void insert_rows(MED_editor.Editor editor, int after, List<str> lines) {
 // Delete rows `a ..= b` (never all of them).
 void delete_rows(MED_editor.Editor editor, int left, int right) {
     if (right >= editor.buffer.line_count() - 1) {
+        editor.is_adjust_off = true;
         editor.change(MED_buffer.Pos(left - 1, editor.buffer.line_size(left - 1)), MED_buffer.Pos(right, editor.buffer.line_size(right)), "");
+        editor.is_adjust_off = false;
+        editor.adjust_last_lines(left, right - left + 1);
     } else {
         editor.change(MED_buffer.Pos(left, 0), MED_buffer.Pos(right + 1, 0), "");
     }

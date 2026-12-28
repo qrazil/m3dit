@@ -1418,7 +1418,10 @@ void delete_lines(MED_editor.Editor editor, int first, int last) {
         editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
         editor.buffer.is_empty = true;
     } else if (last == count - 1) {
+        editor.is_adjust_off = true;
         editor.change(MED_buffer.Pos(first - 1, editor.buffer.line_size(first - 1)), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
+        editor.is_adjust_off = false;
+        editor.adjust_last_lines(first, last - first + 1);
     } else {
         editor.change(MED_buffer.Pos(first, 0), MED_buffer.Pos(last + 1, 0), "");
     }
@@ -6668,7 +6671,8 @@ void enter_visual(MED_editor.Editor editor, int kind) {
 
 // `gv`: select the previous area again (swapping with the current one).
 bool did_reselect(MED_editor.Editor editor) {
-    if (editor.last_vkind == 0) {
+    if (editor.last_vkind == 0 || editor.last_vstart.row >= editor.buffer.line_count()) {
+        // there was none, or its lines are gone and nothing came after them
         return false;
     }
     int kind = editor.last_vkind;

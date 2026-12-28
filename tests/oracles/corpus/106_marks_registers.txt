@@ -510,3 +510,55 @@ abc def\nghi jkl\nmno		jV<Esc>i<CR><Esc>u<C-r>gvd
 abc def\nghi jkl\nmno		jV<Esc>cc<CR><Esc>gvd
 abc def\nghi jkl\nmno		jV<Esc>0yyi<C-r>"<Esc>gvd
 abc def\nghi jkl\nmno		jV<Esc>S<CR><Esc>gvd
+# the last Visual area when the last lines of the text are deleted, and when undo takes lines away
+a one\nb two\nc three		VG<Esc>ddpgvd
+a one\nb two\nc three		VG<Esc>ddPgvd
+a one\nb two\nc three		GV<Esc>ddgvd
+a one\nb two\nc three		GV<Esc>ddpgvd
+a one\nb two\nc three		GV<Esc>:d<CR>gvd
+a one\nb two\nc three		jVG<Esc>jddgvd
+a one\nb two\nc three		jVG<Esc>Gddgvd
+a one\nb two\nc three		jVG<Esc>:3d<CR>gvd
+a one\nb two\nc three		jVjdgvd
+a one\nb two\nc three		GV<Esc>dd:'<,'>d<CR>
+a one\nb two\nc three		jVG<Esc>Gdd:'<,'>d<CR>
+a one\nb two\nc three		GV<Esc>dd'<d$
+a one\nb two\nc three		GV<Esc>dd`>x
+a one\nb two\nc three		GV<Esc>ddugvd
+a one\nb two\nc three		jVjdugvd
+a one\nb two\nc three		<C-v>jo<Esc>kx
+a one\nb two\nc three		<C-v>jo<Esc>jx
+a one\nb two\nc three		l<C-v>jlo<Esc>jx
+a one\nb two\nc three		<C-v>jlO<Esc>kx
+a one\nb two\nc three		<C-v>jlO<Esc>jx
+a one\nb two\nc three		lvjo<Esc>jx
+a one\nb two\nc three		$<C-v>jo<Esc>jx
+a one\nb two\nc three		jl<C-v>kl<Esc>jx
+a one\nb two\nc three		jl<C-v>klo<Esc>jx
+a one\nb two\nc three		<C-v>j$<Esc>jx
+a one\nb two\nc three		l<C-v>jlly<Esc>jx
+a one\nb two\nc three		l<C-v>jllo<Esc>Gix<Esc>
+a one\nb two\nc three		GmaddGp`ax
+a one\nb two\nc three		Gmadd'ax
+a one\nb two\nc three		ggmaVGdu`ax
+a b\nc d\ne f\ng h		GoX<Esc>V<Esc>ugvd
+a b\nc d\ne f\ng h		yyGpV<Esc>ugvd
+a b\nc d\ne f\ng h		yypV<Esc>ugvd
+a b\nc d\ne f\ng h		joX<Esc>V<Esc>ugvd
+a b\nc d\ne f\ng h		:1t$<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:1t2<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:m2<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:m$<CR>kV<Esc>ugvd
+a b\nc d\ne f\ng h		:3m0<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:3m0<CR>jV<Esc>ugvd
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>uu<C-r>gvd
+a b\nc d\ne f\ng h		GV<Esc>:3m$<CR>ugvd
+a b\nc d\ne f\ng h		:1,2m$<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:1,2m$<CR>kV<Esc>ugvd
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>gvd
+a b\nc d\ne f\ng h		:m$<CR>mau`ax
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>u:'<d<CR>
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>u`<x
+a b\nc d\ne f\ng h		:1,2t$<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		jddGpV<Esc>uugvd
