@@ -1719,6 +1719,18 @@ str reg_count(MED_editor.Editor editor, Cmd cmd, bool needs_reg, bool needs_coun
     return "";
 }
 
+// The request for the write of `cmd`: a range that is not the whole buffer goes in front, as in "2,3:write! FILE".
+str write_request(MED_editor.Editor editor, str name, Cmd cmd) {
+    if (cmd.addr_count == 0 || (cmd.line1 == 1 && cmd.line2 == last_line(editor))) {
+        return name + " " + cmd.arg;
+    }
+    str bang = "";
+    if (cmd.is_bang) {
+        bang = "!";
+    }
+    return cmd.line1.to_str() + "," + cmd.line2.to_str() + ":" + name + bang + " " + cmd.arg;
+}
+
 Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
     str name = cmd.name;
     if (MED_map.kind_of(name) != "") {
@@ -1964,11 +1976,11 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "write") {
-        editor.requests.push("write " + cmd.arg);
+        editor.requests.push(write_request(editor, "write", cmd));
         return done();
     }
     if (name == "update") {
-        editor.requests.push("update " + cmd.arg);
+        editor.requests.push(write_request(editor, "update", cmd));
         return done();
     }
     if (name == "wall") {
@@ -1976,14 +1988,14 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "wq") {
-        editor.requests.push("write " + cmd.arg);
+        editor.requests.push(write_request(editor, "write", cmd));
         editor.is_quit = true;
         editor.is_quit_written = cmd.is_bang;
         editor.is_quit_one = true;
         return done();
     }
     if (name == "xit") {
-        editor.requests.push("update " + cmd.arg);
+        editor.requests.push(write_request(editor, "update", cmd));
         editor.is_quit = true;
         editor.is_quit_written = cmd.is_bang;
         editor.is_quit_one = true;

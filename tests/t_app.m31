@@ -41,6 +41,17 @@ void remove_directory(str path) {
     }
 }
 
+str text_in(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
 void write_file(str path, str text) {
     match (io.write(path, text)) {
         case Ok(int count): {
@@ -208,6 +219,30 @@ match (MED_app.open(typed)) {
         check.eq_str("and says that it is more", MED_hl.filetype(app.editor, typed), "typescriptreact");
         type_text(app, ":setf FALLBACK c\n");
         check.eq_str(":setf FALLBACK", MED_hl.filetype(app.editor, typed), "typescriptreact");
+    }
+}
+remove_file(typed);
+remove_file(beside);
+// a range writes only its lines, and the buffer's own file only with `!`
+write_file(typed, "1\n2\n3\n");
+match (MED_app.open(typed)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "Ax");
+        app.handle(named(term.Code.Escape));
+        type_text(app, ":2w " + beside + "\n");
+        check.eq_str(":2w FILE", text_in(beside), "2\n");
+        check.ok("which does not make the buffer saved", app.is_modified());
+        type_text(app, ":2w\n");
+        check.ok(":2w needs a !", app.notice.starts_with("E140"));
+        check.ok("and so does :2wq", !is_quit(type_text(app, ":2wq\n")) && app.notice.starts_with("E140"));
+        check.eq_str("nothing was written", text_in(typed), "1\n2\n3\n");
+        type_text(app, ":%w " + beside + "\n");
+        check.eq_str(":%w FILE", text_in(beside), "1x\n2\n3\n");
+        check.ok(":2,3wq! FILE quits", is_quit(type_text(app, ":2,3wq! " + beside + "\n")));
+        check.eq_str("and writes these lines", text_in(beside), "2\n3\n");
     }
 }
 remove_file(typed);

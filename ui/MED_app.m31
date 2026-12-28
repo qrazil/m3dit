@@ -362,9 +362,18 @@ int App.index_of(int id) {
     return -1;
 }
 
-/// Write the active buffer to `target` (the buffer's own file when empty).
-void App.write_file(str target) {
+/** Write the active buffer to `target` (the buffer's own file when empty), or with `rows` (first and last) only these
+ * lines; the own file gets a part only when `is_forced`. */
+void App.write_file(str target, List<int> rows, bool is_forced) {
     MED_host.Slot slot = active_slot();
+    if (rows.size() > 0) {
+        if (!is_forced && (target.trim() == "" || target.trim() == slot.path)) {
+            notice = "E140: Use ! to write partial buffer";
+            return;
+        }
+        notice = write_hooked(slot, target, rows: rows);
+        return;
+    }
     notice = write_hooked(slot, target);
     path = slot.path;
     saved_current = slot.saved_current;
@@ -1331,10 +1340,10 @@ void App.run_request(str request) {
         return;
     }
     if (name == "write") {
-        write_file(arg);
+        write_file(arg, ranged.rows, is_forced);
     } else if (name == "update") {
         if (is_modified() || arg.trim().size() > 0) {
-            write_file(arg);
+            write_file(arg, ranged.rows, is_forced);
         }
     } else if (name == "wall") {
         write_all();
@@ -7126,19 +7135,19 @@ Result<MED_host.Slot, str> App.load_slot(int id, str name) {
 }
 
 /// `write_slot`, to the plugin that has the buffer when it is no file.
-str App.store_slot(MED_host.Slot slot, str target) {
+str App.store_slot(MED_host.Slot slot, str target, List<int> rows) {
     str name = target.trim();
     if (name.size() == 0) {
         name = slot.path;
     }
     if (slot.is_listing || !ext.has_source(name)) {
-        return write_slot(slot, target);
+        return write_slot(slot, target, rows);
     }
     if (slot.editor.is_option_on("trimtrailing", false)) {
         MED_projconf.trim_trailing(slot.editor);
     }
     MED_buffer.Buffer buffer = slot.editor.buffer;
-    str text = buffer.dump();
+    str text = text_to_write(buffer, rows);
     if (!MED_fileio.is_plain(buffer)) {
         match (MED_fileio.encode(text, buffer.format, buffer.encoding, buffer.is_bomb)) {
             case Ok(bytes raw): {
@@ -7154,7 +7163,7 @@ str App.store_slot(MED_host.Slot slot, str target) {
         case Ok(bool did_write): {
             str stamp = source_stamp_or(name, "=");
             ext_finish(context);
-            return wrote_slot(slot, name, stamp, text.size());
+            return wrote_slot(slot, name, stamp, text.size(), rows);
         }
         case Err(str reason): {
             return "E212: Can't open file for writing: " + reason;
@@ -7192,36 +7201,36 @@ str App.active_note() {
 }
 
 /// `write_slot` with the BufWritePre / BufWritePost events around it.
-str App.write_hooked(MED_host.Slot slot, str target) {
+str App.write_hooked(MED_host.Slot slot, str target, List<int> rows = []) {
     str file = target.trim();
     if (file.size() == 0) {
         file = slot.path;
     }
     if (slot.is_listing || slot.editor.autocmds.size() == 0) {
-        return write_hooked_inner(slot, target);
+        return write_hooked_inner(slot, target, rows);
     }
     MED_ex.fire_event(slot.editor, "BufWritePre", file);
-    str result = write_hooked_inner(slot, target);
+    str result = write_hooked_inner(slot, target, rows);
     if (!result.starts_with("E")) {
         MED_ex.fire_event(slot.editor, "BufWritePost", file);
     }
     return result;
 }
 
-str App.write_hooked_inner(MED_host.Slot slot, str target) {
+str App.write_hooked_inner(MED_host.Slot slot, str target, List<int> rows) {
     if (!ext.has_handler(MED_ext.Event.BufferWritePre) && !ext.has_handler(MED_ext.Event.BufferWritePost)) {
-        return store_slot(slot, target);
+        return store_slot(slot, target, rows);
     }
     str file = target.trim();
     if (file.size() == 0) {
         file = slot.path;
     }
     if (slot.is_listing) {
-        return store_slot(slot, target);
+        return store_slot(slot, target, rows);
     }
     write_problem = "";
     ext_fire_slot(MED_ext.Event.BufferWritePre, slot, file);
-    str result = store_slot(slot, target);
+    str result = store_slot(slot, target, rows);
     if (!result.starts_with("E")) {
         ext_fire_slot(MED_ext.Event.BufferWritePost, slot, file);
     }
@@ -7786,9 +7795,19 @@ str number_text(MED_editor.Editor shown, int row, int gutter) {
     return " ".repeat(width - 1 - digits.size()) + digits + " ";
 }
 
-/** Write `slot`'s text to `target` (its own file when `target` is empty) and
- * say what happened, in Vim's words. */
-str write_slot(MED_host.Slot slot, str target) {
+// The text of `buffer`, or of the lines `rows` (first and last), as it goes into a file.
+str text_to_write(MED_buffer.Buffer buffer, List<int> rows) {
+    if (rows.size() == 0) {
+        return buffer.dump();
+    }
+    // an event of the write may have taken lines away
+    int last = MED_num.smaller(rows[1], buffer.line_count() - 1);
+    return buffer.dump_rows(MED_num.smaller(rows[0], last), last);
+}
+
+/** Write `slot`'s text, or that of the lines `rows`, to `target` (its own file when
+ * `target` is empty) and say what happened, in Vim's words. */
+str write_slot(MED_host.Slot slot, str target, List<int> rows) {
     if (slot.is_listing) {
         return "E382: Cannot write, 'buftype' option is set";
     }
@@ -7802,10 +7821,10 @@ str write_slot(MED_host.Slot slot, str target) {
     if (slot.editor.is_option_on("trimtrailing", false)) {
         MED_projconf.trim_trailing(slot.editor);
     }
-    str text = slot.editor.buffer.dump();
+    str text = text_to_write(slot.editor.buffer, rows);
     match (write_text(slot.editor.buffer, name, text)) {
         case Ok(int count): {
-            return wrote_slot(slot, name, MED_persist.disk_stamp(name), count);
+            return wrote_slot(slot, name, MED_persist.disk_stamp(name), count, rows);
         }
         case Err(str problem): {
             return problem;
@@ -7814,7 +7833,14 @@ str write_slot(MED_host.Slot slot, str target) {
 }
 
 // The text of `slot` is stored under `name`: what the buffer notes, and the message.
-str wrote_slot(MED_host.Slot slot, str name, str stamp, int count) {
+str wrote_slot(MED_host.Slot slot, str name, str stamp, int count, List<int> rows) {
+    if (rows.size() > 0) {
+        // a part in a file does not make the buffer saved
+        if (name == slot.path) {
+            slot.stamp = stamp;
+        }
+        return "\"" + name + "\" " + (rows[1] - rows[0] + 1).to_str() + "L, " + count.to_str() + "B written";
+    }
     if (slot.path.size() == 0) {
         slot.path = name;
         slot.editor.buffer.path = name;
