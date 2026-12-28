@@ -85,6 +85,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: a special key such as `<C-Down>`, `<S-F5>` or `<S-Tab>` ended m3 where a character is waited for (after `g`, `r`, `"`, `ds`, `<C-r>` and others). The command is dropped, as in nvim;
   after `<C-v>` and `<C-k>` the name of the key is typed.
 - Fixed: `ds)` and `cs)]` before a multibyte character ended m3.
+- Fixed: `dst`, `cit` and `vat` beside a multibyte character, `gcc` on a comment that ends in one, a block `A`, `I` or `c` beside a wide character, or after `<Del>` joined its lines, and `.` after a block command could end m3. An edit of a plugin whose ends are inside a character is refused.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

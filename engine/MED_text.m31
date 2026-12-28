@@ -289,6 +289,14 @@ pub int last_col(str line) {
     return start_before(line, size);
 }
 
+/// Whether byte `col` is between two characters of `line` (or at an end), so that the line can be cut there.
+pub bool is_boundary(str line, int col) {
+    if (col < 0 || col >= line.size()) {
+        return col == line.size();
+    }
+    return (line.byte_at(col) & 192) != 128;
+}
+
 /// The cluster start at or before `col` (`col` itself when it is one).
 pub int snap(str line, int col) {
     if (col <= 0) {

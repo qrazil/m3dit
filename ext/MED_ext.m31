@@ -4204,16 +4204,12 @@ pub bool Ctx.can_edit() {
 }
 
 /** Replace the text from `from` to `stop` (the end is not included) with `text`, through `editor.change`.
- * False (and nothing done) when the buffer may not be changed now or the range is outside the buffer. */
+ * False (and nothing done) when the buffer may not be changed now, or an end of the range is outside the text or inside a character. */
 pub bool Ctx.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
     if (!can_edit()) {
         return false;
     }
-    int last = editor.buffer.line_count() - 1;
-    if (from.row < 0 || stop.row > last || from.col < 0 || stop.col < 0 || from.cmp(stop) > 0) {
-        return false;
-    }
-    if (from.col > editor.buffer.line_size(from.row) || stop.col > editor.buffer.line_size(stop.row)) {
+    if (MED_ext_buf.range_problem(editor, from, stop).size() > 0) {
         return false;
     }
     registry.edits.did_open(editor);

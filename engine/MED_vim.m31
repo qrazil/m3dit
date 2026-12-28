@@ -2890,6 +2890,16 @@ type Uncommented {
     str trail = "";
 }
 
+// Whether `part` is in `text` at byte `offset`, which can be inside a character.
+bool is_text_at(str text, int offset, str part) {
+    for (int index in 0 .. part.size()) {
+        if (text.byte_at(offset + index) != part.byte_at(index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // `^(%s*)LEFT(.*)RIGHT(%s-)$`
 Uncommented match_comment(str line, str left, str right) {
     Uncommented found = Uncommented();
@@ -2900,7 +2910,7 @@ Uncommented match_comment(str line, str left, str right) {
             str rest = after.substr(left.size(), after.size());
             int offset = rest.size() - right.size();
             while (offset >= 0) {
-                if (rest.substr(offset, offset + right.size()) == right && is_blank_line(rest.substr(offset + right.size(), rest.size()))) {
+                if (is_text_at(rest, offset, right) && is_blank_line(rest.substr(offset + right.size(), rest.size()))) {
                     found.is_ok = true;
                     found.indent = line.substr(0, indent_end);
                     found.body = rest.substr(0, offset);
@@ -6698,7 +6708,7 @@ void setup_visual_redo(MED_editor.Editor editor) {
         editor.want = -1;
         editor.col = MED_motion.col_for_want(editor.buffer.line(end_row), -1, editor.tab, true);
     } else {
-        editor.col = MED_num.smaller(editor.col, editor.buffer.line_size(end_row));
+        editor.col = MED_text.snap(editor.buffer.line(end_row), editor.col);
     }
     editor.is_visible_redo = true;
 }
@@ -7476,6 +7486,10 @@ void block_insert(MED_editor.Editor editor, int top, int bottom, int left_vcol, 
         if (offset > old.size()) {
             offset = old.size();
         }
+        while (!MED_text.is_boundary(old, offset)) {
+            // one byte back is inside a wide character that the block cuts
+            offset = offset - 1;
+        }
         str rest = old.substr(offset, old.size());
         str post = "";
         if (spaces > 0 && !block_prep_value.is_short && rest.size() > 0 && rest.byte_at(0) == 9) {
@@ -7517,6 +7531,9 @@ void block_insert_begin(MED_editor.Editor editor, Oap oap, int count) {
         editor.blk_op = 65;
         int col = oap.start.col;
         while (col < line.size() && col < block_prep_value.textcol + block_prep_value.textlen) {
+            col = col + 1;
+        }
+        while (!MED_text.is_boundary(line, col)) {
             col = col + 1;
         }
         editor.col = col;
@@ -7572,7 +7589,8 @@ void block_insert_end(MED_editor.Editor editor) {
     int op_code = editor.blk_op;
     editor.blk_op = 0;
     int top = editor.blk_top;
-    int bottom = editor.blk_bottom;
+    // <Del> at the end of the line has joined lines
+    int bottom = MED_num.smaller(editor.blk_bottom, editor.buffer.line_count() - 1);
     if (editor.row != top || (op_code == 99 && top == bottom)) {
         return;
     }
@@ -7586,7 +7604,7 @@ void block_insert_end(MED_editor.Editor editor) {
             textcol = textcol + new_indent - editor.blk_ind_col;
         }
         int ins_length = line.size() - pre_length;
-        if (ins_length > 0 && textcol + ins_length <= line.size()) {
+        if (ins_length > 0 && MED_text.is_boundary(line, textcol) && MED_text.is_boundary(line, textcol + ins_length)) {
             str text = line.substr(textcol, textcol + ins_length);
             for (int row in top + 1 .. bottom + 1) {
                 BlockPrep block_prep_value = block_prep(editor, "c", editor.blk_sv, editor.blk_ev, row, true);
@@ -7648,7 +7666,8 @@ void block_insert_end(MED_editor.Editor editor) {
         add = line.size();
     }
     int ins_length = line.size() - add - pre_length;
-    if (pre_length >= 0 && ins_length > 0) {
+    // the places come from the columns of the block, and where a wide character is half in it they can be off
+    if (pre_length >= 0 && ins_length > 0 && MED_text.is_boundary(line, add) && MED_text.is_boundary(line, add + ins_length)) {
         str text = line.substr(add, add + ins_length);
         block_insert(editor, top, bottom, left_vcol, right_vcol, is_max, mode == "I", text);
         editor.marks.set("]", MED_buffer.Pos(bottom, editor.marks.get("]").or(MED_buffer.Pos(0, 0)).col));
