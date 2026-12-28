@@ -67,11 +67,11 @@ pub Dress dress_of(MED_ext.Registry ext, MED_ext.Ctx context, MED_editor.Editor 
 
 /// Lay the highlights that cover the whole width over `columns` empty cells.
 pub void fill_line(TUI_buffer.Buffer buffer, MED_theme.Theme theme, Dress dress, int x, int y, int columns) {
-    for (MED_decor.Span span in dress.spans) {
-        if (!span.is_line) {
+    for (int turn in 0 .. dress.spans.size()) {
+        if (!dress.spans[turn].is_line) {
             continue;
         }
-        TUI_style.Style over = theme.style(span.scope);
+        TUI_style.Style over = theme.style(dress.spans[turn].scope);
         for (int cell in 0 .. columns) {
             buffer.set_str(x + cell, y, " ", TUI_style.Style.unpack(buffer.style_at(x + cell, y)).merged(over));
         }
@@ -81,9 +81,10 @@ pub void fill_line(TUI_buffer.Buffer buffer, MED_theme.Theme theme, Dress dress,
 /// `style` with the highlights at byte `offset` over it.
 pub TUI_style.Style styled(MED_theme.Theme theme, Dress dress, int offset, TUI_style.Style style) {
     TUI_style.Style made = style;
-    for (MED_decor.Span span in dress.spans) {
-        if (offset >= span.from && offset < span.stop) {
-            made = made.merged(theme.style(span.scope));
+    // (every stretch of a line asks every highlight: a field read keeps no reference)
+    for (int turn in 0 .. dress.spans.size()) {
+        if (offset >= dress.spans[turn].from && offset < dress.spans[turn].stop) {
+            made = made.merged(theme.style(dress.spans[turn].scope));
         }
     }
     return made;
@@ -92,11 +93,13 @@ pub TUI_style.Style styled(MED_theme.Theme theme, Dress dress, int offset, TUI_s
 /// Up to where, `stop` at most, the same highlights are on the characters as on the one at byte `offset`.
 pub int same_until(Dress dress, int offset, int stop) {
     int until = stop;
-    for (MED_decor.Span span in dress.spans) {
-        if (span.from > offset) {
-            until = MED_num.smaller(until, span.from);
-        } else if (span.stop > offset) {
-            until = MED_num.smaller(until, span.stop);
+    for (int turn in 0 .. dress.spans.size()) {
+        int from = dress.spans[turn].from;
+        if (from <= offset) {
+            from = dress.spans[turn].stop;
+        }
+        if (from > offset && from < until) {
+            until = from;
         }
     }
     return until;
