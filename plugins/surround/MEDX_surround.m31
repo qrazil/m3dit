@@ -603,6 +603,10 @@ Option<Change> take(MED_ext.Ctx context, str target, bool has_new, int count) {
     if (head_size < 0) {
         head_size = 0;
     }
+    // the text that went was not the end of this line, when other characters follow it: a count of bytes is no place in it
+    while (head_size > 0 && head_size < old_line.size() && old_line.byte_at(head_size) >= 128 && old_line.byte_at(head_size) < 192) {
+        head_size = head_size - 1;
+    }
     str old_head = old_line.substr(0, head_size);
     if (symbol == "[" || symbol == "(" || symbol == "{" || symbol == "<" || symbol == "T" || has_space) {
         keeper = strip_trailing_blanks(strip_leading_blanks(keeper));

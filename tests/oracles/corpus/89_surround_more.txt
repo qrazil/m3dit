@@ -665,3 +665,9 @@ one,two;three.four	0,9	2cSb1
 foo("bar baz", 'qux') + [1, 2, 3]	0,1	ysawB
 x = y.z(1)(2)	0,6	ySs[
 one,two;three.four	0,3	2ds#
+# tags and brackets beside multibyte text
+<é>日</é>	0,4	dst
+日(b)本	0,4	ds)
+日(b)本	0,4	cs)]
+é(日本)é	0,3	ds)
+é(日本)é	0,3	cs)[
