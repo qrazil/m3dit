@@ -72,6 +72,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   says when the plain rule was used. A parse that takes too much time or memory is given up, and closing a
   buffer ends its parse and frees its memory. `=` aligns arguments with their bracket and leaves lines alone that the grammar's rules do not know.
 - Fixed: an undo of many changes could leave lines in wrong colours until `:e!`.
+- **Fixed, text was lost:** `:2w ./a.txt` wrote one line over the whole file of the buffer when the file was named in another way (`./a.txt`, its absolute path, a symbolic link). It needs `!`
+  now, as `:2w` does (`E140`). `:w` and `:e` with such a name also know that it is the buffer's own file.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

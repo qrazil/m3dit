@@ -245,6 +245,27 @@ match (MED_app.open(typed)) {
         check.eq_str("and writes these lines", text_in(beside), "2\n3\n");
     }
 }
+// the own file under another name
+write_file(typed, "1\n2\n3\n");
+match (MED_app.open(typed)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "Ax");
+        app.handle(named(term.Code.Escape));
+        str dotted = typed.split("/tmp/").join("/tmp/./");
+        List<str> partial = ["2w", "2wq", "2x", "2up"];
+        for (str command in partial) {
+            bool is_left = is_quit(type_text(app, ":" + command + " " + dotted + "\n"));
+            check.ok(":" + command + " on the own file by another name", !is_left && app.notice.starts_with("E140") && text_in(typed) == "1\n2\n3\n");
+        }
+        type_text(app, ":w " + dotted + "\n");
+        check.ok(":w of all to the own file by another name saves the buffer", !app.is_modified() && text_in(typed) == "1x\n2\n3\n");
+        type_text(app, ":e " + dotted + "\n");
+        check.eq_int(":e of the own file by another name opens no second buffer", app.slots.size(), 1);
+    }
+}
 remove_file(typed);
 remove_file(beside);
 // `:set ft?` has nvim's names for files with tags in them, the rest goes by the language as before

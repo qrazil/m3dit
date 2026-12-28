@@ -364,10 +364,15 @@ int App.index_of(int id) {
 
 /** Write the active buffer to `target` (the buffer's own file when empty), or with `rows` (first and last) only these
  * lines; the own file gets a part only when `is_forced`. */
-void App.write_file(str target, List<int> rows, bool is_forced) {
+void App.write_file(str given, List<int> rows, bool is_forced) {
     MED_host.Slot slot = active_slot();
+    str target = given.trim();
+    if (is_same_file(target, slot.path)) {
+        // the buffer's own file, however it is spelled
+        target = "";
+    }
     if (rows.size() > 0) {
-        if (!is_forced && (target.trim() == "" || target.trim() == slot.path)) {
+        if (!is_forced && target == "") {
             notice = "E140: Use ! to write partial buffer";
             return;
         }
@@ -1072,7 +1077,7 @@ void App.edit(str target, bool is_forced) {
     }
     autowrite(true);
     for (MED_host.Slot known in slots) {
-        if (known.path == name) {
+        if (known.path == name || (!known.is_listing && is_same_file(known.path, name))) {
             activate(known.id);
             notice = active_note();
             return;
@@ -7803,6 +7808,21 @@ str text_to_write(MED_buffer.Buffer buffer, List<int> rows) {
     // an event of the write may have taken lines away
     int last = MED_num.smaller(rows[1], buffer.line_count() - 1);
     return buffer.dump_rows(MED_num.smaller(rows[0], last), last);
+}
+
+/// Whether two names are of one file: `a.txt`, `./a.txt`, its absolute path, a symbolic link to it.
+bool is_same_file(str one, str two) {
+    if (one.size() == 0 || two.size() == 0) {
+        return false;
+    }
+    if (one == two) {
+        return true;
+    }
+    if (MED_ext.scheme_of(one).size() > 0 || MED_ext.scheme_of(two).size() > 0) {
+        return false;
+    }
+    str real = MED_projconf.absolute_path(one);
+    return real.size() > 0 && real == MED_projconf.absolute_path(two);
 }
 
 /** Write `slot`'s text, or that of the lines `rows`, to `target` (its own file when
