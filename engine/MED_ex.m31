@@ -2105,13 +2105,13 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
 void insert_rows(MED_editor.Editor editor, int after, List<str> lines) {
     str body = lines.join("\n");
     if (after < 0) {
-        editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), body + "\n");
+        editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), body + "\n", is_above: true);
     } else if (after >= editor.buffer.line_count() - 1) {
         int result = editor.buffer.line_count() - 1;
         int count = editor.buffer.line_size(result);
         editor.change(MED_buffer.Pos(result, count), MED_buffer.Pos(result, count), "\n" + body);
     } else {
-        editor.change(MED_buffer.Pos(after + 1, 0), MED_buffer.Pos(after + 1, 0), body + "\n");
+        editor.change(MED_buffer.Pos(after + 1, 0), MED_buffer.Pos(after + 1, 0), body + "\n", is_above: true);
     }
 }
 

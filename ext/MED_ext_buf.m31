@@ -291,7 +291,7 @@ pub bool Buf.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
             if (!is_writable() || range_problem(found, from, stop).size() > 0 || !edits.did_open(found)) {
                 return false;
             }
-            MED_buffer.Edit done = found.change(from, stop, text);
+            MED_buffer.Edit done = found.change(from, stop, text, is_above: MED_editor.is_lines_above(from, stop, text));
             MED_undorebase.follow(found, from, done.removed, text);
             return true;
         }
@@ -513,7 +513,7 @@ Result<int, str> apply_local(Buf buffer, MED_editor.Editor editor, List<TextEdit
             editor.set_cursor(cursor);
             return Result<int, str>.Err(why);
         }
-        MED_buffer.Edit edit = editor.change(one.from, one.stop, one.text);
+        MED_buffer.Edit edit = editor.change(one.from, one.stop, one.text, is_above: MED_editor.is_lines_above(one.from, one.stop, one.text));
         MED_undorebase.follow(editor, one.from, edit.removed, one.text);
         done = done + 1;
     }

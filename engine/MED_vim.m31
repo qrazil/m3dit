@@ -2479,7 +2479,7 @@ bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int 
             editor.change(MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), "\n" + text);
             first_row = editor.row + 1;
         } else {
-            editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, 0), text + "\n");
+            editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, 0), text + "\n", is_above: true);
             first_row = editor.row;
         }
         int total = reg.lines.size() * amount;
@@ -5624,7 +5624,7 @@ void cmd_open(MED_editor.Editor editor, bool is_below, int count) {
         editor.row = editor.row + 1;
     } else {
         MED_buffer.Pos position = MED_buffer.Pos(editor.row, 0);
-        editor.change(position, position, indent + "\n");
+        editor.change(position, position, indent + "\n", is_above: true);
     }
     editor.col = indent.size();
     bool did_indent = did_indent_opened(editor);

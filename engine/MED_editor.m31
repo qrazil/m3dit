@@ -767,8 +767,9 @@ pub void Editor.override_change(MED_buffer.Pos place) {
 }
 
 /** The single entry point for changing text. The first change of a block
- * remembers the cursor, which is what undo restores. */
-pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, str replacement) {
+ * remembers the cursor, which is what undo restores. `is_above`: `replacement` is whole lines put in above the line at
+ * `from`, which goes down with its marks; without it the line stays and what follows it goes down (a line below it, a break). */
+pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, str replacement, bool is_above = false) {
     if (!is_block_open) {
         is_block_open = true;
         is_new_change = true;
@@ -793,7 +794,7 @@ pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, 
     block.push(edit);
     follow_cursors(from, edit.removed, replacement);
     if (!is_adjust_off) {
-        adjust_lines(from, position, replacement);
+        adjust_lines(from, position, replacement, is_above);
     }
     if (follower >= 0) {
         key_host.note_change(this, from, position, replacement);
@@ -968,8 +969,8 @@ pub void Editor.mark_adjust(int left, int new_delete, int new_insert) {
 }
 
 /* Work out which whole lines a character edit deleted or inserted the way Vim's
- * line operations would have, and adjust the marks for it. */
-pub void Editor.adjust_lines(MED_buffer.Pos from, MED_buffer.Pos position, str replacement) {
+ * line operations would have, and adjust the marks for it. `is_above` as for `change`. */
+pub void Editor.adjust_lines(MED_buffer.Pos from, MED_buffer.Pos position, str replacement, bool is_above) {
     int removed = position.row - from.row;
     int added = 0;
     for (int i in 0 .. replacement.size()) {
@@ -984,7 +985,7 @@ pub void Editor.adjust_lines(MED_buffer.Pos from, MED_buffer.Pos position, str r
         is_line_delete = true;
         mark_adjust(from.row, removed, 0);
         is_line_delete = false;
-    } else if (removed == 0 && from.col == 0 && added > 0 && replacement.ends_with("\n")) {
+    } else if (is_above) {
         mark_adjust(from.row, 0, added);
     } else if (added > removed) {
         mark_adjust(from.row + 1, 0, added - removed);
@@ -1090,7 +1091,7 @@ pub void Editor.take_back(int count) {
         MED_buffer.Pos end = MED_buffer.advance(edit.from, edit.inserted);
         buffer.splice(edit.from, end, edit.removed);
         follow_cursors(edit.from, edit.inserted, edit.removed);
-        adjust_lines(edit.from, end, edit.removed);
+        adjust_lines(edit.from, end, edit.removed, is_lines_above(edit.from, end, edit.removed));
     }
     if (block.size() == 0) {
         is_block_open = false;
@@ -1739,6 +1740,12 @@ pub void Editor.check_pcmark() {
         marks.set("'", previous);
     }
     marks.set("'prev", MED_buffer.Pos(-1, 0));
+}
+
+/** Whether a plugin's or an outside change puts whole lines above the one at `from`, which nothing but the text says (on an
+ * empty line it could be a line below as well). */
+pub bool is_lines_above(MED_buffer.Pos from, MED_buffer.Pos position, str text) {
+    return from.eq(position) && from.col == 0 && text.ends_with("\n");
 }
 
 MED_buffer.Pos joined(MED_buffer.Pos position, int row_in, List<int> shift, List<int> removed) {
