@@ -57,25 +57,43 @@ pub void Search.find(GRV_layer.Layer outer, GRV_tree.Tree tree, GRV_query.Query 
     }
     List<GRV_query.Found> hits = GRV_query.run(query, tree, outer.text, outer.offset_of(from), outer.offset_of(stop));
     // the pieces of an `injection.combined` pattern are one layer
-    Map<int, Piece> combined = {};
+    bool has_combined = false;
     for (GRV_query.Found one in hits) {
         if (one.name != "injection.content") {
             continue;
         }
+        if (query.properties[one.pattern].contains("injection.combined")) {
+            has_combined = true;
+            continue;
+        }
+        Piece piece = Piece(language_of(query.properties[one.pattern], hits, one, outer.text));
+        if (piece.language != "") {
+            add_content(outer, tree, one, query.properties[one.pattern].contains("injection.include-children"), piece);
+            take(piece, outer.depth + 1);
+        }
+    }
+    if (has_combined) {
+        find_combined(outer, tree, query);
+    }
+}
+
+/* The pieces that are one text for their parser (the commands of a Dockerfile): of all of `outer`, because the tree, and with it the
+ * colours, would else depend on the rows that are looked at. */
+void Search.find_combined(GRV_layer.Layer outer, GRV_tree.Tree tree, GRV_query.Query query) {
+    List<GRV_query.Found> hits = GRV_query.run(query, tree, outer.text, 0, outer.text.size());
+    Map<int, Piece> combined = {};
+    for (GRV_query.Found one in hits) {
         Map<str, str> properties = query.properties[one.pattern];
+        if (one.name != "injection.content" || !properties.contains("injection.combined")) {
+            continue;
+        }
         Piece piece = Piece(language_of(properties, hits, one, outer.text));
         if (piece.language == "") {
             continue;
         }
-        bool is_combined = properties.contains("injection.combined");
-        if (is_combined) {
-            piece = combined.get(one.pattern).or(piece);
-            combined.set(one.pattern, piece);
-        }
+        piece = combined.get(one.pattern).or(piece);
+        combined.set(one.pattern, piece);
         add_content(outer, tree, one, properties.contains("injection.include-children"), piece);
-        if (!is_combined) {
-            take(piece, outer.depth + 1);
-        }
     }
     for (int pattern in combined.keys()) {
         match (combined.get(pattern)) {
