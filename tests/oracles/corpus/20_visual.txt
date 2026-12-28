@@ -140,3 +140,12 @@ a\tb\tc\n12345678x\n\tfoo\nshort	0,1	<C-v>jlyGVp
 a\tb\tc\n12345678x\n\tfoo\nshort	0,1	<C-v>jlyG<C-v>p
 a\tb\tc\n12345678x\n\tfoo\nshort	0,1	<C-v>jlyG<C-v>P
 a\tb\tc\n12345678x\n\tfoo\nshort	0,1	<C-v>jlyjv$p
+abc\nd\nghijklmnop\nstuvwxyzabc		v$<Esc>jj
+abc\nd\nghijklmnop\nstuvwxyzabc		v$<Esc>dd
+abc\nd\nghijklmnop\nstuvwxyzabc		V$<Esc>jj
+abc\nd\nghijklmnop\nstuvwxyzabc		<C-v>$<Esc>jj
+abc\nd\nghijklmnop\nstuvwxyzabc		v$vjj
+abc\nd\nghijklmnop\nstuvwxyzabc		v$<Esc>gvjj<Esc>
+abc\nd\nghijklmnop\nstuvwxyzabc		v$ojj<Esc>j
+abc\ndefghi		v$<Esc>dd
+abc\ndefghi		v$<Esc>jx

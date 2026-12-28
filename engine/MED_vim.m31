@@ -7880,6 +7880,8 @@ void visual_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typ
     }
     if (key == 27 || key == 3) {
         leave_visual(editor);
+        // Escape gives up what `$` asked for (Vim's nv_esc)
+        editor.want_from_cursor();
     } else if (key == 118 || key == 86 || key == 22) {
         if (kind == key) {
             leave_visual(editor);

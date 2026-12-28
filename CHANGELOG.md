@@ -60,6 +60,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `:x`, `:wq` and `:wqa`, with or without `!`, say why the write failed (`E212`), not that the buffer has changes, and m3 stays open.
 - **A range before `:w`, `:up`, `:wq` and `:x` writes only its lines**; it wrote the whole text. The buffer's own file gets a part of the text only with `!` (`E140`), so `:w` in Visual
   mode, which is `:'<,'>w`, needs a file name or the `!`, as in nvim.
+- After `v$` and `<Esc>`, `j`, `k` and `dd` keep the column of the cursor, as in nvim; it went to the end of the line.
 - Fixed: a search over the last line break with `\%Nv` or `\%V` could end m3. `\%<Nv` and `\@<=` on one very long line are quick.
 - Faster: lines with colours of plugins are drawn in stretches, not character by character, and new colours that are the old ones draw no frame.
 - Tree-sitter: a typed Enter waits 5 ms at most for its indent, a text object 0.3 s; `=`, and lines made by `.`, a count or a macro, 1 s, and a message
