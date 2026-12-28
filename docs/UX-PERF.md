@@ -19,6 +19,25 @@ budget, and a budget not met yet is waived there with its baseline (since 0.32.2
 `bench/baseline/*.json` (a baseline keeps three runs of m3, its run-to-run spread on the shared host; the best of the NEW runs is compared, so NEW
 is a `./dev baseline` file or several runs, not one; p99s are shown, not failed); `.github/workflows/perf.yml` checks the m3/nvim ratio guards on a CI runner.
 
+**Two numbers for each time.** `./dev budgets` holds the processor's clock up (`bench/hold_clock.py`), because the powersave governor otherwise lets it fall between two keys and one
+binary measured 6.7 and 9.6 ms in two runs. The limits in `bench/budgets.toml` are for the held clock. *What a user sees on an idle laptop is the unheld number*, 2 to 4 times as
+long; `python3 bench/uxperf.py --m3d ./m3` without `--check-budgets` (or `M3_HOLD_CLOCK=0 ./dev budgets`, which then misses limits) measures that. 1.0.0-rc1, 2026-12-27, the lowest
+and the highest run (held 10 runs, 100 cursors 30, plugin costs 5; unheld 6, 100 cursors 24, start-up and the tree 4, plugin costs 3):
+
+| budget | unheld | held | limit (held) | limit before (unheld) |
+|---|---|---|---|---|
+| `key-first-byte-p50` | 1.8 to 2.3 ms | 0.51 to 0.71 ms | 1.0 ms | 5 ms |
+| `key-first-byte-p99` | 2.0 to 3.3 ms | 0.63 to 1.35 ms | 2.0 ms | 8 ms |
+| `cursors-100-key-p99` | 5.4 to 10.4 ms | 2.5 to 3.2 ms | 3.6 ms | 8 ms |
+| `startup-1k` | 58 to 59 ms | 14 to 15 ms | 18 ms | 60 ms |
+| `ts-first-highlight`, `-largest` | 116 to 117 ms | 83 to 84 ms | 125 ms | 250 ms |
+| `ts-key-10k-p99` | 2.4 to 3.4 ms | 0.79 to 0.86 ms | 1.5 ms | 8 ms |
+| `plugin-cost-startup` | 6.4 to 6.7 ms | 1.9 to 2.0 ms | 2.8 ms | 10 ms |
+| `plugin-cost-key-p99` | 0.64 to 0.86 ms | 0.26 to 0.33 ms | 0.45 ms | 1 ms |
+
+The other budgets (bytes, memory, the terminal, the tree of 10,000 lines) keep their limits: the clock does not make them better. `term-flood-echo-p99` is 0.5 ms higher with it (11.1 against 10.6 ms, limit 16) and
+`plugin-cost-rss` moves more (1.07 to 1.097 against 1.069, limit 1.10).
+
 | what | budget | status |
 |---|---|---|
 | key to first byte, single-cell actions (`l`, `w`, a typed character, `j`), local pty | p50 under 5 ms, p99 under 8 ms on a quiet machine | 0.32.1: p50 2.3-2.4 ms, p99 3.3-4.0 ms at 80x24 (met); p50 4.3-5.2 ms, p99 6.0-8.2 ms at 200x60 |
@@ -33,9 +52,9 @@ is a `./dev baseline` file or several runs, not one; p99s are shown, not failed)
 
 `python3 bench/uxperf.py --m3d tmp/m3 --only mc100`: a character typed in Insert mode at 100 cursors, 200x60, goal first byte p99 at most 8 ms. 2026-12-23, four runs
 of 100 keys: p50 6.0 ms, p99 7.0 to 7.5 ms (24 ms before places on other lines were skipped and equal cells drawn together). 2026-12-25, six runs: p50 5.5 to 5.7 ms, p99 6.7 to 6.9 ms, one 11.1 ms
-on a shared machine; the budget `cursors-100-key-p99` of `bench/budgets.toml` holds the 8 ms. `./dev profile mc100` says where the time goes. 2026-12-27, with the syntax tree's colours, 14 runs on a quiet machine: p50 3.0 to 3.2 ms, p99 6.1 to
-6.8 ms (12.5 to 20 ms before lines with plugins' colours were drawn in stretches); 13 later runs between other jobs had 6.1 to 8.0 ms. The slowest keys are no other work: the clock is down. With the clock held
-(`bench/hold_clock.py`) p99 is 2.9 ms.
+on a shared machine; the budget is `cursors-100-key-p99` of `bench/budgets.toml`. `./dev profile mc100` says where the time goes. 2026-12-27, with the syntax tree's colours: p50 3.0
+to 3.5 ms, p99 5.4 to 10.4 ms on a machine that idles between the keys (24 runs; 12.5 to 20 ms before lines with plugins' colours were drawn in stretches). The slowest keys
+are no other work: the clock is down. With the clock held up p50 is 1.6 to 1.8 ms and p99 2.5 to 3.2 ms, which is what the budget checks; the goal of 8 ms is for the machine that idles.
 
 ## Syntax tree
 
@@ -44,12 +63,12 @@ measures both in a real m3 (80x24), and the budgets with `source = "tsbench"` ho
 
     heavy --mem 1G -- python3 bench/tsbench.py --m3d tmp/m3 --check
 
-| what | budget | 2026-12-25, shared host in the heavy slot |
+| what | budget (clock held) | 2026-12-25, shared host in the heavy slot, clock not held |
 |---|---|---|
-| from the first frame of the file to the colours of its tree, C, 1,000 lines | 250 ms | 117 ms |
+| from the first frame of the file to the colours of its tree, C, 1,000 lines | 125 ms | 117 ms |
 | the same, 10,000 lines | 600 ms | 343 ms |
-| the same, a small C# file (the largest tables) | 250 ms | 132 ms |
-| key to first byte, typing in the 10,000 lines while they are parsed again, p99 | 8 ms | 3.1 ms (p50 2.3 ms) |
+| the same, a small C# file (the largest tables) | 125 ms | 132 ms |
+| key to first byte, typing in the 10,000 lines while they are parsed again, p99 | 1.5 ms | 3.1 ms (p50 2.3 ms) |
 
 ## Terminal
 

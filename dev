@@ -67,7 +67,7 @@ usage: ./dev <verb> [args] [--yes]
   bench [ARGS]   bench/bench.py --m3d tmp/m3 (vs nvim/hx; heavy 1G)
   uxperf [ARGS]  bench/uxperf.py --m3d tmp/m3 (latency and frame quality; heavy 1G)
   budgets [ARGS] bench/uxperf.py --check-budgets on tmp/m3: measure and check bench/budgets.toml
-             (heavy 1G, quiet machine); --set ID=MAX changes a limit, --json OUT keeps the numbers;
+             (heavy 1G, quiet machine, the clock held up); --set ID=MAX changes a limit, --json OUT keeps the numbers;
              the plugin-cost budgets compare with $M3_CORE or tmp/m3-core (built when missing or older)
   compare BASE NEW... | ratios BENCH   bench/compare.py: the best NEW run over 10% above the worst
              baseline run (NEW: a ./dev baseline file or several runs), or the m3/nvim ratio guards

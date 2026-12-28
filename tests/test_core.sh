@@ -74,8 +74,9 @@ fi
 # bench/compare.py passes a baseline against itself and fails a 2x regression; the ratio guards pass the baseline
 if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null; then
     base=bench/baseline/0.32.2.json
-    # that version wrote more bytes than the budgets of today allow (met since C12 of plan core-1.0): its own limits
-    old=(--set one-cell-bytes=200 --set scroll-bytes-per-frame=1700)
+    # that version wrote more bytes than the budgets of today allow (met since C12 of plan core-1.0), and was timed without the
+    # clock held up: its own limits
+    old=(--set one-cell-bytes=200 --set scroll-bytes-per-frame=1700 --set key-first-byte-p50=5 --set key-first-byte-p99=8)
     if out=$(python3 bench/uxperf.py --check-budgets --summary "$base" "${old[@]}" 2>&1) &&
         printf '%s\n' "$out" | grep -q 'waived until m31' &&
         printf '%s\n' "$out" | grep -q '| plugin-cost-key-p99 | default vs core | - | .* | not in this summary' &&
@@ -99,6 +100,8 @@ sys.path.insert(0, "bench")
 import budgets as b
 items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
 budgets, _ = b.load()
+# (the numbers below are for these limits, whatever the file has today)
+b.override(budgets, ["plugin-cost-startup=10", "plugin-cost-key-p99=1", "plugin-cost-rss=1.1"])
 def leg(p99, startup, rss):
     return {"uxperf": {"80x24": {"key": {i: {"first_byte_p99_ms": p99} for i in items}}},
             "bench": {"results": {"startup 1k lines (s, median)": {"m3": startup},

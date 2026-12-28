@@ -134,7 +134,8 @@ own commit, so the history stays bisectable. Gaps the owner hits while dogfoodin
 Measured with `bench/uxperf.py` (latency and frame quality in a pty) and `bench/bench.py` (m3 against nvim and hx) on a quiet machine; method and history in docs/UX-PERF.md, the
 attribution of where the time goes in docs/PERF-ATTRIBUTION.md. From 0.32.2 the limits live in `bench/budgets.toml` and `python3 bench/uxperf.py --m3d ./m3 --check-budgets` fails
 when one is missed; a budget that is not met yet is listed there with its baseline number and the milestone that has to meet it (or `m31` when only an m31 release can), never
-silently.
+silently. The targets are for a machine as a user has it. Since 1.0.0-rc1 the budgets are measured with the processor's clock held up, and their limits are lower to match
+(docs/UX-PERF.md, "Budgets", has both numbers).
 
 | what | target | enforced by |
 |---|---|---|
