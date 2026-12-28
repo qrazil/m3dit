@@ -3804,6 +3804,22 @@ void append_above(MED_editor.Editor editor, int row, str text) {
     editor.mark_adjust(row + 1, 0, 1);
 }
 
+// A line went in above row `row`: the ends of the last Visual area below that row move down, also for the `\%V` of `regex`.
+void shift_visual(MED_editor.Editor editor, MED_regex.Regex regex, int row) {
+    if (editor.last_vstart.row > row) {
+        editor.last_vstart = MED_buffer.Pos(editor.last_vstart.row + 1, editor.last_vstart.col);
+    }
+    if (editor.last_vend.row > row) {
+        editor.last_vend = MED_buffer.Pos(editor.last_vend.row + 1, editor.last_vend.col);
+    }
+    if (regex.visible_row1 > row) {
+        regex.visible_row1 = regex.visible_row1 + 1;
+    }
+    if (regex.visible_row2 > row) {
+        regex.visible_row2 = regex.visible_row2 + 1;
+    }
+}
+
 const int MAXCOL = 2147483647;
 
 /* The loop of Vim's do_sub(): `line1` and `line2_in` are 1-based, the rest of the
@@ -4022,6 +4038,7 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                         } else if (char_code == 13) {
                             add_new(run, str.from_chars(part));
                             append_above(editor, run.lnum, run.new_parts.join(""));
+                            shift_visual(editor, run.regex, run.lnum);
                             run.scan.moved(run.lnum, 1);
                             run.new_parts = [];
                             run.new_size = 0;

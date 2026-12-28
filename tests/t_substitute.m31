@@ -58,6 +58,9 @@ check.eq_str("a look back over a group", after("abcabd", ":s/\\(ab\\|x\\)\\@<lt>
 check.eq_str("a look back over a mark", after("e\u{301}xe", ":s/.\\@<lt>=x/-/<CR>"), "e\u{301}-e");
 check.eq_str("a look back over a line break", after("ab\ncd", ":%s/b\\n\\@<lt>=c/-/e<CR>"), "ab|cd");
 check.eq_str("and one that is there", after("ab\ncd", ":%s/\\(b\\n\\)\\@<lt>=c/-/<CR>"), "ab|-d");
+// a line break from `:s` moves the end of the Visual area below it (nvim)
+check.eq_str("\\%V with line breaks", after("a\nbcd\ne\nf", "jvj<Esc>:2s/\\%V/\\r/g<CR>"), "a||b|c|d|e|f");
+check.eq_str("in the last line of the area", after("a\nbcd\ne\nf", "vj<Esc>:2s/\\%V/\\r/g<CR>"), "a||bcd|e|f");
 // Escape gives up the end of the line that `$` asked for (nvim)
 check.eq_str("v$<Esc>jj", after("abc\nd\nefghi", "v$<Esc>jjx"), "abc|d|efhi");
 check.eq_str("v$<Esc>dd", after("abc\ndefg", "v$<Esc>ddx"), "deg");
