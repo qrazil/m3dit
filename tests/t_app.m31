@@ -750,6 +750,19 @@ match (MED_app.open_all([map_text])) {
 }
 remove_file(map_text);
 remove_file(map_file);
+// the last Visual area belongs to the buffer: a line added in one window moves it for the other
+str area_path = "/tmp/m3_t_app_area.txt";
+write_file(area_path, "a\nbcd\ne\nf\n");
+match (MED_app.open_all([area_path])) {
+    case Err(str message): {
+        check.ok("open for the area test: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "jvj\x1b:split\nggOx\x1b\x17jgvd");
+        check.eq_str("gv in the other window", app.editor.buffer.dump(), "x\na\n\nf\n");
+    }
+}
+remove_file(area_path);
 // built-in plugins: the leader tree, user maps under <Space>, jk, switches
 str plug_path = "/tmp/m3_t_app_plugins.txt";
 write_file(plug_path, "one\ntwo\nthree\n");

@@ -149,3 +149,34 @@ abc\nd\nghijklmnop\nstuvwxyzabc		v$<Esc>gvjj<Esc>
 abc\nd\nghijklmnop\nstuvwxyzabc		v$ojj<Esc>j
 abc\ndefghi		v$<Esc>dd
 abc\ndefghi		v$<Esc>jx
+a\nbcd\ne\nf		jvj<Esc>ggOx<Esc>gvd
+a\nbcd\ne\nf		jvj<Esc>ggddgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>ggOx<Esc>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>ggddgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		j<C-v>jl<Esc>ggOx<Esc>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		j<C-v>jl<Esc>ggddgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVjj<Esc>3Gddgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jvj<Esc>2Gddgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jvj<Esc>3Gddgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>2G2ddgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>2G3ddgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>:%d<CR>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>ggOx<Esc>ugvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>ggOx<Esc>u<C-r>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		j<C-v>jl<Esc>2G2ddugvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>2G2ddu<C-r>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>gvdugvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>gvdu<C-r>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>ggddGVk<Esc>ugvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>ggddGVk<Esc>u<C-r>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jvj<Esc>:2m$<CR>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>:2m$<CR>'<ix<Esc>'>iy<Esc>
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>:4m2<CR>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jVj<Esc>:1m$<CR>ugvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>ggJgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>2GJgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jvj<Esc>2GJu'<ix<Esc>'>iy<Esc>
+a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>:1s/\n//<CR>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>gvdgvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jvj<Esc>:2s/\%V/\r/g<CR>gvd
+a\nbcd efg\nhij klm\nn\nopq\nr		jvj<Esc>:2s/\%V/\r/g<CR>ugvd

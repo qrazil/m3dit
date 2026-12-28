@@ -284,6 +284,10 @@ Map<str, MED_buffer.Pos> shifted_marks(Map<str, MED_buffer.Pos> marks, List<Step
     return moved;
 }
 
+MED_editor.VisualArea shifted_area(MED_editor.VisualArea area, List<Step> outside) {
+    return MED_editor.VisualArea(area.kind, shifted(area.start, outside), shifted(area.end, outside), area.want, shifted(area.left, outside), shifted(area.right, outside));
+}
+
 /// A state of the tree still to visit: the text after node `seq`, and the outside change in it.
 type Visit {
     int seq;
@@ -300,6 +304,7 @@ void rebase_tree(MED_editor.Editor editor, List<Step> outside) {
         here = open.outside;
         editor.block_before = shifted(editor.block_before, here);
         editor.block_namedm = shifted_marks(editor.block_namedm, here);
+        editor.block_area = shifted_area(editor.block_area, here);
     }
     List<List<int>> children = [];
     for (MED_editor.Node node in editor.nodes) {
@@ -320,6 +325,7 @@ void rebase_tree(MED_editor.Editor editor, List<Step> outside) {
             node.edits = back.edits;
             node.before = shifted(node.before, back.outside);
             node.namedm = shifted_marks(node.namedm, back.outside);
+            node.area = shifted_area(node.area, back.outside);
             visits.push(Visit(node.parent, visit.seq, back.outside));
         }
         for (int child in children[visit.seq]) {
@@ -329,6 +335,7 @@ void rebase_tree(MED_editor.Editor editor, List<Step> outside) {
             MED_editor.Node next = editor.nodes[child];
             next.before = shifted(next.before, visit.outside);
             next.namedm = shifted_marks(next.namedm, visit.outside);
+            next.area = shifted_area(next.area, visit.outside);
             Rebased forward = rebase_forward(next.edits, visit.outside);
             next.edits = forward.edits;
             visits.push(Visit(child, visit.seq, forward.outside));
@@ -349,8 +356,6 @@ pub void follow(MED_editor.Editor editor, MED_buffer.Pos from, str removed, str 
     MED_buffer.Pos anchor = carried(MED_buffer.Pos(editor.vrow, editor.vcol), steps, is_lines);
     editor.vrow = anchor.row;
     editor.vcol = anchor.col;
-    editor.last_vstart = carried(editor.last_vstart, steps, is_lines);
-    editor.last_vend = carried(editor.last_vend, steps, is_lines);
     editor.ins_start = carried(editor.ins_start, steps, is_lines);
     editor.ins_mark = carried(editor.ins_mark, steps, is_lines);
     editor.ins_next = carried(editor.ins_next, steps, is_lines);

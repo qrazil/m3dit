@@ -61,6 +61,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - **A range before `:w`, `:up`, `:wq` and `:x` writes only its lines**; it wrote the whole text. The buffer's own file gets a part of the text only with `!` (`E140`), so `:w` in Visual
   mode, which is `:'<,'>w`, needs a file name or the `!`, as in nvim.
 - `:s/\%V/\r/g` finds every match in the Visual area: the area grows with the lines it makes, as in nvim. `gv` selects the grown area.
+- **The Visual area that `gv` selects moves with its lines**, as in nvim: when lines above it are added, deleted, moved (`:m`) or joined, when some or all of its own lines go, and undo and
+  redo bring it back. It stayed on the old line numbers. After a `:m` that turns the two ends round, `'<` is the first of them; `u` after `J` also puts the marks back.
 - After `v$` and `<Esc>`, `j`, `k` and `dd` keep the column of the cursor, as in nvim; it went to the end of the line.
 - Fixed: a search over the last line break with `\%Nv` or `\%V` could end m3. `\%<Nv` and `\@<=` on one very long line are quick.
 - Faster: lines with colours of plugins are drawn in stretches, not character by character, and new colours that are the old ones draw no frame.

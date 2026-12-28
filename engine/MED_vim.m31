@@ -1522,6 +1522,10 @@ bool did_op_delete(MED_editor.Editor editor, Oap oap) {
         }
     } else {
         MED_buffer.Pos position = exclusive_end(editor, oap);
+        if (position.row > oap.start.row) {
+            // the marks on the last line go with the rest of it
+            editor.join_marks(position.row - 1, [oap.start.col], [0]);
+        }
         editor.change(oap.start, position, "");
         if (position.row > oap.start.row) {
             // a character-wise delete over lines ends in a join of two lines
