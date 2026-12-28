@@ -252,6 +252,15 @@ pub str Buffer.dump() {
     return body;
 }
 
+/// The text of the lines `first` to `last` (0-based, both included) for saving.
+pub str Buffer.dump_rows(int first, int last) {
+    str body = lines.slice(first, last + 1).join("\n");
+    if (is_eol || last < lines.size() - 1) {
+        return body + "\n";
+    }
+    return body;
+}
+
 /// Where the end of `text` lands if it is inserted at `from`.
 pub Pos advance(Pos from, str text) {
     int newlines = 0;

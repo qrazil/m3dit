@@ -41,6 +41,17 @@ void remove_directory(str path) {
     }
 }
 
+str text_in(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
 void write_file(str path, str text) {
     match (io.write(path, text)) {
         case Ok(int count): {
@@ -192,6 +203,9 @@ match (MED_app.open(typed)) {
         type_text(app, "x");
         check.ok(":x FILE does not quit", !is_quit(type_text(app, ":x " + beside + "\n")));
         check.ok(":x! FILE does not when it could not write", !is_quit(type_text(app, ":x! /nowhere/at/all\n")));
+        check.ok("and says why", app.notice.starts_with("E212"));
+        check.ok("nor does :wq FILE", !is_quit(type_text(app, ":wq /nowhere/at/all\n")));
+        check.ok("which says it too", app.notice.starts_with("E212"));
         check.ok(":x! FILE quits", is_quit(type_text(app, ":x! " + beside + "\n")));
         type_text(app, ":set ft?\n");
         check.eq_str("the type of the file name", app.editor.message.trim(), "filetype=python");
@@ -209,6 +223,54 @@ match (MED_app.open(typed)) {
 }
 remove_file(typed);
 remove_file(beside);
+// a range writes only its lines, and the buffer's own file only with `!`
+write_file(typed, "1\n2\n3\n");
+match (MED_app.open(typed)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "Ax");
+        app.handle(named(term.Code.Escape));
+        type_text(app, ":2w " + beside + "\n");
+        check.eq_str(":2w FILE", text_in(beside), "2\n");
+        check.ok("which does not make the buffer saved", app.is_modified());
+        type_text(app, ":2w\n");
+        check.ok(":2w needs a !", app.notice.starts_with("E140"));
+        check.ok("and so does :2wq", !is_quit(type_text(app, ":2wq\n")) && app.notice.starts_with("E140"));
+        check.eq_str("nothing was written", text_in(typed), "1\n2\n3\n");
+        type_text(app, ":%w " + beside + "\n");
+        check.eq_str(":%w FILE", text_in(beside), "1x\n2\n3\n");
+        check.ok(":2,3wq! FILE quits", is_quit(type_text(app, ":2,3wq! " + beside + "\n")));
+        check.eq_str("and writes these lines", text_in(beside), "2\n3\n");
+    }
+}
+remove_file(typed);
+remove_file(beside);
+// `:set ft?` has nvim's names for files with tags in them, the rest goes by the language as before
+List<str> endings = ["tsx", "jsx"];
+for (str ending in endings) {
+    str tagged = path + "." + ending;
+    str language = "typescript";
+    if (ending == "jsx") {
+        language = "javascript";
+    }
+    write_file(tagged, "one\n");
+    match (MED_app.open(tagged)) {
+        case Err(str message): {
+            check.ok("open existing: " + message, false);
+        }
+        case Ok(MED_app.App app): {
+            type_text(app, ":set ft?\n");
+            check.eq_str("the type of a " + ending + " file", app.editor.message.trim(), "filetype=" + language + "react");
+            check.eq_str("its colours", MED_hl.language(app.editor), language);
+            check.eq_str("what plugins see", MED_hl.filetype(app.editor, tagged), language);
+            type_text(app, "gcc");
+            check.eq_str("its comments", app.editor.buffer.line(0), "// one");
+        }
+    }
+    remove_file(tagged);
+}
 // the mouse
 match (MED_app.open("")) {
     case Err(str message): {
@@ -688,6 +750,19 @@ match (MED_app.open_all([map_text])) {
 }
 remove_file(map_text);
 remove_file(map_file);
+// the last Visual area belongs to the buffer: a line added in one window moves it for the other
+str area_path = "/tmp/m3_t_app_area.txt";
+write_file(area_path, "a\nbcd\ne\nf\n");
+match (MED_app.open_all([area_path])) {
+    case Err(str message): {
+        check.ok("open for the area test: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "jvj\x1b:split\nggOx\x1b\x17jgvd");
+        check.eq_str("gv in the other window", app.editor.buffer.dump(), "x\na\n\nf\n");
+    }
+}
+remove_file(area_path);
 // built-in plugins: the leader tree, user maps under <Space>, jk, switches
 str plug_path = "/tmp/m3_t_app_plugins.txt";
 write_file(plug_path, "one\ntwo\nthree\n");

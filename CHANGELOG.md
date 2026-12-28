@@ -55,9 +55,19 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `Makefile.debug` and other names that begin with `Makefile` are makefiles, as in nvim, unless their extension says something else.
 - `:set filetype=NAME` works, and like `:set syntax=NAME` it also changes the status line and the syntax tree; both belong to one buffer.
 - `:setf NAME`, and `:set ft?` shows the type found by the file name. `gcc` goes by the type that was set. The names of nvim's file types are known: `typescriptreact`, `dosini` and the like.
+- `:set ft?` says `typescriptreact` for a `.tsx` file and `javascriptreact` for a `.jsx` file, as nvim does.
 - `:x! FILE` and `:wq! FILE` quit when the text is written there, as in nvim.
+- `:x`, `:wq` and `:wqa`, with or without `!`, say why the write failed (`E212`), not that the buffer has changes, and m3 stays open.
+- **A range before `:w`, `:up`, `:wq` and `:x` writes only its lines**; it wrote the whole text. The buffer's own file gets a part of the text only with `!` (`E140`), so `:w` in Visual
+  mode, which is `:'<,'>w`, needs a file name or the `!`, as in nvim.
+- `:s/\%V/\r/g` finds every match in the Visual area: the area grows with the lines it makes, as in nvim. `gv` selects the grown area.
+- **The Visual area that `gv` selects moves with its lines**, as in nvim: when lines above it are added, deleted, moved (`:m`) or joined, when some or all of its own lines go, and undo and
+  redo bring it back. It stayed on the old line numbers. After a `:m` that turns the two ends round, `'<` is the first of them; `u` after `J` also puts the marks back.
+- After `v$` and `<Esc>`, `j`, `k` and `dd` keep the column of the cursor, as in nvim; it went to the end of the line.
 - Fixed: a search over the last line break with `\%Nv` or `\%V` could end m3. `\%<Nv` and `\@<=` on one very long line are quick.
 - Faster: lines with colours of plugins are drawn in stretches, not character by character, and new colours that are the old ones draw no frame.
+- `./dev budgets`, and `--check` of `bench/tsbench.py` and `bench/termbench.py`, hold the processor's clock up, and the limits of the times are lower to match: 3.6 ms instead of 8 for a
+  key at 100 cursors. docs/UX-PERF.md has the numbers of an idle machine next to them. The start-up budget (`startup-1k`) is met that way and no longer waived: a miss fails.
 - Tree-sitter: a typed Enter waits 5 ms at most for its indent, a text object 0.3 s; `=`, and lines made by `.`, a count or a macro, 1 s, and a message
   says when the plain rule was used. A parse that takes too much time or memory is given up, and closing a
   buffer ends its parse and frees its memory. `=` aligns arguments with their bracket and leaves lines alone that the grammar's rules do not know.

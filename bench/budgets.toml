@@ -14,6 +14,10 @@
 # and a waived budget that is met is printed as "waiver can go". A budget whose measurement is
 # missing fails: coverage never drops silently.
 #
+# The processor's clock is held up while they are measured (bench/hold_clock.py), so the limits are for that, not for what a
+# user sees on an idle machine: docs/UX-PERF.md has both numbers. "held" and "unheld" below are 1.0.0-rc1 on 2026-12-27.
+# The other limits do not move with the clock (plugin-cost-rss: 1.07 unheld, 1.07 to 1.10 held).
+#
 # Fields:
 #   id            the name --set and the report use
 #   what          one line for people
@@ -40,8 +44,9 @@ size = "80x24"
 section = "key"
 items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
 metric = "first_byte_p50_ms"
-max = 5.0
+max = 1.0
 unit = "ms"
+# held 0.51 to 0.71, unheld 1.8 to 2.3 (limit 5 before)
 
 [[budget]]
 id = "key-first-byte-p99"
@@ -51,8 +56,9 @@ size = "80x24"
 section = "key"
 items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
 metric = "first_byte_p99_ms"
-max = 8.0
+max = 2.0
 unit = "ms"
+# held 0.63 to 1.35, unheld 2.0 to 3.3 (limit 8 before)
 
 [[budget]]
 id = "one-cell-bytes"
@@ -74,10 +80,9 @@ size = "200x60"
 section = "mc100"
 items = ["100 cursors: type a character"]
 metric = "first_byte_p99_ms"
-max = 8.0
+max = 3.6
 unit = "ms"
-# 1.0.0-rc1, six runs of 100 keys after the cursors on other lines were left alone without a reference count: p50 5.5 to
-# 5.7, p99 6.7 to 6.9, one run 11.1 (another job). Before: p50 6.3 to 6.4, p99 7.2 to 10.5
+# held 2.45 to 3.17 in 30 runs, unheld 5.4 to 10.4 (limit 8 before)
 
 [[budget]]
 id = "scroll-bytes-per-frame"
@@ -111,14 +116,11 @@ what = "start to first frame, 1k-line file (ROADMAP item 29)"
 source = "bench"
 only = "startup"
 items = ["startup 1k lines (s, median)"]
-max = 0.060
+max = 0.018
 unit = "s"
-# met on a host with free memory (16 ms in 30 interleaved runs, 28.5 ms in the 0.32.1 baseline), missed under
-# memory pressure on the shared host (50 to 70 ms for 0.32.1 and 0.32.2 alike): 86 % of start-up is kernel time,
-# the runtime zero-filling a 4 MiB green-thread table and starting its carriers
-waived_until = "m31"
-reason = "86 % of start-up is the m31 runtime's kernel time (docs/M31-REQUESTS.md m31-5, owned by the m31 C-parity plan); re-measured on the m31 release that fixes it"
-baseline = 0.0605
+# held 0.014 to 0.015, unheld 0.058 to 0.059 (limit 0.060 before); waived for m31 until 1.0.0-rc1, because runs of 50 to 70 ms were
+# put down to memory pressure: with the clock held it is met, and a miss fails. 86 % of start-up is still kernel time of the m31
+# runtime, which zero-fills a 4 MiB green-thread table and starts its carriers (docs/M31-REQUESTS.md m31-5)
 
 [[budget]]
 id = "rss-100k-edits"
@@ -157,8 +159,9 @@ id = "ts-first-highlight"
 what = "from the first frame of the file to the colours of the syntax tree, a C file of 1,000 lines"
 source = "tsbench"
 metric = "first_highlight_ms"
-max = 250.0
+max = 125.0
 unit = "ms"
+# held 84, unheld 117 (limit 250 before)
 
 [[budget]]
 id = "ts-first-highlight-10k"
@@ -173,16 +176,18 @@ id = "ts-first-highlight-largest"
 what = "the same, a small C# file: the largest tables that are built in"
 source = "tsbench"
 metric = "first_highlight_largest_ms"
-max = 250.0
+max = 125.0
 unit = "ms"
+# held 84, unheld 116 (limit 250 before)
 
 [[budget]]
 id = "ts-key-10k-p99"
 what = "key to first byte, typing in a C file of 10,000 lines while it is parsed again, p99"
 source = "tsbench"
 metric = "key_p99_ms"
-max = 8.0
+max = 1.5
 unit = "ms"
+# held 0.79 to 0.86, unheld 2.4 to 3.4 (limit 8 before)
 
 # What the default plugins cost (docs/CORE-AND-PLUGINS.md 7.4 gate 6): the default build against the core alone
 # (`scripts/build.sh --no-plugins`), the same uxperf and bench.py steps run one after the other on one machine
@@ -196,8 +201,9 @@ id = "plugin-cost-startup"
 what = "start-up on a 1k-line file: the default build minus the core build"
 source = "plugincost"
 metric = "startup_delta_ms"
-max = 10.0
+max = 2.8
 unit = "ms"
+# held 1.85 to 1.95, unheld 6.4 to 6.7 (limit 10 before)
 
 [[budget]]
 id = "plugin-cost-key-p99"
@@ -205,8 +211,9 @@ what = "key to first byte p99 at 80x24, single-cell actions: the default build m
 source = "plugincost"
 metric = "key_p99_delta_ms"
 items = ["j (one line down)", "l (one cell right)", "w (word)", "type a char (insert x)"]
-max = 1.0
+max = 0.45
 unit = "ms"
+# held 0.26 to 0.33, unheld 0.64 to 0.86 (limit 1 before)
 
 [[budget]]
 id = "plugin-cost-rss"

@@ -15,6 +15,7 @@ thread, and one more frame brings the tree's (docs/TREE-SITTER.md 9). Measured, 
 `--check` checks the `source = "tsbench"` budgets of bench/budgets.toml; `./dev budgets` measures them too. Quiet machine.
 """
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -25,6 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import budgets as budget_file  # noqa: E402
 import fixture_dir  # noqa: E402
+import hold_clock  # noqa: E402
 import uxperf  # noqa: E402
 
 ENV = {"M3_NO_ANIM": "1"}
@@ -94,7 +96,9 @@ def main():
     parser.add_argument("--check", action="store_true", help="check the tsbench budgets of bench/budgets.toml; exit 1 on a miss")
     parser.add_argument("--set", action="append", default=[], metavar="ID=MAX", help="with --check: change one limit")
     args = parser.parse_args()
-    out = measure(os.path.abspath(args.m3d), args.runs)
+    # the limits are for a clock that is held up, as in uxperf.py --check-budgets; without --check it is what a user sees
+    with hold_clock.held() if args.check else contextlib.nullcontext():
+        out = measure(os.path.abspath(args.m3d), args.runs)
     for name, value in out.items():
         print("%-28s %s" % (name, value))
     if args.json:

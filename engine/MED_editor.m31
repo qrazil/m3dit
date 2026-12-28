@@ -40,6 +40,21 @@ pub const int NO_ROUND = 0;
 pub const int ROUND = 1;
 pub const int ROUND_CLOSED = 2;
 
+/// The last Visual area as undo keeps it (Vim's uh_visual): what `gv` selects, and '< and '>. Kind 0: there was none.
+pub type VisualArea {
+    pub int kind;
+    pub MED_buffer.Pos start;
+    pub MED_buffer.Pos end;
+    pub int want;
+    pub MED_buffer.Pos left;
+    pub MED_buffer.Pos right;
+}
+
+VisualArea no_area() {
+    MED_buffer.Pos none = MED_buffer.Pos(0, 0);
+    return VisualArea(0, none, none, 0, none, none);
+}
+
 pub type Node {
     pub int seq;
     pub int parent;
@@ -48,6 +63,8 @@ pub type Node {
     pub int redo_child = -1;
     /// The lowercase marks as they were before the change; undo and redo swap them with the current ones (Vim's uh_namedm).
     pub Map<str, MED_buffer.Pos> namedm = {};
+    /// The last Visual area as it was before the change, swapped in the same way (not kept in the undo file).
+    pub VisualArea area = no_area();
 }
 
 /// The last f/F/t/T so `;` and `,` can repeat it.
@@ -238,6 +255,7 @@ pub type Editor {
     pub bool is_plugin_block = false;
     pub MED_buffer.Pos block_before = MED_buffer.Pos(0, 0);
     pub Map<str, MED_buffer.Pos> block_namedm = {};
+    pub VisualArea block_area = no_area();
     pub int tab = 8;
     /** The window: first buffer line shown and number of lines it shows. The
      * UI keeps these current; H, M and L (and CTRL-D etc.) use them. */
@@ -734,6 +752,7 @@ pub void Editor.open_block() {
         block = [];
         block_before = MED_buffer.Pos(row, col);
         block_namedm = snapshot_named();
+        block_area = snapshot_area();
     }
 }
 
@@ -756,6 +775,7 @@ pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, 
         block = [];
         block_before = MED_buffer.Pos(row, col);
         block_namedm = snapshot_named();
+        block_area = snapshot_area();
     }
     if (!is_change_unnoted && (from.row != position.row || from.col != position.col || replacement != "")) {
         note_change(from);
@@ -880,6 +900,21 @@ void Editor.fold_adjust(int left, int new_delete, int new_insert) {
     folds = kept;
 }
 
+// Where an end of the last Visual area on row `spot` goes when mark_adjust() gets these lines.
+int Editor.adjusted_row(int spot, int left, int new_delete, int new_insert) {
+    if (spot < left) {
+        return spot;
+    }
+    if (spot >= left + new_delete) {
+        return spot + new_insert - new_delete;
+    }
+    if (is_line_delete) {
+        // it stays on the first line that took the place
+        return left;
+    }
+    return MED_num.larger(left - 1, 0);
+}
+
 /** Lines `a ..< a + nd` were deleted and `new_insert` lines inserted at `a + nd`
  * (Vim's mark_adjust()): move or drop the marks that sit below. */
 pub void Editor.mark_adjust(int left, int new_delete, int new_insert) {
@@ -898,6 +933,8 @@ pub void Editor.mark_adjust(int left, int new_delete, int new_insert) {
         }
         gmarks = kept;
     }
+    last_vstart = MED_buffer.Pos(adjusted_row(last_vstart.row, left, new_delete, new_insert), last_vstart.col);
+    last_vend = MED_buffer.Pos(adjusted_row(last_vend.row, left, new_delete, new_insert), last_vend.col);
     List<str> names = [];
     for (str name in marks.keys()) {
         names.push(name);
@@ -919,15 +956,10 @@ pub void Editor.mark_adjust(int left, int new_delete, int new_insert) {
                 /* a deleted previous-context mark is line 0 (checkpcmark() may
                  * bring the one before it back) */
                 marks.set(name, MED_buffer.Pos(-1, 0));
-            } else if ((name == "<" || name == ">") && is_line_delete) {
-                // the Visual marks stay on the first line that took the place
-                marks.set(name, MED_buffer.Pos(left, position.col));
+            } else if (name == "<" || name == ">") {
+                marks.set(name, MED_buffer.Pos(adjusted_row(position.row, left, new_delete, new_insert), position.col));
             } else {
-                int result = left;
-                if (result > 0) {
-                    result = result - 1;
-                }
-                marks.set(name, MED_buffer.Pos(result, position.col));
+                marks.set(name, MED_buffer.Pos(MED_num.larger(left - 1, 0), position.col));
             }
         } else if (position.row >= left + new_delete) {
             marks.set(name, MED_buffer.Pos(position.row + new_insert - new_delete, position.col));
@@ -1022,6 +1054,7 @@ pub void Editor.noop_node() {
     List<MED_buffer.Edit> none = [];
     Node node = Node(seq, current, none, MED_buffer.Pos(row, col));
     node.namedm = snapshot_named();
+    node.area = snapshot_area();
     nodes.push(node);
     nodes[current].redo_child = seq;
     current = seq;
@@ -1042,6 +1075,7 @@ pub void Editor.end_block() {
     int seq = nodes.size();
     Node node = Node(seq, current, block, block_before);
     node.namedm = block_namedm;
+    node.area = block_area;
     nodes.push(node);
     nodes[current].redo_child = seq;
     current = seq;
@@ -1235,9 +1269,29 @@ Map<str, MED_buffer.Pos> Editor.snapshot_named() {
     return copy;
 }
 
+/// The last Visual area with its marks, a copy.
+pub VisualArea Editor.snapshot_area() {
+    MED_buffer.Pos none = MED_buffer.Pos(0, 0);
+    return VisualArea(last_vkind, last_vstart, last_vend, last_vwant, marks.get("<").or(none), marks.get(">").or(none));
+}
+
+/// Make `area` the last Visual area.
+pub void Editor.restore_area(VisualArea area) {
+    last_vkind = area.kind;
+    last_vstart = area.start;
+    last_vend = area.end;
+    last_vwant = area.want;
+    marks.set("<", area.left);
+    marks.set(">", area.right);
+}
+
 /* After undoing or redoing `node`: its marks come back, and it keeps the ones
  * that were set before (Vim's u_undoredo()). */
-void Editor.swap_named(Node node, Map<str, MED_buffer.Pos> before) {
+void Editor.swap_named(Node node, Map<str, MED_buffer.Pos> before, VisualArea area) {
+    if (node.area.kind != 0) {
+        restore_area(node.area);
+        node.area = area;
+    }
     for (str name in node.namedm.keys()) {
         MED_buffer.Pos saved = node.namedm.get(name).or(MED_buffer.Pos(-1, 0));
         if (saved.row >= 0) {
@@ -1276,6 +1330,7 @@ pub bool Editor.did_undo() {
     Node node = nodes[current];
     int old_lines = buffer.line_count();
     Map<str, MED_buffer.Pos> before = snapshot_named();
+    VisualArea area = snapshot_area();
     List<Landing> landings = [];
     int index = node.edits.size() - 1;
     while (index >= 0) {
@@ -1283,7 +1338,7 @@ pub bool Editor.did_undo() {
         index = index - 1;
     }
     land(node, landings, true, old_lines);
-    swap_named(node, before);
+    swap_named(node, before, area);
     current = node.parent;
     nodes[current].redo_child = node.seq;
     return true;
@@ -1303,12 +1358,13 @@ pub bool Editor.did_redo() {
     Node node = nodes[child];
     int old_lines = buffer.line_count();
     Map<str, MED_buffer.Pos> before = snapshot_named();
+    VisualArea area = snapshot_area();
     List<Landing> landings = [];
     for (MED_buffer.Edit edit in node.edits) {
         landings.push(apply_edit(edit, true));
     }
     land(node, landings, false, old_lines);
-    swap_named(node, before);
+    swap_named(node, before, area);
     current = child;
     return true;
 }
@@ -1653,6 +1709,10 @@ pub Option<MED_buffer.Pos> Editor.move_change(int count) {
  * to `row`, its column shifted by `shift[i]` (the whitespace that was removed
  * from the front of that line counts as column 0 of the text). */
 pub void Editor.join_marks(int row_in, List<int> shift, List<int> removed) {
+    // undo brings back the marks as they are now
+    open_block();
+    last_vstart = joined(last_vstart, row_in, shift, removed);
+    last_vend = joined(last_vend, row_in, shift, removed);
     List<str> names = [];
     for (str name in marks.keys()) {
         names.push(name);
@@ -1662,15 +1722,10 @@ pub void Editor.join_marks(int row_in, List<int> shift, List<int> removed) {
             continue;
         }
         MED_buffer.Pos position = marks.get(name).or(MED_buffer.Pos(-1, 0));
-        int index = position.row - row_in - 1;
-        if (position.row < 0 || index < 0 || index >= shift.size()) {
-            continue;
+        MED_buffer.Pos moved = joined(position, row_in, shift, removed);
+        if (!moved.eq(position)) {
+            marks.set(name, moved);
         }
-        int char_code = position.col;
-        if (char_code < removed[index]) {
-            char_code = removed[index];
-        }
-        marks.set(name, MED_buffer.Pos(row_in, char_code + shift[index]));
     }
 }
 
@@ -1684,6 +1739,14 @@ pub void Editor.check_pcmark() {
         marks.set("'", previous);
     }
     marks.set("'prev", MED_buffer.Pos(-1, 0));
+}
+
+MED_buffer.Pos joined(MED_buffer.Pos position, int row_in, List<int> shift, List<int> removed) {
+    int index = position.row - row_in - 1;
+    if (position.row < 0 || index < 0 || index >= shift.size()) {
+        return position;
+    }
+    return MED_buffer.Pos(row_in, MED_num.larger(position.col, removed[index]) + shift[index]);
 }
 
 /** Start the undo block now, remembering the cursor as it is (what Vim's

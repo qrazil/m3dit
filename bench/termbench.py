@@ -27,6 +27,7 @@ visible.
 Run it on a quiet machine, in the heavy slot (~/mine/ai-kit/toolkit/bin/heavy).
 """
 import argparse
+import contextlib
 import json
 import os
 import queue
@@ -42,6 +43,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tests"))
 from e2e import Session  # noqa: E402
 import fixture_dir  # noqa: E402
+import hold_clock  # noqa: E402
 
 LETTERS = "abcdefghilmnopqrstuvwx"   # never "y" (the flood is made of it), "j" or "k" (`jk` leaves Insert mode)
 
@@ -263,7 +265,9 @@ def main():
     ap.add_argument("--budgets", default=None, help="budgets file (default bench/budgets.toml)")
     ap.add_argument("--set", action="append", default=[], metavar="ID=MAX", help="with --check: change one limit")
     args = ap.parse_args()
-    out = measure(os.path.abspath(args.m3d), flood_bytes=args.flood_bytes, key_every=args.key_every, place=args.place)
+    # the limits are for a clock that is held up, as in uxperf.py --check-budgets; without --check it is what a user sees
+    with hold_clock.held() if args.check else contextlib.nullcontext():
+        out = measure(os.path.abspath(args.m3d), flood_bytes=args.flood_bytes, key_every=args.key_every, place=args.place)
     report(out)
     if args.json:
         with open(args.json, "w") as handle:

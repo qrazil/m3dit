@@ -4,6 +4,8 @@
 import tests.MED_check;
 import engine.MED_buffer;
 import engine.MED_editor;
+import engine.MED_ex;
+import engine.MED_key;
 import engine.MED_undorebase;
 
 /// A small repeatable random source.
@@ -112,6 +114,14 @@ editor.end_block();
 check.eq_str("typed on both sides of the change", text_of(editor), "one\n0\ntABwo");
 editor.did_undo();
 check.eq_str("one undo", text_of(editor), "one\n0\ntwo");
+// the last Visual area goes down with its lines, once, and so does the one that undo brings back
+editor = MED_editor.new("one\ntwo\nthree\nfour\n");
+MED_ex.feed_keys(editor, MED_key.parse("jVj<Esc>Gx"));
+MED_undorebase.apply(editor, MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "0\n");
+MED_ex.feed_keys(editor, MED_key.parse("gvrx<Esc>"));
+check.eq_str("gv after a line from outside", text_of(editor), "0\none\nxxx\nxxxxx\nour");
+MED_ex.feed_keys(editor, MED_key.parse("uugvry"));
+check.eq_str("and after undo", text_of(editor), "0\none\nyyy\nyyyyy\nfour");
 // random sessions: steps of the user, undo and redo, and changes from outside in every state
 int broken = 0;
 for (int seed in 1 .. 400) {

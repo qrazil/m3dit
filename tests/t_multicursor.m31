@@ -232,4 +232,10 @@ editor.col = 2;
 MED_ex.feed_keys(editor, MED_key.parse("daw"));
 check.eq_str("daw twice in one word", text_of(editor), "next last");
 check.eq_int("they became one", editor.cursors.size(), 0);
+// the area of `gv` goes down with its lines once, for each cursor
+editor = MED_editor.new("abc\nm\ndef\n");
+MED_cursors.park(editor);
+editor.row = 2;
+MED_ex.feed_keys(editor, MED_key.parse("vl<Esc>Ox<Esc>gvd"));
+check.eq_str("gv after O", text_of(editor), "x\nc\nm\nx\nf");
 check.finish("t_multicursor");

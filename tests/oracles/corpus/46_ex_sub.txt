@@ -1006,3 +1006,10 @@ foo bar foo\n  baz foo\nfoo\n\nlast foo line	1,2	:sort<CR>j@:@@
 foo bar foo\n  baz foo\nfoo\n\nlast foo line	1,2	:sort<CR>'[iX<Esc>
 foo bar foo\n  baz foo\nfoo\n\nlast foo line	1,2	:sort<CR>`]iX<Esc>
 foo bar foo\n  baz foo\nfoo\n\nlast foo line	1,2	qa:sort<CR>jq@a
+abcdef\nghijkl\nmnopqr\nstuvwx		jvj<Esc>:2s/\%V/\r/g<CR>gvd
+abcdef\nghijkl\nmnopqr\nstuvwx		jvj<Esc>:%s/\%V/\r/g<CR>gvd
+abcdef\nghijkl\nmnopqr\nstuvwx		lvjj<Esc>:1,2s/\%V/\r/g<CR>gvd
+abcdef\nghijkl\nmnopqr\nstuvwx		vj<Esc>:2s/\%V/\r/g<CR>gvd
+abcdef\nghijkl\nmnopqr\nstuvwx		vj<Esc>:%s/\%V/\r/g<CR>gvd
+abcdef\nghijkl\nmnopqr\nstuvwx		Vj<Esc>:1s/\%V/\r/g<CR>gvd
+abcdef\nghijkl\nmnopqr\nstuvwx		l<C-v>jjl<Esc>:%s/\%V/\r/g<CR>gvd

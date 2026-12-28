@@ -1719,6 +1719,18 @@ str reg_count(MED_editor.Editor editor, Cmd cmd, bool needs_reg, bool needs_coun
     return "";
 }
 
+// The request for the write of `cmd`: a range that is not the whole buffer goes in front, as in "2,3:write! FILE".
+str write_request(MED_editor.Editor editor, str name, Cmd cmd) {
+    if (cmd.addr_count == 0 || (cmd.line1 == 1 && cmd.line2 == last_line(editor))) {
+        return name + " " + cmd.arg;
+    }
+    str bang = "";
+    if (cmd.is_bang) {
+        bang = "!";
+    }
+    return cmd.line1.to_str() + "," + cmd.line2.to_str() + ":" + name + bang + " " + cmd.arg;
+}
+
 Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
     str name = cmd.name;
     if (MED_map.kind_of(name) != "") {
@@ -1964,11 +1976,11 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "write") {
-        editor.requests.push("write " + cmd.arg);
+        editor.requests.push(write_request(editor, "write", cmd));
         return done();
     }
     if (name == "update") {
-        editor.requests.push("update " + cmd.arg);
+        editor.requests.push(write_request(editor, "update", cmd));
         return done();
     }
     if (name == "wall") {
@@ -1976,14 +1988,14 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "wq") {
-        editor.requests.push("write " + cmd.arg);
+        editor.requests.push(write_request(editor, "write", cmd));
         editor.is_quit = true;
         editor.is_quit_written = cmd.is_bang;
         editor.is_quit_one = true;
         return done();
     }
     if (name == "xit") {
-        editor.requests.push("update " + cmd.arg);
+        editor.requests.push(write_request(editor, "update", cmd));
         editor.is_quit = true;
         editor.is_quit_written = cmd.is_bang;
         editor.is_quit_one = true;
@@ -2189,6 +2201,9 @@ Step cmd_copymove(MED_editor.Editor editor, Cmd cmd) {
         MED_buffer.Pos position = editor.marks.get(key_text).or(MED_buffer.Pos(0, 0));
         saved.set(key_text, MED_buffer.Pos(moved_row(position.row, first_row, last_row, dest), position.col));
     }
+    MED_editor.VisualArea area = editor.snapshot_area();
+    area.start = MED_buffer.Pos(moved_row(area.start.row, first_row, last_row, dest), area.start.col);
+    area.end = MED_buffer.Pos(moved_row(area.end.row, first_row, last_row, dest), area.end.col);
     List<int> groups = [];
     for (int marker in editor.gmarks) {
         groups.push(moved_row(marker, first_row, last_row, dest));
@@ -2202,6 +2217,20 @@ Step cmd_copymove(MED_editor.Editor editor, Cmd cmd) {
         delete_rows(editor, first_row + count, last_row + count);
     }
     editor.marks = saved;
+    editor.last_vstart = area.start;
+    editor.last_vend = area.end;
+    MED_buffer.Pos left = saved.get("<").or(area.left);
+    MED_buffer.Pos right = saved.get(">").or(area.right);
+    if (area.kind != 0 && left.row > right.row) {
+        // '< is the first of the two, wherever the lines went
+        editor.marks.set("<", right);
+        editor.marks.set(">", left);
+        if (area.kind == 86) {
+            // of whole lines: the columns say so and stay
+            editor.marks.set("<", MED_buffer.Pos(right.row, left.col));
+            editor.marks.set(">", MED_buffer.Pos(left.row, right.col));
+        }
+    }
     editor.gmarks = groups;
     int first_touched = first_line;
     if (dest + 1 < first_touched) {
@@ -2451,7 +2480,7 @@ void option_store(MED_editor.Editor editor, MED_option.Spec spec, str text) {
 str option_file_type(MED_editor.Editor editor) {
     str named = editor.opts.get("filetype").or("");
     if (named == "") {
-        return MED_hl.file_language(editor.buffer, editor.buffer.path);
+        return MED_hl.nvim_name(MED_hl.file_language(editor.buffer, editor.buffer.path), editor.buffer.path);
     }
     return named;
 }
@@ -3792,6 +3821,16 @@ void append_above(MED_editor.Editor editor, int row, str text) {
     editor.mark_adjust(row + 1, 0, 1);
 }
 
+// A line went in above row `row`: the `\%V` area of `regex` moves down as mark_adjust() moves the last Visual area.
+void shift_visual(MED_regex.Regex regex, int row) {
+    if (regex.visible_row1 > row) {
+        regex.visible_row1 = regex.visible_row1 + 1;
+    }
+    if (regex.visible_row2 > row) {
+        regex.visible_row2 = regex.visible_row2 + 1;
+    }
+}
+
 const int MAXCOL = 2147483647;
 
 /* The loop of Vim's do_sub(): `line1` and `line2_in` are 1-based, the rest of the
@@ -4010,6 +4049,7 @@ Step sub_lines(MED_editor.Editor editor, MED_editor.SubRun run, int answer) {
                         } else if (char_code == 13) {
                             add_new(run, str.from_chars(part));
                             append_above(editor, run.lnum, run.new_parts.join(""));
+                            shift_visual(run.regex, run.lnum);
                             run.scan.moved(run.lnum, 1);
                             run.new_parts = [];
                             run.new_size = 0;

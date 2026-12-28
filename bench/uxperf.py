@@ -37,6 +37,8 @@ this file are generous soft limits, see docs/UX-PERF.md for the real ones).
 --check-budgets measures what bench/budgets.toml names (uxperf at each budget's size,
 bench/bench.py for m3 alone for startup and memory) and exits 1 when a budget is
 missed or not measured; a waived budget is printed with its baseline, never failed.
+The processor's clock is held up meanwhile (bench/hold_clock.py), and the limits are for that; measure without
+--check-budgets for what a user sees on an idle machine.
 With --summary it checks a stored summary (bench/baseline/*.json) without measuring.
 The plugincost budgets (what the default plugins cost) need --core, a `scripts/build.sh
 --no-plugins` binary: its key, start-up and memory legs run right after the default binary's.
@@ -741,6 +743,7 @@ def check_budgets(args):
     """--check-budgets: exit status 1 when a budget in bench/budgets.toml is missed (waived ones are reported)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import budgets as budget_file
+    import hold_clock
     budgets, _ = budget_file.load(args.budgets or budget_file.DEFAULT)
     budget_file.override(budgets, args.set)
     if args.summary:
@@ -748,9 +751,10 @@ def check_budgets(args):
             summary = json.load(f)
         print("checking %s" % args.summary)
     elif args.m3d:
-        summary = budget_file.measure(os.path.abspath(args.m3d), budgets, runs=args.runs,
-                                      bench_runs=args.bench_runs, lines=args.lines,
-                                      core=os.path.abspath(args.core) if args.core else None)
+        with hold_clock.held():
+            summary = budget_file.measure(os.path.abspath(args.m3d), budgets, runs=args.runs,
+                                          bench_runs=args.bench_runs, lines=args.lines,
+                                          core=os.path.abspath(args.core) if args.core else None)
         if args.json:
             with open(args.json, "w") as f:
                 json.dump(summary, f, indent=1)
