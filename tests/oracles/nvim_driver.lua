@@ -22,12 +22,24 @@ local SPECIAL = {
   [63240] = '<Del>', [63241] = '<Insert>',
 }
 
+for n = 1, 12 do SPECIAL[63248 + n] = '<F' .. n .. '>' end
+-- the modifier bits of MED_key
+local function modified(k)
+  local base, prefix = k, ''
+  if base >= 67108864 then base, prefix = base - 67108864, prefix .. 'C-' end
+  if base >= 16777216 then base, prefix = base - 16777216, prefix .. 'S-' end
+  local name = SPECIAL[base] or (base == 9 and '<Tab>') or nil
+  return prefix ~= '' and name and '<' .. prefix .. name:sub(2) or nil
+end
+
 local function key_string(csv)
   local parts = {}
   for piece in string.gmatch(csv, '[^,]+') do
     local k = tonumber(piece)
     if SPECIAL[k] then
       parts[#parts + 1] = SPECIAL[k]
+    elseif modified(k) then
+      parts[#parts + 1] = modified(k)
     elseif k == 127 then
       parts[#parts + 1] = '<BS>'
     elseif k == 60 then

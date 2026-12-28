@@ -82,6 +82,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `gv`, `'<` and `'>` are right after the last lines of the text were deleted: `gv` does nothing when its lines are gone, and `ddp` on the last line keeps the area. The same after an undo that takes
   lines away.
 - Fixed: `gv` or a mark whose old column is inside a multibyte character of the new text ended m3. The character is selected.
+- Fixed: a special key such as `<C-Down>`, `<S-F5>` or `<S-Tab>` ended m3 where a character is waited for (after `g`, `r`, `"`, `ds`, `<C-r>` and others). The command is dropped, as in nvim;
+  after `<C-v>` and `<C-k>` the name of the key is typed.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

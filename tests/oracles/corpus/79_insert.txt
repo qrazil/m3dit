@@ -2026,3 +2026,86 @@ The quick brown fox jumps over the lazy dog.\nPack my box with five dozen liquor
   lead\n\ttab\n\n   \ntrail  \nmid  dle\nend	4,2	=G
   lead\n\ttab\n\n   \ntrail  \nmid  dle\nend	4,2	jjV=
   lead\n\ttab\n\n   \ntrail  \nmid  dle\nend	4,2	==
+# a special key where a character is waited for
+a, b a\nfoo (bar)\né日本 x		lg<S-Down>x
+a, b a\nfoo (bar)\né日本 x		lg<S-F5>x
+a, b a\nfoo (bar)\né日本 x		lg<C-Del>x
+a, b a\nfoo (bar)\né日本 x		lg<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		lz<S-Down>x
+a, b a\nfoo (bar)\né日本 x		lz<S-F5>x
+a, b a\nfoo (bar)\né日本 x		lz<C-Del>x
+a, b a\nfoo (bar)\né日本 x		lz<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		lr<S-Down>x
+a, b a\nfoo (bar)\né日本 x		lr<S-F5>x
+a, b a\nfoo (bar)\né日本 x		lr<C-Del>x
+a, b a\nfoo (bar)\né日本 x		lr<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		lt<S-Down>x
+a, b a\nfoo (bar)\né日本 x		lt<S-F5>x
+a, b a\nfoo (bar)\né日本 x		lt<C-Del>x
+a, b a\nfoo (bar)\né日本 x		lt<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		l'<S-Down>x
+a, b a\nfoo (bar)\né日本 x		l'<S-F5>x
+a, b a\nfoo (bar)\né日本 x		l'<C-Del>x
+a, b a\nfoo (bar)\né日本 x		l'<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		l`<S-Down>x
+a, b a\nfoo (bar)\né日本 x		l`<S-F5>x
+a, b a\nfoo (bar)\né日本 x		l`<C-Del>x
+a, b a\nfoo (bar)\né日本 x		l`<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		l@<S-Down>x
+a, b a\nfoo (bar)\né日本 x		l@<S-F5>x
+a, b a\nfoo (bar)\né日本 x		l@<C-Del>x
+a, b a\nfoo (bar)\né日本 x		l@<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		l"<S-Down>x
+a, b a\nfoo (bar)\né日本 x		l"<S-F5>x
+a, b a\nfoo (bar)\né日本 x		l"<C-Del>x
+a, b a\nfoo (bar)\né日本 x		l"<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		lm<S-Down>x
+a, b a\nfoo (bar)\né日本 x		lm<S-F5>x
+a, b a\nfoo (bar)\né日本 x		lm<C-Del>x
+a, b a\nfoo (bar)\né日本 x		lm<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		ly<S-Down>x
+a, b a\nfoo (bar)\né日本 x		ly<S-F5>x
+a, b a\nfoo (bar)\né日本 x		ly<C-Del>x
+a, b a\nfoo (bar)\né日本 x		ly<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		lvz<S-Down>x
+a, b a\nfoo (bar)\né日本 x		lvz<S-F5>x
+a, b a\nfoo (bar)\né日本 x		lvz<C-Del>x
+a, b a\nfoo (bar)\né日本 x		lvz<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		lv'<S-Down>x
+a, b a\nfoo (bar)\né日本 x		lv'<S-F5>x
+a, b a\nfoo (bar)\né日本 x		lv'<C-Del>x
+a, b a\nfoo (bar)\né日本 x		lv'<S-Tab>x
+a, b a\nfoo (bar)\né日本 x		li<C-v><S-Down>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-v><S-F5>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-v><C-Del>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-v><S-Tab>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-r><S-Down>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-r><S-F5>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-r><C-Del>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-r><S-Tab>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-k><S-Down>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-k><S-F5>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-k><C-Del>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-k><S-Tab>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-k>a<S-Down>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-k>a<S-F5>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-k>a<C-Del>x<Esc>
+a, b a\nfoo (bar)\né日本 x		li<C-k>a<S-Tab>x<Esc>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-v><S-Down>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-v><S-F5>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-v><C-Del>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-v><S-Tab>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-r><S-Down>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-r><S-F5>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-r><C-Del>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-r><S-Tab>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-k>a<S-Down>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-k>a<S-F5>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-k>a<C-Del>/<CR>
+a, b a\nfoo (bar)\né日本 x		:s/a/<C-k>a<S-Tab>/<CR>
+# a special key after the letter of a number
+abc		i<C-v>x<S-F5>z<Esc>
+abc		i<C-v>x<Down>z<Esc>
+abc		i<C-v>u<C-Del>z<Esc>
+abc		i<C-v>o<S-F5>1z<Esc>
+abc		:s/a/<C-v>x<S-F5>/<CR>

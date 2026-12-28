@@ -4,6 +4,8 @@
 // ---
 /*   MED_key.parse(notation, leader)   -> List<int>   "dd<Esc>" -> [100, 100, 27]
  *   MED_key.name(key)                 -> str         27 -> "<Esc>"
+ *   MED_key.is_special(key)           -> bool        <Down>, <C-Up>, <F5>: no character
+ *   MED_key.text_of(keys)             -> str         the characters, special keys by name
  *   MED_key.show(keys)                -> str         a whole sequence, for help and logs
  *   MED_key.encode(keys)              -> str         keys as text (macro registers)
  *   MED_key.decode(text)              -> List<int>   and back
@@ -61,6 +63,24 @@ pub int ctrl(str letter) {
 /// Whether the key is a printable character (not control, not special).
 pub bool is_printable(int key) {
     return key >= 32 && key != 127 && (key < 63232 || key > 63400) && key <= 1114111;
+}
+
+/// Whether the key stands for no character: an arrow, <Del>, <F5>, or any key with a modifier the code cannot express.
+pub bool is_special(int key) {
+    return key > 1114111 || (key >= 63232 && key <= 63400);
+}
+
+/// Keys as text; one that stands for no character is there by its name, as CTRL-V types it.
+pub str text_of(List<int> keys) {
+    List<str> parts = [];
+    for (int key in keys) {
+        if (is_special(key)) {
+            parts.push(name(key));
+        } else {
+            parts.push(str.from_chars([key]));
+        }
+    }
+    return parts.join("");
 }
 
 // The key a bare name stands for, or -1.

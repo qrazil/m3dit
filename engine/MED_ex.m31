@@ -195,7 +195,7 @@ void run_cmd_key(MED_editor.Editor editor) {
         editor.ta_keys.remove_at(0);
         editor.ta_flags.remove_at(0);
     }
-    str line = str.from_chars(text);
+    str line = MED_key.text_of(text);
     bool was_failed = editor.is_failed;
     editor.is_failed = false;
     editor.is_map_key = true;
@@ -417,7 +417,7 @@ Step run_let(MED_editor.Editor editor, Cmd cmd) {
     if (quote == 34) {
         // "\<Space>" and friends
         List<int> keys = MED_key.parse(inner.split("\\<").join("<"), leader: "");
-        inner = str.from_chars(keys);
+        inner = MED_key.text_of(keys);
     }
     editor.maps.leader = inner;
     return done();

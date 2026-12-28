@@ -3227,7 +3227,7 @@ void run_plugin_operator(MED_editor.Editor editor, MED_plugkeys.Call call) {
 void plugin_operator_key(MED_editor.Editor editor, int key) {
     MED_plugkeys.Wait wait = editor.op_wait;
     bool is_escape = key == 27 || key == 3;
-    if (is_escape && wait.want == MED_plugkeys.KEY) {
+    if ((is_escape || MED_key.is_special(key)) && wait.want == MED_plugkeys.KEY) {
         cancel_plugin_operator(editor);
         return;
     }
@@ -4470,9 +4470,28 @@ int literal_step(MED_editor.Editor editor, int next_col) {
     return current_col;
 }
 
+// Whether the key after CTRL-V, or after the `x` or `u` of a number without digits, has no character: it is inserted by name.
+bool is_literal_name(MED_editor.Editor editor, int key) {
+    if (!MED_key.is_special(key) || editor.lit_i > 0) {
+        return false;
+    }
+    editor.is_lit_hex = false;
+    editor.is_lit_octal = false;
+    editor.lit_uni = 0;
+    return true;
+}
+
+// A special key where CTRL-K waits for a character: it is typed by name, as after CTRL-V.
+void ins_key_name(MED_editor.Editor editor, int key) {
+    stop_arrow(editor);
+    editor.ins_wait = 0;
+    editor.ins_keys.push(22);
+    editor.ins_keys.push(key);
+    ins_literal_key(editor, key);
+}
+
 void ins_literal_key(MED_editor.Editor editor, int next_col) {
-    if (next_col >= 63232 && next_col <= 63400 && editor.lit_i == 0 && !editor.is_lit_hex && !editor.is_lit_octal && editor.lit_uni == 0) {
-        // a key with no character of its own is inserted by name
+    if (is_literal_name(editor, next_col)) {
         editor.ins_wait = 0;
         editor.ins_text = editor.ins_text + "\x16";
         for (int code_point in MED_key.name(next_col).chars()) {
@@ -4913,7 +4932,7 @@ bool did_cmd_abbreviate(MED_editor.Editor editor, int key) {
         return false;
     }
     int length = editor.abbr_lhs[index].size();
-    str rhs = str.from_chars(MED_key.parse(editor.abbr_rhs[index], leader: ""));
+    str rhs = MED_key.text_of(MED_key.parse(editor.abbr_rhs[index], leader: ""));
     cmd_delete(editor, editor.cmd_position - length, editor.cmd_position);
     cmd_insert(editor, rhs);
     return true;
@@ -4932,12 +4951,16 @@ void insert_key(MED_editor.Editor editor, int key) {
         editor.ins_wait = 12;
         if (key == 27) {
             editor.ins_wait = 0;
+        } else if (MED_key.is_special(key)) {
+            ins_key_name(editor, key);
         }
         return;
     }
     if (editor.ins_wait == 12) {
         editor.ins_wait = 0;
-        if (key != 27) {
+        if (MED_key.is_special(key)) {
+            ins_key_name(editor, key);
+        } else if (key != 27) {
             stop_arrow(editor);
             int made = digraph_of(editor.dig_first, key);
             editor.ins_keys.push(22);
@@ -4964,8 +4987,8 @@ void insert_key(MED_editor.Editor editor, int key) {
             return;
         }
         stop_arrow(editor);
-        if (key >= 32) {
-            // a control character names no register: nothing is inserted
+        if (key >= 32 && !MED_key.is_special(key)) {
+            // a control character and a special key name no register: nothing is inserted
             ins_register(editor, str.from_chars([key]), 0);
         }
         return;
@@ -4973,7 +4996,7 @@ void insert_key(MED_editor.Editor editor, int key) {
     if (editor.ins_wait >= 19 && editor.ins_wait <= 21) {
         int kind = editor.ins_wait - 18;
         editor.ins_wait = 0;
-        if (key == 27) {
+        if (key == 27 || MED_key.is_special(key)) {
             return;
         }
         stop_arrow(editor);
@@ -6270,7 +6293,7 @@ bool did_handle_select_mode(MED_editor.Editor editor, int key) {
     if (did_take_key(editor, key)) {
         return true;
     }
-    if (key == (MED_key.MOD_SHIFT | MED_key.TAB)) {
+    if (key == (MED_key.MOD_SHIFT | MED_key.TAB) && editor.ins_wait == 0) {
         // nvim types a Tab for Shift-Tab where nothing maps it
         insert_key(editor, MED_key.TAB);
         return true;
@@ -6450,7 +6473,25 @@ void feed_pending(MED_editor.Editor editor) {
         }
         return;
     }
+    if (is_missing_character(parsed)) {
+        editor.is_failed = true;
+        return;
+    }
     execute(editor, parsed, typed);
+}
+
+// f F t T r m q @ ' ` CTRL-V
+const List<int> TAKES_CHARACTER = [102, 70, 116, 84, 114, 109, 113, 64, 39, 96, 22];
+
+/* Whether the command ends in a special key where it takes a character (`r`, `f`, `m`, `"` ...), or in one with a modifier,
+ * which no command has as its second key. nvim beeps and drops the command. */
+bool is_missing_character(MED_parse.Parsed parsed) {
+    int size = parsed.keys.size();
+    if (parsed.kind == MED_parse.K_PLUGIN || size < 2 || !MED_key.is_special(parsed.keys[size - 1])) {
+        return false;
+    }
+    int before = parsed.keys[size - 2];
+    return parsed.keys[size - 1] > 1114111 || TAKES_CHARACTER.contains(before);
 }
 
 // Whether the pending keys are a count and then `"=`.
@@ -8352,12 +8393,17 @@ void cmdline_key(MED_editor.Editor editor, int key) {
         editor.cmd_wait = 12;
         if (key == 27) {
             editor.cmd_wait = 0;
+        } else if (MED_key.is_special(key)) {
+            editor.cmd_wait = 0;
+            cmd_insert(editor, MED_key.name(key));
         }
         return;
     }
     if (editor.cmd_wait == 12) {
         editor.cmd_wait = 0;
-        if (key != 27) {
+        if (MED_key.is_special(key)) {
+            cmd_insert(editor, MED_key.name(key));
+        } else if (key != 27) {
             cmd_insert(editor, str.from_chars([digraph_of(editor.dig_first, key)]));
         }
         return;
@@ -8368,7 +8414,7 @@ void cmdline_key(MED_editor.Editor editor, int key) {
     }
     if (editor.cmd_wait == 22) {
         editor.cmd_wait = 0;
-        if (key >= 63232 && key <= 63400 && editor.lit_i == 0 && !editor.is_lit_hex && !editor.is_lit_octal && editor.lit_uni == 0) {
+        if (is_literal_name(editor, key)) {
             cmd_insert(editor, MED_key.name(key));
             return;
         }
@@ -8389,7 +8435,7 @@ void cmdline_key(MED_editor.Editor editor, int key) {
             return;
         }
         editor.cmd_wait = 0;
-        if (key == 27 || key == 3) {
+        if (key == 27 || key == 3 || MED_key.is_special(key)) {
             return;
         }
         if (key == 61 && editor.expr_from == 0) {
