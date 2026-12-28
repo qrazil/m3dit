@@ -1286,3 +1286,9 @@ if x {\n    y;\n    z;\n}\nafter		Gdat
    lead\n  second line\n\n\n  tail		$dat
    lead\n  second line\n\n\n  tail		fadat
    lead\n  second line\n\n\n  tail		wwdat
+# tags beside multibyte text
+<é>日</é>	0,4	citx<Esc>
+<é>日</é>	0,4	vatd
+<a>日</a>	0,4	dit
+日<b>x</b>本</b>	0,6	citz<Esc>
+<日>é</日本>		vitd

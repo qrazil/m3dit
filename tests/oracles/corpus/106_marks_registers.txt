@@ -480,3 +480,97 @@ one\ntwo\nthree	0,0	:let @a="dd"<CR>@a
 one\ntwo\nthree	0,0	:let @a="ddp"<CR>@a
 one\ntwo\nthree	0,0	:let @a="Ax\<Esc>"<CR>@a
 one\ntwo\nthree	0,0	:let @a='A!'.nr2char(27)<CR>@a
+# a line put below an empty line, or a break at column 0, leaves the marks and the last Visual area on the line
+abc\n\ndef\nghi		jV<Esc>o<Esc>gvd
+abc\n\ndef\nghi		jV<Esc>yypgvd
+abc\n\ndef\nghi		jV<Esc>:t.<CR>gvd
+abc\n\ndef\nghi		jmaox<Esc>`ad$
+abc\n\ndef\nghi		jV<Esc>O<Esc>gvd
+abc\n\ndef\nghi		jV<Esc>yyPgvd
+abc\n\ndef\nghi		jV<Esc>:t0<CR>gvd
+abc\n\ndef\nghi		jV<Esc>:pu<CR>gvd
+abc\n\ndef\nghi		jyyV<Esc>:pu!<CR>gvd
+abc\n\ndef\nghi		jV<Esc>ox<Esc>ugvd
+abc\n\ndef\nghi		jV<Esc>Ox<Esc>ugvd
+abc\n\ndef\nghi		jmaOx<Esc>'ad$
+abc\n\ndef\nghi		jVjJgvd
+abc\n\ndef\nghi		jV<Esc>3ox<Esc>gvd
+abc def\nghi jkl\nmno		jV<Esc>i<CR><Esc>gvd
+abc def\nghi jkl\nmno		jV<Esc>r<CR>gvd
+abc def\nghi jkl\nmno		jVi<Esc>
+abc def\nghi jkl\nmno		jV<Esc>i<CR>x<Esc>gvd
+abc def\nghi jkl\nmno		jV<Esc>s<CR><Esc>gvd
+abc def\nghi jkl\nmno		jviw<Esc>i<CR><Esc>gvd
+abc def\nghi jkl\nmno		jma0i<CR><Esc>`ad$
+abc def\nghi jkl\nmno		jV<Esc>:s/^/\r/<CR>gvd
+abc def\nghi jkl\nmno		jV<Esc>:s/ghi/\r/<CR>gvd
+abc def\nghi jkl\nmno		jV<Esc>yyI<C-r>"<Esc>gvd
+abc def\nghi jkl\nmno		jV<Esc>i<CR><Esc>ugvd
+abc def\nghi jkl\nmno		jV<Esc>i<CR><Esc>u<C-r>gvd
+abc def\nghi jkl\nmno		jV<Esc>cc<CR><Esc>gvd
+abc def\nghi jkl\nmno		jV<Esc>0yyi<C-r>"<Esc>gvd
+abc def\nghi jkl\nmno		jV<Esc>S<CR><Esc>gvd
+# the last Visual area when the last lines of the text are deleted, and when undo takes lines away
+a one\nb two\nc three		VG<Esc>ddpgvd
+a one\nb two\nc three		VG<Esc>ddPgvd
+a one\nb two\nc three		GV<Esc>ddgvd
+a one\nb two\nc three		GV<Esc>ddpgvd
+a one\nb two\nc three		GV<Esc>:d<CR>gvd
+a one\nb two\nc three		jVG<Esc>jddgvd
+a one\nb two\nc three		jVG<Esc>Gddgvd
+a one\nb two\nc three		jVG<Esc>:3d<CR>gvd
+a one\nb two\nc three		jVjdgvd
+a one\nb two\nc three		GV<Esc>dd:'<,'>d<CR>
+a one\nb two\nc three		jVG<Esc>Gdd:'<,'>d<CR>
+a one\nb two\nc three		GV<Esc>dd'<d$
+a one\nb two\nc three		GV<Esc>dd`>x
+a one\nb two\nc three		GV<Esc>ddugvd
+a one\nb two\nc three		jVjdugvd
+a one\nb two\nc three		<C-v>jo<Esc>kx
+a one\nb two\nc three		<C-v>jo<Esc>jx
+a one\nb two\nc three		l<C-v>jlo<Esc>jx
+a one\nb two\nc three		<C-v>jlO<Esc>kx
+a one\nb two\nc three		<C-v>jlO<Esc>jx
+a one\nb two\nc three		lvjo<Esc>jx
+a one\nb two\nc three		$<C-v>jo<Esc>jx
+a one\nb two\nc three		jl<C-v>kl<Esc>jx
+a one\nb two\nc three		jl<C-v>klo<Esc>jx
+a one\nb two\nc three		<C-v>j$<Esc>jx
+a one\nb two\nc three		l<C-v>jlly<Esc>jx
+a one\nb two\nc three		l<C-v>jllo<Esc>Gix<Esc>
+a one\nb two\nc three		GmaddGp`ax
+a one\nb two\nc three		Gmadd'ax
+a one\nb two\nc three		ggmaVGdu`ax
+a b\nc d\ne f\ng h		GoX<Esc>V<Esc>ugvd
+a b\nc d\ne f\ng h		yyGpV<Esc>ugvd
+a b\nc d\ne f\ng h		yypV<Esc>ugvd
+a b\nc d\ne f\ng h		joX<Esc>V<Esc>ugvd
+a b\nc d\ne f\ng h		:1t$<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:1t2<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:m2<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:m$<CR>kV<Esc>ugvd
+a b\nc d\ne f\ng h		:3m0<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:3m0<CR>jV<Esc>ugvd
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>uu<C-r>gvd
+a b\nc d\ne f\ng h		GV<Esc>:3m$<CR>ugvd
+a b\nc d\ne f\ng h		:1,2m$<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		:1,2m$<CR>kV<Esc>ugvd
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>gvd
+a b\nc d\ne f\ng h		:m$<CR>mau`ax
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>u:'<d<CR>
+a b\nc d\ne f\ng h		:m$<CR>V<Esc>u`<x
+a b\nc d\ne f\ng h		:1,2t$<CR>V<Esc>ugvd
+a b\nc d\ne f\ng h		jddGpV<Esc>uugvd
+# kept columns on a line of wide characters
+abcdefgh\n日本日本\nabcdefgh		2lvl<Esc>dd:s/\%V./X/g<CR>
+abcdefgh\n日本日本\nabcdefgh		2lvl<Esc>dd`>x
+abcdefgh\n日本日本\nabcdefgh		2lmaddgg`ax
+abcdefgh\n日本日本\nabcdefgh		2lvl<Esc>yyjVpkgvd
+abcdefgh\n日本日本\nabcdefgh		jlvl<Esc>:m0<CR>gvc!<Esc>
+abcdefgh\n日本日本\nabcdefgh		2li<Esc>dd`^x
+abcdefgh\n日本日本\nabcdefgh		2lix<Esc>ddgix<Esc>
+abcdefgh\n日本日本\nabcdefgh		2lma:s/.*/é日/<CR>d`a
+abcdefgh\n日本日本\nabcdefgh		3lx`[ddy`]
+abcdefgh\n日本日本\nabcdefgh		2lvl<Esc>dd:'<,'>d<CR>
+abcdefgh\n日本日本\nabcdefgh		2lyl:s/.*/日本/<CR>`]x

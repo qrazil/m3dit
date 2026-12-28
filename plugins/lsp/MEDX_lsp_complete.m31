@@ -409,7 +409,13 @@ Result<bool, str> show_finder(MEDX_lsp_client.State state, MED_ext.Ctx context, 
     // servers send everything that fits; the typed word narrows it here
     str typed = "";
     if (context.cursor().row == state.completion_row && context.cursor().col >= state.completion_start) {
-        typed = context.line(state.completion_row).substr(state.completion_start, context.cursor().col);
+        // the line can have another text by now, with a character over the place
+        str line = context.line(state.completion_row);
+        int start = state.completion_start;
+        while (start > 0 && start < line.size() && line.byte_at(start) >= 128 && line.byte_at(start) < 192) {
+            start = start - 1;
+        }
+        typed = line.substr(start, context.cursor().col);
     }
     context.pick_list_for("Completion", entries, typed);
     return MEDX_lsp_client.done();

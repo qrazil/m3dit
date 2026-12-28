@@ -102,6 +102,11 @@ NAMED = {
     "right": 63235, "home": 63236, "end": 63237, "pageup": 63238,
     "pagedown": 63239, "del": 63240, "delete": 63240, "insert": 63241,
 }
+NAMED.update({"f%d" % n: 63248 + n for n in range(1, 13)})
+# the modifier bits of MED_key
+MODIFIERS = {"s": 1 << 24, "c": 1 << 26}
+# the corpus types these as text: the engine has no word motions on them in Insert mode and on the command line
+AS_TEXT = {"c-left", "c-right", "s-left", "s-right", "s-up"}
 
 
 def parse_keys(notation):
@@ -117,6 +122,10 @@ def parse_keys(notation):
                 low = inner.lower()
                 if low in NAMED:
                     out.append(NAMED[low])
+                    i = j + 1
+                    continue
+                if inner[1:2] == "-" and low not in AS_TEXT and low[0] in MODIFIERS and (NAMED.get(low[2:], 0) >= 63232 or low == "s-tab"):
+                    out.append(MODIFIERS[low[0]] | NAMED[low[2:]])
                     i = j + 1
                     continue
                 if len(inner) == 3 and inner[:2].lower() == "c-" and (inner[2].isalpha() or inner[2] in "@[\\]^_"):

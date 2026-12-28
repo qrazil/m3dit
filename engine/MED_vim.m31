@@ -600,8 +600,8 @@ MED_motion.Motion mark_motion(MED_editor.Editor editor, int cmd, int name, bool 
             if (is_linewise) {
                 motion.is_linewise = true;
                 motion.col = first_nonblank_fix(editor.buffer.line(position.row));
-            } else if (motion.col > editor.buffer.line_size(position.row)) {
-                motion.col = editor.buffer.line_size(position.row);
+            } else {
+                motion.col = MED_text.snap(editor.buffer.line(position.row), motion.col);
             }
             return motion;
         }
@@ -706,8 +706,8 @@ MED_motion.Motion next_mark_motion(MED_editor.Editor editor, bool is_forward, bo
     if (is_linewise) {
         motion.is_linewise = true;
         motion.col = first_nonblank_fix(editor.buffer.line(row));
-    } else if (motion.col > editor.buffer.line_size(row)) {
-        motion.col = editor.buffer.line_size(row);
+    } else {
+        motion.col = MED_text.snap(editor.buffer.line(row), motion.col);
     }
     return motion;
 }
@@ -1418,7 +1418,10 @@ void delete_lines(MED_editor.Editor editor, int first, int last) {
         editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
         editor.buffer.is_empty = true;
     } else if (last == count - 1) {
+        editor.is_adjust_off = true;
         editor.change(MED_buffer.Pos(first - 1, editor.buffer.line_size(first - 1)), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
+        editor.is_adjust_off = false;
+        editor.adjust_last_lines(first, last - first + 1);
     } else {
         editor.change(MED_buffer.Pos(first, 0), MED_buffer.Pos(last + 1, 0), "");
     }
@@ -2479,7 +2482,7 @@ bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int 
             editor.change(MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), "\n" + text);
             first_row = editor.row + 1;
         } else {
-            editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, 0), text + "\n");
+            editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, 0), text + "\n", is_above: true);
             first_row = editor.row;
         }
         int total = reg.lines.size() * amount;
@@ -2887,6 +2890,16 @@ type Uncommented {
     str trail = "";
 }
 
+// Whether `part` is in `text` at byte `offset`, which can be inside a character.
+bool is_text_at(str text, int offset, str part) {
+    for (int index in 0 .. part.size()) {
+        if (text.byte_at(offset + index) != part.byte_at(index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // `^(%s*)LEFT(.*)RIGHT(%s-)$`
 Uncommented match_comment(str line, str left, str right) {
     Uncommented found = Uncommented();
@@ -2897,7 +2910,7 @@ Uncommented match_comment(str line, str left, str right) {
             str rest = after.substr(left.size(), after.size());
             int offset = rest.size() - right.size();
             while (offset >= 0) {
-                if (rest.substr(offset, offset + right.size()) == right && is_blank_line(rest.substr(offset + right.size(), rest.size()))) {
+                if (is_text_at(rest, offset, right) && is_blank_line(rest.substr(offset + right.size(), rest.size()))) {
                     found.is_ok = true;
                     found.indent = line.substr(0, indent_end);
                     found.body = rest.substr(0, offset);
@@ -3224,7 +3237,7 @@ void run_plugin_operator(MED_editor.Editor editor, MED_plugkeys.Call call) {
 void plugin_operator_key(MED_editor.Editor editor, int key) {
     MED_plugkeys.Wait wait = editor.op_wait;
     bool is_escape = key == 27 || key == 3;
-    if (is_escape && wait.want == MED_plugkeys.KEY) {
+    if ((is_escape || MED_key.is_special(key)) && wait.want == MED_plugkeys.KEY) {
         cancel_plugin_operator(editor);
         return;
     }
@@ -4467,9 +4480,28 @@ int literal_step(MED_editor.Editor editor, int next_col) {
     return current_col;
 }
 
+// Whether the key after CTRL-V, or after the `x` or `u` of a number without digits, has no character: it is inserted by name.
+bool is_literal_name(MED_editor.Editor editor, int key) {
+    if (!MED_key.is_special(key) || editor.lit_i > 0) {
+        return false;
+    }
+    editor.is_lit_hex = false;
+    editor.is_lit_octal = false;
+    editor.lit_uni = 0;
+    return true;
+}
+
+// A special key where CTRL-K waits for a character: it is typed by name, as after CTRL-V.
+void ins_key_name(MED_editor.Editor editor, int key) {
+    stop_arrow(editor);
+    editor.ins_wait = 0;
+    editor.ins_keys.push(22);
+    editor.ins_keys.push(key);
+    ins_literal_key(editor, key);
+}
+
 void ins_literal_key(MED_editor.Editor editor, int next_col) {
-    if (next_col >= 63232 && next_col <= 63400 && editor.lit_i == 0 && !editor.is_lit_hex && !editor.is_lit_octal && editor.lit_uni == 0) {
-        // a key with no character of its own is inserted by name
+    if (is_literal_name(editor, next_col)) {
         editor.ins_wait = 0;
         editor.ins_text = editor.ins_text + "\x16";
         for (int code_point in MED_key.name(next_col).chars()) {
@@ -4910,7 +4942,7 @@ bool did_cmd_abbreviate(MED_editor.Editor editor, int key) {
         return false;
     }
     int length = editor.abbr_lhs[index].size();
-    str rhs = str.from_chars(MED_key.parse(editor.abbr_rhs[index], leader: ""));
+    str rhs = MED_key.text_of(MED_key.parse(editor.abbr_rhs[index], leader: ""));
     cmd_delete(editor, editor.cmd_position - length, editor.cmd_position);
     cmd_insert(editor, rhs);
     return true;
@@ -4929,12 +4961,16 @@ void insert_key(MED_editor.Editor editor, int key) {
         editor.ins_wait = 12;
         if (key == 27) {
             editor.ins_wait = 0;
+        } else if (MED_key.is_special(key)) {
+            ins_key_name(editor, key);
         }
         return;
     }
     if (editor.ins_wait == 12) {
         editor.ins_wait = 0;
-        if (key != 27) {
+        if (MED_key.is_special(key)) {
+            ins_key_name(editor, key);
+        } else if (key != 27) {
             stop_arrow(editor);
             int made = digraph_of(editor.dig_first, key);
             editor.ins_keys.push(22);
@@ -4961,8 +4997,8 @@ void insert_key(MED_editor.Editor editor, int key) {
             return;
         }
         stop_arrow(editor);
-        if (key >= 32) {
-            // a control character names no register: nothing is inserted
+        if (key >= 32 && !MED_key.is_special(key)) {
+            // a control character and a special key name no register: nothing is inserted
             ins_register(editor, str.from_chars([key]), 0);
         }
         return;
@@ -4970,7 +5006,7 @@ void insert_key(MED_editor.Editor editor, int key) {
     if (editor.ins_wait >= 19 && editor.ins_wait <= 21) {
         int kind = editor.ins_wait - 18;
         editor.ins_wait = 0;
-        if (key == 27) {
+        if (key == 27 || MED_key.is_special(key)) {
             return;
         }
         stop_arrow(editor);
@@ -5624,7 +5660,7 @@ void cmd_open(MED_editor.Editor editor, bool is_below, int count) {
         editor.row = editor.row + 1;
     } else {
         MED_buffer.Pos position = MED_buffer.Pos(editor.row, 0);
-        editor.change(position, position, indent + "\n");
+        editor.change(position, position, indent + "\n", is_above: true);
     }
     editor.col = indent.size();
     bool did_indent = did_indent_opened(editor);
@@ -6032,7 +6068,7 @@ bool did_run_g(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> type
         match (mark) {
             case Some(MED_buffer.Pos position): {
                 editor.row = MED_num.smaller(position.row, editor.buffer.line_count() - 1);
-                editor.col = MED_num.smaller(position.col, editor.buffer.line_size(editor.row));
+                editor.col = MED_text.snap(editor.buffer.line(editor.row), position.col);
             }
             case None: {
             }
@@ -6267,7 +6303,7 @@ bool did_handle_select_mode(MED_editor.Editor editor, int key) {
     if (did_take_key(editor, key)) {
         return true;
     }
-    if (key == (MED_key.MOD_SHIFT | MED_key.TAB)) {
+    if (key == (MED_key.MOD_SHIFT | MED_key.TAB) && editor.ins_wait == 0) {
         // nvim types a Tab for Shift-Tab where nothing maps it
         insert_key(editor, MED_key.TAB);
         return true;
@@ -6447,7 +6483,25 @@ void feed_pending(MED_editor.Editor editor) {
         }
         return;
     }
+    if (is_missing_character(parsed)) {
+        editor.is_failed = true;
+        return;
+    }
     execute(editor, parsed, typed);
+}
+
+// f F t T r m q @ ' ` CTRL-V
+const List<int> TAKES_CHARACTER = [102, 70, 116, 84, 114, 109, 113, 64, 39, 96, 22];
+
+/* Whether the command ends in a special key where it takes a character (`r`, `f`, `m`, `"` ...), or in one with a modifier,
+ * which no command has as its second key. nvim beeps and drops the command. */
+bool is_missing_character(MED_parse.Parsed parsed) {
+    int size = parsed.keys.size();
+    if (parsed.kind == MED_parse.K_PLUGIN || size < 2 || !MED_key.is_special(parsed.keys[size - 1])) {
+        return false;
+    }
+    int before = parsed.keys[size - 2];
+    return parsed.keys[size - 1] > 1114111 || TAKES_CHARACTER.contains(before);
 }
 
 // Whether the pending keys are a count and then `"=`.
@@ -6654,7 +6708,7 @@ void setup_visual_redo(MED_editor.Editor editor) {
         editor.want = -1;
         editor.col = MED_motion.col_for_want(editor.buffer.line(end_row), -1, editor.tab, true);
     } else {
-        editor.col = MED_num.smaller(editor.col, editor.buffer.line_size(end_row));
+        editor.col = MED_text.snap(editor.buffer.line(end_row), editor.col);
     }
     editor.is_visible_redo = true;
 }
@@ -6668,7 +6722,8 @@ void enter_visual(MED_editor.Editor editor, int kind) {
 
 // `gv`: select the previous area again (swapping with the current one).
 bool did_reselect(MED_editor.Editor editor) {
-    if (editor.last_vkind == 0) {
+    if (editor.last_vkind == 0 || editor.last_vstart.row >= editor.buffer.line_count()) {
+        // there was none, or its lines are gone and nothing came after them
         return false;
     }
     int kind = editor.last_vkind;
@@ -6682,7 +6737,8 @@ bool did_reselect(MED_editor.Editor editor) {
     editor.vkind = kind;
     int last = editor.buffer.line_count() - 1;
     editor.vrow = MED_num.smaller(position.row, last);
-    editor.vcol = MED_num.smaller(position.col, editor.buffer.line_size(editor.vrow));
+    // the line may have another text now, with a character over the kept column
+    editor.vcol = MED_text.snap(editor.buffer.line(editor.vrow), position.col);
     editor.row = MED_num.smaller(position_value.row, last);
     editor.col = MED_num.smaller(position_value.col, editor.buffer.line_size(editor.row));
     editor.want = want;
@@ -7430,6 +7486,10 @@ void block_insert(MED_editor.Editor editor, int top, int bottom, int left_vcol, 
         if (offset > old.size()) {
             offset = old.size();
         }
+        while (!MED_text.is_boundary(old, offset)) {
+            // one byte back is inside a wide character that the block cuts
+            offset = offset - 1;
+        }
         str rest = old.substr(offset, old.size());
         str post = "";
         if (spaces > 0 && !block_prep_value.is_short && rest.size() > 0 && rest.byte_at(0) == 9) {
@@ -7471,6 +7531,9 @@ void block_insert_begin(MED_editor.Editor editor, Oap oap, int count) {
         editor.blk_op = 65;
         int col = oap.start.col;
         while (col < line.size() && col < block_prep_value.textcol + block_prep_value.textlen) {
+            col = col + 1;
+        }
+        while (!MED_text.is_boundary(line, col)) {
             col = col + 1;
         }
         editor.col = col;
@@ -7526,7 +7589,8 @@ void block_insert_end(MED_editor.Editor editor) {
     int op_code = editor.blk_op;
     editor.blk_op = 0;
     int top = editor.blk_top;
-    int bottom = editor.blk_bottom;
+    // <Del> at the end of the line has joined lines
+    int bottom = MED_num.smaller(editor.blk_bottom, editor.buffer.line_count() - 1);
     if (editor.row != top || (op_code == 99 && top == bottom)) {
         return;
     }
@@ -7540,7 +7604,7 @@ void block_insert_end(MED_editor.Editor editor) {
             textcol = textcol + new_indent - editor.blk_ind_col;
         }
         int ins_length = line.size() - pre_length;
-        if (ins_length > 0 && textcol + ins_length <= line.size()) {
+        if (ins_length > 0 && MED_text.is_boundary(line, textcol) && MED_text.is_boundary(line, textcol + ins_length)) {
             str text = line.substr(textcol, textcol + ins_length);
             for (int row in top + 1 .. bottom + 1) {
                 BlockPrep block_prep_value = block_prep(editor, "c", editor.blk_sv, editor.blk_ev, row, true);
@@ -7602,7 +7666,8 @@ void block_insert_end(MED_editor.Editor editor) {
         add = line.size();
     }
     int ins_length = line.size() - add - pre_length;
-    if (pre_length >= 0 && ins_length > 0) {
+    // the places come from the columns of the block, and where a wide character is half in it they can be off
+    if (pre_length >= 0 && ins_length > 0 && MED_text.is_boundary(line, add) && MED_text.is_boundary(line, add + ins_length)) {
         str text = line.substr(add, add + ins_length);
         block_insert(editor, top, bottom, left_vcol, right_vcol, is_max, mode == "I", text);
         editor.marks.set("]", MED_buffer.Pos(bottom, editor.marks.get("]").or(MED_buffer.Pos(0, 0)).col));
@@ -7884,8 +7949,8 @@ void visual_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typ
     }
     if (key == 27 || key == 3) {
         leave_visual(editor);
-        // Escape gives up what `$` asked for (Vim's nv_esc)
-        editor.want_from_cursor();
+        // Escape gives up what `$` asked for (Vim's nv_esc), at the next key: an insert that CTRL-O left still asks
+        editor.needs_stale = true;
     } else if (key == 118 || key == 86 || key == 22) {
         if (kind == key) {
             leave_visual(editor);
@@ -8347,12 +8412,17 @@ void cmdline_key(MED_editor.Editor editor, int key) {
         editor.cmd_wait = 12;
         if (key == 27) {
             editor.cmd_wait = 0;
+        } else if (MED_key.is_special(key)) {
+            editor.cmd_wait = 0;
+            cmd_insert(editor, MED_key.name(key));
         }
         return;
     }
     if (editor.cmd_wait == 12) {
         editor.cmd_wait = 0;
-        if (key != 27) {
+        if (MED_key.is_special(key)) {
+            cmd_insert(editor, MED_key.name(key));
+        } else if (key != 27) {
             cmd_insert(editor, str.from_chars([digraph_of(editor.dig_first, key)]));
         }
         return;
@@ -8363,7 +8433,7 @@ void cmdline_key(MED_editor.Editor editor, int key) {
     }
     if (editor.cmd_wait == 22) {
         editor.cmd_wait = 0;
-        if (key >= 63232 && key <= 63400 && editor.lit_i == 0 && !editor.is_lit_hex && !editor.is_lit_octal && editor.lit_uni == 0) {
+        if (is_literal_name(editor, key)) {
             cmd_insert(editor, MED_key.name(key));
             return;
         }
@@ -8384,7 +8454,7 @@ void cmdline_key(MED_editor.Editor editor, int key) {
             return;
         }
         editor.cmd_wait = 0;
-        if (key == 27 || key == 3) {
+        if (key == 27 || key == 3 || MED_key.is_special(key)) {
             return;
         }
         if (key == 61 && editor.expr_from == 0) {

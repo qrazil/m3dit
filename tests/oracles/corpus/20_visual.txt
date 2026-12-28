@@ -180,3 +180,14 @@ a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>:1s/\n//<CR>gvd
 a\nbcd efg\nhij klm\nn\nopq\nr		jlvj<Esc>gvdgvd
 a\nbcd efg\nhij klm\nn\nopq\nr		jvj<Esc>:2s/\%V/\r/g<CR>gvd
 a\nbcd efg\nhij klm\nn\nopq\nr		jvj<Esc>:2s/\%V/\r/g<CR>ugvd
+# a block that cuts wide characters, and one whose lines are joined while its text is typed
+日本日本\n日本日本\nabcdefgh		l<C-v>jAx<Esc>
+abcdefgh\n日本日本\nabcdefgh		2l<C-v>jAx<Esc>
+abcdefgh\n日本日本\nabcdefgh		2l<C-v>jIx<Esc>
+abcdefgh\n日本日本\nabcdefgh		3l<C-v>jAx<Esc>
+abcdefgh\nabcdefgh\nabcdefgh\nabc日本日本		4l<C-v>jgUj.
+abcd\nabcdefgh\na日本日本\nabc日本日本		2l<C-v>jxj.
+é(日本)é		r<CR><C-v>4%s<Del><Esc>
+abc\ndef		<C-v>js<Del><Del><Del><Esc>
+abc\ndef		<C-v>jA<Del><Del><Del><Esc>
+abc\ndef\nghi		<C-v>jjcx<Del><Del><Del>y<Esc>

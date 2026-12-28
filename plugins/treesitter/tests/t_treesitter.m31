@@ -109,6 +109,17 @@ check.ok("after a change", engine.did_parse(2, Never()));
 check.eq_str("the tree of the fence goes along", classes(engine, 2, 8, "> true]"), "| hhhh.");
 check.ok("and is parsed again", engine.did_parse_layers(2, 0, 9, false, Never()));
 check.eq_str("a number more", classes(engine, 2, 7, "> [1, 22,"), "| .c. cc.");
+
+// the commands of a Dockerfile are one text for bash, whichever rows are looked at: the open quote of the first goes on in the second
+const str DOCKERFILE = "FROM a\nRUN echo 'x\n\nRUN apt-key add\n";
+
+engine.did_load("dockerfile");
+engine.set_text(3, "dockerfile", 1, DOCKERFILE);
+check.ok("a Dockerfile is parsed", engine.did_parse(3, Never()) && engine.did_parse_layers(3, 0, 3, false, Never()));
+str whole_colours = classes(engine, 3, 3, "RUN apt-key add");
+engine.did_parse_layers(3, 3, 3, false, Never());
+check.eq_str("the colours of its last row alone", classes(engine, 3, 3, "RUN apt-key add"), whole_colours);
+engine.forget(3);
 engine.set_text(1, "c", 1, C_TEXT);
 check.ok("not parsed yet", !engine.is_parsed(1));
 check.ok("parse", engine.did_parse(1, Never()));

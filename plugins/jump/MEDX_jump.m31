@@ -4,6 +4,7 @@
  * mouse event. */
 
 import engine.MED_buffer;
+import engine.MED_key;
 import ext.MED_ext;
 import text.unicode;
 
@@ -16,7 +17,7 @@ type Jump {
 
 /// True to wait for one more key (the label).
 bool Jump.did_key(MED_ext.Ctx context, int key) {
-    if (key < 32) {
+    if (key < 32 || MED_key.is_special(key)) {
         return false;
     }
     if (places.size() > 0) {

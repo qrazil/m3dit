@@ -973,8 +973,15 @@ bool is_name_at(str line, int col, str name) {
     if (col + count > line.size()) {
         return false;
     }
-    if (line.substr(col, col + count).to_lower() != name) {
-        return false;
+    // by bytes: the same count of another name can end inside a character
+    for (int index in 0 .. count) {
+        int byte = line.byte_at(col + index);
+        if (byte >= 65 && byte <= 90) {
+            byte = byte + 32;
+        }
+        if (byte != name.byte_at(index)) {
+            return false;
+        }
     }
     return true;
 }

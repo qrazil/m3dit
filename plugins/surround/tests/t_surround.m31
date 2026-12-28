@@ -58,6 +58,8 @@ match (MED_app.open("")) {
         same(check, app, "say \"hi\" now", "fids\"", "say hi now");
         same(check, app, "((b))", "fb2ds)", "(b)");
         same(check, app, "a (b c) d", "fbcs)]", "a [b c] d");
+        same(check, app, "日(b)本", "fbds)", "日b本");
+        same(check, app, "日(b)本", "fbcs)]", "日[b]本");
         same(check, app, "a (b c) d", "fbcs)(", "a ( b c ) d");
         same(check, app, "say \"hi\" now", "fics\"'", "say 'hi' now");
         same(check, app, "<p>text</p>", "fxcst<lt>div>", "<div>text</div>");

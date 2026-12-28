@@ -17,6 +17,7 @@ on, so the editor that starts looks and works like 0.32.3, plus what is new belo
 - `<C-Up>` and `<C-Down>` add a cursor; to resize a window press `<C-w>+` and `<C-w>-`. The mouse wheel moves the cursor; `:set wheel=view` has the old way.
 - `:Neotree add`, `delete`, `rename`, `move`, `copy`, `paste` and `filter` are gone; the keys in the tree do that. `:Rename` in a directory buffer refuses a name that exists.
 - The harpoon menu is a small menu without a filter.
+- `:w FILE` on a file that is there needs `!` (`E13`).
 - *In the `nvim` profile* `<Space>e` opens miller columns; the tree is `:Neotree`.
 - *With `--no-plugins` or a reduced build*: an option of a plugin that is not built in is `E518: Unknown option`, so take its line out of the keymap file. These are the options
   of autopairs, surround, whichkey, smooth, guides, statusline, git, explorer, finder, lsp and todo; docs/OPTIONS.md lists them by plugin. Only the theme `default` is built in.
@@ -72,6 +73,20 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   says when the plain rule was used. A parse that takes too much time or memory is given up, and closing a
   buffer ends its parse and frees its memory. `=` aligns arguments with their bracket and leaves lines alone that the grammar's rules do not know.
 - Fixed: an undo of many changes could leave lines in wrong colours until `:e!`.
+- **Fixed, text was lost:** `:2w ./a.txt` wrote one line over the whole file of the buffer when the file was named in another way (`./a.txt`, its absolute path, a symbolic link). It needs `!`
+  now, as `:2w` does (`E140`). `:w` and `:e` with such a name also know that it is the buffer's own file.
+- **`:w FILE` does not write over a file that is there** (`E13`); `:w! FILE` does. The same holds for `:up`, `:wq` and `:x`, with or without a range, and for a file that somebody made after
+  `m3 FILE` began it. A directory is `E17`, a file that another buffer has is `E139`, also with `!`. `:up FILE` and `:x FILE` write only a buffer with changes. All as in nvim.
+- Fixed: `<Esc>` in Visual mode after `<C-o>` could put the text typed next one character too early.
+- Marks and the last Visual area stay on their line, as in nvim, when a line is put below an empty line or the line is broken at its first column; they went down.
+- `gv`, `'<` and `'>` are right after the last lines of the text were deleted: `gv` does nothing when its lines are gone, and `ddp` on the last line keeps the area. The same after an undo that takes
+  lines away.
+- Fixed: `gv` or a mark whose old column is inside a multibyte character of the new text ended m3. The character is selected.
+- Fixed: a special key such as `<C-Down>`, `<S-F5>` or `<S-Tab>` ended m3 where a character is waited for (after `g`, `r`, `"`, `ds`, `<C-r>` and others). The command is dropped, as in nvim;
+  after `<C-v>` and `<C-k>` the name of the key is typed.
+- Fixed: `ds)` and `cs)]` before a multibyte character ended m3.
+- Fixed: `dst`, `cit` and `vat` beside a multibyte character, `gcc` on a comment that ends in one, a block `A`, `I` or `c` beside a wide character, or after `<Del>` joined its lines, and `.` after a block command could end m3. An edit of a plugin whose ends are inside a character is refused.
+- Fixed: in a Dockerfile the colours of a command could depend on which rows had been on the screen: all its commands are one text for the shell's parser.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

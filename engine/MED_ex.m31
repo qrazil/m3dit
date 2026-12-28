@@ -195,7 +195,7 @@ void run_cmd_key(MED_editor.Editor editor) {
         editor.ta_keys.remove_at(0);
         editor.ta_flags.remove_at(0);
     }
-    str line = str.from_chars(text);
+    str line = MED_key.text_of(text);
     bool was_failed = editor.is_failed;
     editor.is_failed = false;
     editor.is_map_key = true;
@@ -417,7 +417,7 @@ Step run_let(MED_editor.Editor editor, Cmd cmd) {
     if (quote == 34) {
         // "\<Space>" and friends
         List<int> keys = MED_key.parse(inner.split("\\<").join("<"), leader: "");
-        inner = str.from_chars(keys);
+        inner = MED_key.text_of(keys);
     }
     editor.maps.leader = inner;
     return done();
@@ -1721,12 +1721,12 @@ str reg_count(MED_editor.Editor editor, Cmd cmd, bool needs_reg, bool needs_coun
 
 // The request for the write of `cmd`: a range that is not the whole buffer goes in front, as in "2,3:write! FILE".
 str write_request(MED_editor.Editor editor, str name, Cmd cmd) {
-    if (cmd.addr_count == 0 || (cmd.line1 == 1 && cmd.line2 == last_line(editor))) {
-        return name + " " + cmd.arg;
-    }
     str bang = "";
     if (cmd.is_bang) {
         bang = "!";
+    }
+    if (cmd.addr_count == 0 || (cmd.line1 == 1 && cmd.line2 == last_line(editor))) {
+        return name + bang + " " + cmd.arg;
     }
     return cmd.line1.to_str() + "," + cmd.line2.to_str() + ":" + name + bang + " " + cmd.arg;
 }
@@ -2105,20 +2105,23 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
 void insert_rows(MED_editor.Editor editor, int after, List<str> lines) {
     str body = lines.join("\n");
     if (after < 0) {
-        editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), body + "\n");
+        editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), body + "\n", is_above: true);
     } else if (after >= editor.buffer.line_count() - 1) {
         int result = editor.buffer.line_count() - 1;
         int count = editor.buffer.line_size(result);
         editor.change(MED_buffer.Pos(result, count), MED_buffer.Pos(result, count), "\n" + body);
     } else {
-        editor.change(MED_buffer.Pos(after + 1, 0), MED_buffer.Pos(after + 1, 0), body + "\n");
+        editor.change(MED_buffer.Pos(after + 1, 0), MED_buffer.Pos(after + 1, 0), body + "\n", is_above: true);
     }
 }
 
 // Delete rows `a ..= b` (never all of them).
 void delete_rows(MED_editor.Editor editor, int left, int right) {
     if (right >= editor.buffer.line_count() - 1) {
+        editor.is_adjust_off = true;
         editor.change(MED_buffer.Pos(left - 1, editor.buffer.line_size(left - 1)), MED_buffer.Pos(right, editor.buffer.line_size(right)), "");
+        editor.is_adjust_off = false;
+        editor.adjust_last_lines(left, right - left + 1);
     } else {
         editor.change(MED_buffer.Pos(left, 0), MED_buffer.Pos(right + 1, 0), "");
     }
