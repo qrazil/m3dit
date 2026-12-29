@@ -1751,6 +1751,22 @@ pub void Editor.check_pcmark() {
     marks.set("'prev", MED_buffer.Pos(-1, 0));
 }
 
+// Whether `spot` is inside the text and not inside a character.
+bool is_place(Editor editor, MED_buffer.Pos spot) {
+    if (spot.row < 0 || spot.row >= editor.buffer.line_count() || spot.col < 0) {
+        return false;
+    }
+    return MED_text.is_boundary(editor.buffer.line(spot.row), spot.col);
+}
+
+/// What is wrong with the range `from` .. `stop` of a plugin's edit ("" when nothing): an end outside the text or inside a character.
+pub str range_problem(Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop) {
+    if (!is_place(editor, from) || !is_place(editor, stop) || from.cmp(stop) > 0) {
+        return "no such range: " + from.to_str() + " to " + stop.to_str();
+    }
+    return "";
+}
+
 /** Whether a plugin's or an outside change puts whole lines above the one at `from`, which nothing but the text says (on an
  * empty line it could be a line below as well). */
 pub bool is_lines_above(MED_buffer.Pos from, MED_buffer.Pos position, str text) {

@@ -4209,7 +4209,7 @@ pub bool Ctx.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
     if (!can_edit()) {
         return false;
     }
-    if (MED_ext_buf.range_problem(editor, from, stop).size() > 0) {
+    if (MED_editor.range_problem(editor, from, stop).size() > 0) {
         return false;
     }
     registry.edits.did_open(editor);

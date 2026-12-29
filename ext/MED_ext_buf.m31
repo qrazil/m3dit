@@ -19,7 +19,6 @@ import engine.MED_buffer;
 import engine.MED_decor;
 import engine.MED_editor;
 import engine.MED_sel;
-import engine.MED_text;
 import engine.MED_undorebase;
 
 /// Replace the text from `from` to `stop` (the end is not included) with `text`.
@@ -289,7 +288,7 @@ pub bool Buf.can_edit() {
 pub bool Buf.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
     match (editor()) {
         case Some(MED_editor.Editor found): {
-            if (!is_writable() || range_problem(found, from, stop).size() > 0 || !edits.did_open(found)) {
+            if (!is_writable() || MED_editor.range_problem(found, from, stop).size() > 0 || !edits.did_open(found)) {
                 return false;
             }
             MED_buffer.Edit done = found.change(from, stop, text, is_above: MED_editor.is_lines_above(from, stop, text));
@@ -460,22 +459,6 @@ pub Buf handle_on(Edits edits, int number, MED_editor.Editor editor, str owner) 
     return Buf(number, [editor], edits, owner);
 }
 
-// Whether `spot` is inside the text and not inside a character.
-bool is_place(MED_editor.Editor editor, MED_buffer.Pos spot) {
-    if (spot.row < 0 || spot.row >= editor.buffer.line_count() || spot.col < 0) {
-        return false;
-    }
-    return MED_text.is_boundary(editor.buffer.line(spot.row), spot.col);
-}
-
-// What is wrong with the range `from` .. `stop` ("" when nothing).
-pub str range_problem(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop) {
-    if (!is_place(editor, from) || !is_place(editor, stop) || from.cmp(stop) > 0) {
-        return "no such range: " + from.to_str() + " to " + stop.to_str();
-    }
-    return "";
-}
-
 /** `Ctx.transaction`: apply `changes` in order, each in the coordinates the ones before it left, all of them or none. Gives
  * how many there were. */
 pub Result<int, str> transact(Buf buffer, List<TextEdit> changes, TransactionOpts opts) {
@@ -504,7 +487,7 @@ Result<int, str> apply_local(Buf buffer, MED_editor.Editor editor, List<TextEdit
     MED_buffer.Pos cursor = editor.cursor();
     int done = 0;
     for (TextEdit one in changes) {
-        str why = range_problem(editor, one.from, one.stop);
+        str why = MED_editor.range_problem(editor, one.from, one.stop);
         if (why.size() > 0) {
             editor.take_back(done);
             editor.set_cursor(cursor);
@@ -532,7 +515,7 @@ Result<int, str> apply_remote(Buf buffer, MED_editor.Editor editor, List<TextEdi
     str why = "";
     List<TextEdit> back = [];
     for (TextEdit one in changes) {
-        why = range_problem(editor, one.from, one.stop);
+        why = MED_editor.range_problem(editor, one.from, one.stop);
         if (why.size() > 0) {
             break;
         }
