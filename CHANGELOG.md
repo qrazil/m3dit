@@ -87,6 +87,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: `ds)` and `cs)]` before a multibyte character ended m3.
 - Fixed: `dst`, `cit` and `vat` beside a multibyte character, `gcc` on a comment that ends in one, a block `A`, `I` or `c` beside a wide character, or after `<Del>` joined its lines, and `.` after a block command could end m3. An edit of a plugin whose ends are inside a character is refused.
 - Fixed: in a Dockerfile the colours of a command could depend on which rows had been on the screen: all its commands are one text for the shell's parser.
+- Fixed: `gv` after the last line or all lines were deleted did nothing when the area was valid again; marks in deleted lines are gone when all lines go.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

@@ -1415,7 +1415,10 @@ bool is_in_indent(str line, int col) {
 void delete_lines(MED_editor.Editor editor, int first, int last) {
     int count = editor.buffer.line_count();
     if (first == 0 && last == count - 1) {
+        editor.is_adjust_off = true;
         editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
+        editor.is_adjust_off = false;
+        editor.adjust_last_lines(0, count);
         editor.buffer.is_empty = true;
     } else if (last == count - 1) {
         editor.is_adjust_off = true;
@@ -7910,6 +7913,8 @@ void visual_put(MED_editor.Editor editor, MED_parse.Parsed parsed, bool is_keep,
         case Some(MED_buffer.Pos put_start): {
             match (editor.marks.get("]")) {
                 case Some(MED_buffer.Pos put_end): {
+                    // nothing was put when the register is empty: the place is then below the text when its last lines went
+                    put_start = MED_buffer.Pos(MED_num.smaller(put_start.row, last), put_start.col);
                     editor.last_vstart = put_start;
                     editor.last_vend = put_end;
                     MED_buffer.Pos from_mark = put_start;
