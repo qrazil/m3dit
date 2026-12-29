@@ -995,9 +995,15 @@ def disk_watch_autosave_autowrite(binary, root):
         # 'autosave': written after the quiet time
         s.send(":set autosave=1\r", settle=0.3)
         s.send("x", settle=0.2)
+        # not over what another program wrote
+        assert s.wait_for("E13", timeout=6), s.text()
+        with open(path) as f:
+            assert f.read() == "a different outside change\n", "autosave went over an outside change"
+        s.send(":w!\r", settle=0.3)
+        s.send("x", settle=0.2)
         assert s.wait_for("Autosaved", timeout=6), s.text()
         with open(path) as f:
-            assert f.read().startswith("hanged outside the editor"), "autosave wrote the buffer"
+            assert f.read().startswith("anged outside the editor"), "autosave wrote the buffer"
         s.send(":set autosave=0\r", settle=0.3)
         # 'autowriteall': :q writes the buffer first
         s.send(":set autowriteall\r", settle=0.3)
@@ -1007,7 +1013,7 @@ def disk_watch_autosave_autowrite(binary, root):
         s.close()
     with open(path) as f:
         text = f.read()
-    assert text.startswith("anged outside the editor"), "quit with autowriteall: %r" % text
+    assert text.startswith("nged outside the editor"), "quit with autowriteall: %r" % text
     assert s.proc.poll() == 0, "exit status"
 
 

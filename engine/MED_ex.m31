@@ -723,7 +723,9 @@ pub void drain(MED_editor.Editor editor) {
                 line = line.substr(1, line.size());
             }
             editor.is_colon_skip = false;
+            editor.is_line_last = editor.ex_depth == 0 && editor.ex_queue.size() == 0 && editor.resume.size() == 0 && editor.ta_keys.size() == 0;
             bool is_ok = did_run_isolated(editor, line);
+            editor.is_line_last = false;
             if (is_remembered && line != "" && !editor.is_colon_skip) {
                 // remembered only after it ran, so that `:@:` inside it sees the line before
                 editor.regs.set_special(":", line);
@@ -1370,8 +1372,24 @@ pub bool did_run_line(MED_editor.Editor editor, str line) {
     return is_ok;
 }
 
+/// A request with this in front holds the rest of a command line, for `run_rest`.
+pub const str REST = "| ";
+
+/** Run the rest of a command line whose first part was for the front end, once that is done. The front end leaves it out when
+ * that part failed: an error ends the line. */
+pub void run_rest(MED_editor.Editor editor, str line) {
+    bool was_failed = editor.is_failed;
+    editor.is_failed = false;
+    editor.ex_queue.push(line);
+    drain(editor);
+    editor.is_failed = was_failed;
+    MED_view.update(editor);
+}
+
 bool did_run_commands(MED_editor.Editor editor, str line) {
     str text = line;
+    bool can_wait = editor.is_line_last && editor.line_depth == 1;
+    int asked = editor.requests.size();
     while (true) {
         Step step = run_one(editor, text);
         if (!step.is_ok) {
@@ -1383,6 +1401,10 @@ bool did_run_commands(MED_editor.Editor editor, str line) {
         if (editor.sub_run.is_active) {
             // a `:s///c` prompt is waiting for its answer: the rest follows it
             editor.sub_run.rest = step.rest;
+            return true;
+        }
+        if (can_wait && editor.requests.size() > asked) {
+            editor.requests.push(REST + step.rest);
             return true;
         }
         text = step.rest;
@@ -1400,6 +1422,9 @@ str register_text(MED_editor.Editor editor, str name) {
         }
     }
 }
+
+/// The commands that run a line for each buffer, file, window, tab page or entry of a list.
+const List<str> EACH = ["bufdo", "argdo", "windo", "tabdo", "ldo", "lfdo"];
 
 Step run_one(MED_editor.Editor editor, str text) {
     int index = 0;
@@ -1535,7 +1560,7 @@ Step run_one(MED_editor.Editor editor, str text) {
         }
     }
     bool is_bang = false;
-    if (at(text, argstart) == 33 && (is_ui_command(editor, name) || editor.user_commands.contains(name) || name == "foldopen" || name == "foldclose" || name == "global" || name == "join" || name == "put" || name == "z" || name == "normal" || name == "write" || name == "quit" || name == "sort" || name == "retab" || name == "autocmd" || name == "augroup" || name == "command" || name.starts_with("usercmd:") || name == "delmarks" || name == "wq" || name == "xit" || name == "update" || name == "qall" || name == "wall" || MED_map.kind_of(name) != "")) {
+    if (at(text, argstart) == 33 && (is_ui_command(editor, name) || editor.user_commands.contains(name) || name == "foldopen" || name == "foldclose" || name == "global" || name == "join" || name == "put" || name == "z" || name == "normal" || name == "write" || name == "quit" || name == "sort" || name == "retab" || name == "autocmd" || name == "augroup" || name == "command" || name.starts_with("usercmd:") || name == "delmarks" || name == "wq" || name == "xit" || name == "update" || name == "qall" || name == "wall" || name == "wqall" || name == "xall" || MED_map.kind_of(name) != "")) {
         is_bang = true;
         argstart = argstart + 1;
     }
@@ -1545,7 +1570,7 @@ Step run_one(MED_editor.Editor editor, str text) {
     if (name == "&" || name == "~" || name == "substitute" || name == "global" || name == "vglobal") {
         // the pattern and flags are parsed by the command itself
         cmd.arg = arg;
-    } else if (name == "normal" || name == "autocmd" || name == "command" || name.starts_with("usercmd:")) {
+    } else if (name == "normal" || name == "autocmd" || name == "command" || name.starts_with("usercmd:") || EACH.contains(name)) {
         // the command line belongs to the command (a `|` is part of what it runs)
         cmd.arg = skip_one_white(arg);
     } else if (name == "!" || (name == "read" && skip_one_white(arg).starts_with("!"))) {
@@ -1717,6 +1742,13 @@ str reg_count(MED_editor.Editor editor, Cmd cmd, bool needs_reg, bool needs_coun
         return "E488: Trailing characters: " + first_text;
     }
     return "";
+}
+
+str wall_request(Cmd cmd) {
+    if (cmd.is_bang) {
+        return "wall!";
+    }
+    return "wall";
 }
 
 // The request for the write of `cmd`: a range that is not the whole buffer goes in front, as in "2,3:write! FILE".
@@ -1984,7 +2016,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "wall") {
-        editor.requests.push("wall");
+        editor.requests.push(wall_request(cmd));
         return done();
     }
     if (name == "wq") {
@@ -2002,7 +2034,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "wqall" || name == "xall") {
-        editor.requests.push("wall");
+        editor.requests.push(wall_request(cmd));
         editor.is_quit = true;
         return done();
     }

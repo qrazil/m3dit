@@ -114,6 +114,8 @@ pub type App {
     pub int saved_current = 0;
     /// A message of the UI layer (written, E37 ...), cleared by the next key.
     pub str notice = "";
+    /// The last write command could not write.
+    bool is_write_failed = false;
     /// First display column shown (horizontal scrolling).
     pub int left_column = 0;
     /** Every buffer; `editor`, `path`, `saved_current` and `left_column` belong
@@ -362,34 +364,38 @@ int App.index_of(int id) {
     return -1;
 }
 
-/** Write the active buffer to `target` (the buffer's own file when empty), or with `rows` (first and last) only these
- * lines; the own file gets a part only when `is_forced`. */
+/** `:w`, `:up`, `:wq` and `:x`: write the active buffer to `given` (the buffer's own file when empty; `>> FILE` puts it behind
+ * what is there), or with `rows` (first and last) only these lines. */
 void App.write_file(str given, List<int> rows, bool is_forced) {
     MED_host.Slot slot = active_slot();
-    str target = given.trim();
-    if (is_same_file(target, slot.path)) {
-        // the buffer's own file, however it is spelled
-        target = "";
+    str name = given.trim();
+    bool is_append = name.starts_with(">>");
+    if (is_append) {
+        name = name.substr(2, name.size()).trim();
     }
-    str refusal = why_not_over(slot, target, rows.size() > 0, is_forced);
-    if (refusal.size() > 0) {
-        notice = refusal;
-        return;
+    match (typed_file(name, slot.path)) {
+        case Ok(str file): {
+            if (is_append) {
+                notice = append_slot(slot, file, rows, is_forced);
+            } else {
+                notice = write_hooked(slot, file, rows, is_forced);
+                path = slot.path;
+                saved_current = slot.saved_current;
+                if (rows.size() == 0 && !is_error_text(notice)) {
+                    save_undo(slot);
+                }
+            }
+        }
+        case Err(str problem): {
+            notice = problem;
+        }
     }
-    if (rows.size() > 0) {
-        notice = write_hooked(slot, target, rows: rows);
-        return;
-    }
-    notice = write_hooked(slot, target);
-    path = slot.path;
-    saved_current = slot.saved_current;
-    if (!notice.starts_with("E")) {
-        save_undo(slot);
-    }
+    is_write_failed = is_error_text(notice);
 }
 
-/** Why the write to `target` ("": the buffer's own file) has to be refused, or "": a part of a file over the whole of it, another
- * file or a new one that is there by now without `!`, and a file that another buffer has (nvim's check_overwrite). */
+/** Why the write to `target` ("": the buffer's own file) has to be refused, or "": a part of a file over the whole of it, a file
+ * that somebody made or changed since the text was read, another file that is there, all without `!`, and a file that another
+ * buffer has (nvim's check_overwrite and check_mtime). */
 str App.why_not_over(MED_host.Slot slot, str target, bool is_part, bool is_forced) {
     if (slot.is_listing) {
         return "";
@@ -399,13 +405,21 @@ str App.why_not_over(MED_host.Slot slot, str target, bool is_part, bool is_force
         if (is_part && !is_forced) {
             return "E140: Use ! to write partial buffer";
         }
-        if (slot.path.size() == 0 || slot.stamp.size() > 0) {
+        if (slot.path.size() == 0 || is_forced) {
             return "";
+        }
+        if (slot.stamp.size() > 0) {
+            str now = stamp_of(slot, true);
+            // "=": a source that did not say what it stored
+            if (now.size() == 0 || now == slot.stamp || slot.stamp == "=") {
+                return "";
+            }
+            return "E13: File \"" + slot.path + "\" was changed by another program (:w! writes over it, :e! reads it)";
         }
         name = slot.path;
     } else {
         for (MED_host.Slot other in slots) {
-            if (other.id != slot.id && !other.is_listing && is_same_file(name, other.path)) {
+            if (other.id != slot.id && !other.is_listing && (slot.path.size() == 0 || is_in_use(other)) && is_same_file(name, other.path)) {
                 return "E139: File is loaded in another buffer";
             }
         }
@@ -428,30 +442,56 @@ str App.why_not_over(MED_host.Slot slot, str target, bool is_part, bool is_force
     return "";
 }
 
-/// `:w` for every buffer that has changed (`:wall`).
-void App.write_all() {
+/// Whether the user has `slot` or had it on the screen, or it has changes; else it is a name of the command line, read again when shown.
+bool App.is_in_use(MED_host.Slot slot) {
+    if (slot.is_visited || slot.id == current_id || is_slot_modified(slot)) {
+        return true;
+    }
+    for (MED_window.Win win in wins) {
+        if (win.buffer_id == slot.id) {
+            return true;
+        }
+    }
+    for (MED_window.Page page in pages) {
+        for (MED_window.Win win in page.wins) {
+            if (win.buffer_id == slot.id) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// `:w` for every buffer that has changed (`:wall`). One that cannot be written does not keep the others from it.
+void App.write_all(bool is_forced) {
     save_active();
     int written = 0;
+    str problem = "";
     for (MED_host.Slot slot in slots) {
         if (!is_slot_modified(slot)) {
             continue;
         }
-        if (slot.path.size() == 0) {
-            notice = "E141: No file name for buffer " + slot.id.to_str();
-            return;
+        str result = "E141: No file name for buffer " + slot.id.to_str();
+        if (slot.path.size() > 0) {
+            result = write_hooked(slot, "", [], is_forced);
         }
-        str result = write_hooked(slot, "");
-        if (result.starts_with("E")) {
-            notice = result;
-            return;
+        if (!is_error_text(result)) {
+            save_undo(slot);
+            written = written + 1;
+        } else if (problem.size() == 0) {
+            problem = result;
+            if (slot.path.size() > 0 && !result.contains(slot.path)) {
+                problem = result + ": " + slot.path;
+            }
         }
-        save_undo(slot);
-        written = written + 1;
     }
     MED_host.Slot active = slots[index_of(current_id)];
     path = active.path;
     saved_current = active.saved_current;
-    if (written > 0) {
+    is_write_failed = problem.size() > 0;
+    if (is_write_failed) {
+        notice = problem;
+    } else if (written > 0) {
         notice = written.to_str() + " buffer(s) written";
     }
 }
@@ -468,6 +508,7 @@ void App.activate(int id) {
     run_local(target);
     alternate_id = current_id;
     current_id = id;
+    target.is_visited = true;
     editor = target.editor;
     path = target.path;
     saved_current = target.saved_current;
@@ -891,11 +932,11 @@ void App.check_disk(bool is_asked) {
         return;
     }
     str now = stamp_of(slot, is_asked);
-    if (now == slot.stamp) {
+    if (now == slot.stamp || now == slot.seen_stamp) {
         return;
     }
     bool was_present = slot.stamp.size() > 0;
-    slot.stamp = now;
+    slot.seen_stamp = now;
     if (now.size() == 0) {
         if (was_present) {
             notice = "E211: File \"" + slot.path + "\" no longer available";
@@ -931,7 +972,7 @@ void App.autowrite(bool is_all_command) {
         if (!is_slot_modified(slot) || slot.path.size() == 0 || slot.is_listing) {
             continue;
         }
-        if (!write_hooked(slot, "").starts_with("E")) {
+        if (!is_error_text(write_hooked(slot, "", [], false))) {
             save_undo(slot);
         }
     }
@@ -957,9 +998,12 @@ void App.autosave_idle(int elapsed_ms) {
     int written = 0;
     for (MED_host.Slot slot in slots) {
         if (is_slot_modified(slot) && slot.path.size() > 0 && !slot.is_listing && slot.title.size() == 0) {
-            if (!write_hooked(slot, "").starts_with("E")) {
+            str result = write_hooked(slot, "", [], false);
+            if (!is_error_text(result)) {
                 save_undo(slot);
                 written = written + 1;
+            } else if (notice.size() == 0) {
+                notice = result;
             }
         }
     }
@@ -1392,7 +1436,7 @@ void App.run_request(str request) {
             write_file(arg, ranged.rows, is_forced);
         }
     } else if (name == "wall") {
-        write_all();
+        write_all(is_forced);
     } else if (name == "Session") {
         run_session(arg);
     } else if (name == "checktime" && is_forced) {
@@ -1835,15 +1879,51 @@ pub bool App.is_plugin_on(str name) {
 }
 
 /** Run the requests the engine queued, and the ones those queue in turn (a
- * `:source`d file's `:theme` lines). */
+ * `:source`d file's `:theme` lines). The rest of a command line is one of them: an error before it drops it, and a write that
+ * failed drops all that waits, a quit too. */
 void App.run_requests() {
+    List<str> waiting = editor.requests;
+    editor.requests = [];
     int rounds = 0;
-    while (editor.requests.size() > 0 && rounds < 20) {
-        rounds = rounds + 1;
-        List<str> requests = editor.requests;
-        editor.requests = [];
-        for (str request in requests) {
+    while (waiting.size() > 0) {
+        str request = waiting[0];
+        waiting.remove_at(0);
+        if (request.starts_with(MED_ex.REST)) {
+            MED_ex.run_rest(editor, request.substr(MED_ex.REST.size, request.size()));
+        } else {
+            str before = notice;
+            notice = "";
+            is_write_failed = false;
             run_request(request);
+            if (is_write_failed) {
+                // what comes next (`| q!`) counts on the file being written: it would lose the text
+                is_write_failed = false;
+                waiting = [];
+                editor.requests = [];
+                for (int index in 0 .. slots.size()) {
+                    slots[index].editor.is_quit = false;
+                    slots[index].editor.is_force_quit = false;
+                    slots[index].editor.is_quit_one = false;
+                    slots[index].editor.is_quit_written = false;
+                }
+            } else if (is_error_text(notice) && waiting.size() > 0 && waiting[0].starts_with(MED_ex.REST)) {
+                waiting.remove_at(0);
+            }
+            if (notice.size() == 0) {
+                notice = before;
+            }
+        }
+        if (editor.requests.size() > 0) {
+            // what a request asks for comes before the ones behind it
+            rounds = rounds + 1;
+            List<str> made = editor.requests;
+            editor.requests = [];
+            if (rounds <= MAX_ROUNDS) {
+                for (str one in waiting) {
+                    made.push(one);
+                }
+                waiting = made;
+            }
         }
     }
 }
@@ -6023,6 +6103,8 @@ void App.run_do(str name, str line) {
         notice = "";
         editor.message = "";
         bool did_run = MED_ex.did_run_line(editor, command);
+        // `| update` asks whether the buffer has changed
+        editor.end_block();
         run_requests();
         if (!did_run || is_error_text(editor.message) || is_error_text(notice)) {
             return;
@@ -6121,6 +6203,7 @@ void App.run_vimgrep(str arg, bool is_forced) {
 pub void App.run_startup(List<str> lines) {
     for (str line in lines) {
         bool did_run = MED_ex.did_run_line(editor, line);
+        editor.end_block();
         run_requests();
         if (!did_run) {
             break;
@@ -6156,7 +6239,20 @@ void App.run_keywordprg() {
 /// `:file` shows the buffer's name and position; `:file NAME` renames the buffer.
 void App.run_file_command(str arg) {
     if (arg.size() > 0) {
+        for (MED_host.Slot other in slots) {
+            if (other.id != current_id && !other.is_listing && is_same_file(arg, other.path)) {
+                notice = "E95: Buffer with this name already exists";
+                return;
+            }
+        }
+        if (!is_same_file(arg, path)) {
+            // the text did not come from that file: a write must not go over it unasked
+            MED_host.Slot slot = active_slot();
+            slot.stamp = "";
+            slot.seen_stamp = "?";
+        }
         path = arg;
+        editor.buffer.path = arg;
         save_active();
         notice = "\"" + arg + "\"";
         return;
@@ -7246,9 +7342,19 @@ str App.active_note() {
     return note_text(path, editor, fs.is_present(path) || (position >= 0 && ext.has_source(path) && slots[position].stamp.size() > 0));
 }
 
-/// `write_slot` with the BufWritePre / BufWritePost events around it.
-str App.write_hooked(MED_host.Slot slot, str target, List<int> rows = []) {
-    str file = target.trim();
+/** Every write of a buffer into a file goes through here: `write_slot`, unless `why_not_over` refuses it, with the
+ * BufWritePre / BufWritePost events around it. */
+str App.write_hooked(MED_host.Slot slot, str name, List<int> rows, bool is_forced) {
+    str target = name;
+    if (is_same_file(target, slot.path)) {
+        // the buffer's own file, however it is spelled
+        target = "";
+    }
+    str refusal = why_not_over(slot, target, rows.size() > 0, is_forced);
+    if (refusal.size() > 0) {
+        return refusal;
+    }
+    str file = target;
     if (file.size() == 0) {
         file = slot.path;
     }
@@ -7481,6 +7587,9 @@ bool App.did_tick_procs() {
     }
     return is_changed;
 }
+
+/// Requests that make requests (an autocommand that writes on a write) end here.
+const int MAX_ROUNDS = 200;
 
 // `file` below the working directory `base`, without asking the disk (it may just have been renamed).
 str full_name(str base, str file) {
@@ -7863,7 +7972,97 @@ bool is_same_file(str one, str two) {
         return false;
     }
     str real = MED_projconf.absolute_path(one);
-    return real.size() > 0 && real == MED_projconf.absolute_path(two);
+    if (real.size() > 0 && real == MED_projconf.absolute_path(two)) {
+        return true;
+    }
+    // a hard link has the same size and time; the library does not give the number of a file, so `test` compares them
+    str stamp = MED_persist.disk_stamp(one);
+    return stamp.size() > 0 && stamp == MED_persist.disk_stamp(two) && MED_shell.run(["test", one, "-ef", two], "", "", timeout_ms: 2000).code == 0;
+}
+
+/** The file name of a write as it was typed: `%` is the file of the buffer, `~/` the home directory, and what follows a
+ * backslash is taken as it is (`a\ b`, `\%`). */
+Result<str, str> typed_file(str typed, str own) {
+    str name = "";
+    str text = expand_home(typed);
+    int index = 0;
+    while (index < text.size()) {
+        int byte = text.byte_at(index);
+        if (byte == 92 && index + 1 < text.size()) {
+            index = index + 1;
+            byte = 0;
+        }
+        if (byte == 37) {
+            if (own.size() == 0) {
+                return Result<str, str>.Err("E499: Empty file name for '%'");
+            }
+            if (index + 1 < text.size() && text.byte_at(index + 1) == 58) {
+                return Result<str, str>.Err("E499: `%:h` and the like are not known here (\\%: stands for the characters)");
+            }
+            name = name + own;
+            index = index + 1;
+            continue;
+        }
+        int end = MED_text.char_end(text, index);
+        name = name + text.substr(index, end);
+        index = end;
+    }
+    return Result<str, str>.Ok(name);
+}
+
+/** `:w >> FILE`: the text of `slot`, or the lines `rows`, behind what is in the file; one that is not there is made with `!`. The
+ * buffer's own file does not get the buffer saved. */
+str append_slot(MED_host.Slot slot, str target, List<int> rows, bool is_forced) {
+    str name = target;
+    if (name.size() == 0) {
+        name = slot.path;
+    }
+    if (slot.is_listing) {
+        return "E382: Cannot write, 'buftype' option is set";
+    }
+    if (name.size() == 0) {
+        return "E32: No file name";
+    }
+    if (MED_ext.scheme_of(name).size() > 0) {
+        return "E212: Can't open file for writing: >> works on files only";
+    }
+    if (fs.is_directory(name)) {
+        return "E17: \"" + name + "\" is a directory";
+    }
+    if (!is_forced && !fs.is_present(name)) {
+        return "E212: Can't open file for writing: \"" + name + "\" does not exist (add ! to make it)";
+    }
+    MED_buffer.Buffer buffer = slot.editor.buffer;
+    str text = text_to_write(buffer, rows);
+    if (!MED_fileio.is_plain(buffer)) {
+        match (MED_fileio.encode(text, buffer.format, buffer.encoding, false)) {
+            case Ok(bytes raw): {
+                match (raw.utf8()) {
+                    case Some(str encoded): {
+                        text = encoded;
+                    }
+                    case None: {
+                        return "E212: Can't open file for writing: >> works with UTF-8 only";
+                    }
+                }
+            }
+            case Err(str problem): {
+                return problem;
+            }
+        }
+    }
+    match (io.append(name, text)) {
+        case Ok(int count): {
+            int lines = buffer.line_count();
+            if (rows.size() > 0) {
+                lines = rows[1] - rows[0] + 1;
+            }
+            return "\"" + name + "\" " + lines.to_str() + "L, " + count.to_str() + "B appended";
+        }
+        case Err(io.Error error): {
+            return "E212: Can't open file for writing: " + why_not_written(error);
+        }
+    }
 }
 
 /** Write `slot`'s text, or that of the lines `rows`, to `target` (its own file when
@@ -8024,6 +8223,8 @@ str note_text(str name, MED_editor.Editor loaded, bool is_present) {
  * or `name` is empty); an error for a directory or an unreadable file. */
 Result<MED_host.Slot, str> read_slot(int id, str name) {
     MED_fileio.Decoded decoded = MED_fileio.decode([]);
+    // before the text: a change in between is then seen as one
+    str stamp = MED_persist.disk_stamp(name);
     if (name.size() > 0) {
         if (fs.is_directory(name)) {
             return Result<MED_host.Slot, str>.Err("\"" + name + "\" is a directory");
@@ -8040,7 +8241,7 @@ Result<MED_host.Slot, str> read_slot(int id, str name) {
         }
     }
     MED_host.Slot made = slot_of(id, name, decoded);
-    made.stamp = MED_persist.disk_stamp(name);
+    made.stamp = stamp;
     return Result<MED_host.Slot, str>.Ok(made);
 }
 
@@ -8162,6 +8363,7 @@ pub Result<App, str> open_all(List<str> paths) {
                     app.slots.push(slot);
                     app.wins.push(MED_window.Win(1, slot.id));
                     app.current_id = slot.id;
+                    slot.is_visited = true;
                     app.editor = slot.editor;
                     app.path = slot.path;
                     app.next_id = slot.id + 1;

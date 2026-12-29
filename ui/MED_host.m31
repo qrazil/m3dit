@@ -49,6 +49,10 @@ pub type Slot {
     pub List<str> local_lines = [];
     /// The file on disk as last read or written (MED_persist.disk_stamp), to notice an outside change.
     pub str stamp = "";
+    /// The stamp of an outside change that was noticed, so that it is told once ("?": none). `stamp` keeps that of the text.
+    pub str seen_stamp = "?";
+    /// The user had it on the screen: a file of the command line that was only named is no obstacle to a write.
+    pub bool is_visited = false;
     /// What plugins noted for this buffer (`Buf.set_data`), "PLUGIN:KEY" to the value.
     pub Map<str, str> data = {};
     /// `editor.buffer.tick` when the recovery file was last written (-1: never).
