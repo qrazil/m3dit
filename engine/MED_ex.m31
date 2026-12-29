@@ -1535,7 +1535,7 @@ Step run_one(MED_editor.Editor editor, str text) {
         }
     }
     bool is_bang = false;
-    if (at(text, argstart) == 33 && (is_ui_command(editor, name) || editor.user_commands.contains(name) || name == "foldopen" || name == "foldclose" || name == "global" || name == "join" || name == "put" || name == "z" || name == "normal" || name == "write" || name == "quit" || name == "sort" || name == "retab" || name == "autocmd" || name == "augroup" || name == "command" || name.starts_with("usercmd:") || name == "delmarks" || name == "wq" || name == "xit" || name == "update" || name == "qall" || name == "wall" || MED_map.kind_of(name) != "")) {
+    if (at(text, argstart) == 33 && (is_ui_command(editor, name) || editor.user_commands.contains(name) || name == "foldopen" || name == "foldclose" || name == "global" || name == "join" || name == "put" || name == "z" || name == "normal" || name == "write" || name == "quit" || name == "sort" || name == "retab" || name == "autocmd" || name == "augroup" || name == "command" || name.starts_with("usercmd:") || name == "delmarks" || name == "wq" || name == "xit" || name == "update" || name == "qall" || name == "wall" || name == "wqall" || name == "xall" || MED_map.kind_of(name) != "")) {
         is_bang = true;
         argstart = argstart + 1;
     }
@@ -1717,6 +1717,13 @@ str reg_count(MED_editor.Editor editor, Cmd cmd, bool needs_reg, bool needs_coun
         return "E488: Trailing characters: " + first_text;
     }
     return "";
+}
+
+str wall_request(Cmd cmd) {
+    if (cmd.is_bang) {
+        return "wall!";
+    }
+    return "wall";
 }
 
 // The request for the write of `cmd`: a range that is not the whole buffer goes in front, as in "2,3:write! FILE".
@@ -1984,7 +1991,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "wall") {
-        editor.requests.push("wall");
+        editor.requests.push(wall_request(cmd));
         return done();
     }
     if (name == "wq") {
@@ -2002,7 +2009,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "wqall" || name == "xall") {
-        editor.requests.push("wall");
+        editor.requests.push(wall_request(cmd));
         editor.is_quit = true;
         return done();
     }

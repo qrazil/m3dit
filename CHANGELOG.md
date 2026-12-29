@@ -88,6 +88,10 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: `dst`, `cit` and `vat` beside a multibyte character, `gcc` on a comment that ends in one, a block `A`, `I` or `c` beside a wide character, or after `<Del>` joined its lines, and `.` after a block command could end m3. An edit of a plugin whose ends are inside a character is refused.
 - Fixed: in a Dockerfile the colours of a command could depend on which rows had been on the screen: all its commands are one text for the shell's parser.
 - Fixed: `gv` after the last line or all lines were deleted did nothing when the area was valid again; marks in deleted lines are gone when all lines go.
+- **Fixed, text was lost:** `:w`, `:wq`, `:x` and `:wa` do not write over the buffer's own file when another program changed it (`E13`): `:w!` writes, `:e!` reads the file. `autosave` and
+  `autowrite` leave such a file alone too. `:wa`, `:wqa` and `:xa` wrote over a file that somebody made after `m3 FILE` began it, and `:w` after `:file NAME` over the file `NAME`; they need `!`
+  now. A buffer that `:wa` cannot write no longer keeps the others from it.
+- `:w! FILE` works on a file of the command line that was not shown yet, `:w` on a hard link of the buffer's file writes that file, and `:file NAME` refuses the name of another buffer (`E95`).
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

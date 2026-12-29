@@ -14,6 +14,7 @@ import ui.MED_app;
 import engine.MED_editor;
 import engine.MED_hl;
 import engine.MED_key;
+import engine.MED_shell;
 
 term.Event press(int code_point) {
     return term.Event.Key(term.Key(term.Code.Char(code_point), 0));
@@ -194,6 +195,7 @@ remove_file(path);
 // `:x! FILE` writes the text there and gives up the buffer's own file, unless the write failed
 str typed = path + ".py";
 str beside = path + ".beside";
+str third = path + ".third";
 write_file(typed, "one\n");
 match (MED_app.open(typed)) {
     case Err(str message): {
@@ -298,6 +300,106 @@ match (MED_app.open(typed)) {
         check.eq_str("and then :w", text_in(typed), "z\n");
     }
 }
+remove_file(third);
+write_file(typed, "1\n");
+match (MED_app.open(typed)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, ":e " + third + "\nix");
+        app.handle(named(term.Code.Escape));
+        type_text(app, ":e " + typed + "\nAy");
+        app.handle(named(term.Code.Escape));
+        write_file(third, "theirs\n");
+        type_text(app, ":checktime\n");
+        List<str> asked = ["wqa", "xa", "wa"];
+        for (str command in asked) {
+            type_text(app, "Az");
+            app.handle(named(term.Code.Escape));
+            bool is_left = is_quit(type_text(app, ":" + command + "\n"));
+            check.ok(":" + command + " with a file that somebody made", !is_left && app.notice.starts_with("E13:") && text_in(third) == "theirs\n");
+            check.ok("writes the other buffer", text_in(typed) == app.editor.buffer.dump());
+        }
+        type_text(app, ":wa!\n");
+        check.eq_str(":wa! writes over it", text_in(third), "x\n");
+        // :file gives the buffer a name whose file it has not read
+        type_text(app, ":file " + beside + "\n");
+        List<str> unsure = ["w", "wq", "x", "up", "wa"];
+        for (str command in unsure) {
+            type_text(app, "Az");
+            app.handle(named(term.Code.Escape));
+            check.ok(":file NAME and :" + command, !is_quit(type_text(app, ":" + command + "\n")) && app.notice.starts_with("E13:") && text_in(beside) == "old\n");
+        }
+        type_text(app, ":file " + third + "\n");
+        check.ok("a name that another buffer has", app.notice.starts_with("E95:"));
+    }
+}
+// the own file, changed by another program
+write_file(typed, "1\n");
+match (MED_app.open(typed)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "Ax");
+        app.handle(named(term.Code.Escape));
+        write_file(typed, "theirs\n");
+        List<str> changed = ["w", "wq", "x", "wa", "wqa", "w " + typed];
+        for (str command in changed) {
+            check.ok(":" + command + " on a file that changed", !is_quit(type_text(app, ":" + command + "\n")) && app.notice.contains(":w!") && app.notice.contains(":e!") && text_in(typed) == "theirs\n");
+        }
+        type_text(app, ":checktime\n");
+        check.ok("the warning", app.notice.starts_with("W12"));
+        type_text(app, ":w\n");
+        check.ok("does not allow the write", app.notice.starts_with("E13:") && text_in(typed) == "theirs\n");
+        app.notice = "";
+        type_text(app, ":checktime\n");
+        check.eq_str("and comes once", app.notice, "");
+        type_text(app, ":w!\n");
+        check.eq_str(":w! writes", text_in(typed), "1x\n");
+        type_text(app, "Ay");
+        app.handle(named(term.Code.Escape));
+        type_text(app, ":w\n:1w!\n:w\n");
+        check.ok("and the next ones need no !", app.notice.contains("written") && text_in(typed) == "1xy\n");
+        write_file(typed, "again theirs\n");
+        type_text(app, ":checktime\n");
+        check.eq_str("a buffer without changes reads it", app.editor.buffer.dump(), "again theirs\n");
+        type_text(app, "0x:w\n");
+        check.eq_str("and can be written", text_in(typed), "gain theirs\n");
+        write_file(typed, "third\n");
+        type_text(app, "0x:e!\n0x:w\n");
+        check.eq_str("after :e! too", text_in(typed), "hird\n");
+        remove_file(typed);
+        type_text(app, "0x:w\n");
+        check.eq_str("a file that is gone is made again", text_in(typed), "ird\n");
+        // a hard link is the own file, a file with a blank or a % in its name is typed with a backslash
+        remove_file(third);
+        check.ok("ln", MED_shell.run(["ln", typed, third], "", "").code == 0);
+        type_text(app, "0x:w " + third + "\n");
+        check.ok("a hard link to the own file", !app.is_modified() && text_in(typed) == "rd\n");
+        type_text(app, ":2w " + third + "\n");
+        remove_file(third);
+    }
+}
+// a file of the command line that was not shown yet can be written over with `!`
+write_file(beside, "old\n");
+match (MED_app.open_all([typed, beside])) {
+    case Err(str message): {
+        check.ok("open two: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, ":w " + beside + "\n");
+        check.ok("not without", app.notice.starts_with("E13:"));
+        type_text(app, ":w! " + beside + "\n");
+        check.eq_str("the file", text_in(beside), "rd\n");
+        type_text(app, ":n\n");
+        check.eq_str("which is read when it is shown", app.editor.buffer.dump(), "rd\n");
+        type_text(app, ":e " + typed + "\n:w! " + beside + "\n");
+        check.ok("and is a buffer in use then", app.notice.starts_with("E139:"));
+    }
+}
+remove_file(third);
 remove_file(typed);
 remove_file(beside);
 // `:set ft?` has nvim's names for files with tags in them, the rest goes by the language as before
