@@ -380,6 +380,22 @@ match (MED_app.open(typed)) {
         check.ok("a hard link to the own file", !app.is_modified() && text_in(typed) == "rd\n");
         type_text(app, ":2w " + third + "\n");
         remove_file(third);
+        type_text(app, ":w %.bak\n");
+        check.eq_str(":w %.bak", text_in(typed + ".bak"), "rd\n");
+        remove_file(typed + ".bak");
+        type_text(app, ":w " + typed + "\\ \\%b\n");
+        check.eq_str("a blank and a %", text_in(typed + " %b"), "rd\n");
+        remove_file(typed + " %b");
+        type_text(app, ":w %:h\n");
+        check.ok("a modifier is refused", app.notice.starts_with("E499"));
+        type_text(app, "0x:w %\n");
+        check.eq_str(":w % is the own file", text_in(typed), "d\n");
+        type_text(app, ":w >> " + beside + "\n:1w >>" + beside + "\n");
+        check.eq_str(":w >> FILE", text_in(beside), "old\nd\nd\n");
+        type_text(app, ":w >> " + third + "\n");
+        check.ok("a file that is not there", app.notice.starts_with("E212") && !fs.is_present(third));
+        type_text(app, ":w! >> " + third + "\n");
+        check.eq_str("with !", text_in(third), "d\n");
     }
 }
 // a file of the command line that was not shown yet can be written over with `!`
@@ -392,9 +408,9 @@ match (MED_app.open_all([typed, beside])) {
         type_text(app, ":w " + beside + "\n");
         check.ok("not without", app.notice.starts_with("E13:"));
         type_text(app, ":w! " + beside + "\n");
-        check.eq_str("the file", text_in(beside), "rd\n");
+        check.eq_str("the file", text_in(beside), "d\n");
         type_text(app, ":n\n");
-        check.eq_str("which is read when it is shown", app.editor.buffer.dump(), "rd\n");
+        check.eq_str("which is read when it is shown", app.editor.buffer.dump(), "d\n");
         type_text(app, ":e " + typed + "\n:w! " + beside + "\n");
         check.ok("and is a buffer in use then", app.notice.starts_with("E139:"));
     }

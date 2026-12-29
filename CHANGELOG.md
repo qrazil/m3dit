@@ -92,6 +92,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   `autowrite` leave such a file alone too. `:wa`, `:wqa` and `:xa` wrote over a file that somebody made after `m3 FILE` began it, and `:w` after `:file NAME` over the file `NAME`; they need `!`
   now. A buffer that `:wa` cannot write no longer keeps the others from it.
 - `:w! FILE` works on a file of the command line that was not shown yet, `:w` on a hard link of the buffer's file writes that file, and `:file NAME` refuses the name of another buffer (`E95`).
+- `:w %.bak`, `:w ~/f` and `:w a\ b` take `%` for the buffer's file, `~` for the home directory and a backslash for the character behind it. `:w >> FILE` appends. They made files with these
+  characters in their names.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

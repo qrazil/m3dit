@@ -362,15 +362,31 @@ int App.index_of(int id) {
     return -1;
 }
 
-/** `:w`, `:up`, `:wq` and `:x`: write the active buffer to `given` (the buffer's own file when empty), or with `rows` (first and
- * last) only these lines. */
+/** `:w`, `:up`, `:wq` and `:x`: write the active buffer to `given` (the buffer's own file when empty; `>> FILE` puts it behind
+ * what is there), or with `rows` (first and last) only these lines. */
 void App.write_file(str given, List<int> rows, bool is_forced) {
     MED_host.Slot slot = active_slot();
-    notice = write_hooked(slot, given.trim(), rows, is_forced);
-    path = slot.path;
-    saved_current = slot.saved_current;
-    if (rows.size() == 0 && !is_error_text(notice)) {
-        save_undo(slot);
+    str name = given.trim();
+    bool is_append = name.starts_with(">>");
+    if (is_append) {
+        name = name.substr(2, name.size()).trim();
+    }
+    match (typed_file(name, slot.path)) {
+        case Ok(str file): {
+            if (is_append) {
+                notice = append_slot(slot, file, rows, is_forced);
+            } else {
+                notice = write_hooked(slot, file, rows, is_forced);
+                path = slot.path;
+                saved_current = slot.saved_current;
+                if (rows.size() == 0 && !is_error_text(notice)) {
+                    save_undo(slot);
+                }
+            }
+        }
+        case Err(str problem): {
+            notice = problem;
+        }
     }
 }
 
@@ -7916,6 +7932,91 @@ bool is_same_file(str one, str two) {
     // a hard link has the same size and time; the library does not give the number of a file, so `test` compares them
     str stamp = MED_persist.disk_stamp(one);
     return stamp.size() > 0 && stamp == MED_persist.disk_stamp(two) && MED_shell.run(["test", one, "-ef", two], "", "", timeout_ms: 2000).code == 0;
+}
+
+/** The file name of a write as it was typed: `%` is the file of the buffer, `~/` the home directory, and what follows a
+ * backslash is taken as it is (`a\ b`, `\%`). */
+Result<str, str> typed_file(str typed, str own) {
+    str name = "";
+    str text = expand_home(typed);
+    int index = 0;
+    while (index < text.size()) {
+        int byte = text.byte_at(index);
+        if (byte == 92 && index + 1 < text.size()) {
+            index = index + 1;
+            byte = 0;
+        }
+        if (byte == 37) {
+            if (own.size() == 0) {
+                return Result<str, str>.Err("E499: Empty file name for '%'");
+            }
+            if (index + 1 < text.size() && text.byte_at(index + 1) == 58) {
+                return Result<str, str>.Err("E499: `%:h` and the like are not known here (\\%: stands for the characters)");
+            }
+            name = name + own;
+            index = index + 1;
+            continue;
+        }
+        int end = MED_text.char_end(text, index);
+        name = name + text.substr(index, end);
+        index = end;
+    }
+    return Result<str, str>.Ok(name);
+}
+
+/** `:w >> FILE`: the text of `slot`, or the lines `rows`, behind what is in the file; one that is not there is made with `!`. The
+ * buffer's own file does not get the buffer saved. */
+str append_slot(MED_host.Slot slot, str target, List<int> rows, bool is_forced) {
+    str name = target;
+    if (name.size() == 0) {
+        name = slot.path;
+    }
+    if (slot.is_listing) {
+        return "E382: Cannot write, 'buftype' option is set";
+    }
+    if (name.size() == 0) {
+        return "E32: No file name";
+    }
+    if (MED_ext.scheme_of(name).size() > 0) {
+        return "E212: Can't open file for writing: >> works on files only";
+    }
+    if (fs.is_directory(name)) {
+        return "E17: \"" + name + "\" is a directory";
+    }
+    if (!is_forced && !fs.is_present(name)) {
+        return "E212: Can't open file for writing: \"" + name + "\" does not exist (add ! to make it)";
+    }
+    MED_buffer.Buffer buffer = slot.editor.buffer;
+    str text = text_to_write(buffer, rows);
+    if (!MED_fileio.is_plain(buffer)) {
+        match (MED_fileio.encode(text, buffer.format, buffer.encoding, false)) {
+            case Ok(bytes raw): {
+                match (raw.utf8()) {
+                    case Some(str encoded): {
+                        text = encoded;
+                    }
+                    case None: {
+                        return "E212: Can't open file for writing: >> works with UTF-8 only";
+                    }
+                }
+            }
+            case Err(str problem): {
+                return problem;
+            }
+        }
+    }
+    match (io.append(name, text)) {
+        case Ok(int count): {
+            int lines = buffer.line_count();
+            if (rows.size() > 0) {
+                lines = rows[1] - rows[0] + 1;
+            }
+            return "\"" + name + "\" " + lines.to_str() + "L, " + count.to_str() + "B appended";
+        }
+        case Err(io.Error error): {
+            return "E212: Can't open file for writing: " + why_not_written(error);
+        }
+    }
 }
 
 /** Write `slot`'s text, or that of the lines `rows`, to `target` (its own file when
