@@ -428,6 +428,18 @@ match (MED_app.open(typed)) {
         check.eq_str("with !", text_in(third), "d\n");
     }
 }
+// `-c '%s/a/b/' -c x`
+write_file(third, "aa\n");
+match (MED_app.open(third)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        app.run_startup(["%s/a/b/ | s/a/c/ | update", "s/c/d/", "x"]);
+        check.eq_str("the lines of -c write what they changed", text_in(third), "bd\n");
+    }
+}
+remove_file(third);
 // a file of the command line that was not shown yet can be written over with `!`
 write_file(beside, "old\n");
 match (MED_app.open_all([typed, beside])) {

@@ -6103,6 +6103,8 @@ void App.run_do(str name, str line) {
         notice = "";
         editor.message = "";
         bool did_run = MED_ex.did_run_line(editor, command);
+        // `| update` asks whether the buffer has changed
+        editor.end_block();
         run_requests();
         if (!did_run || is_error_text(editor.message) || is_error_text(notice)) {
             return;
@@ -6201,6 +6203,7 @@ void App.run_vimgrep(str arg, bool is_forced) {
 pub void App.run_startup(List<str> lines) {
     for (str line in lines) {
         bool did_run = MED_ex.did_run_line(editor, line);
+        editor.end_block();
         run_requests();
         if (!did_run) {
             break;

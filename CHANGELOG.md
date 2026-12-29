@@ -96,6 +96,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   characters in their names.
 - **Fixed, text was lost:** in `:w FILE | q!` the rest of the line ran also when the write failed. An error of any command of the line ends it now, and after a write that failed nothing that
   waits is done, also behind `:w` in a mapping. The commands of a line run in their order: `:w | %d` wrote the empty text.
+- Fixed: `:argdo s/a/b/ | update` (and `:bufdo`, `:windo`, `:tabdo`, `:ldo`, `:lfdo`) ran the part behind the bar once, after the last file, and wrote nothing; it belongs to the command, as in
+  nvim. `m3 -c '%s/a/b/' -c x FILE` did not write either.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

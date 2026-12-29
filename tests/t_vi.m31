@@ -31,6 +31,17 @@ void write_file(str path, str text) {
     }
 }
 
+str text_in(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "";
+        }
+    }
+}
+
 MED_check.Check check = MED_check.Check();
 str base = os.env("M3_TEST_TMP").or("/tmp") + "/vi";
 write_file(base + "-a.txt", "foo one\n");
@@ -55,6 +66,7 @@ match (MED_app.open_all([base + "-a.txt", base + "-b.txt", base + "-c.txt"])) {
         check.ok("before the first file is E164", app.notice.starts_with("E164") || app.editor.message.starts_with("E164"));
         type_text(app, ":argdo s/foo/bar/ | update\r");
         check.eq_str(":argdo ran in the last file", app.editor.buffer.dump(), "bar three\n");
+        check.eq_str("and wrote each of them", text_in(base + "-a.txt") + text_in(base + "-b.txt") + text_in(base + "-c.txt"), "bar one\nbar two\nbar three\n");
         type_text(app, ":prev\r:prev\r");
         check.eq_str(":argdo ran in the first file", app.editor.buffer.dump(), "bar one\n");
         type_text(app, ":args " + base + "-b.txt " + base + "-c.txt\r");
@@ -68,6 +80,9 @@ match (MED_app.open_all([base + "-a.txt", base + "-b.txt", base + "-c.txt"])) {
         print("cannot open: " + message);
     }
 }
+write_file(base + "-a.txt", "foo one\n");
+write_file(base + "-b.txt", "foo two\n");
+write_file(base + "-c.txt", "foo three\n");
 // tags: a tags file next to the files, found through :set tags=
 write_file(base + "-src.c", "int helper(void)\n{\n}\n\nint main(void)\n{\n    return helper();\n}\n");
 write_file(base + "-tags", "!_TAG_FILE_FORMAT\t2\nhelper\t" + base + "-src.c\t/^int helper(void)$/;\"\tf\nmain\t" + base + "-src.c\t5;\"\tf\n");

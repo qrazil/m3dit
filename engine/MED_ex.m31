@@ -1423,6 +1423,9 @@ str register_text(MED_editor.Editor editor, str name) {
     }
 }
 
+/// The commands that run a line for each buffer, file, window, tab page or entry of a list.
+const List<str> EACH = ["bufdo", "argdo", "windo", "tabdo", "ldo", "lfdo"];
+
 Step run_one(MED_editor.Editor editor, str text) {
     int index = 0;
     bool is_keepp = false;
@@ -1567,7 +1570,7 @@ Step run_one(MED_editor.Editor editor, str text) {
     if (name == "&" || name == "~" || name == "substitute" || name == "global" || name == "vglobal") {
         // the pattern and flags are parsed by the command itself
         cmd.arg = arg;
-    } else if (name == "normal" || name == "autocmd" || name == "command" || name.starts_with("usercmd:")) {
+    } else if (name == "normal" || name == "autocmd" || name == "command" || name.starts_with("usercmd:") || EACH.contains(name)) {
         // the command line belongs to the command (a `|` is part of what it runs)
         cmd.arg = skip_one_white(arg);
     } else if (name == "!" || (name == "read" && skip_one_white(arg).starts_with("!"))) {
