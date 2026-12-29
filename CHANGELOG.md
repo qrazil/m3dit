@@ -94,6 +94,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `:w! FILE` works on a file of the command line that was not shown yet, `:w` on a hard link of the buffer's file writes that file, and `:file NAME` refuses the name of another buffer (`E95`).
 - `:w %.bak`, `:w ~/f` and `:w a\ b` take `%` for the buffer's file, `~` for the home directory and a backslash for the character behind it. `:w >> FILE` appends. They made files with these
   characters in their names.
+- **Fixed, text was lost:** in `:w FILE | q!` the rest of the line ran also when the write failed. An error of any command of the line ends it now, and after a write that failed nothing that
+  waits is done, also behind `:w` in a mapping. The commands of a line run in their order: `:w | %d` wrote the empty text.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

@@ -114,6 +114,8 @@ pub type App {
     pub int saved_current = 0;
     /// A message of the UI layer (written, E37 ...), cleared by the next key.
     pub str notice = "";
+    /// The last write command could not write.
+    bool is_write_failed = false;
     /// First display column shown (horizontal scrolling).
     pub int left_column = 0;
     /** Every buffer; `editor`, `path`, `saved_current` and `left_column` belong
@@ -388,6 +390,7 @@ void App.write_file(str given, List<int> rows, bool is_forced) {
             notice = problem;
         }
     }
+    is_write_failed = is_error_text(notice);
 }
 
 /** Why the write to `target` ("": the buffer's own file) has to be refused, or "": a part of a file over the whole of it, a file
@@ -485,7 +488,8 @@ void App.write_all(bool is_forced) {
     MED_host.Slot active = slots[index_of(current_id)];
     path = active.path;
     saved_current = active.saved_current;
-    if (problem.size() > 0) {
+    is_write_failed = problem.size() > 0;
+    if (is_write_failed) {
         notice = problem;
     } else if (written > 0) {
         notice = written.to_str() + " buffer(s) written";
@@ -1875,15 +1879,51 @@ pub bool App.is_plugin_on(str name) {
 }
 
 /** Run the requests the engine queued, and the ones those queue in turn (a
- * `:source`d file's `:theme` lines). */
+ * `:source`d file's `:theme` lines). The rest of a command line is one of them: an error before it drops it, and a write that
+ * failed drops all that waits, a quit too. */
 void App.run_requests() {
+    List<str> waiting = editor.requests;
+    editor.requests = [];
     int rounds = 0;
-    while (editor.requests.size() > 0 && rounds < 20) {
-        rounds = rounds + 1;
-        List<str> requests = editor.requests;
-        editor.requests = [];
-        for (str request in requests) {
+    while (waiting.size() > 0) {
+        str request = waiting[0];
+        waiting.remove_at(0);
+        if (request.starts_with(MED_ex.REST)) {
+            MED_ex.run_rest(editor, request.substr(MED_ex.REST.size, request.size()));
+        } else {
+            str before = notice;
+            notice = "";
+            is_write_failed = false;
             run_request(request);
+            if (is_write_failed) {
+                // what comes next (`| q!`) counts on the file being written: it would lose the text
+                is_write_failed = false;
+                waiting = [];
+                editor.requests = [];
+                for (int index in 0 .. slots.size()) {
+                    slots[index].editor.is_quit = false;
+                    slots[index].editor.is_force_quit = false;
+                    slots[index].editor.is_quit_one = false;
+                    slots[index].editor.is_quit_written = false;
+                }
+            } else if (is_error_text(notice) && waiting.size() > 0 && waiting[0].starts_with(MED_ex.REST)) {
+                waiting.remove_at(0);
+            }
+            if (notice.size() == 0) {
+                notice = before;
+            }
+        }
+        if (editor.requests.size() > 0) {
+            // what a request asks for comes before the ones behind it
+            rounds = rounds + 1;
+            List<str> made = editor.requests;
+            editor.requests = [];
+            if (rounds <= MAX_ROUNDS) {
+                for (str one in waiting) {
+                    made.push(one);
+                }
+                waiting = made;
+            }
         }
     }
 }
@@ -7544,6 +7584,9 @@ bool App.did_tick_procs() {
     }
     return is_changed;
 }
+
+/// Requests that make requests (an autocommand that writes on a write) end here.
+const int MAX_ROUNDS = 200;
 
 // `file` below the working directory `base`, without asking the disk (it may just have been renamed).
 str full_name(str base, str file) {

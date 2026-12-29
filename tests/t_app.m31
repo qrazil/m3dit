@@ -300,6 +300,36 @@ match (MED_app.open(typed)) {
         check.eq_str("and then :w", text_in(typed), "z\n");
     }
 }
+// a write that is refused ends the line and everything behind it, and :wa asks for the same as :w
+write_file(typed, "1\n2\n3\n");
+write_file(beside, "old\n");
+remove_file(third);
+match (MED_app.open(typed)) {
+    case Err(str message): {
+        check.ok("open existing: " + message, false);
+    }
+    case Ok(MED_app.App app): {
+        type_text(app, "Ax");
+        app.handle(named(term.Code.Escape));
+        List<str> refused = ["w " + beside, "2w " + typed, "w /tmp", "w /nowhere/at/all", "exe 'w " + beside + "'", "wa | w " + beside];
+        for (str command in refused) {
+            List<str> rests = ["q!", "qa!", "%d", "bd!", "e!"];
+            for (str quit in rests) {
+                write_file(typed, "1\n2\n3\n");
+                type_text(app, "ihere");
+                app.handle(named(term.Code.Escape));
+                str before = app.editor.buffer.dump();
+                bool is_left = is_quit(type_text(app, ":w! " + typed + " | " + command + " | " + quit + "\n"));
+                check.ok(":" + command + " | " + quit, !is_left && app.notice.starts_with("E") && app.editor.buffer.dump() == before && text_in(beside) == "old\n");
+            }
+        }
+        type_text(app, ":nnoremap <F5> :w " + beside + "<CR>:q!<CR>\n");
+        check.ok("a mapping that quits behind the write", !is_quit(app.handle(named(term.Code.F(5)))) && app.notice.starts_with("E13:"));
+        type_text(app, ":e! | %d | w " + third + " | s/^/after/\n");
+        check.eq_str("the commands of a line run in their order", text_in(third) + app.editor.buffer.dump(), "after\n");
+        check.ok("a write that works lets the line go on", is_quit(type_text(app, ":w! " + third + " | q!\n")));
+    }
+}
 remove_file(third);
 write_file(typed, "1\n");
 match (MED_app.open(typed)) {

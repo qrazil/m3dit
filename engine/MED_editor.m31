@@ -623,6 +623,8 @@ pub type Editor {
     pub str sub_flags = "";
     /// What the UI layer has to do: "write", "write NAME", "edit NAME", ...
     pub List<str> requests = [];
+    /// No keys or lines wait behind the command line that runs: what follows a request in it can wait for the front end.
+    pub bool is_line_last = false;
     /// While above 0 (inside an ex line) `end_block` keeps the block open.
     pub int block_hold = 0;
     /// A `:s///c` waiting for the answer to its prompt.
