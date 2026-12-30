@@ -283,6 +283,7 @@ void run_round(MED_editor.Editor editor, Work work, Work last) {
     editor.cursors = parked;
     editor.cursor_round = MED_editor.ROUND;
     editor.block_hold = editor.block_hold + 1;
+    editor.ask_hold = editor.ask_hold + 1;
     editor.macro_reg = "";
     for (int turn in 0 .. turns.size()) {
         MED_sel.Cursor one = turns[turn];
@@ -312,6 +313,7 @@ void run_round(MED_editor.Editor editor, Work work, Work last) {
     home.is_live = false;
     editor.cursors = kept;
     agree(editor, home);
+    editor.ask_hold = editor.ask_hold - 1;
     editor.block_hold = editor.block_hold - 1;
     if (editor.is_block_open && (!was_open || editor.cursor_round == MED_editor.ROUND_CLOSED)) {
         // undo goes back to where the primary was

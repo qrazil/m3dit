@@ -116,6 +116,12 @@ pub type App {
     pub str notice = "";
     /// The last write command could not write.
     bool is_write_failed = false;
+    /// A line of the file of `:source` failed: `notice` begins with the name of the file, not with the number.
+    bool is_script_failed = false;
+    /// The editor ends once the key is done (`did_finish` tells the loop).
+    bool is_ending = false;
+    /// The commands of the front end that run inside one another (a file that `:source`s itself).
+    int ask_depth = 0;
     /// First display column shown (horizontal scrolling).
     pub int left_column = 0;
     /** Every buffer; `editor`, `path`, `saved_current` and `left_column` belong
@@ -509,6 +515,7 @@ void App.activate(int id) {
     alternate_id = current_id;
     current_id = id;
     target.is_visited = true;
+    MED_host.hand_over(editor, target.editor);
     editor = target.editor;
     path = target.path;
     saved_current = target.saved_current;
@@ -846,6 +853,7 @@ bool App.did_reload_active() {
             MED_host.share_state(old, fresh.editor);
             fresh.editor.buffer.note_rows(0, old.buffer.line_count(), fresh.editor.buffer.line_count());
             apply_project(fresh);
+            MED_host.hand_over(old, fresh.editor);
             editor = fresh.editor;
             saved_current = fresh.saved_current;
             left_column = 0;
@@ -1431,6 +1439,8 @@ void App.run_request(str request) {
     }
     if (name == "write") {
         write_file(arg, ranged.rows, is_forced);
+    } else if (name == "quit") {
+        quit(arg, is_forced);
     } else if (name == "update") {
         if (is_modified()) {
             write_file(arg, ranged.rows, is_forced);
@@ -1878,40 +1888,19 @@ pub bool App.is_plugin_on(str name) {
     return MED_plugin.is_on(disabled_plugins, name);
 }
 
-/** Run the requests the engine queued, and the ones those queue in turn (a
- * `:source`d file's `:theme` lines). The rest of a command line is one of them: an error before it drops it, and a write that
- * failed drops all that waits, a quit too. */
+/** Run the requests that were left for later (`Editor.requests`), and the ones those make in turn. A write that failed drops all
+ * that waits, a quit too. */
 void App.run_requests() {
     List<str> waiting = editor.requests;
     editor.requests = [];
     int rounds = 0;
-    while (waiting.size() > 0) {
+    while (waiting.size() > 0 && !is_ending) {
         str request = waiting[0];
         waiting.remove_at(0);
-        if (request.starts_with(MED_ex.REST)) {
-            MED_ex.run_rest(editor, request.substr(MED_ex.REST.size, request.size()));
-        } else {
-            str before = notice;
-            notice = "";
-            is_write_failed = false;
-            run_request(request);
-            if (is_write_failed) {
-                // what comes next (`| q!`) counts on the file being written: it would lose the text
-                is_write_failed = false;
-                waiting = [];
-                editor.requests = [];
-                for (int index in 0 .. slots.size()) {
-                    slots[index].editor.is_quit = false;
-                    slots[index].editor.is_force_quit = false;
-                    slots[index].editor.is_quit_one = false;
-                    slots[index].editor.is_quit_written = false;
-                }
-            } else if (is_error_text(notice) && waiting.size() > 0 && waiting[0].starts_with(MED_ex.REST)) {
-                waiting.remove_at(0);
-            }
-            if (notice.size() == 0) {
-                notice = before;
-            }
+        if (!did_run_one(request) && is_write_failed) {
+            // what comes next (`:q!`) counts on the file being written: it would lose the text
+            waiting = [];
+            editor.requests = [];
         }
         if (editor.requests.size() > 0) {
             // what a request asks for comes before the ones behind it
@@ -1928,9 +1917,61 @@ void App.run_requests() {
     }
 }
 
-/** Run the pending requests, then say whether the editor should quit now. A
- * quit with unsaved changes is refused the way Vim refuses it (E37, or E162
- * for another buffer) unless it was forced. */
+// Run one request; `notice` keeps what it said when the request has nothing to say.
+bool App.did_run_one(str request) {
+    str before = notice;
+    notice = "";
+    is_write_failed = false;
+    is_script_failed = false;
+    run_request(request);
+    bool is_ok = !is_write_failed && !is_script_failed && !is_error_text(notice);
+    if (notice.size() == 0) {
+        notice = before;
+    }
+    return is_ok;
+}
+
+/** MED_editor.FrontEnd: a command of the engine that needs files, buffers or windows runs here, at once. It runs between two undo
+ * steps, since a write and `is_modified` go by undo states and a plugin's command makes a step of its own; only a part or an
+ * addition for a file (`:.w >> f`) leaves the open step alone. */
+pub bool App.did_carry_out(MED_editor.Editor asker, str request) {
+    if (is_ending) {
+        return false;
+    }
+    if (ask_depth >= MAX_ASK_DEPTH) {
+        notice = "E169: Command too recursive";
+        return false;
+    }
+    ask_depth = ask_depth + 1;
+    run_requests();
+    MED_host.Ranged ranged = MED_host.ranged(request);
+    List<str> parts = split_request(ranged.line);
+    bool is_copy = parts[0].starts_with("write") && (ranged.rows.size() > 0 || parts[1].trim().starts_with(">>"));
+    int hold = asker.block_hold;
+    if (!is_copy) {
+        asker.close_step();
+        asker.block_hold = 0;
+    }
+    bool is_ok = did_run_one(request);
+    // what it left for later (an autocommand, a plugin's command) comes before the rest of the line
+    run_requests();
+    tell_engine();
+    asker.block_hold = hold;
+    ask_depth = ask_depth - 1;
+    return is_ok && !is_ending;
+}
+
+/// MED_editor.FrontEnd: the editor that has the keys.
+pub MED_editor.Editor App.active(MED_editor.Editor asker) {
+    return editor;
+}
+
+/// A line of `-c` ended the editor before its first key.
+pub bool App.should_quit_at_once() {
+    return is_ending;
+}
+
+/// Run what is left to do for the last key, then say whether the editor should quit now.
 bool App.did_finish() {
     run_requests();
     editor.log_message();
@@ -1939,51 +1980,48 @@ bool App.did_finish() {
     if (editor.message.contains("\n") && editor.mode != MED_editor.CMDLINE) {
         overlay = editor.message.split("\n");
     }
-    if (!editor.is_quit) {
-        return false;
-    }
-    editor.is_quit = false;
-    bool is_forced = editor.is_force_quit;
-    editor.is_force_quit = false;
-    bool is_one = editor.is_quit_one;
-    editor.is_quit_one = false;
-    bool is_written = editor.is_quit_written;
-    editor.is_quit_written = false;
-    if (!is_forced && notice.starts_with("E")) {
-        // the write in front of the quit failed: the notice says why
-        return false;
-    }
+    bool is_done = is_ending;
+    is_ending = false;
+    return is_done;
+}
+
+/** `:q` and its like. "one" closes a window or a tab page while there are more; "written" needs no unchanged buffer. A quit with
+ * unsaved changes is refused the way Vim refuses it (E37, or E162 for another buffer) unless it was forced. */
+void App.quit(str arg, bool is_forced) {
+    List<str> words = arg.split(" ");
+    bool is_one = words.contains("one");
+    bool is_written = words.contains("written");
     if (is_one && wins.size() < 2 && pages.size() > 1) {
         close_page(page_index, is_forced || is_written);
-        return false;
+        return;
     }
     if (is_one && wins.size() > 1) {
-        if (!is_forced && !is_written && !is_close_allowed()) {
-            return false;
+        if (is_forced || is_written || is_close_allowed()) {
+            close_window(current_win);
         }
-        close_window(current_win);
-        return false;
+        return;
     }
     if (is_forced) {
         forget_recovery();
-        return true;
+        is_ending = true;
+        return;
     }
     autowrite(true);
     save_active();
     if (is_modified() && !is_written) {
         notice = "E37: No write since last change (add ! to override)";
-        return false;
+        return;
     }
     for (MED_host.Slot slot in slots) {
         if (is_slot_modified(slot) && slot.id != current_id) {
             notice = "E162: No write since last change for buffer \"" + slot_name(slot) + "\" (add ! to override)";
-            return false;
+            return;
         }
     }
     if (is_modified()) {
         forget_recovery();
     }
-    return true;
+    is_ending = true;
 }
 
 /// The whole screen as the loop gives it.
@@ -2105,6 +2143,7 @@ void App.focus_window(int id) {
     if (target.buffer_id != current_id) {
         MED_host.Slot slot = slots[buffer_position];
         MED_host.share_state(editor, slot.editor);
+        MED_host.hand_over(editor, slot.editor);
         current_id = slot.id;
         editor = slot.editor;
         path = slot.path;
@@ -2303,8 +2342,7 @@ void App.window_command(int key, int count) {
             close_window(current_win);
         }
     } else if (key == 113 || key == 17) {
-        editor.is_quit = true;
-        editor.is_quit_one = true;
+        quit("one", false);
     } else if (key == 111 || key == 15) {
         only_window();
     } else if (key == 119 || key == 23 || key == 87) {
@@ -2779,6 +2817,7 @@ void App.reload_listing(str directory, str focus) {
 void App.show_listing(MED_host.Slot fresh) {
     MED_host.share_state(editor, fresh.editor);
     fresh.editor.view_height = current_text_rows();
+    MED_host.hand_over(editor, fresh.editor);
     editor = fresh.editor;
     path = fresh.path;
     saved_current = fresh.saved_current;
@@ -3663,8 +3702,7 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
         if (map_ms >= editor.opts.get("timeoutlen").or("").parse_int().or(MAP_TIMEOUT_MS)) {
             map_ms = 0;
             MED_ex.flush_maps(editor);
-            did_finish();
-            return TUI_app.Action.Redraw;
+            return finish_event();
         }
     }
     if (ext.is_panel_live() && panel_columns(screen_rect().width) > 0) {
@@ -3895,9 +3933,12 @@ bool App.did_quit_after_paste(List<int> keys) {
         }
         MED_cursors.paste_plain(editor, paste_text(body));
     } else {
+        // the buffer that is pasted into stays the active one
+        editor.ask_hold = editor.ask_hold + 1;
         for (int key in keys) {
             MED_ex.feed(editor, key);
         }
+        editor.ask_hold = editor.ask_hold - 1;
     }
     editor.is_hook_off = false;
     editor.is_autoindent = was_autoindent;
@@ -3912,6 +3953,14 @@ TUI_app.Action App.finish_event() {
         return TUI_app.Action.Quit;
     }
     return TUI_app.Action.Redraw;
+}
+
+/// What ex lines need to know of the active buffer and the session.
+void App.tell_engine() {
+    editor.file_name = path;
+    editor.user_commands = ext_commands;
+    editor.tab_count = page_count();
+    editor.tab_current = page_index + 1;
 }
 
 /// One event: feed its keys to the engine, then the UI requests.
@@ -3959,10 +4008,7 @@ pub TUI_app.Action App.handle(term.Event event) {
     }
     overlay_top = 0;
     editor.view_height = current_text_rows();
-    editor.file_name = path;
-    editor.user_commands = ext_commands;
-    editor.tab_count = page_count();
-    editor.tab_current = page_index + 1;
+    tell_engine();
     map_ms = 0;
     if (editor.mode != MED_editor.CMDLINE || editor.comp_items.size() == 0) {
         editor.buffer_names = [];
@@ -5558,8 +5604,18 @@ pub str App.run_script(str text, str label) {
         if (is_skipping) {
             continue;
         }
+        editor.message = "";
         if (!MED_ex.did_run_line(editor, line)) {
-            return label + " line " + number.to_str() + ": " + editor.message;
+            str problem = editor.message;
+            if (problem.size() == 0) {
+                // the front end says there why it could not do it
+                problem = notice;
+                if (is_script_failed) {
+                    // in a file that this one reads: its name and line are there
+                    return problem;
+                }
+            }
+            return label + " line " + number.to_str() + ": " + problem;
         }
     }
     if (blocks.size() > 0) {
@@ -5637,7 +5693,10 @@ void App.source_file(str name) {
         case Ok(str content): {
             str failure = run_script(content, name);
             editor.message = "";
-            notice = failure;
+            is_script_failed = failure.size() > 0;
+            if (is_script_failed) {
+                notice = failure;
+            }
         }
         case Err(io.Error error): {
             notice = "E484: Can't open file " + name;
@@ -5659,7 +5718,10 @@ pub void App.load_keymap(str file, bool is_required) {
     }
     match (io.read(file)) {
         case Ok(str content): {
+            // what its lines ask for (`:colorscheme`) waits until the file is read
+            editor.ask_hold = editor.ask_hold + 1;
             str failure = run_script(content, file);
+            editor.ask_hold = editor.ask_hold - 1;
             editor.message = "";
             notice = failure;
             /* the file's :theme / :colorscheme lines take effect before the first frame
@@ -6069,7 +6131,7 @@ void App.run_do(str name, str line) {
             window_ids.push(one.id);
         }
     } else if (name == "tabdo") {
-        for (int number in 0 .. pages.size()) {
+        for (int number in 0 .. page_count()) {
             window_ids.push(number);
         }
     } else {
@@ -6102,9 +6164,10 @@ void App.run_do(str name, str line) {
         }
         notice = "";
         editor.message = "";
+        tell_engine();
         bool did_run = MED_ex.did_run_line(editor, command);
-        // `| update` asks whether the buffer has changed
-        editor.end_block();
+        // one undo step for each round, also when the line stands behind others
+        editor.close_block();
         run_requests();
         if (!did_run || is_error_text(editor.message) || is_error_text(notice)) {
             return;
@@ -7588,6 +7651,7 @@ bool App.did_tick_procs() {
     return is_changed;
 }
 
+const int MAX_ASK_DEPTH = 100;
 /// Requests that make requests (an autocommand that writes on a write) end here.
 const int MAX_ROUNDS = 200;
 
@@ -8106,6 +8170,7 @@ str wrote_slot(MED_host.Slot slot, str name, str stamp, int count, List<int> row
         slot.editor.buffer.path = name;
     }
     if (name == slot.path) {
+        slot.editor.close_step();
         slot.stamp = stamp;
         slot.saved_current = slot.editor.current;
         slot.editor.saved_nodes.push(slot.editor.current);
@@ -8390,6 +8455,7 @@ pub Result<App, str> open_all(List<str> paths) {
             app.arglist.push(path);
         }
     }
+    app.editor.front = app;
     app.did_use_theme(MED_theme.DARK);
     return Result<App, str>.Ok(app);
 }

@@ -176,6 +176,31 @@ pub type Place {
     pub bool is_select = false;
 }
 
+/** The front end carries out the commands that need files, buffers or windows (`Editor.did_ask`), while the command line, macro or
+ * mapping they are in waits. Without one the requests stay in `Editor.requests`. */
+pub interface FrontEnd {
+    /// False when it failed: what stands behind the command is then dropped.
+    bool did_carry_out(Editor editor, str request);
+    /// The editor that has the keys now, after `editor` lost them (`Editor.departures`).
+    Editor active(Editor editor);
+}
+
+type NoFrontEnd {
+}
+
+bool NoFrontEnd.did_carry_out(Editor editor, str request) {
+    editor.requests.push(request);
+    return true;
+}
+
+Editor NoFrontEnd.active(Editor editor) {
+    return editor;
+}
+
+FrontEnd no_front_end() {
+    return NoFrontEnd();
+}
+
 type NoKeyHost {
 }
 
@@ -340,12 +365,6 @@ pub type Editor {
     /// The last text `log_message` saw, so a message that stays on the screen is logged once.
     pub str message_logged = "";
     pub str notice_logged = "";
-    pub bool is_quit = false;
-    pub bool is_force_quit = false;
-    /// The quit asked for closes one window (:q :wq :x ZZ ZQ), not the editor (:qa).
-    pub bool is_quit_one = false;
-    /// `:x! file`, `:wq! file`: the text need not be in the buffer's own file, once it is written to that one.
-    pub bool is_quit_written = false;
     /// The count typed before the mapped keys whose `<Cmd>` line ran last (0: none); the front end takes it with the plugin command.
     pub int mapped_count = 0;
     /// Keys of the command being typed, and the last repeatable change.
@@ -621,10 +640,13 @@ pub type Editor {
     pub int ex_depth = 0;
     /// The flags of the last `:s`, for `:&&`.
     pub str sub_flags = "";
-    /// What the UI layer has to do: "write", "write NAME", "edit NAME", ...
+    pub FrontEnd front = no_front_end();
+    /// What the front end has to do later: "write", "write NAME", "edit NAME", ... (`did_ask`).
     pub List<str> requests = [];
-    /// No keys or lines wait behind the command line that runs: what follows a request in it can wait for the front end.
-    pub bool is_line_last = false;
+    /// While above 0 (an autocommand, a plugin's handler, several cursors) `did_ask` leaves its request in `requests`.
+    pub int ask_hold = 0;
+    /// How many times the front end gave the keys to another editor; what is left of a line, macro or mapping follows them.
+    pub int departures = 0;
     /// While above 0 (inside an ex line) `end_block` keeps the block open.
     pub int block_hold = 0;
     /// A `:s///c` waiting for the answer to its prompt.
@@ -651,6 +673,23 @@ pub type Editor {
     /** Whole lines are being deleted (the Visual marks then stay on the line
      * that took their place). */
     bool is_line_delete = false;
+}
+
+/// Have the front end carry out `request` now. False when that failed.
+pub bool Editor.did_ask(str request) {
+    if (ask_hold > 0) {
+        requests.push(request);
+        return true;
+    }
+    return front.did_carry_out(this, request);
+}
+
+/// The editor that goes on with the work of this one: another when it lost the keys since `departures` was `count`.
+pub Editor Editor.since(int count) {
+    if (departures == count) {
+        return this;
+    }
+    return front.active(this);
 }
 
 /// The effective 'shiftwidth': 0 stands for 'tabstop'.
@@ -1051,6 +1090,13 @@ pub void Editor.close_block() {
     block_hold = 0;
     end_block();
     block_hold = hold;
+}
+
+/// The changes so far are one undo step, unless an insert goes on: its text is one step with what follows.
+pub void Editor.close_step() {
+    if (mode != INSERT && mode != REPLACE) {
+        close_block();
+    }
 }
 
 /** A node that changes nothing: Vim saves the line for undo before it finds out

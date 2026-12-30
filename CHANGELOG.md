@@ -98,6 +98,11 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   waits is done, also behind `:w` in a mapping. The commands of a line run in their order: `:w | %d` wrote the empty text.
 - Fixed: `:argdo s/a/b/ | update` (and `:bufdo`, `:windo`, `:tabdo`, `:ldo`, `:lfdo`) ran the part behind the bar once, after the last file, and wrote nothing; it belongs to the command, as in
   nvim. `m3 -c '%s/a/b/' -c x FILE` did not write either.
+- Fixed: **`:w`, `:e`, `:q` and the other commands of the front end run where they stand** in a mapping, a macro, a user command, `:execute`, `:source`, `:argdo` and its like and
+  a `-c` line. Before, they ran after everything behind them: `:argdo w! %.bak | %s/a/b/ | update` wrote the changed text into the copies, and the keys behind `:e FILE<CR>`
+  changed the file before it. A command that fails drops what stands behind it, and a forced quit no longer waits in the buffer that was left.
+- Fixed: `q` ends a recording in another buffer than the one it began in; `m3 -c qa` ends without a key; a mapping that waits for 'timeoutlen' can end the editor; `:tabdo` was not known;
+  `:r FILE | w` did not find the file.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

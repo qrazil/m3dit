@@ -1,0 +1,209 @@
+/* Commands of the front end (`:w`, `:e`, `:q` ...) in the middle of file_a command line, file_a macro, file_a mapping or file_a script: they run where
+ * they stand, what follows them goes on in the buffer they lead to, and one that fails drops the rest. */
+
+import io;
+import os;
+import term;
+import tests.MED_check;
+import tui.app.TUI_app;
+import ui.MED_app;
+import engine.MED_editor;
+
+bool is_quit(TUI_app.Action action) {
+    match (action) {
+        case Continue: {
+            return false;
+        }
+        case Redraw: {
+            return false;
+        }
+        case Quit: {
+            return true;
+        }
+    }
+}
+
+// Type `text`: `\n` is Enter, `\x1b` is Esc. True when the editor ends.
+bool did_quit(MED_app.App app, str text) {
+    bool is_done = false;
+    for (int code_point in text.chars()) {
+        term.Code code = term.Code.Char(code_point);
+        if (code_point == 10) {
+            code = term.Code.Enter;
+        } else if (code_point == 27) {
+            code = term.Code.Escape;
+        }
+        is_done = is_quit(app.handle(term.Event.Key(term.Key(code, 0))));
+    }
+    return is_done;
+}
+
+str text_in(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error error): {
+            return "(none)";
+        }
+    }
+}
+
+void write_file(str path, str text) {
+    match (io.write(path, text)) {
+        case Ok(int count): {
+        }
+        case Err(io.Error error): {
+            print("cannot write " + path);
+        }
+    }
+}
+
+str base_name() {
+    return os.env("M3_TEST_TMP").or("/tmp") + "/front";
+}
+
+const str TEXT = "one\ntwo\nthree\n";
+
+MED_app.App fresh(List<str> names) {
+    str base = base_name();
+    List<str> all = ["-a.txt", "-b.txt", "-o.txt", "-c.txt"];
+    for (str name in all) {
+        write_file(base + name, "old\n");
+    }
+    write_file(base + "-a.txt", TEXT);
+    write_file(base + "-b.txt", "bee\ncee\n");
+    List<str> files = [];
+    for (str name in names) {
+        files.push(base + name);
+    }
+    match (MED_app.open_all(files)) {
+        case Ok(MED_app.App app): {
+            return app;
+        }
+        case Err(str message): {
+            print("cannot open: " + message);
+        }
+    }
+    os.exit(1);
+    return MED_app.App(MED_editor.new(""), "");
+}
+
+MED_check.Check check = MED_check.Check();
+str base = base_name();
+str file_a = base + "-a.txt";
+str file_b = base + "-b.txt";
+str copy = base + "-o.txt";
+List<str> one = ["-a.txt"];
+List<str> two = ["-a.txt", "-b.txt"];
+// ------------------------------------------------------- mappings
+MED_app.App app = fresh(one);
+did_quit(app, ":nnoremap Q :w! " + copy + "<CR>:%s/o/0/g<CR>:w<CR>\nQ");
+check.eq_str("a copy that a mapping makes first has the old text", text_in(copy), TEXT);
+check.eq_str("and the file the new one", text_in(file_a), "0ne\ntw0\nthree\n");
+app = fresh(two);
+did_quit(app, ":nnoremap Q :w<CR>:e " + file_b + "<CR>:%d<CR>:w<CR>\nQ");
+check.eq_str("the keys behind :e go to the file it opens", text_in(file_b), "");
+check.eq_str("not to the one before", text_in(file_a), TEXT);
+app = fresh(one);
+did_quit(app, ":nnoremap Q dd:w " + copy + "<CR>ggdG<CR>:w<CR>\nQ");
+check.eq_str("a write that is refused drops the rest of the mapping", app.editor.buffer.dump(), "two\nthree\n");
+check.ok("with its message", app.notice.starts_with("E13:"));
+check.eq_str("so the file is as it was", text_in(file_a), TEXT);
+app = fresh(one);
+did_quit(app, ":nnoremap Q dd:w<CR>dd\nQu");
+check.eq_str("the write ends an undo step", app.editor.buffer.dump(), "two\nthree\n");
+check.ok("which is what is on disk", !app.is_modified());
+app = fresh(one);
+did_quit(app, ":nnoremap Q :.w! >> " + copy + "<bar>d<CR>dd\nQu");
+check.eq_str("a write to another file does not", app.editor.buffer.dump(), TEXT);
+// ------------------------------------------------------- quitting
+app = fresh(two);
+check.ok(":e and :q! in a mapping end the editor", did_quit(app, ":nnoremap Q :e " + file_b + "<CR>:q!<CR>\nQ"));
+app = fresh(two);
+check.ok(":n and ZQ too", did_quit(app, ":nnoremap Q :n<CR>ZQ\nQ"));
+app = fresh(two);
+did_quit(app, "dd:nnoremap Q :e " + file_b + "<CR>:q<CR>\n");
+check.ok("a quit that is refused", !did_quit(app, "Q"));
+check.ok("does not stay behind", !did_quit(app, "GoNEW\x1b:b 1\nGoMORE\x1b:b 2\nGoEND\x1b"));
+app = fresh(one);
+check.ok("nothing runs behind a quit", did_quit(app, "dd:w! " + copy + " | q! | %d | w\n"));
+check.eq_str("the file", text_in(file_a), TEXT);
+app = fresh(two);
+app.run_startup(["qa", "e " + file_b]);
+check.ok("a quit in a line of -c is known before the first key", app.should_quit_at_once());
+// ------------------------------------------------------- macros
+app = fresh(one);
+did_quit(app, "qq:.w! >> " + copy + "\nddq2@q");
+check.eq_str("a macro with a count writes each line", text_in(copy), "old\n" + TEXT);
+did_quit(app, "u");
+check.eq_str("and its rounds are one undo step", app.editor.buffer.dump(), "two\nthree\n");
+app = fresh(["-a.txt", "-b.txt", "-c.txt"]);
+did_quit(app, "qqAZ\x1b:w\n:n\nq");
+check.eq_str("q ends a recording in another buffer", app.editor.macro_reg, "");
+did_quit(app, "2@q");
+check.eq_str("the rounds go on from file to file", text_in(file_b) + text_in(base + "-c.txt"), "beeZ\ncee\noldZ\n");
+// ------------------------------------------------------- lines in lines
+app = fresh(two);
+did_quit(app, ":e " + file_b + " | silent !echo x >> %\n");
+check.eq_str("% is the new buffer in the rest of the line", text_in(file_a) + text_in(file_b), TEXT + "bee\ncee\nx\n");
+app = fresh(two);
+did_quit(app, ":argdo silent !echo x >> %\n");
+check.eq_str("and each file in :argdo", text_in(file_a) + text_in(file_b), TEXT + "x\nbee\ncee\nx\n");
+app = fresh(one);
+did_quit(app, ":r " + copy + " | w\n");
+check.eq_str(":r FILE and a bar", text_in(file_a), "one\nold\ntwo\nthree\n");
+app = fresh(one);
+did_quit(app, ":command Archive w! " + copy + " | %d | w\n:Archive\n");
+check.eq_str("a user command", text_in(copy) + "|" + text_in(file_a), TEXT + "|");
+app = fresh(one);
+did_quit(app, ":execute 'w! " + copy + " | %d | w'\n");
+check.eq_str(":execute", text_in(copy) + "|" + text_in(file_a), TEXT + "|");
+app = fresh(one);
+write_file(base + ".vim", "w! " + copy + "\n%d\nw\n");
+did_quit(app, ":source " + base + ".vim\n");
+check.eq_str(":source", text_in(copy) + "|" + text_in(file_a), TEXT + "|");
+app = fresh(one);
+write_file(base + ".vim", "e! | source " + base + ".vim\n");
+did_quit(app, ":source " + base + ".vim\n");
+check.eq_str("a file that sources itself ends with E169", app.notice, base + ".vim line 1: E169: Command too recursive");
+app = fresh(two);
+write_file(base + ".vim", "argdo source " + base + ".vim\n");
+did_quit(app, ":source " + base + ".vim\n");
+check.ok("also when it does so for each file", app.notice.contains("E169:"));
+app = fresh(one);
+write_file(base + ".vim", "nosuch\n");
+did_quit(app, ":source " + base + ".vim | %d\n");
+check.eq_str("a script that fails drops the rest of the line", app.editor.buffer.dump(), TEXT);
+app = fresh(two);
+did_quit(app, ":argdo w! %.bak | %s/e/E/ge | update\n");
+check.eq_str(":argdo keeps the text of each file in its copy", text_in(file_a + ".bak") + text_in(file_b + ".bak"), TEXT + "bee\ncee\n");
+check.eq_str("and changes the files", text_in(file_a) + text_in(file_b), "onE\ntwo\nthrEE\nbEE\ncEE\n");
+app = fresh(one);
+did_quit(app, ":g/t/.w! >> " + copy + " | d\n");
+check.eq_str(":g writes each line before it deletes it", text_in(copy) + app.editor.buffer.dump(), "old\ntwo\nthree\none\n");
+did_quit(app, "u");
+check.eq_str("in one undo step", app.editor.buffer.dump(), TEXT);
+app = fresh(two);
+did_quit(app, ":tabdo 1s/o/0/ | update\n");
+check.eq_str(":tabdo with one page", text_in(file_a), "0ne\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":tabnew " + file_b + "\n:tabdo %s/e/E/g | update\n");
+check.eq_str(":tabdo", text_in(file_a) + text_in(file_b), "onE\ntwo\nthrEE\nbEE\ncEE\n");
+app = fresh(two);
+did_quit(app, ":g/t/e " + file_b + "\n");
+check.eq_str(":g ends where its command leaves the buffer", app.editor.buffer.dump(), "bee\ncee\n");
+app = fresh(two);
+did_quit(app, ":execute \"normal :e " + file_b + "\\rdd\"\n");
+check.eq_str(":normal goes on in the new buffer", app.editor.buffer.dump(), "cee\n");
+app = fresh(one);
+app.run_startup(["w! " + copy + " | %d | wq"]);
+check.eq_str("-c", text_in(copy) + "|" + text_in(file_a), TEXT + "|");
+app = fresh(one);
+did_quit(app, ":autocmd BufWritePost * w! " + copy + "\n:w | %d\n");
+check.eq_str("a write in an event of the write comes before the rest of the line", text_in(copy), TEXT);
+// ------------------------------------------------------- typed keys
+app = fresh(two);
+did_quit(app, ":nnoremap Qx :e " + file_b + "<CR>\n:nnoremap Qxy <Nop>\nQxdd");
+check.eq_str("keys typed behind a mapping go where it leads", app.editor.buffer.dump(), "cee\n");
+check.finish("t_front");
