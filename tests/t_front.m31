@@ -425,6 +425,14 @@ did_quit(app, "i");
 app.handle(term.Event.Paste("a\rb\r\nc\n\rd"));
 check.eq_str("CR, LF and CRLF end a line", app.editor.buffer.dump(), "a\nb\nc\n\ndone\ntwo\nthree\n");
 app = fresh(one);
+did_quit(app, "i");
+app.handle(term.Event.Paste("a\x1b:%d\r\x01\x7f\t"));
+check.eq_str("an Escape in it is text", app.editor.buffer.dump(), "a\x1b:%d\n\x01\x7f\tone\ntwo\nthree\n");
+app = fresh(one);
+did_quit(app, ":");
+app.handle(term.Event.Paste("2d\rq!\r"));
+check.eq_str("on the command line it is not run", app.editor.cmdline + "|" + app.editor.buffer.dump(), "2d|" + TEXT);
+app = fresh(one);
 did_quit(app, "jli");
 str many = "";
 for (int count in 0 .. 100) {

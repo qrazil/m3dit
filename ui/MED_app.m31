@@ -272,7 +272,19 @@ List<int> App.keys_of(term.Event event) {
         }
         case Paste(str text): {
             // a paste is typed text in Insert mode; elsewhere it would run as commands
-            if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE || editor.mode == MED_editor.CMDLINE) {
+            if (editor.mode == MED_editor.CMDLINE) {
+                // its first line, not run, as in nvim
+                for (int code_point in text.chars()) {
+                    if (code_point == 13 || code_point == 10) {
+                        break;
+                    }
+                    if (code_point < 32) {
+                        keys.push(32);
+                    } else {
+                        keys.push(code_point);
+                    }
+                }
+            } else if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
                 int before = 0;
                 for (int code_point in text.chars()) {
                     // terminals send a line end as CR, LF or both
@@ -4042,6 +4054,10 @@ bool App.did_quit_after_paste(List<int> keys) {
         // the buffer that is pasted into stays the active one
         editor.ask_hold = editor.ask_hold + 1;
         for (int key in keys) {
+            if (key != 9 && key != MED_key.CARRIAGE_RETURN && (key < 32 || key == MED_key.BACKSPACE)) {
+                // CTRL-V: a control character is text here, or an Escape would make commands of the rest
+                MED_ex.feed(editor, 22);
+            }
             MED_ex.feed(editor, key);
         }
         editor.ask_hold = editor.ask_hold - 1;
