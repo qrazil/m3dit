@@ -121,6 +121,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   ended the editor, and `w! FILE` on `BufWritePost` ran again and again.
 - Fixed: `:w`, `:argdo` and the like on `InsertLeave` and `InsertEnter` waited for the next key, which could then go into the wrong buffer.
 - Fixed: a paste whose lines end with CR, as some terminals send it, became one line. A paste of 1 MB into a file of 100000 lines takes 0.17 s instead of 0.70 s.
+- Fixed: `q` in the keymap file ended the editor although a line before it had changed the text; a new file in a folder that is not there yet (`m3 sub/new.txt`) had no recovery file.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

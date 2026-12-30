@@ -5829,6 +5829,7 @@ pub void App.load_keymap(str file, bool is_required) {
             str failure = run_script(content, file);
             editor.ask_hold = editor.ask_hold - 1;
             editor.message = "";
+            editor.close_step();
             notice = failure;
             /* the file's :theme / :colorscheme lines take effect before the first frame
              * (their "theme: NAME" is not news at startup; an error is) */
@@ -5986,7 +5987,12 @@ str App.absolute_of(str file) {
     if (file.size() == 0 || file.starts_with("/") || MED_ext.scheme_of(file).size() > 0) {
         return file;
     }
-    return MED_projconf.absolute_path(file);
+    str found = MED_projconf.absolute_path(file);
+    if (found.size() == 0) {
+        // its folder is not there yet
+        return full_name(MED_projconf.absolute_path("."), file);
+    }
+    return found;
 }
 
 /// The word under the cursor ("" when there is none).

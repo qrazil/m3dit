@@ -434,4 +434,18 @@ app.handle(term.Event.Paste(many + "end"));
 check.eq_str("a hundred lines in the middle of one", app.editor.buffer.dump(), "one\nt" + many + "endwo\nthree\n");
 did_quit(app, "\x1bu");
 check.eq_str("are one undo step", app.editor.buffer.dump(), TEXT);
+// ------------------------------------------------------- the keymap file
+app = fresh(one);
+write_file(base + "-keys.vim", "1d\nq\n");
+app.load_keymap(base + "-keys.vim", true);
+check.ok("a change and q in it do not end the editor", !app.should_quit_at_once() && app.notice.starts_with("E37:"));
+// ------------------------------------------------------- a file in a folder that is not there
+app = opened(["m3-nodir/n.txt"]);
+app.state_directory = base + "-state";
+did_quit(app, "ihi\x1b:preserve\n");
+app = opened(["m3-nodir/n.txt"]);
+app.state_directory = base + "-state";
+did_quit(app, ":recover\n");
+check.eq_str("it has a recovery file", app.editor.buffer.dump(), "hi\n");
+did_quit(app, ":recover!\n");
 check.finish("t_front");
