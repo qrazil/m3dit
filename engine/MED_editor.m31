@@ -80,6 +80,8 @@ pub type Resume {
     pub List<int> keys;
     pub List<int> full;
     pub int again = 0;
+    /// The macro is the command of a CTRL-O: Insert mode goes on after it, not in it.
+    pub bool is_in_ctrl_o = false;
 }
 
 /** The state of a `:s` that asks before each replacement (`:s///c`): the loop

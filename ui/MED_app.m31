@@ -520,7 +520,7 @@ void App.activate(int id) {
     alternate_id = current_id;
     current_id = id;
     target.is_visited = true;
-    MED_host.hand_over(editor, target.editor);
+    MED_host.hand_over(editor, target.editor, is_text: !target.is_listing && target.pane.size() == 0);
     editor = target.editor;
     path = target.path;
     saved_current = target.saved_current;
@@ -850,29 +850,31 @@ void App.run_session(str arg) {
 /** Read the active buffer's file again (`:e!`, an outside change under 'autoread'); the cursor stays on its line.
  * False (with the message in `notice`) when the file cannot be read. */
 bool App.did_reload_active() {
-    int row = editor.row;
-    int col = editor.col;
-    match (load_slot(current_id, path)) {
+    save_active();
+    str problem = reload_slot(active_slot());
+    if (problem.size() > 0) {
+        notice = problem;
+        return false;
+    }
+    saved_current = editor.current;
+    left_column = 0;
+    save_active();
+    return true;
+}
+
+/** Read the file of `slot` again into its editor, as one undoable change: undo tree, marks, a recording and an insert that CTRL-O
+ * interrupted stay. The message when it cannot be read. */
+str App.reload_slot(MED_host.Slot slot) {
+    match (load_slot(slot.id, slot.path)) {
         case Ok(MED_host.Slot fresh): {
-            MED_editor.Editor old = editor;
-            MED_host.share_state(old, fresh.editor);
-            fresh.editor.buffer.note_rows(0, old.buffer.line_count(), fresh.editor.buffer.line_count());
-            apply_project(fresh);
-            MED_host.hand_over(old, fresh.editor);
-            editor = fresh.editor;
-            saved_current = fresh.saved_current;
-            left_column = 0;
-            editor.row = MED_num.smaller(row, editor.buffer.line_count() - 1);
-            editor.col = col;
-            editor.clamp();
-            editor.want_from_cursor();
-            save_active();
-            slots[index_of(current_id)].stamp = fresh.stamp;
-            return true;
+            take_text(slot.editor, fresh.editor.buffer);
+            apply_project(slot);
+            slot.stamp = fresh.stamp;
+            slot.saved_current = slot.editor.current;
+            return "";
         }
-        case Err(str message): {
-            notice = message;
-            return false;
+        case Err(str reason): {
+            return reason;
         }
     }
 }
@@ -905,23 +907,11 @@ void App.reload_all() {
             }
             continue;
         }
-        match (load_slot(slot.id, slot.path)) {
-            case Ok(MED_host.Slot fresh): {
-                MED_host.share_state(slot.editor, fresh.editor);
-                fresh.editor.buffer.note_rows(0, slot.editor.buffer.line_count(), fresh.editor.buffer.line_count());
-                apply_project(fresh);
-                fresh.editor.row = MED_num.smaller(slot.editor.row, fresh.editor.buffer.line_count() - 1);
-                fresh.editor.col = slot.editor.col;
-                fresh.editor.clamp();
-                fresh.editor.want_from_cursor();
-                slot.editor = fresh.editor;
-                slot.stamp = fresh.stamp;
-                slot.saved_current = fresh.saved_current;
-                count = count + 1;
-            }
-            case Err(str reason): {
-                problem = reason;
-            }
+        str reason = reload_slot(slot);
+        if (reason.size() == 0) {
+            count = count + 1;
+        } else {
+            problem = reason;
         }
     }
     if (problem.size() > 0) {
@@ -960,7 +950,8 @@ void App.check_disk(bool is_asked, bool is_own = false) {
     if (!was_present) {
         return;
     }
-    if (is_modified()) {
+    bool is_step_unsaved = editor.is_block_open && editor.block.size() > 0 && editor.buffer.tick != slot.written_tick;
+    if (is_modified() || is_step_unsaved) {
         notice = "W12: Warning: File \"" + slot.path + "\" has changed and the buffer was changed in Vim as well";
         return;
     }
@@ -1466,8 +1457,8 @@ void App.run_request(str request) {
     } else if (name == "checktime" && is_forced) {
         reload_all();
     } else if (name == "checktime" && arg == "quiet") {
-        // after a `!` command; an insert or a half-typed command keeps its buffer, the next quiet moment looks again
-        if (editor.mode == MED_editor.NORMAL) {
+        // after a `!` command; a half-typed one is not disturbed, the next quiet moment looks again
+        if (editor.mode != MED_editor.CMDLINE && editor.pending.size() == 0) {
             check_disk(false, is_own: true);
         }
     } else if (name == "checktime") {
@@ -1475,6 +1466,10 @@ void App.run_request(str request) {
     } else if (name == "recover") {
         recover(is_forced);
     } else if (name == "edit") {
+        if (arg.trim().size() > 0 && !is_in_listing() && is_same_file(arg.trim(), path)) {
+            // the buffer's own name: `:e`
+            arg = "";
+        }
         edit(arg, is_forced);
     } else if (name == "enew") {
         new_buffer();
@@ -2193,7 +2188,7 @@ void App.focus_window(int id) {
     if (target.buffer_id != current_id) {
         MED_host.Slot slot = slots[buffer_position];
         MED_host.share_state(editor, slot.editor);
-        MED_host.hand_over(editor, slot.editor);
+        MED_host.hand_over(editor, slot.editor, is_text: !slot.is_listing && slot.pane.size() == 0);
         current_id = slot.id;
         editor = slot.editor;
         path = slot.path;
@@ -2867,7 +2862,7 @@ void App.reload_listing(str directory, str focus) {
 void App.show_listing(MED_host.Slot fresh) {
     MED_host.share_state(editor, fresh.editor);
     fresh.editor.view_height = current_text_rows();
-    MED_host.hand_over(editor, fresh.editor);
+    MED_host.hand_over(editor, fresh.editor, is_text: false);
     editor = fresh.editor;
     path = fresh.path;
     saved_current = fresh.saved_current;
@@ -3775,6 +3770,7 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
 /** One key for the engine, with the front end's own mappings first. True when
  * the editor should quit. */
 bool App.should_quit_after(int key) {
+    editor.is_restart_skip = false;
     if (!has_picker && editor.mode != MED_editor.CMDLINE && ext.focused_float() >= 0) {
         did_float_key(key);
         // what the handler asked for (Ctx.open_path) happens now, as after a panel's key
@@ -8231,6 +8227,7 @@ str wrote_slot(MED_host.Slot slot, str name, str stamp, int count, List<int> row
     if (name == slot.path) {
         slot.editor.close_step();
         slot.stamp = stamp;
+        slot.written_tick = slot.editor.buffer.tick;
         slot.saved_current = slot.editor.current;
         slot.editor.saved_nodes.push(slot.editor.current);
         slot.editor.buffer.is_modified = false;
@@ -8367,6 +8364,64 @@ Result<MED_host.Slot, str> read_slot(int id, str name) {
     MED_host.Slot made = slot_of(id, name, decoded);
     made.stamp = stamp;
     return Result<MED_host.Slot, str>.Ok(made);
+}
+
+/** `into` gets the text of `fresh`, which was read from its file: one undo step for the lines that differ. As in nvim the marks keep
+ * their line numbers and the cursor its place. */
+void take_text(MED_editor.Editor into, MED_buffer.Buffer fresh) {
+    MED_buffer.Buffer old = into.buffer;
+    old.is_eol = fresh.is_eol;
+    old.format = fresh.format;
+    old.encoding = fresh.encoding;
+    old.is_bomb = fresh.is_bomb;
+    into.close_block();
+    int shorter = MED_num.smaller(old.line_count(), fresh.line_count());
+    int first = 0;
+    while (first < shorter && old.line(first) == fresh.line(first)) {
+        first = first + 1;
+    }
+    if (first == shorter && old.line_count() == fresh.line_count()) {
+        return;
+    }
+    int same = 0;
+    while (same < shorter - first && old.line(old.line_count() - 1 - same) == fresh.line(fresh.line_count() - 1 - same)) {
+        same = same + 1;
+    }
+    // whole lines; at least one on each side, so that no line break is left over
+    int old_end = old.line_count() - same;
+    int new_end = fresh.line_count() - same;
+    if (old_end == first || new_end == first) {
+        if (same > 0) {
+            old_end = old_end + 1;
+            new_end = new_end + 1;
+        } else {
+            first = first - 1;
+        }
+    }
+    int row = into.row;
+    int col = into.col;
+    into.is_adjust_off = true;
+    into.is_change_unnoted = true;
+    into.change(MED_buffer.Pos(first, 0), MED_buffer.Pos(old_end - 1, old.line_size(old_end - 1)), fresh.lines.slice(first, new_end).join("\n"));
+    into.is_change_unnoted = false;
+    into.is_adjust_off = false;
+    into.close_block();
+    List<MED_editor.Fold> folds = [];
+    for (MED_editor.Fold fold in into.folds) {
+        if (fold.end < old.line_count()) {
+            folds.push(fold);
+        }
+    }
+    into.folds = folds;
+    into.row = MED_num.smaller(row, old.line_count() - 1);
+    into.col = col;
+    into.clamp();
+    into.want_from_cursor();
+    // the other end of a selection
+    into.vrow = MED_num.smaller(into.vrow, old.line_count() - 1);
+    into.vcol = MED_num.smaller(into.vcol, old.line_size(into.vrow));
+    into.ins_start = MED_buffer.Pos(into.row, into.col);
+    into.ins_mark = into.ins_start;
 }
 
 // A slot with the text as it was read.

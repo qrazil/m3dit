@@ -792,6 +792,9 @@ pub MED_editor.Editor drain(MED_editor.Editor first) {
         if (editor.resume.size() > 0) {
             MED_editor.Resume frame = editor.resume[0];
             editor.resume.remove_at(0);
+            if (!frame.is_in_ctrl_o) {
+                MED_vim.restart_insert(editor);
+            }
             MED_vim.run_keys(editor, frame.keys, frame.full, frame.again);
             editor = follow(editor, stay);
             if (editor.is_failed) {
@@ -2981,10 +2984,10 @@ bool did_run_normal(MED_editor.Editor editor, List<int> keys) {
     last.is_failed = false;
     editor.pending = [];
     editor.is_replaying = is_saved_replaying;
-    editor.restart_edit = saved_restart;
-    editor.is_restart_skip = is_saved_skip;
-    editor.is_ins_at_eol = is_saved_eol;
-    editor.o_lnum = saved_lnum;
+    last.restart_edit = saved_restart;
+    last.is_restart_skip = is_saved_skip;
+    last.is_ins_at_eol = is_saved_eol;
+    last.o_lnum = saved_lnum;
     editor.is_failed = false;
     // an error message (not just a beep) makes the calling command fail
     return !(last.message.size() > 3 && last.message.byte_at(0) == 69 && is_digit(last.message.byte_at(1)));

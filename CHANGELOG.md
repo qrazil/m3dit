@@ -110,6 +110,11 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `:w !CMD` and `:w ++opt FILE` say that they are not supported (`E319`); they made a file named `!CMD` or `++opt FILE`. `:w \!name` has such a name.
 - Fixed: `:w` straight after a formatter that m3 itself had started (`:!fmt %`, or `silent !fmt` in a `BufWritePost` autocommand) was refused with `E13`.
 - Fixed: a new file named without its directory (`m3 new.txt`) had no recovery file. `:recover` warns when the file has changed since, and `:w` then needs `!`.
+- Fixed, text was lost: **after `CTRL-O` in Insert mode, a command that leads to another buffer or window, or that reads the file again, goes on in Insert mode**: `<C-o>:w` with a formatter
+  on `BufWritePost`, `<C-o>:bn`, `<C-o>:e FILE`, `<C-o><C-w>s`. What was typed next ran as commands. The same holds for `<Cmd>e FILE<CR>` in Insert mode, for `:e` on `InsertEnter`, and for a macro
+  with a `CTRL-O` command line in it.
+- **Reading a file again is one undo step** (a change on disk, `:e!`, `:checktime`, a formatter), as in nvim: `u` goes back to the text before it, and the steps and marks from before stay. `:e` with the buffer's
+  own name does the same as `:e` without one: it is refused with `E37` when the buffer has changes, and `:e! NAME` reads the file.
 - **What an autocommand does causes no other autocommands** unless it is defined with `++nested`, as in nvim; `++nested` ones that start each other end with `E218` at the tenth. `argdo` or `bufdo` on `BufEnter`
   ended the editor, and `w! FILE` on `BufWritePost` ran again and again.
 - Fixed: `:w`, `:argdo` and the like on `InsertLeave` and `InsertEnter` waited for the next key, which could then go into the wrong buffer.
