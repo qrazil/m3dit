@@ -1756,7 +1756,7 @@
     100,
     true
    ],
-   "raw": "21ea1d1fdddda9552f5d3598ff7ea55b0f7846ed",
+   "raw": "55983833be834f726ffc0bf89f2d8f787517b154",
    "style": "8551a6cb2cd2661932783f61ce503e9d44fe485f",
    "text": [
     "Built-in plugins (:PluginDisable NAME / :PluginEnable NAME):",

@@ -9,6 +9,7 @@ import tests.MED_check;
 import tui.app.TUI_app;
 import ui.MED_app;
 import engine.MED_editor;
+import engine.MED_register;
 
 bool is_quit(TUI_app.Action action) {
     match (action) {
@@ -287,6 +288,127 @@ check.eq_str("only with !", text_in(file_a), "two\nthree\n");
 app = fresh(two);
 did_quit(app, ":nnoremap Qx :e " + file_b + "<CR>\n:nnoremap Qxy <Nop>\nQxdd");
 check.eq_str("keys typed behind a mapping go where it leads", app.editor.buffer.dump(), "cee\n");
+// ------------------------------------------------------- what a reload leaves
+app = fresh(two);
+write_file(file_a, "one\ntwo");
+did_quit(app, ":e!\nu:w!\n");
+check.eq_str("undo of a reload brings the last line end back", text_in(file_a), TEXT);
+did_quit(app, "\x12:w!\n");
+check.eq_str("redo takes it away again", text_in(file_a), "one\ntwo");
+app = fresh(two);
+write_file(file_a, "");
+did_quit(app, ":e!\nxddu");
+check.eq_str("x and dd in a buffer without lines are no undo steps", app.editor.buffer.dump(), TEXT);
+app = fresh(two);
+write_file(file_a, "one\nTWO\nthree\n");
+did_quit(app, "jj:e!\nu");
+check.eq_int("undo of a reload goes to the line that changed", app.editor.row, 1);
+did_quit(app, "G\x12");
+check.eq_int("redo too", app.editor.row, 1);
+did_quit(app, "yy:e!\nG'[");
+check.eq_int("'[ after a reload is line 1", app.editor.row, 0);
+app = fresh(two);
+write_file(file_a, "x\ntwo\nthree\n");
+did_quit(app, "ihi\x0f:e!\nthere");
+check.eq_str("Insert mode goes on at the end of a line that got shorter", app.editor.buffer.dump(), "xthere\ntwo\nthree\n");
+// ------------------------------------------------------- a paste that is repeated
+str piece = "  in\r    in2\r";
+app = fresh(two);
+did_quit(app, "O");
+app.handle(term.Event.Paste(piece));
+did_quit(app, "\x1b.");
+check.eq_str("`.` of a paste with indents", app.editor.buffer.dump(), "  in\n    in2\n  in\n    in2\n\n\none\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, "2i");
+app.handle(term.Event.Paste("  a\x01\r  b"));
+did_quit(app, "\x1b");
+check.eq_str("a count with a control character", app.editor.buffer.dump(), "  a\x01\n  b  a\x01\n  bone\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, "qqi");
+app.handle(term.Event.Paste(piece));
+did_quit(app, "\x1bqu@q");
+check.eq_str("a macro", app.editor.buffer.dump(), "  in\n    in2\none\ntwo\nthree\n");
+app = fresh(two);
+str long_piece = "";
+for (int turn in 0 .. 60) {
+    long_piece = long_piece + " line\r";
+}
+did_quit(app, "qqi");
+app.handle(term.Event.Paste(long_piece));
+did_quit(app, "\x1bq@q");
+check.eq_int("a long paste in a macro", app.editor.buffer.line_count(), 123);
+// a paste in a register that has lost its end
+app = fresh(two);
+app.editor.regs.set_named("q", MED_register.Reg([str.from_chars([105, 128, 80, 83, 97, 98])], MED_register.CHAR));
+did_quit(app, "@qcd\x1bx");
+check.eq_str("goes in, and the keyboard works on", app.editor.buffer.dump(), "abcone\ntwo\nthree\n");
+app.editor.regs.set_named("q", MED_register.Reg([str.from_chars([105, 97, 128, 80, 69, 98, 27])], MED_register.CHAR));
+did_quit(app, "j0@q");
+check.eq_str("an end without a start is nothing", app.editor.buffer.dump(), "abcone\nabtwo\nthree\n");
+app = fresh(two);
+did_quit(app, "i");
+List<int> typed_icons = [63304, 63301, 63303];
+for (int icon in typed_icons) {
+    app.handle(term.Event.Key(term.Key(term.Code.Char(icon), 0)));
+}
+did_quit(app, "ab\x1bx");
+check.ok("no typed character starts a paste", app.editor.mode == MED_editor.NORMAL && app.editor.buffer.dump().contains("aone"));
+str icons = str.from_chars([63301, 63303, 97, 63304, 128, 80, 69, 63232, 98]);
+app = fresh(two);
+did_quit(app, "qqO");
+app.handle(term.Event.Paste(icons));
+did_quit(app, "\x1bq.@q");
+check.eq_str("`.` and a macro repeat such characters in a paste", app.editor.buffer.dump(), (icons + "\n").repeat(3) + TEXT);
+app = fresh(two);
+did_quit(app, "2i");
+app.handle(term.Event.Paste(icons));
+did_quit(app, "\x1b");
+check.eq_str("a count too", app.editor.buffer.dump(), icons + icons + TEXT);
+// ------------------------------------------------------- :autocmd! GROUP
+app = fresh(two);
+did_quit(app, ":augroup G\n:autocmd BufWritePre * s/^/x/\n:augroup END\n:autocmd! G\n:w\n");
+check.eq_str(":autocmd! GROUP takes its autocommands away", app.editor.buffer.dump(), TEXT);
+did_quit(app, ":autocmd! NoGroup\n");
+check.eq_str("a group that is not there", app.editor.message, "E216: No such group or event: NoGroup");
+// ------------------------------------------------------- CTRL-W in mappings and macros
+str split_b = ":sp " + file_b + "\n";
+app = fresh(two);
+did_quit(app, ":nnoremap <C-k> <C-w>k\n:nnoremap <C-j> <C-w>j\n" + split_b + "\x0bx:wa\n");
+check.eq_str("<C-w>k in a mapping goes to the window above", text_in(file_a) + text_in(file_b), "ne\ntwo\nthree\nbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":nnoremap Q <C-w>jx\n" + split_b + "Q\x17wQ:wa\n");
+check.eq_str("what follows it goes on there, at the edge too", text_in(file_a) + text_in(file_b), "one\ntwo\nthree\ne\ncee\n");
+app = fresh(two);
+did_quit(app, split_b + "qq\x17wxq@q:wa\n");
+check.eq_str("a macro keeps CTRL-W", text_in(file_a) + text_in(file_b), "ne\ntwo\nthree\nee\ncee\n");
+app = fresh(two);
+did_quit(app, ":nnoremap Q <C-w>nihi<Esc>\nQ");
+check.eq_str("<C-w>n in a mapping", app.editor.buffer.dump(), "hi\n");
+check.eq_int("in a window of its own", app.wins.size(), 2);
+app = fresh(two);
+did_quit(app, split_b + ":sp\n:nnoremap Q 3<C-w>wx\nQ:nnoremap Q <C-w>1wx\nQ:wa\n");
+check.eq_str("a count before and after CTRL-W", text_in(file_a) + text_in(file_b), "ne\ntwo\nthree\nee\ncee\n");
+app = fresh(two);
+did_quit(app, split_b + ":normal \x16\x17wx\n:wa\n");
+check.eq_str(":normal", text_in(file_a) + text_in(file_b), "ne\ntwo\nthree\nbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":nnoremap Q <C-w>wx\nQ");
+check.eq_str("no other window ends the mapping", app.editor.buffer.dump(), "one\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":nnoremap <C-w>z x\n\x17z");
+check.eq_str("a mapping that starts with CTRL-W", app.editor.buffer.dump(), "ne\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":set keywordprg=:s/one/\n:nnoremap Q K\nQ");
+check.eq_str("K in a mapping", app.editor.buffer.dump(), " one\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, split_b + "qqih\x0f\x17wdd\x1bq\x17w@q:wa\n");
+check.eq_str("CTRL-O CTRL-W w in a macro goes on in Insert mode", text_in(file_a) + text_in(file_b), "ddddone\ntwo\nthree\nhhbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":inoremap Q <C-o><C-w>sW\nihQYZ");
+check.eq_str("CTRL-O CTRL-W s in a mapping", app.editor.buffer.dump(), "hWYZone\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":inoremap Q <C-o><C-w>nW\nihQYZ");
+check.eq_str("CTRL-O CTRL-W n in a mapping", app.editor.buffer.dump(), "WYZ\n");
 // ------------------------------------------------------- CTRL-O in Insert mode, and commands that lead elsewhere
 app = fresh(two);
 did_quit(app, "ihi\x0f:" + format + "\ndd");

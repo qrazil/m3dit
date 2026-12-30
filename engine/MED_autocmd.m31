@@ -46,6 +46,8 @@ pub type Parsed {
     pub bool is_nested = false;
     pub str command = "";
     pub str group = "";
+    /// The line names a group and nothing else: `:autocmd! GROUP` removes all of it.
+    pub bool is_group_only = false;
 }
 
 List<str> words_of(str text) {
@@ -78,6 +80,7 @@ pub Parsed parse(str arg, str current_group) {
     if (rest.size() == 0) {
         out.is_ok = false;
         out.error = "E471: Argument required";
+        out.is_group_only = first.size() > 0;
         return out;
     }
     int space = rest.index_of(" ").or(rest.size());

@@ -65,6 +65,8 @@ pub type Node {
     pub Map<str, MED_buffer.Pos> namedm = {};
     /// The last Visual area as it was before the change, swapped in the same way (not kept in the undo file).
     pub VisualArea area = no_area();
+    /// A reload that changed the last line end: whether the text on the other side of it has one (1, 0), swapped in the same way.
+    pub int eol = -1;
 }
 
 /// The last f/F/t/T so `;` and `,` can repeat it.
@@ -406,6 +408,9 @@ pub type Editor {
     pub int ins_cmd = 0;
     pub int ins_count = 1;
     pub List<int> ins_keys = [];
+    /// The keys of a paste that `.`, a count or a macro repeats, from MED_key.PASTE_START on.
+    pub List<int> paste_keys = [];
+    pub bool is_pasting = false;
     pub str ins_text = "";
     pub bool did_ai = false;
     /// Vim's Insstart_orig: where backspacing with CTRL-W / CTRL-U stops.
@@ -492,6 +497,8 @@ pub type Editor {
     /// `:autocmd` records (MED_autocmd) and the group a `:augroup` block is in ("" outside one).
     pub List<str> autocmds = [];
     pub str autocmd_group = "";
+    /// The groups that `:augroup` made.
+    pub List<str> autocmd_groups = [];
     /// The autocommands that are running, for all buffers.
     pub Nesting nesting = Nesting();
     /// How deep user commands run user commands (a runaway chain stops).
@@ -1369,6 +1376,14 @@ pub void Editor.restore_area(VisualArea area) {
 /* After undoing or redoing `node`: its marks come back, and it keeps the ones
  * that were set before (Vim's u_undoredo()). */
 void Editor.swap_named(Node node, Map<str, MED_buffer.Pos> before, VisualArea area) {
+    if (node.eol >= 0) {
+        bool is_eol = node.eol == 1;
+        node.eol = 0;
+        if (buffer.is_eol) {
+            node.eol = 1;
+        }
+        buffer.is_eol = is_eol;
+    }
     if (node.area.kind != 0) {
         restore_area(node.area);
         node.area = area;

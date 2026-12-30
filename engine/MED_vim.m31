@@ -4014,6 +4014,12 @@ void ins_cr_open(MED_editor.Editor editor) {
 
 // One key in insert mode without the bookkeeping of `ins_keys`.
 void insert_key_raw(MED_editor.Editor editor, int key) {
+    if (did_collect_paste(editor, key)) {
+        if (key == MED_key.PASTE_END) {
+            put_paste(editor, str.from_chars(editor.paste_keys));
+        }
+        return;
+    }
     if (key == 13 || key == 10) {
         ins_cr(editor);
     } else if (key == 127 || key == 8) {
@@ -4332,10 +4338,64 @@ void ins_text(MED_editor.Editor editor, str text) {
  * no pairs, tabs as they are; `.` repeats it. The text uses "\n" for line
  * breaks. The same as typing every character, only faster. */
 pub void paste_plain(MED_editor.Editor editor, str body) {
-    stop_arrow(editor);
-    if (body.size() == 0) {
+    if (body.size() > 0) {
+        put_paste(editor, body);
+        for (int key in paste_keys(body)) {
+            editor.ins_keys.push(key);
+        }
+    }
+}
+
+/// The keys that repeat a paste.
+pub List<int> paste_keys(str body) {
+    List<int> keys = [MED_key.PASTE_START];
+    for (int code_point in body.chars()) {
+        if (code_point == 10) {
+            keys.push(MED_key.CARRIAGE_RETURN);
+        } else {
+            keys.push(code_point);
+        }
+    }
+    keys.push(MED_key.PASTE_END);
+    return keys;
+}
+
+/* Whether `key` is one of a paste that is repeated; the last one gives the text in `paste_keys`. Only keys that are replayed
+ * can be, never one from the keyboard. */
+bool did_collect_paste(MED_editor.Editor editor, int key) {
+    if (key == MED_key.PASTE_START && editor.is_replaying) {
+        editor.paste_keys = [];
+        editor.is_pasting = true;
+        return true;
+    }
+    if (!editor.is_pasting) {
+        // an end without a start says nothing
+        editor.paste_keys = [];
+        return key == MED_key.PASTE_START || key == MED_key.PASTE_END;
+    }
+    if (key == MED_key.PASTE_END) {
+        editor.is_pasting = false;
+    } else if (key == MED_key.CARRIAGE_RETURN) {
+        editor.paste_keys.push(10);
+    } else {
+        editor.paste_keys.push(key);
+    }
+    return true;
+}
+
+// The keys ended inside a paste (a register without PASTE_END, edited by hand): what there is of it goes in.
+void end_paste(MED_editor.Editor editor) {
+    if (!editor.is_pasting) {
         return;
     }
+    editor.is_pasting = false;
+    if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
+        paste_plain(editor, str.from_chars(editor.paste_keys));
+    }
+}
+
+void put_paste(MED_editor.Editor editor, str body) {
+    stop_arrow(editor);
     MED_buffer.Pos at_cursor = MED_buffer.Pos(editor.row, editor.col);
     editor.change(at_cursor, at_cursor, body);
     int breaks = 0;
@@ -4356,13 +4416,6 @@ pub void paste_plain(MED_editor.Editor editor, str body) {
     editor.did_space = false;
     editor.ins_previous = 0;
     editor.ins_text = editor.ins_text + body;
-    for (int code_point in body.chars()) {
-        if (code_point == 10) {
-            editor.ins_keys.push(13);
-        } else {
-            editor.ins_keys.push(code_point);
-        }
-    }
 }
 
 /* Typing after an arrow key starts a fresh insert (Vim's stop_arrow): only
@@ -4959,6 +5012,12 @@ void insert_key(MED_editor.Editor editor, int key) {
         }
         editor.is_ins_next_set = false;
     }
+    if (did_collect_paste(editor, key)) {
+        if (key == MED_key.PASTE_END) {
+            paste_plain(editor, str.from_chars(editor.paste_keys));
+        }
+        return;
+    }
     if (editor.ins_wait == 11) {
         editor.dig_first = key;
         editor.ins_wait = 12;
@@ -5310,6 +5369,7 @@ pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
             break;
         }
     }
+    end_paste(editor);
     editor.is_replaying = is_saved;
     if (!is_ok) {
         editor.pending = [];
@@ -5968,6 +6028,14 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
         } else {
             is_ok = editor.did_ask("buffer #");
         }
+    } else if (key == 23) {
+        is_ok = did_window_key(editor, parsed);
+    } else if (key == 29) {
+        is_ok = editor.did_ask("tag-word");
+    } else if (key == 20) {
+        is_ok = editor.did_ask("pop");
+    } else if (key == 75) {
+        is_ok = editor.did_ask("keywordprg");
     } else {
         is_ok = false;
     }
@@ -5981,6 +6049,21 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
             }
         }
     }
+}
+
+/* CTRL-W {key}: the front end has the windows. A count before CTRL-W and one after it are multiplied, as those around an
+ * operator. False when there is no such window, which ends a macro or a mapping. */
+bool did_window_key(MED_editor.Editor editor, MED_parse.Parsed parsed) {
+    int last = parsed.keys.size() - 1;
+    if (parsed.keys[last] == MED_key.ESC) {
+        return true;
+    }
+    int count = parsed.count;
+    if (last > 1) {
+        int inner = str.from_chars(parsed.keys.slice(1, last)).parse_int().or(1);
+        count = MED_num.clamp(inner, 1, 9999) * MED_num.clamp(count, 1, 9999);
+    }
+    return editor.did_ask("window-key " + parsed.keys[last].to_str() + " " + count.to_str());
 }
 
 /* The hunk family `gh{s r S R d D b l}`: the git plugin does the work, through an ex command it owns (`:Hunk toggle`, `reset`,

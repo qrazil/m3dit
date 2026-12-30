@@ -123,6 +123,14 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: a paste whose lines end with CR, as some terminals send it, became one line. A paste of 1 MB into a file of 100000 lines takes 0.17 s instead of 0.70 s.
   A paste on the command line puts its first line there and does not run it, and an Escape in a short paste is text, as in nvim; both could run what a web page put on the clipboard.
 - Fixed: `q` in the keymap file ended the editor although a line before it had changed the text; a new file in a folder that is not there yet (`m3 sub/new.txt`) had no recovery file.
+- Fixed, the wrong file could be changed: **`CTRL-W` commands work in mappings, macros and `:normal`** (`:nnoremap <C-k> <C-w>k`), with a count before or after `CTRL-W`. They did nothing there, and the keys after
+  them were dropped or ran in the old window. After `<C-o><C-w>s` in a macro or an Insert mapping, Insert mode goes on. A mapping may start with `<C-w>`, and `K`, `CTRL-]` and `CTRL-T` work in mappings and
+  macros, too.
+- Fixed: after `CTRL-O` and a finder (`:Files`, `:Buffers`, `<Space>ff`), Insert mode goes on once something is picked. One more Normal mode command was taken before.
+- Fixed: `.`, a count and a macro repeat a paste as it was: lines with indents were indented again, control characters were lost, and a paste of more than 64 characters was missing from a macro. A tab in a
+  short paste stays a tab with `expandtab`.
+- After a file was read again: `u` brings a missing last line end back too, `u` and `CTRL-R` go to the first line that differs, `'[` is line 1, and `x` or `dd` in a file without lines is no undo step.
+- `:autocmd! GROUP` removes the autocommands of the group; it was refused with `E471`.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

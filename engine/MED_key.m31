@@ -335,8 +335,12 @@ pub str show(List<int> keys) {
  * two more bytes. A `str` is UTF-8, so the first byte is U+0080 here. */
 pub const int SPECIAL = 128;
 /** What nvim records after the character of `f`, `t`, `r` ... when more keys
- * follow: K_IGNORE, nothing when replayed. */
-pub const int IGNORE = 63301;
+ * follow: K_IGNORE, nothing when replayed. Like the two below it is above every character, so that no text is taken for it. */
+pub const int IGNORE = 1114112;
+/** A paste in a macro and in what `.` repeats stands between these two (nvim's K_PASTE_START and K_PASTE_END): it goes in as
+ * it was, with no autoindent and control characters as text. */
+pub const int PASTE_START = 1114113;
+pub const int PASTE_END = 1114114;
 
 // The two characters after K_SPECIAL for a key, or "".
 str special_tail(int key) {
@@ -385,6 +389,12 @@ str special_tail(int key) {
     if (key == FKEY_BASE + 12) {
         return "F2";
     }
+    if (key == PASTE_START) {
+        return "PS";
+    }
+    if (key == PASTE_END) {
+        return "PE";
+    }
     return "";
 }
 
@@ -398,6 +408,10 @@ pub str encode(List<int> keys) {
         str tail = special_tail(code);
         if (code == IGNORE) {
             out = out + str.from_chars(chars) + str.from_chars([SPECIAL, 253]) + "5";
+            chars = [];
+        } else if (code == SPECIAL) {
+            // the character itself
+            out = out + str.from_chars(chars) + str.from_chars([SPECIAL, 254]) + "X";
             chars = [];
         } else if (tail != "") {
             out = out + str.from_chars(chars) + str.from_chars([SPECIAL]) + tail;
@@ -423,6 +437,11 @@ pub List<int> decode(str text) {
                 index = index + 3;
                 continue;
             }
+            if (first == 254 && second == 88) {
+                keys.push(SPECIAL);
+                index = index + 3;
+                continue;
+            }
             int found = 0;
             for (int candidate in special_keys()) {
                 str tail = special_tail(candidate);
@@ -444,7 +463,7 @@ pub List<int> decode(str text) {
 }
 
 List<int> special_keys() {
-    List<int> found = [UP_KEY, DOWN, LEFT, RIGHT, HOME, END, PAGE_UP, PAGE_DOWN, DEL, INSERT, BACKSPACE];
+    List<int> found = [UP_KEY, DOWN, LEFT, RIGHT, HOME, END, PAGE_UP, PAGE_DOWN, DEL, INSERT, BACKSPACE, PASTE_START, PASTE_END];
     for (int number in 1 .. 13) {
         found.push(FKEY_BASE + number);
     }
