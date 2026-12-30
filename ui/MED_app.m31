@@ -116,6 +116,8 @@ pub type App {
     pub str notice = "";
     /// The last write command could not write.
     bool is_write_failed = false;
+    /// A window command had nothing to do: nvim beeps, which ends a macro or a mapping.
+    bool is_refused = false;
     /// A line of the file of `:source` failed: `notice` begins with the name of the file, not with the number.
     bool is_script_failed = false;
     /// The editor ends once the key is done (`did_finish` tells the loop).
@@ -225,10 +227,6 @@ pub type App {
      * page's entry is stale, its live values being the fields above. */
     pub List<MED_window.Page> pages = [];
     pub int page_index = 0;
-    /// CTRL-W was typed: the next key is a window command.
-    pub bool is_window_key = false;
-    /// The count typed with CTRL-W (`CTRL-W 5 _`, `5 CTRL-W w`).
-    int window_count = 0;
     /// The syntax language of the window being drawn ("": none).
     str syntax_lang = "";
     /// Where the active window's cursor was drawn.
@@ -309,7 +307,7 @@ List<int> App.keys_of(term.Event event) {
  * starts with that Alt key (`<M-j>`), the engine gets the one key `MOD_ALT | key` instead, so the mapping can match
  * without making every Escape wait for a longer mapping. With no such mapping nothing changes. */
 List<int> App.alt_key_of(term.Event event, List<int> keys) {
-    if (keys.size() != 2 || keys[0] != MED_key.ESC || is_leader || is_window_key) {
+    if (keys.size() != 2 || keys[0] != MED_key.ESC || is_leader) {
         return keys;
     }
     match (event) {
@@ -1530,8 +1528,15 @@ void App.run_request(str request) {
         if (arg.trim().size() == 0) {
             notice = "E471: Argument required";
         } else {
-            window_command(arg.trim().byte_at(0), 0);
+            did_window_command(arg.trim().byte_at(0), 0);
         }
+    } else if (name == "window-key") {
+        List<str> numbers = arg.split(" ");
+        is_refused = !did_window_command(numbers[0].parse_int().or(0), numbers[1].parse_int().or(0));
+    } else if (name == "tag-word") {
+        tag_under_cursor();
+    } else if (name == "keywordprg") {
+        run_keywordprg();
     } else if (name == "source") {
         source_file(arg.trim());
     } else if (name == "Registers") {
@@ -1974,8 +1979,9 @@ bool App.did_run_one(str request) {
     notice = "";
     is_write_failed = false;
     is_script_failed = false;
+    is_refused = false;
     run_request(request);
-    bool is_ok = !is_write_failed && !is_script_failed && !is_error_text(notice);
+    bool is_ok = !is_refused && !is_write_failed && !is_script_failed && !is_error_text(notice);
     if (notice.size() == 0) {
         notice = before;
     }
@@ -2393,19 +2399,6 @@ void App.move_window(int direction) {
     }
 }
 
-/// Whether the pending keys are only a count (`12`).
-bool App.is_count_pending() {
-    if (editor.pending.size() == 0) {
-        return false;
-    }
-    for (int digit in editor.pending) {
-        if (digit < 48 || digit > 57) {
-            return false;
-        }
-    }
-    return editor.pending[0] != 48;
-}
-
 /// `CTRL-W T`: the window moves to a tab page of its own.
 void App.window_to_page() {
     if (wins.size() < 2) {
@@ -2432,8 +2425,9 @@ void App.window_to_page() {
     previous_win = 0;
 }
 
-/// The window command `key` (CTRL-W KEY, `:wincmd KEY`) with an optional count.
-void App.window_command(int key, int count) {
+/** The window command `key` (CTRL-W KEY, `:wincmd KEY`) with an optional count. False where nvim beeps: no such command, or
+ * no other window for it. */
+bool App.did_window_command(int key, int count) {
     int steps = count;
     if (steps < 1) {
         steps = 1;
@@ -2442,10 +2436,13 @@ void App.window_command(int key, int count) {
         // from the panel every window command goes back to the editor windows
         ext.is_panel_focused = false;
         if (key == 108 || key == 12 || key == 119 || key == 23 || key == 112 || key == 16 || key == 87) {
-            return;
+            return true;
         }
     }
     List<int> order = MED_window.leaves(layout);
+    if (wins.size() < 2 && ((NEEDS_OTHER_WINDOW.contains(key) && count != 1) || key == 112 || key == 16)) {
+        return false;
+    }
     if (key == 115 || key == 83 || key == 19) {
         did_split(false);
     } else if (key == 118 || key == 22) {
@@ -2476,9 +2473,10 @@ void App.window_command(int key, int count) {
             cycle_window(1);
         }
     } else if (key == 112 || key == 16) {
-        if (win_index(previous_win) >= 0) {
-            focus_window(previous_win);
+        if (win_index(previous_win) < 0) {
+            return false;
         }
+        focus_window(previous_win);
     } else if (key == 116 || key == 20) {
         focus_window(order[0]);
     } else if (key == 98 || key == 2) {
@@ -2539,7 +2537,10 @@ void App.window_command(int key, int count) {
         if (other > 0) {
             focus_window(other);
         }
+    } else {
+        return false;
     }
+    return true;
 }
 
 /** `:resize`, `CTRL-W + - < > _ |`: `amount` more (or fewer) rows, or columns
@@ -3537,9 +3538,6 @@ str App.prefix_typed() {
     }
     str out = "";
     bool has_count = false;
-    if (is_window_key) {
-        return str.from_chars([23]);
-    }
     for (int key in editor.pending) {
         if (key >= 32 && key < 127) {
             if (out.size() == 0 && key >= 49 && key <= 57) {
@@ -3551,7 +3549,8 @@ str App.prefix_typed() {
             }
             out = out + str.from_chars([key]);
         } else if (key == 23) {
-            out = out + str.from_chars([23]);
+            // a count after CTRL-W does not change what can follow
+            return str.from_chars([23]);
         }
     }
     return out;
@@ -3851,7 +3850,7 @@ bool App.should_quit_after(int key) {
     if (is_leader) {
         return should_quit_after_leader(key);
     }
-    if (!is_window_key && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && ext.is_panes_live() && pane_of(current_id).size() > 0 && did_pane_key(key)) {
+    if (editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.ta_keys.size() == 0 && ext.is_panes_live() && pane_of(current_id).size() > 0 && did_pane_key(key)) {
         return false;
     }
     if (ext.is_capturing()) {
@@ -3866,33 +3865,9 @@ bool App.should_quit_after(int key) {
         MED_ex.feed(editor, key);
         return did_finish();
     }
-    if (has_panel_focus() && !is_window_key && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && key != MED_key.SPACE && key != 58 && key != 23) {
+    if (has_panel_focus() && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.ta_keys.size() == 0 && key != MED_key.SPACE && key != 58 && key != 23) {
         did_panel_key(key);
         return did_finish();
-    }
-    if (is_window_key) {
-        if (key >= 48 && key <= 57 && (window_count > 0 || key != 48)) {
-            // CTRL-W 5 _ : a count between CTRL-W and the command
-            window_count = window_count * 10 + (key - 48);
-            return false;
-        }
-        is_window_key = false;
-        int typed_count = window_count;
-        window_count = 0;
-        if (key != MED_key.ESC) {
-            window_command(key, typed_count);
-        }
-        return did_finish();
-    }
-    if (editor.mode == MED_editor.NORMAL && key == 23 && (editor.pending.size() == 0 || is_count_pending())) {
-        // 5 CTRL-W _ : the count typed before CTRL-W
-        window_count = 0;
-        for (int digit in editor.pending) {
-            window_count = window_count * 10 + (digit - 48);
-        }
-        editor.pending = [];
-        is_window_key = true;
-        return false;
     }
     // >>> completion popup keys (see the "completion popup" section)
     if (editor.mode == MED_editor.INSERT && pum.is_open && did_use_pum_key(key)) {
@@ -3901,25 +3876,6 @@ bool App.should_quit_after(int key) {
     // <<<
     if (editor.mode == MED_editor.INSERT && (key == MED_key.NUL || key == (MED_key.MOD_CTRL | 32)) && ext.has_source_for(buffers.filetype_of(current_id))) {
         source_ask("", true, []);
-        return did_finish();
-    }
-    if (editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.ta_keys.size() == 0 && (key == 29 || key == 20) && !editor.maps.has_prefix("n", key) && !editor.local_maps.has_prefix("n", key)) {
-        // CTRL-]: jump to the tag under the cursor; CTRL-T: back up the tag stack
-        if (key == 20) {
-            run_tag("pop", "");
-        } else {
-            str word = word_under_cursor();
-            if (word.size() == 0) {
-                notice = "E349: No identifier under cursor";
-            } else {
-                run_tag("tag", word);
-            }
-        }
-        return did_finish();
-    }
-    if (editor.mode == MED_editor.NORMAL && editor.ta_keys.size() == 0 && key == 75 && editor.pending.size() == 0 && !editor.maps.has_prefix("n", 75) && !editor.local_maps.has_prefix("n", 75)) {
-        // K: 'keywordprg' (a program, or an ex command when it starts with a colon) on the word
-        run_keywordprg();
         return did_finish();
     }
     if ((editor.mode == MED_editor.NORMAL || editor.mode == MED_editor.VISUAL) && key == MED_key.SPACE && editor.pending.size() == 0 && editor.ta_keys.size() == 0 && profile != "minimal") {
@@ -3947,7 +3903,7 @@ bool App.should_quit_after(int key) {
     if (sent == MED_key.ESC) {
         last_key = 0;
     }
-    if (editor.mode == MED_editor.NORMAL && is_in_listing() && ext.is_directories_live()) {
+    if (editor.mode == MED_editor.NORMAL && editor.ta_keys.size() == 0 && is_in_listing() && ext.is_directories_live()) {
         int listing_id = current_id;
         if (did_directory_key(sent)) {
             bool is_quitting = did_finish();
@@ -4940,9 +4896,6 @@ void App.draw_line(TUI_buffer.Buffer buffer, MED_editor.Editor subject, int left
 str App.pending_text() {
     if (is_leader) {
         return "<Space>" + leader;
-    }
-    if (is_window_key) {
-        return "^W";
     }
     str out = "";
     for (int key in editor.pending) {
@@ -6491,6 +6444,16 @@ void App.jump_to_tag(int index) {
     notice = "tag " + (index + 1).to_str() + " of " + tag_matches.size().to_str();
 }
 
+/// CTRL-]: jump to the tag under the cursor.
+void App.tag_under_cursor() {
+    str word = word_under_cursor();
+    if (word.size() == 0) {
+        notice = "E349: No identifier under cursor";
+        return;
+    }
+    run_tag("tag", word);
+}
+
 /// `:tag NAME` and its relatives, `:pop`, `:tags` (CTRL-] is `:tag` with the word under the cursor, CTRL-T is `:pop`).
 void App.run_tag(str name, str arg) {
     if (name == "tags") {
@@ -7775,6 +7738,8 @@ bool App.did_tick_procs() {
     return is_changed;
 }
 
+// The window commands that beep in the only window: w W x r R H J K L.
+const List<int> NEEDS_OTHER_WINDOW = [119, 23, 87, 120, 24, 114, 18, 82, 72, 74, 75, 76];
 const int MAX_ASK_DEPTH = 100;
 /// Requests that make requests (an autocommand that writes on a write) end here.
 const int MAX_ROUNDS = 200;

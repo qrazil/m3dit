@@ -225,7 +225,18 @@ int cmd_length(List<int> keys, int other_index) {
         }
         return 3;
     }
-    if (key == 103 || key == 122 || key == 90 || key == 23) {
+    if (key == 23) {
+        // CTRL-W 5 _ : a count between CTRL-W and the command
+        int last = other_index + 1;
+        while (last < count && keys[last] >= 48 && keys[last] <= 57 && (keys[last] != 48 || last > other_index + 1)) {
+            last = last + 1;
+        }
+        if (last >= count) {
+            return 0;
+        }
+        return last - other_index + 1;
+    }
+    if (key == 103 || key == 122 || key == 90) {
         if (other_index + 1 >= count) {
             return 0;
         }

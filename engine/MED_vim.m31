@@ -5968,6 +5968,14 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
         } else {
             is_ok = editor.did_ask("buffer #");
         }
+    } else if (key == 23) {
+        is_ok = did_window_key(editor, parsed);
+    } else if (key == 29) {
+        is_ok = editor.did_ask("tag-word");
+    } else if (key == 20) {
+        is_ok = editor.did_ask("pop");
+    } else if (key == 75) {
+        is_ok = editor.did_ask("keywordprg");
     } else {
         is_ok = false;
     }
@@ -5981,6 +5989,21 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
             }
         }
     }
+}
+
+/* CTRL-W {key}: the front end has the windows. A count before CTRL-W and one after it are multiplied, as those around an
+ * operator. False when there is no such window, which ends a macro or a mapping. */
+bool did_window_key(MED_editor.Editor editor, MED_parse.Parsed parsed) {
+    int last = parsed.keys.size() - 1;
+    if (parsed.keys[last] == MED_key.ESC) {
+        return true;
+    }
+    int count = parsed.count;
+    if (last > 1) {
+        int inner = str.from_chars(parsed.keys.slice(1, last)).parse_int().or(1);
+        count = MED_num.clamp(inner, 1, 9999) * MED_num.clamp(count, 1, 9999);
+    }
+    return editor.did_ask("window-key " + parsed.keys[last].to_str() + " " + count.to_str());
 }
 
 /* The hunk family `gh{s r S R d D b l}`: the git plugin does the work, through an ex command it owns (`:Hunk toggle`, `reset`,

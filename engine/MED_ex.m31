@@ -57,9 +57,13 @@ pub void feed(MED_editor.Editor editor, int key) {
     pump(editor, false);
 }
 
-pub void feed_keys(MED_editor.Editor editor, List<int> keys) {
+pub void feed_keys(MED_editor.Editor first, List<int> keys) {
+    MED_editor.Editor editor = first;
     for (int key in keys) {
+        int stay = editor.departures;
         feed(editor, key);
+        // a key may lead to another buffer: the next ones go there
+        editor = editor.since(stay);
     }
 }
 

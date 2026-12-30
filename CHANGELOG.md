@@ -123,6 +123,9 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: a paste whose lines end with CR, as some terminals send it, became one line. A paste of 1 MB into a file of 100000 lines takes 0.17 s instead of 0.70 s.
   A paste on the command line puts its first line there and does not run it, and an Escape in a short paste is text, as in nvim; both could run what a web page put on the clipboard.
 - Fixed: `q` in the keymap file ended the editor although a line before it had changed the text; a new file in a folder that is not there yet (`m3 sub/new.txt`) had no recovery file.
+- Fixed, the wrong file could be changed: **`CTRL-W` commands work in mappings, macros and `:normal`** (`:nnoremap <C-k> <C-w>k`), with a count before or after `CTRL-W`. They did nothing there, and the keys after
+  them were dropped or ran in the old window. After `<C-o><C-w>s` in a macro or an Insert mapping, Insert mode goes on. A mapping may start with `<C-w>`, and `K`, `CTRL-]` and `CTRL-T` work in mappings and
+  macros, too.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.
