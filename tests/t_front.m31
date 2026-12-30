@@ -1,4 +1,4 @@
-/* Commands of the front end (`:w`, `:e`, `:q` ...) in the middle of file_a command line, file_a macro, file_a mapping or file_a script: they run where
+/* Commands of the front end (`:w`, `:e`, `:q` ...) in the middle of a command line, a macro, a mapping or a script: they run where
  * they stand, what follows them goes on in the buffer they lead to, and one that fails drops the rest. */
 
 import fs;
@@ -24,7 +24,7 @@ bool is_quit(TUI_app.Action action) {
     }
 }
 
-// Type `text`: `\n` is Enter, `\x1b` is Esc. True when the editor ends.
+// Type `text`: `\n` is Enter, `\x1b` is Esc, `\x01` to `\x1a` are CTRL-A to CTRL-Z. True when the editor ends.
 bool did_quit(MED_app.App app, str text) {
     bool is_done = false;
     for (int code_point in text.chars()) {
@@ -34,7 +34,12 @@ bool did_quit(MED_app.App app, str text) {
         } else if (code_point == 27) {
             code = term.Code.Escape;
         }
-        is_done = is_quit(app.handle(term.Event.Key(term.Key(code, 0))));
+        int modifiers = 0;
+        if (code_point < 27 && code_point != 10) {
+            code = term.Code.Char(code_point + 96);
+            modifiers = term.CTRL;
+        }
+        is_done = is_quit(app.handle(term.Event.Key(term.Key(code, modifiers))));
     }
     return is_done;
 }
@@ -282,4 +287,28 @@ check.eq_str("only with !", text_in(file_a), "two\nthree\n");
 app = fresh(two);
 did_quit(app, ":nnoremap Qx :e " + file_b + "<CR>\n:nnoremap Qxy <Nop>\nQxdd");
 check.eq_str("keys typed behind a mapping go where it leads", app.editor.buffer.dump(), "cee\n");
+// ------------------------------------------------------- autocommands that cause events
+app = fresh(two);
+did_quit(app, ":n " + file_a + " " + file_b + "\n:autocmd BufEnter * argdo s/^/N/\n:bn\n");
+did_quit(app, ":wa\n");
+check.eq_str("argdo on BufEnter runs once", text_in(file_a) + text_in(file_b), "None\ntwo\nthree\nNbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":autocmd BufEnter * bufdo s/^/N/\n:e " + file_b + "\n:wa\n");
+check.eq_str("bufdo too", text_in(file_a) + text_in(file_b), "None\ntwo\nthree\nNbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":autocmd BufEnter * ++nested argdo s/^/N/\n:e " + file_b + "\n");
+check.ok("++nested ends with an error", app.notice.starts_with("E218:"));
+did_quit(app, ":autocmd! BufEnter\n:e " + file_a + "\n");
+check.ok("and the editor goes on", app.editor.buffer.path == file_a && app.notice.starts_with("\""));
+app = fresh(one);
+did_quit(app, ":autocmd BufWritePost * w! " + copy + " | 1d\n:w\n");
+check.eq_str("a write on BufWritePost does not start itself", app.editor.buffer.dump(), "two\nthree\n");
+app = fresh(one);
+did_quit(app, ":autocmd InsertLeave * w\nAX\x1b");
+check.eq_str("a write on InsertLeave is done at once", text_in(file_a), "oneX\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":autocmd InsertLeave * argdo update\nihi\x1boho\x1b");
+check.eq_str("argdo on InsertLeave comes before the next key", text_in(file_a) + text_in(file_b), "hione\ntwo\nthree\nbee\nho\ncee\n");
+app = fresh(one);
+check.ok("a quit on InsertLeave", did_quit(app, ":autocmd InsertLeave * q!\nihi\x1b"));
 check.finish("t_front");

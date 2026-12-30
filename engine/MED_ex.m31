@@ -3211,28 +3211,45 @@ Step cmd_retab(MED_editor.Editor editor, Cmd cmd) {
 
 // ------------------------------------------------------- autocommands and user commands (MED_autocmd)
 
+/// How deep `++nested` autocommands start each other, as in nvim.
+const int MAX_NESTING = 10;
+pub const str NESTING_ERROR = "E218: Autocommand nesting too deep";
+
 /** Run the autocommands of `event` for `subject` (a path, the file type for FileType), as Vim does at that moment.
- * A command that fails shows its error; a chain of autocommands that start each other stops after a few levels. */
-pub void fire_event(MED_editor.Editor editor, str event, str subject) {
-    if (editor.autocmds.size() == 0 || editor.autocmd_depth >= 4) {
+ * A command that fails shows its error. An event that an autocommand causes runs none, unless that one is `++nested` or the event
+ * is asked for (`:doautocmd`, `is_asked`); such a chain ends with E218. */
+pub void fire_event(MED_editor.Editor editor, str event, str subject, bool is_asked = false) {
+    MED_editor.Nesting nesting = editor.nesting;
+    if (nesting.depth == 0) {
+        nesting.is_too_deep = false;
+    }
+    if (editor.autocmds.size() == 0 || nesting.is_too_deep || (nesting.depth > 0 && !nesting.is_open && !is_asked)) {
         return;
     }
-    List<str> commands = MED_autocmd.matching(editor, event, subject);
+    if (nesting.depth >= MAX_NESTING) {
+        nesting.is_too_deep = true;
+        editor.message = NESTING_ERROR;
+        return;
+    }
+    List<MED_autocmd.Found> commands = MED_autocmd.matching(editor, event, subject);
     // autocommands leave the search state as they found it (nvim's save_search_patterns)
     str saved_search = editor.search_pattern;
     str saved_sub = editor.sub_pattern;
     bool is_sub_was_last = editor.is_last_is_sub;
     bool is_no_hl_was_set = editor.is_no_hl;
-    editor.autocmd_depth = editor.autocmd_depth + 1;
+    bool was_open = nesting.is_open;
+    nesting.depth = nesting.depth + 1;
     // the front end is in the middle of what caused the event: a `:w` in it waits until that is done
     editor.ask_hold = editor.ask_hold + 1;
-    for (str command in commands) {
-        if (!did_run_isolated(editor, command)) {
+    for (MED_autocmd.Found found in commands) {
+        nesting.is_open = found.is_nested;
+        if (!did_run_isolated(editor, found.command) || nesting.is_too_deep) {
             break;
         }
     }
     editor.ask_hold = editor.ask_hold - 1;
-    editor.autocmd_depth = editor.autocmd_depth - 1;
+    nesting.depth = nesting.depth - 1;
+    nesting.is_open = was_open;
     editor.search_pattern = saved_search;
     editor.sub_pattern = saved_sub;
     editor.is_last_is_sub = is_sub_was_last;
@@ -3296,13 +3313,16 @@ Step cmd_autocmd(MED_editor.Editor editor, Cmd cmd) {
     if (parsed.patterns.size() == 0) {
         return fail(editor, "E471: Argument required");
     }
-    str once = "0";
+    str flags = "";
     if (parsed.is_once) {
-        once = "1";
+        flags = "o";
+    }
+    if (parsed.is_nested) {
+        flags = flags + "n";
     }
     for (str event in parsed.events) {
         for (str pattern in parsed.patterns) {
-            editor.autocmds.push(event + MED_autocmd.SEP + pattern + MED_autocmd.SEP + parsed.group + MED_autocmd.SEP + once + MED_autocmd.SEP + parsed.command);
+            editor.autocmds.push(event + MED_autocmd.SEP + pattern + MED_autocmd.SEP + parsed.group + MED_autocmd.SEP + flags + MED_autocmd.SEP + parsed.command);
         }
     }
     return done();
@@ -3342,7 +3362,7 @@ Step cmd_doautocmd(MED_editor.Editor editor, Cmd cmd) {
     if (at_word + 1 < words.size()) {
         subject = words[at_word + 1];
     }
-    fire_event(editor, MED_autocmd.canonical_event(event), subject);
+    fire_event(editor, MED_autocmd.canonical_event(event), subject, is_asked: true);
     return done();
 }
 
@@ -3439,12 +3459,12 @@ Step cmd_usercmd(MED_editor.Editor editor, Cmd cmd) {
         given = cmd.line2;
     }
     str expanded = MED_autocmd.expand(parts.slice(2, parts.size()).join(MED_autocmd.SEP), arguments, cmd.is_bang, cmd.line1, cmd.line2, given);
-    if (editor.autocmd_depth >= 8) {
+    if (editor.usercmd_depth >= 8) {
         return fail(editor, "E169: Command too recursive");
     }
-    editor.autocmd_depth = editor.autocmd_depth + 1;
+    editor.usercmd_depth = editor.usercmd_depth + 1;
     bool is_ok = did_run_isolated(editor, expanded);
-    editor.autocmd_depth = editor.autocmd_depth - 1;
+    editor.usercmd_depth = editor.usercmd_depth - 1;
     if (!is_ok) {
         return fail(editor, editor.message);
     }

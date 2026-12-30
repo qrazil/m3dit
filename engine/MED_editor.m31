@@ -185,6 +185,18 @@ pub interface FrontEnd {
     Editor active(Editor editor);
 }
 
+/// The autocommands that are running, one inside the other.
+pub type Nesting {
+    pub int depth = 0;
+    /// The innermost one is `++nested`: the events it causes run autocommands too.
+    pub bool is_open = false;
+    /// The limit was reached: what still waits is dropped.
+    pub bool is_too_deep = false;
+}
+
+/// Before a request that an autocommand left in `Editor.requests`: `NESTED`, the depth, `+` for `++nested` or `-`, `NESTED`.
+pub const str NESTED = "\x02";
+
 type NoFrontEnd {
 }
 
@@ -478,8 +490,10 @@ pub type Editor {
     /// `:autocmd` records (MED_autocmd) and the group a `:augroup` block is in ("" outside one).
     pub List<str> autocmds = [];
     pub str autocmd_group = "";
-    /// How deep autocommands run autocommands (a runaway chain stops).
-    pub int autocmd_depth = 0;
+    /// The autocommands that are running, for all buffers.
+    pub Nesting nesting = Nesting();
+    /// How deep user commands run user commands (a runaway chain stops).
+    pub int usercmd_depth = 0;
     /// `:command` definitions: name to "NARGS\x01BANG\x01REPLACEMENT".
     pub Map<str, str> user_defs = {};
     /// The ex commands the front end carries out (MED_cmdtab); `MED_ex` hands them over as requests instead of failing.
@@ -678,7 +692,14 @@ pub type Editor {
 /// Have the front end carry out `request` now. False when that failed.
 pub bool Editor.did_ask(str request) {
     if (ask_hold > 0) {
-        requests.push(request);
+        str mark = "";
+        if (nesting.depth > 0) {
+            mark = NESTED + nesting.depth.to_str() + "-" + NESTED;
+            if (nesting.is_open) {
+                mark = NESTED + nesting.depth.to_str() + "+" + NESTED;
+            }
+        }
+        requests.push(mark + request);
         return true;
     }
     return front.did_carry_out(this, request);

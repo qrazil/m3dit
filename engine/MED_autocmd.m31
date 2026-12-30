@@ -7,7 +7,7 @@
 // ---
 /*   MED_autocmd.is_event(name)                         a known event name (case as Vim writes it)
  *   MED_autocmd.parse(arg, group)                      Parsed: events, patterns, once, command (for `:autocmd EVENT PAT CMD`)
- *   MED_autocmd.matching(editor, event, subject)       the commands to run now; `++once` records are dropped
+ *   MED_autocmd.matching(editor, event, subject)       the commands to run now (Found); `++once` records are dropped
  *   MED_autocmd.is_glob_match(pattern, name)                    does the file pattern match this path (or its tail)
  *   MED_autocmd.expand(template, arguments, bang, line1, line2, count) the replacement text of a user command
  *
@@ -15,7 +15,7 @@
  * VimEnter VimLeavePre TextYankPost. For FileType the pattern is matched against the file type, for the others
  * against the buffer's path (a pattern without `/` against its last component, `{a,b}` alternatives, `*` and `?`).
  *
- * A record is "EVENT\x01PATTERN\x01GROUP\x01ONCE\x01COMMAND". */
+ * A record is "EVENT\x01PATTERN\x01GROUP\x01FLAGS\x01COMMAND", with the flags `o` for ++once and `n` for ++nested. */
 
 import engine.MED_editor;
 
@@ -43,6 +43,7 @@ pub type Parsed {
     pub List<str> events = [];
     pub List<str> patterns = [];
     pub bool is_once = false;
+    pub bool is_nested = false;
     pub str command = "";
     pub str group = "";
 }
@@ -111,8 +112,10 @@ pub Parsed parse(str arg, str current_group) {
             out.is_once = true;
             rest = rest.substr(6, rest.size()).trim();
         } else if (rest.starts_with("++nested")) {
+            out.is_nested = true;
             rest = rest.substr(8, rest.size()).trim();
         } else if (rest.starts_with("nested")) {
+            out.is_nested = true;
             rest = rest.substr(6, rest.size()).trim();
         } else {
             rest = rest.substr(4, rest.size()).trim();
@@ -203,10 +206,16 @@ pub bool is_glob_match(str pattern, str name) {
     return false;
 }
 
+/// A command to run, and whether the events it causes run autocommands too (`++nested`).
+pub type Found {
+    pub str command = "";
+    pub bool is_nested = false;
+}
+
 /** The commands of the records for `event` whose pattern matches `subject` (the path; the file type for FileType).
  * A `++once` record is dropped when it is taken. */
-pub List<str> matching(MED_editor.Editor editor, str event, str subject) {
-    List<str> out = [];
+pub List<Found> matching(MED_editor.Editor editor, str event, str subject) {
+    List<Found> out = [];
     List<str> keep = [];
     for (str record in editor.autocmds) {
         List<str> parts = record.split(SEP);
@@ -226,8 +235,8 @@ pub List<str> matching(MED_editor.Editor editor, str event, str subject) {
             keep.push(record);
             continue;
         }
-        out.push(parts.slice(4, parts.size()).join(SEP));
-        if (parts[3] != "1") {
+        out.push(Found(command: parts.slice(4, parts.size()).join(SEP), is_nested: parts[3].contains("n")));
+        if (!parts[3].contains("o")) {
             keep.push(record);
         }
     }

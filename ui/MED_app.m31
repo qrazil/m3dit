@@ -1916,7 +1916,12 @@ void App.run_requests() {
     while (waiting.size() > 0 && !is_ending) {
         str request = waiting[0];
         waiting.remove_at(0);
-        if (!did_run_one(request) && is_write_failed) {
+        bool is_ok = did_run_marked(request);
+        if (editor.nesting.is_too_deep) {
+            waiting = [];
+            editor.requests = [];
+        }
+        if (!is_ok && is_write_failed) {
             // what comes next (`:q!`) counts on the file being written: it would lose the text
             waiting = [];
             editor.requests = [];
@@ -1934,6 +1939,23 @@ void App.run_requests() {
             }
         }
     }
+}
+
+// Run a request that waited; one that an autocommand left runs as a part of it (`MED_editor.NESTED`).
+bool App.did_run_marked(str request) {
+    if (!request.starts_with(MED_editor.NESTED)) {
+        return did_run_one(request);
+    }
+    List<str> parts = request.split(MED_editor.NESTED);
+    MED_editor.Nesting nesting = editor.nesting;
+    int depth = nesting.depth;
+    bool was_open = nesting.is_open;
+    nesting.depth = parts[1].substr(0, parts[1].size() - 1).parse_int().or(1);
+    nesting.is_open = parts[1].ends_with("+");
+    bool is_ok = did_run_one(parts.slice(2, parts.size()).join(MED_editor.NESTED));
+    nesting.depth = depth;
+    nesting.is_open = was_open;
+    return is_ok;
 }
 
 // Run one request; `notice` keeps what it said when the request has nothing to say.
@@ -1993,9 +2015,18 @@ pub bool App.should_quit_at_once() {
 /// Run what is left to do for the last key, then say whether the editor should quit now.
 bool App.did_finish() {
     run_requests();
+    // a key that the front end took (CTRL-W s) may be the command of a CTRL-O too
+    MED_vim.try_restart(editor);
+    fire_mode_autocmds();
+    // what InsertLeave and InsertEnter ask for is done before the next key
+    run_requests();
+    MED_vim.try_restart(editor);
+    if (editor.nesting.is_too_deep) {
+        editor.nesting.is_too_deep = false;
+        notice = MED_ex.NESTING_ERROR;
+    }
     editor.log_message();
     editor.log_notice(notice);
-    fire_mode_autocmds();
     if (editor.message.contains("\n") && editor.mode != MED_editor.CMDLINE) {
         overlay = editor.message.split("\n");
     }
@@ -6173,6 +6204,9 @@ void App.run_do(str name, str line) {
             go_page(window_ids[index]);
         } else {
             jump_to(places[index].path, places[index].line, places[index].column);
+        }
+        if (editor.nesting.is_too_deep) {
+            return;
         }
         notice = "";
         editor.message = "";
