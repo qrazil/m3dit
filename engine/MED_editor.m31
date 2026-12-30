@@ -497,6 +497,8 @@ pub type Editor {
     /// `:autocmd` records (MED_autocmd) and the group a `:augroup` block is in ("" outside one).
     pub List<str> autocmds = [];
     pub str autocmd_group = "";
+    /// The groups that `:augroup` made.
+    pub List<str> autocmd_groups = [];
     /// The autocommands that are running, for all buffers.
     pub Nesting nesting = Nesting();
     /// How deep user commands run user commands (a runaway chain stops).

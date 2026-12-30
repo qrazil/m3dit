@@ -3264,6 +3264,20 @@ pub void fire_event(MED_editor.Editor editor, str event, str subject, bool is_as
     editor.regs.set_special("/", MED_search.last_pattern(editor));
 }
 
+// Whether `:augroup name` was seen, or an autocommand is in it.
+bool has_autocmd_group(MED_editor.Editor editor, str name) {
+    if (editor.autocmd_group == name || editor.autocmd_groups.contains(name)) {
+        return true;
+    }
+    for (str record in editor.autocmds) {
+        List<str> parts = record.split(MED_autocmd.SEP);
+        if (parts.size() > 2 && parts[2] == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Step cmd_autocmd(MED_editor.Editor editor, Cmd cmd) {
     str arg = cmd.arg.trim();
     if (arg == "" && !cmd.is_bang) {
@@ -3282,8 +3296,11 @@ Step cmd_autocmd(MED_editor.Editor editor, Cmd cmd) {
     MED_autocmd.Parsed parsed = MED_autocmd.Parsed();
     if (arg != "") {
         parsed = MED_autocmd.parse(arg, editor.autocmd_group);
-        if (!parsed.is_ok) {
+        if (!parsed.is_ok && !(cmd.is_bang && parsed.is_group_only)) {
             return fail(editor, parsed.error);
+        }
+        if (parsed.is_group_only && !has_autocmd_group(editor, parsed.group)) {
+            return fail(editor, "E216: No such group or event: " + parsed.group);
         }
     } else {
         parsed.group = editor.autocmd_group;
@@ -3348,6 +3365,9 @@ Step cmd_augroup(MED_editor.Editor editor, Cmd cmd) {
         editor.autocmd_group = "";
     } else {
         editor.autocmd_group = name;
+        if (!editor.autocmd_groups.contains(name)) {
+            editor.autocmd_groups.push(name);
+        }
     }
     return done();
 }

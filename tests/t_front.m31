@@ -336,6 +336,12 @@ did_quit(app, "qqi");
 app.handle(term.Event.Paste(long_piece));
 did_quit(app, "\x1bq@q");
 check.eq_int("a long paste in a macro", app.editor.buffer.line_count(), 123);
+// ------------------------------------------------------- :autocmd! GROUP
+app = fresh(two);
+did_quit(app, ":augroup G\n:autocmd BufWritePre * s/^/x/\n:augroup END\n:autocmd! G\n:w\n");
+check.eq_str(":autocmd! GROUP takes its autocommands away", app.editor.buffer.dump(), TEXT);
+did_quit(app, ":autocmd! NoGroup\n");
+check.eq_str("a group that is not there", app.editor.message, "E216: No such group or event: NoGroup");
 // ------------------------------------------------------- CTRL-W in mappings and macros
 str split_b = ":sp " + file_b + "\n";
 app = fresh(two);
