@@ -233,6 +233,23 @@ did_quit(app, ":w \\!m3-front.txt\n");
 check.eq_str("the name with a backslash", text_in("!m3-front.txt"), TEXT);
 remove_file("!m3-front.txt");
 
+// ------------------------------------------------------- a formatter
+str format = "silent !sed -i s/two/TWO/ " + file_a;
+app = fresh(one);
+did_quit(app, "dd:w | " + format + "\nGox\x1b:w\n");
+check.eq_str("what a `!` command did to the file is read before the next edit", text_in(file_a), "TWO\nthree\nx\n");
+app = fresh(one);
+did_quit(app, ":autocmd BufWritePost * " + format + "\ndd:w\nGox\x1b:w\n");
+check.eq_str("the command of an event too", text_in(file_a), "TWO\nthree\nx\n");
+app = fresh(one);
+did_quit(app, "Gox\x1b:" + format + "\n");
+check.eq_str("unsaved edits stay", app.editor.buffer.dump(), TEXT + "x\n");
+did_quit(app, ":w\n");
+check.ok("and do not go over what the command wrote", app.notice.starts_with("E13:") && text_in(file_a) == "one\nTWO\nthree\n");
+app = fresh(one);
+did_quit(app, ":!echo hi; echo >> " + file_a + "\n");
+check.eq_str("the output is shown after a reload", app.editor.message, "hi");
+
 // ------------------------------------------------------- typed keys
 app = fresh(two);
 did_quit(app, ":nnoremap Qx :e " + file_b + "<CR>\n:nnoremap Qxy <Nop>\nQxdd");

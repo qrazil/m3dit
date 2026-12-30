@@ -5027,7 +5027,10 @@ Step cmd_bang(MED_editor.Editor editor, Cmd cmd) {
         if (shown.ends_with("\n")) {
             shown = shown.substr(0, shown.size() - 1);
         }
-        editor.message = shown;
+        // the command may have changed the file of the buffer (a formatter): that is seen now, before the next edit
+        int stay = editor.departures;
+        editor.did_ask("checktime quiet");
+        editor.since(stay).message = shown;
         return done();
     }
     int first = cmd.line1 - 1;

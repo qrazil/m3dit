@@ -938,8 +938,9 @@ void App.reload_all() {
 }
 
 /** Notice a change of the active buffer's file on disk ('autoread'): an unmodified buffer is read again, a modified
- * one only gets the warning, once per change. `:checktime` and every tick of a quiet Normal mode run this. */
-void App.check_disk(bool is_asked) {
+ * one only gets the warning, once per change. `:checktime` and every tick of a quiet Normal mode run this, and a `!` command
+ * (`is_own`: that the file was read again is then no news). */
+void App.check_disk(bool is_asked, bool is_own = false) {
     MED_host.Slot slot = active_slot();
     if (slot.is_listing || slot.path.size() == 0 || slot.title.size() > 0) {
         return;
@@ -967,7 +968,7 @@ void App.check_disk(bool is_asked) {
         notice = "W11: Warning: File \"" + slot.path + "\" has changed since editing started";
         return;
     }
-    if (did_reload_active()) {
+    if (did_reload_active() && !is_own) {
         notice = "\"" + slot.path + "\" changed on disk, reloaded";
     }
 }
@@ -1024,6 +1025,8 @@ void App.autosave_idle(int elapsed_ms) {
         MED_host.Slot active = slots[index_of(current_id)];
         path = active.path;
         saved_current = active.saved_current;
+        // the events of the writes may have asked for something
+        run_requests();
         if (written == 1) {
             notice = "Autosaved 1 buffer";
         } else {
@@ -1456,6 +1459,11 @@ void App.run_request(str request) {
         run_session(arg);
     } else if (name == "checktime" && is_forced) {
         reload_all();
+    } else if (name == "checktime" && arg == "quiet") {
+        // after a `!` command; an insert or a half-typed command keeps its buffer, the next quiet moment looks again
+        if (editor.mode == MED_editor.NORMAL) {
+            check_disk(false, is_own: true);
+        }
     } else if (name == "checktime") {
         check_disk(true);
     } else if (name == "recover") {
