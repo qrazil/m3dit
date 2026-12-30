@@ -7,7 +7,7 @@
  *   MED_ui.menu(ctx, id, title, items, keys, SelectFn)    the same with a key for each row
  *   MED_ui.Input ListView TreeView TableView              views a Float or a Panel draws in (a part of) its canvas and gives its keys to
  *   MED_ui.divide(total, weights, gap)                    sizes that share `total` cells by weights (a layout helper)
- *   MED_ui.stack(whole, ids, weights, is_vertical)        the specs of floats side by side (or stacked) inside `whole`
+ *   MED_ui.arrange(whole, ids, weights, is_vertical)      the specs of floats side by side (or stacked) inside `whole`
  *
  * Every function opens a float with `Ctx.float_open`, so the plugin can close or move it with the same id. */
 
@@ -538,7 +538,7 @@ pub List<int> divide(int total, List<int> weights, int gap) {
 
 /** The specs of floats side by side (`is_vertical` false) or stacked inside `whole`: `whole` must be relative with its `row` and `column`
  * set (percentages of the editor area); the parts keep its border, layer and focus. A spec per id, in order. */
-pub List<MED_ext.FloatSpec> stack(MED_ext.FloatSpec whole, List<str> ids, List<int> weights, bool is_vertical) {
+pub List<MED_ext.FloatSpec> arrange(MED_ext.FloatSpec whole, List<str> ids, List<int> weights, bool is_vertical) {
     List<MED_ext.FloatSpec> out = [];
     int total = whole.width;
     if (is_vertical) {

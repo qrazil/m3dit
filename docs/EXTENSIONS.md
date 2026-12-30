@@ -179,7 +179,7 @@ once helpers, so that a plugin which wants a float opens one in a few lines. The
 | `MED_ui.popup(ctx, id, title, lines)` | a scrollable text popup, sized to its text; `j k g G`, `q` or Escape closes |
 | `MED_ui.prompt(ctx, id, title, initial, InputFn)` | one line of input; Enter closes it and runs `InputFn.run(ctx, text)` |
 | `MED_ui.select(ctx, id, title, items, SelectFn)` | a menu; `j k`, the arrows or `<C-n>` `<C-p>`; Enter runs `SelectFn.run(ctx, row)` |
-| `MED_ui.divide(total, weights, gap)`, `MED_ui.stack(whole, ids, weights, is_vertical)` | the layout helper: sizes by weight, and the specs of floats side by side or stacked inside a relative `whole` |
+| `MED_ui.divide(total, weights, gap)`, `MED_ui.arrange(whole, ids, weights, is_vertical)` | the layout helper: sizes by weight, and the specs of floats side by side or stacked inside a relative `whole` |
 | `MED_util.Debounce`, `Throttle`, `Once` | they count the milliseconds a Tick or `did_tick` hands over; no clock of their own |
 
 A focused float gets every key (so `:` does not open the command line while a prompt is up); `Escape` closes it unless the content took the key; a plugin that is switched off
