@@ -22,7 +22,7 @@ on, so the editor that starts looks and works like 0.32.3, plus what is new belo
 - *With `--no-plugins` or a reduced build*: an option of a plugin that is not built in is `E518: Unknown option`, so take its line out of the keymap file. These are the options
   of autopairs, surround, whichkey, smooth, guides, statusline, git, explorer, finder, lsp and todo; docs/OPTIONS.md lists them by plugin. Only the theme `default` is built in.
 - *If you wrote a plugin*: build it against API 1.0. `Ctx.editor` is replaced by the calls of `Ctx` and by `Ctx.buffer()`, the git summary calls by the service `vcs.summary`,
-  `Ctx.set_toasts` by floats, and `Spec.api_patch` by nothing (docs/EXTENSIONS.md section 0.16).
+  `Ctx.set_toasts` by floats, and `Spec.api_patch` by nothing (docs/EXTENSIONS.md section 0.16). `MED_ui.stack` is called `MED_ui.arrange`.
 
 **Not in it:** known limits that wait for m31: the terminal is not restored
 after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspend (docs/NORTH-STAR.md section 8).
