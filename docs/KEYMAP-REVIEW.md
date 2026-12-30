@@ -199,7 +199,7 @@ Only keys that matter for the default profile. A cell is the key; "-" means the 
 | `gc` / `gcc` | NV MI LV AN | `gco gcO` LV AN |
 | `gx` | NV LV ZD | open URL |
 | `<C-h/j/k/l>` window focus | LV AN NC KS LU (5 of 5 neovim setups), HX in window mode | shadows vi `^H ^J` (same as h / j) and `<C-l>` (redraw, nvim 0.11 default) |
-| `<C-Up/Down/Left/Right>` resize | LV AN LU | since 1.0.0-rc1 `<C-Up>` `<C-Down>` add a cursor (D1); `<C-w>+` `<C-w>-` resize |
+| `<C-Up/Down/Left/Right>` resize | LV AN LU | since 0.33.0 `<C-Up>` `<C-Down>` add a cursor (D1); `<C-w>+` `<C-w>-` resize |
 | `<A-j/k>` move line | LV LU, MI (`mini.move` default is `<M-j>` in Alt form) | |
 | `<C-s>` save | LV AN NC | shadows nvim 0.11 Insert `<C-S>` signature help only if mapped in Insert (LV does) |
 | `<Esc>` clear hlsearch | LV NC KS | `<leader>ur` (LV) redraw + nohl + diffupdate |

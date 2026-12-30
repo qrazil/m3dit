@@ -1,7 +1,7 @@
 # Extending m3
 
-Status: API 1.0.0-rc1, frozen: within 1.x it only grows (section 3, docs/STABILITY.md). The plugin layer is section 0; sections 0.1 to 0.15 list what each
-version before 1.0 added and which plugin uses it, and section 0.16 what 1.0 removed; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the
+Status: API 0.16.0, not frozen yet: until 1.0.0 a new minor may change or remove a call (section 3). The plugin layer is section 0; sections 0.1 to 0.15 list what each
+version added and which plugin uses it, and section 0.16 what 0.16 removed; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the
 event names of 0.2. To write a plugin start with docs/PLUGIN-GUIDE.md. Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
@@ -37,8 +37,8 @@ by the build; nothing is loaded at run time. What 0.2.0 adds to the extension fo
   and keys go inactive; owner decision Q3); `:Plugins` lists compiled plugins with their state (`active`, `lazy`,
   `pending`, `off`, `refused: requires x`). `m3 --version` prints `m3 0.19.0 (api 0.4.0; plugins: ...)` and
   `m3 --list-plugins` prints them, tab separated.
-* **Version rule.** A plugin written for `1.M` runs on every m3 with API `1.N`, `M <= N`; another major is refused (section 3). Before 1.0 every minor was refused
-  until the plugin was rebuilt, which is what "plugins of 0.x are refused" means in the sections below. Signature changes of plugin-visible functions are compile errors,
+* **Version rule.** While the major is 0 a plugin runs on the minor it was written for, and every other one is refused until the plugin says the new one, which is what
+  "plugins of 0.x are refused" means in the sections below. From 1.0.0 a plugin written for `1.M` runs on every m3 with API `1.N`, `M <= N` (section 3). Signature changes of plugin-visible functions are compile errors,
   not run-time surprises, and a symbol is never reused for a new signature.
 * **Import rules** (`scripts/check_plugins.sh`): a plugin imports only `ext.*`, `engine.MED_buffer`, `engine.MED_key`, the m31 standard library
   without `proc`, `os` and `term`, m31git, grove, and its own modules. The editor's own objects are not reachable from a `Ctx`.
@@ -113,8 +113,8 @@ keep its own data per buffer.
 | `Ctx.change_count()` | how often the buffer text changed: equal numbers, equal text | git |
 | `Ctx.run_in(argv, cwd, input, timeout_ms)` | `Ctx.run` with a directory and standard input | git |
 | `MODE_NORMAL` | `Ctx.mode()` of Normal mode | git |
-| `Ctx.is_typing()` (1.0.0) | for an indent provider: a typed key opened the line and must not wait; false for `=` and for what `.`, a count, a macro or `:normal` repeats | treesitter |
-| `Ctx.reindent_rows()` (1.0.0) | the first and last row `=` covers while it asks an indent provider, else [] | treesitter |
+| `Ctx.is_typing()` (0.16.0) | for an indent provider: a typed key opened the line and must not wait; false for `=` and for what `.`, a count, a macro or `:normal` repeats | treesitter |
+| `Ctx.reindent_rows()` (0.16.0) | the first and last row `=` covers while it asks an indent provider, else [] | treesitter |
 | `Ctx.operator_range()` (0.23.0, additive) | the first and last row of the last Visual `ghs` / `ghr` (0.23.0: of the `gh` / `gH` operators), which the engine sets before it runs `:Hunk range-stage` / `range-reset` | git |
 
 `MapSpec.profiles` (0.5.0, additive) names the key profiles a map belongs to (space separated; "" means every profile but `minimal`); `:Profile NAME` unmaps the maps of the old profile and maps those of the new one, `MapSpec` duplicates for different profiles are allowed (`map_in` builds one). The git plugin imports only `ext.*` and m31git (`scripts/check_plugins.sh`); where the library cannot read a repository it runs `git`
@@ -184,7 +184,7 @@ once helpers, so that a plugin which wants a float opens one in a few lines. The
 
 A focused float gets every key (so `:` does not open the command line while a prompt is up); `Escape` closes it unless the content took the key; a plugin that is switched off
 (`:PluginDisable`) takes its floats off the screen. Floats do not take the mouse yet.
-A file that a float's key opens (`Ctx.open_path`, `Ctx.open_file`) is there at once, whether or not the float closes (since 1.0.0-rc1; used by miller).
+A file that a float's key opens (`Ctx.open_path`, `Ctx.open_file`) is there at once, whether or not the float closes (since 0.33.0; used by miller).
 
 **A floating plugin in 20 lines.** `:Notes` opens a popup:
 
@@ -266,9 +266,9 @@ Additive; `0.9` plugins are refused until rebuilt (`Spec` defaults to `0.10`). F
 | `Ctx.pane_open_in(pane, title, how)` | `pane_open` in a new window: `how` 1 a split below, 2 a split beside (0 the current window) | terminal |
 | `Ctx.selection_rows()` | the first and last row of the Visual selection (a `<Cmd>` mapping keeps Visual mode), else the cursor row twice; 0-based | terminal (`:TermSend`) |
 
-### 0.9 API 0.11.0 (m3 1.0.0-rc1): any buffer, exact ranges, remote edits, a plugin's own options
+### 0.9 API 0.11.0 (m3 0.33.0): any buffer, exact ranges, remote edits, a plugin's own options
 
-Additive; `0.10` plugins are refused until rebuilt (`Spec` defaults to `0.11`). `Ctx.editor` stayed until 1.0: a
+Additive; `0.10` plugins are refused until rebuilt (`Spec` defaults to `0.11`). `Ctx.editor` stayed until 0.16: a
 `Buf` does what it was used for on buffers. The proof is the fixture plugin `mock_collab`
 (`tests/fixtures/plugins/mock_collab/`): two editors on one text through `tests/fixtures/fake_relay.py`,
 `python3 tests/plugins_pty.py --only mock_collab`. In "used by", `mock_collab` uses the call today; a bundled plugin is
@@ -326,7 +326,7 @@ writes the page with other plugins too (it reads the calls in the source, so wri
 A plugin's name may also hold `_` (`mock_collab`). Limits: a change that a `TextChanged` handler makes itself is not reported
 to the other plugins; a remote edit moves the buffer's own cursor, not that of a second window on the same buffer.
 
-### 0.10 API 0.12.0 (m3 1.0.0-rc1): operators, text objects, Insert-mode hooks, key capture
+### 0.10 API 0.12.0 (m3 0.33.0): operators, text objects, Insert-mode hooks, key capture
 
 Additive; `0.11` plugins are refused until rebuilt (`Spec` defaults to `0.12`). The proof is the fixture plugin `opfixture`
 (`tests/fixtures/plugins/opfixture/`: surround, pairs and a label jump in small), with `tests/t_ext_ops.m31` and
@@ -389,7 +389,7 @@ The host's side, not for plugins: `Registry.operator_wants`, `did_run_operator`,
 
 Limits: a count before an insert (`3i(`) repeats the characters a hook typed, not its `<C-g>U<Left>` moves.
 
-### 0.11 API 0.13.0 (m3 1.0.0-rc1): marks on the text, providers, views
+### 0.11 API 0.13.0 (m3 0.33.0): marks on the text, providers, views
 
 Additive; `0.12` plugins are refused until rebuilt (`Spec` defaults to `0.13`). The proof is the fixture plugin `mock_ai`
 (`tests/fixtures/plugins/mock_ai/`: 2,000 streamed tokens in a float and as ghost text), with `tests/t_ext_vtext.m31`,
@@ -459,7 +459,7 @@ The host's side, not for plugins: `Registry.has_renderers`, `paint`, `has_folds_
 Limits: a virtual line is one screen row and does not wrap; the wrap marks of `'showbreak'` count as text columns, so inline text is placed after them; with a
 language server and `lspcomplete` not `auto`, CTRL-Space opens the server's completions in the finder (plugin `lsp`).
 
-### 0.12 API 0.14.0 (m3 1.0.0-rc1): programs, services, buffers that are not files
+### 0.12 API 0.14.0 (m3 0.33.0): programs, services, buffers that are not files
 
 Additive; `0.13` plugins are refused until rebuilt (`Spec` defaults to `0.14`). The proof is two fixture plugins in `tests/fixtures/plugins/`:
 `mock_dap` (a debugger on `tests/fixtures/fake_dap.py`) and `mock_remote` (files of another host), with `tests/t_ext_rpc.m31` and
@@ -552,17 +552,17 @@ the scheme, `""` for a path; `Ctx.absolute_path()` gives the name as it is, and 
 most `SOURCE_MS` (5,000), and only when the user asked for it; it does not look for changes by itself. A plugin with a source has no triggers: a scheme
 nobody has registered yet is a file name.
 
-`Ctx.status()` gets its branch and counts from `vcs.summary`. The calls this slice deprecated are gone since 1.0 (section 0.16).
+`Ctx.status()` gets its branch and counts from `vcs.summary`. The calls this slice deprecated are gone since 0.16 (section 0.16).
 
 The host's side, not for plugins: `Registry.has_source`, `source_stamp`, `source_read`, `source_write`, `has_procs`, `did_poll_procs`; `Process.begin`, `collect`,
 `take_events`, `end_now`, `is_over`, `wake`.
 
-### 0.13 API 0.15.0 (m3 1.0.0-rc1): selections and cursors that are not the user's
+### 0.13 API 0.15.0 (m3 0.33.0): selections and cursors that are not the user's
 
 Additive; `0.14` plugins are refused until rebuilt (`Spec` defaults to `0.15`). The proof is the fixture plugin `mock_collab`, which tells its peers
 where the user's cursors are and shows theirs: `python3 tests/plugins_pty.py --only mock_collab`.
 
-m3 has several cursors since 1.0.0-rc1 (docs/CORE-AND-PLUGINS.md D1). They are the core's: a plugin reads them and cannot move or add one. A command, an operator
+m3 has several cursors since 0.33.0 (docs/CORE-AND-PLUGINS.md D1). They are the core's: a plugin reads them and cannot move or add one. A command, an operator
 or a text object of a plugin runs once at each cursor, so most plugins need nothing new.
 
 | addition | what it is | used by |
@@ -640,7 +640,7 @@ A plugin's command may be abbreviated while the abbreviation names one command (
 
 `Ctx.did_type` may also be called from `InputFn.next`: the keys do not go to the operator that waits.
 
-### 0.14 API 0.15.1 (m3 1.0.0-rc1): what the language server client needs
+### 0.14 API 0.15.1 (m3 0.33.0): what the language server client needs
 
 Additive. The first user is the plugin `lsp`.
 
@@ -666,7 +666,7 @@ Used by search.
 `Ctx.rename_buffer` works for several buffers in one handler and for hidden ones. An option a plugin declares may be named like the plugin (`lsp`) or begin
 with its name (`lspcomplete`, `lsp_registry`). The host's side: `Registry.sign_at`, `source_wait`, `profile_lines`, `themes`, `StatusFeed.load_buffer`, `rename_buffer`.
 
-### 0.15 API 0.15.2 (m3 1.0.0-rc1): what is drawn between two states
+### 0.15 API 0.15.2 (m3 0.33.0): what is drawn between two states
 
 Additive. The user is the plugin `smooth`.
 
@@ -715,9 +715,11 @@ Also in 0.15.2, for floats that are not dialogs. `Toast` and `Ctx.set_toasts` (0
 
 `Ctx.float_open` and `float_close` redraw the screen from any handler, also one that no key started.
 
-### 0.16 API 1.0.0 (m3 1.0.0-rc1): the freeze
+### 0.16 API 0.16.0 (m3 0.33.0): the clean-up before the freeze
 
-What a plugin sees no longer changes under it; docs/STABILITY.md says what 1.x keeps. Gone since 0.15, each because something better took its place:
+The calls that were deprecated are gone and every public call has a row in this document. It is the shape meant for 1.0.0, but **not frozen**: m3's objects refer to
+each other in loops (the app holds the editor, the editor the app, and the plugin registry both), and the fix, which needs m31 phase 2, may change what a plugin is
+handed and what it may keep. API 1.0.0 comes with m3 1.0.0, after that fix (docs/NORTH-STAR.md section 8 row 22); docs/STABILITY.md is what it will promise. Gone since 0.15, each because something better took its place:
 
 | gone | write instead |
 |---|---|
@@ -852,14 +854,15 @@ prompt widget beyond the finder, a handle on windows and tabs, and reading the k
 * The API has its own semantic version, `MED_ext.API_VERSION`, separate from the editor's (`m3 --version`).
   `MED_ext.version()` returns it; `api.did_declare` is given the version the extension was written for and
   refuses an incompatible one with a message in the message line (the extension is then not registered at all).
-* Only a new major may break a plugin. A minor adds (a plugin for 1.2 runs on 1.2 and 1.5, not on 1.1), a patch changes nothing a plugin sees. While the API is
-  `1.0.0-rcN` a fault found in the test phase may still change a signature; the CHANGELOG then says so.
-* Deprecation: a function is marked deprecated in this document and in its doc comment for one
+* **Now, while the major is 0**, a new minor may change or remove any call, and the check is exact: a plugin for 0.16 runs on 0.16.x only. The CHANGELOG says what
+  changed and what to write instead.
+* **From 1.0.0** only a new major may break a plugin. A minor adds (a plugin for 1.2 runs on 1.2 and 1.5, not on 1.1). A patch changes nothing a plugin sees, now and then.
+* Deprecation, from 1.0.0: a function is marked deprecated in this document and in its doc comment for one
   full minor release at least, then removed in the next major. Behaviour that is documented here (event order,
   the undo rule, the failure rule) is part of the API.
 * Because extensions are compiled in, a signature change is a compile error in the extension, not a run-time
   surprise; that is the main benefit of the design and the reason there is no dynamic version negotiation.
-* docs/STABILITY.md is the promise in full, with the files and formats beside the API.
+* docs/STABILITY.md is the promise of 1.0.0 in full, with the files and formats beside the API.
 
 ## 4. Sandboxing: there is none
 
@@ -986,7 +989,7 @@ should share the one event dispatch (`MED_ext.Event` is named after Vim's events
 
 ## 14. Open questions for the owner
 
-1. **When does the API reach 1.0?** Answered: together with m3 1.0 (section 3).
+1. **When does the API reach 1.0?** Answered: together with m3 1.0.0, after the reference loops are fixed (section 3).
 2. **How should a user get a custom build without cloning?** Answered: the plugin manager builds it (docs/PLUGIN-GUIDE.md section 3).
 3. **Which layer owns mappings and extension options?** Answered: the engine has `<Cmd>` maps, and a `Spec` declares `maps` and `options` (0.9).
 4. **More events** (`BufEnter`, `BufLeave`, `FileType`, `TextYankPost`, `DirChanged`). Recommendation: add them
@@ -998,24 +1001,25 @@ should share the one event dispatch (`MED_ext.Event` is named after Vim's events
 7. **Keeping `ext/MEDX_trim_whitespace`** in the tree. Recommendation: keep it as the documented, tested sample; it is off by default.
 8. **Blocking `context.run` cap** (1000 ms). Recommendation: keep it; lower to 250 ms once the async path is common.
 
-## 15. The slices: API 0.11 to 0.15 and 1.0.0 (plan `core-1.0`, 2026-12-21)
+## 15. The slices: API 0.11 to 0.16 and 1.0.0 (plan `core-1.0`, 2026-12-21)
 
 Under the scope of 2026-12-21 (docs/NORTH-STAR.md section 2) every feature outside the pure core becomes a bundled plugin,
 so the API grows until it carries all of them. The rules for these slices: each is additive (a plugin of the previous minor
-is refused until rebuilt, as before, but no call is removed until 1.0.0-rc1); each lands right before the moves that need
+is refused until rebuilt, as before, but no call is removed until the last one, 0.16); each lands right before the moves that need
 it, in its own commits; each addition names the plugin that uses it, here and in the slice's own section when it ships; and
 one mock big plugin in `tests/fixtures/plugins/` proves each slice on the day it lands. The milestone ids are those of the
-plan `core-1.0`. All of them shipped together in 1.0.0-rc1: the releases 0.33.0 to 0.39.0 the plan had for them were dropped (owner, 2026-12-22). This section is the plan;
+plan `core-1.0`. All of them shipped together in 0.33.0; the plan had spread them over the releases 0.33.0 to 0.39.0 (changed by the owner, 2026-12-22). This section is the plan;
 sections 0.9 to 0.16 are the record.
 
 | slice | release | what it adds | used by | proven by |
 |---|---|---|---|---|
-| 0.11.0 (C5, shipped: section 0.9) | 1.0.0-rc1 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
-| 0.12.0 (C7, shipped: section 0.10) | 1.0.0-rc1 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | `opfixture` (`tests/t_ext_ops.m31`), the oracle corpora 88 to 92 |
-| 0.13.0 (C10, shipped: section 0.11) | 1.0.0-rc1 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
-| 0.14.0 (C14, shipped: section 0.12) | 1.0.0-rc1 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.did_service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.did_buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
-| 0.15.0 (C23, shipped: section 0.13) | 1.0.0-rc1 | read-only selections (`Buf.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |
-| 1.0.0 (C27, shipped: section 0.16) | 1.0.0-rc1, 1.0.0 | the freeze: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0), and section 3's 1.x rule applies; `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
+| 0.11.0 (C5, shipped: section 0.9) | 0.33.0 | a buffer handle (`Buf`: read and edit any buffer, not only the active one); ranged change events (the exact rows of an edit); undoable remote transactions (a batch of edits applied as one undo step); plugin-declared options (`:set NAME`, typed, with defaults) | `whichkey`, `smooth`, `explorer` (`:Explore`), `themes`; later `search` and `lsp` | `mock_collab` |
+| 0.12.0 (C7, shipped: section 0.10) | 0.33.0 | an operator registry and a text-object registry (with counts, dot-repeat and the undo block, dispatched per selection so multi-cursor can reuse it); Insert-mode hooks (the typed character, `<BS>`, `<CR>`, `<Space>` between a pair; off in a paste); key capture with a label overlay | `surround`, `autopairs`, `jump`; later `treesitter` text objects | `opfixture` (`tests/t_ext_ops.m31`), the oracle corpora 88 to 92 |
+| 0.13.0 (C10, shipped: section 0.11) | 0.33.0 | virtual text (end of line, inline, virtual lines) per namespace; ranged highlight namespaces; fold, indent and completion providers (the completion popup stays core and plugins feed it sources); a decoration-at-render hook; toolkit widgets (input, menu, split and layout, tree and table views) | `guides`, `finder`, `lsp`, `snippets`, `treesitter`, `diff`, `miller` | `mock_ai` (streamed text into a float and as ghost text) |
+| 0.14.0 (C14, shipped: section 0.12) | 0.33.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.did_service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.did_buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
+| 0.15.0 (C23, shipped: section 0.13) | 0.33.0 | read-only selections (`Buf.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |
+| 0.16.0 (C27, shipped: section 0.16) | 0.33.0 | the clean-up: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0); `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
+| 1.0.0 | 1.0.0 | the freeze: whatever the fix of the reference loops changes (docs/NORTH-STAR.md section 8 row 22), and then section 3's 1.x rule applies | every plugin | `bash scripts/check_1_0.sh` |
 
 **The inventory.** `python3 scripts/check_docs.py --api` lists every `pub` function and method of `ext/MED_ext.m31`,
 `ext/MED_ext_buf.m31`, `ext/MED_ext_vt.m31`, `ext/MED_ext_frame.m31`, `ext/MED_ext_complete.m31`, `ext/MED_ext_proc.m31`, `ext/MED_rpc.m31`, `ext/MED_service.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. It exits 1 when the count is not 0 (1.0 bar row 8) and `tests/test_core.sh` runs it. A function counts as named when its name

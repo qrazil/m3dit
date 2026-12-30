@@ -6,9 +6,9 @@ name: Release
 # (compiler + runtime SDK) and the qrazil/tui commit named in `deps`.
 #
 #   git tag vX.Y.Z && git push origin vX.Y.Z   # pushed on the user's explicit instruction
-#                                               # (v0.0.2 is the first published release); every release
-#                                               # is marked a pre-release until v0.1.0 acceptance
-#                                               # (DESIGN section 9)
+#                                               # (v0.0.2 is the first published release); a tag
+#                                               # with a suffix (v1.0.0-rc1) becomes a pre-release,
+#                                               # any other a normal release
 #
 # test.yml is a hard precondition, exactly as qrazil/m31's own release.yml
 # treats its gates job: a broken build must never produce a release.
@@ -223,4 +223,4 @@ jobs:
             dist/SHA256SUMS
           fail_on_unmatched_files: true
           generate_release_notes: true
-          prerelease: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

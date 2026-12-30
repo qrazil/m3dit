@@ -5342,6 +5342,7 @@ pub void run_keys(MED_editor.Editor editor, List<int> first, List<int> full, int
     List<MED_editor.Resume> waiting = [];
     // what belongs to the callers goes behind it
     int callers = editor.resume.size();
+    bool is_in_ctrl_o = editor.restart_edit != 0;
     bool was_nesting = editor.is_nesting;
     List<int> keys = first;
     List<int> round = full;
@@ -5363,6 +5364,7 @@ pub void run_keys(MED_editor.Editor editor, List<int> first, List<int> full, int
         if (is_parked && (rest.size() > 0 || left > 0)) {
             MED_editor.Resume resume = MED_editor.Resume(rest, round);
             resume.again = left;
+            resume.is_in_ctrl_o = is_in_ctrl_o;
             waiting.push(resume);
         }
         if (nested.size() > 0) {
@@ -6351,10 +6353,14 @@ bool did_handle_select_key(MED_editor.Editor editor, int key) {
 /* Back to Insert mode after the Normal command that CTRL-O allowed (Vim's
  * edit() with restart_edit). */
 pub void try_restart(MED_editor.Editor editor) {
-    if (editor.restart_edit == 0 || editor.is_restart_skip || editor.mode != MED_editor.NORMAL || editor.pending.size() > 0 || editor.op_wait.is_active) {
-        return;
+    if (editor.ex_queue.size() == 0 && editor.resume.size() == 0) {
+        restart_insert(editor);
     }
-    if (editor.ex_queue.size() > 0 || editor.resume.size() > 0) {
+}
+
+/// `try_restart` while a macro goes on: its next key belongs to the insert.
+pub void restart_insert(MED_editor.Editor editor) {
+    if (editor.restart_edit == 0 || editor.is_restart_skip || editor.mode != MED_editor.NORMAL || editor.pending.size() > 0 || editor.op_wait.is_active) {
         return;
     }
     bool is_replace = editor.restart_edit == 82;

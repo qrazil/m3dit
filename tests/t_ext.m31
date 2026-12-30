@@ -50,9 +50,9 @@ MED_ext.Registry api = MED_ext.Registry();
 // version and compatibility
 check.eq_str("version", MED_ext.version(), MED_ext.API_VERSION);
 check.ok("the same version is compatible", MED_ext.is_compatible(MED_ext.API_MAJOR, MED_ext.API_MINOR));
-check.ok("an older minor runs", MED_ext.is_compatible(MED_ext.API_MAJOR, 0));
+check.ok("0.x: an older minor does not", !MED_ext.is_compatible(0, MED_ext.API_MINOR - 1) && !MED_ext.is_compatible(0, 0));
 check.ok("a newer minor does not", !MED_ext.is_compatible(MED_ext.API_MAJOR, MED_ext.API_MINOR + 1) && !MED_ext.is_compatible(MED_ext.API_MAJOR, -1));
-check.ok("another major does not", !MED_ext.is_compatible(0, 15) && !MED_ext.is_compatible(MED_ext.API_MAJOR + 1, 0));
+check.ok("another major does not", !MED_ext.is_compatible(MED_ext.API_MAJOR + 1, 0) && !MED_ext.is_compatible(MED_ext.API_MAJOR + 1, MED_ext.API_MINOR));
 // the default build has no extension
 MED_ext.Registry none = MED_ext.Registry();
 MED_ext_enabled.install(none);

@@ -70,8 +70,10 @@ m3 and m3.lock are unchanged after each of these; `:PluginStatus` shows the last
 ## 5. Publish a version
 
 Tag it (`git tag v1.0.1 && git push --tags`) and leave old tags alone: users pin the commit, and see a moved tag only as an unexplained change
-on their next `:PluginUpdate`. State the extension API the plugin needs in its `Spec`: `api_minor` is the lowest
-1.x minor that has every call you use (the default is the one of the m3 you build with), and every later 1.x runs the plugin (docs/STABILITY.md).
+on their next `:PluginUpdate`. The API is 0.16 now and **not frozen**: until 1.0.0 a new
+minor may change a call you use. Leave `api_major` and `api_minor` out of the `Spec` and the plugin is built for the m3 it is built with, where the compiler finds what
+changed; set them (`api_minor: 16`) and an m3 with another minor refuses the plugin. From 1.0.0 `api_minor` is the lowest 1.x minor that has every call you use, and every
+later 1.x runs the plugin (docs/STABILITY.md).
 
 ## 6. Big plugins
 

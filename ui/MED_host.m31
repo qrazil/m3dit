@@ -24,7 +24,9 @@ import engine.MED_buffer;
 import engine.MED_complete;
 import engine.MED_editor;
 import engine.MED_hl;
+import engine.MED_key;
 import engine.MED_plugkeys;
+import engine.MED_vim;
 import ext.MED_ext;
 
 /** One buffer of the session: its engine state (a reference, so the active
@@ -58,6 +60,8 @@ pub type Slot {
     pub Map<str, str> data = {};
     /// `editor.buffer.tick` when the recovery file was last written (-1: never).
     pub int recover_tick = -1;
+    /// The text (`Buffer.tick`) that is in the file since the last write: an insert that goes on has an open step then.
+    pub int written_tick = -1;
 }
 
 /** What the engine keeps across buffers: registers, search and substitute
@@ -69,6 +73,7 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.message_log = from.message_log;
     into.autocmds = from.autocmds;
     into.autocmd_group = from.autocmd_group;
+    into.nesting = from.nesting;
     into.user_defs = from.user_defs;
     into.plugin_options = from.plugin_options;
     into.plugin_keys = from.plugin_keys;
@@ -131,10 +136,9 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.maps = from.maps;
 }
 
-/** `into` gets the keys that `from` had: with them go the keys and requests that wait, and a recording (`q` ends it in any
+/** `into` gets the keys that `from` had: with them go the keys and requests that wait, an insert (not into a list of files, `is_text`) and a recording (`q` ends it in any
  * buffer). After `share_state`. */
-pub void hand_over(MED_editor.Editor from, MED_editor.Editor into) {
-    from.close_step();
+pub void hand_over(MED_editor.Editor from, MED_editor.Editor into, bool is_text = true) {
     from.departures = from.departures + 1;
     into.is_failed = false;
     into.macro_reg = from.macro_reg;
@@ -149,6 +153,25 @@ pub void hand_over(MED_editor.Editor from, MED_editor.Editor into) {
         into.requests.push(request);
     }
     from.requests = [];
+    int restart = from.restart_edit;
+    from.restart_edit = 0;
+    if (from.mode == MED_editor.INSERT || from.mode == MED_editor.REPLACE) {
+        // a `<Cmd>` line or an autocommand leads away in the middle of an insert: that ends here and goes on there
+        restart = 105;
+        if (from.mode == MED_editor.REPLACE) {
+            restart = 82;
+        }
+        MED_vim.feed(from, MED_key.ESC);
+        from.is_ins_at_eol = false;
+    }
+    from.close_step();
+    into.restart_edit = 0;
+    if (is_text) {
+        into.restart_edit = restart;
+    }
+    into.is_restart_skip = from.is_restart_skip;
+    into.is_ins_at_eol = from.is_ins_at_eol;
+    into.o_lnum = from.o_lnum;
 }
 
 /// The buffers of the session as plugins see them. The App hands over its list of slots and never replaces it.

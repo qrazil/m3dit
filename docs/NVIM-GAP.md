@@ -6,8 +6,8 @@ Status: derivation, 2026-12-15, against m3 0.32.1 (ns2/main) and the owner's `~/
 
 This is the "owner's own nvim keymap and plugin list" row of docs/NORTH-STAR.md section 5. The accepted `add-core` and `add-plugin` rows that no earlier
 release covers ship in 0.40.x (NORTH-STAR section 6). docs/KEYMAP-REVIEW.md (0.20.0) is the key-by-key review this table builds on; where they disagree,
-this table is newer and the owner's veto (section 7) is newest. The release numbers 0.33.0 to 0.41.0 below are the plan of 2026-12-15: those releases were
-dropped and what they had is in 1.0.0-rc1 only where the row says `done`; the other accepted rows are not scheduled.
+this table is newer and the owner's veto (section 7) is newest. The release numbers 0.33.0 to 0.41.0 below are the plan of 2026-12-15, not releases: that
+plan was dropped, and the release 0.33.0 has what a row asks for only where it says `done`; the other accepted rows are not scheduled.
 
 ## 1. How this table is made and checked
 
@@ -49,7 +49,7 @@ are `add-plugin` with the plugin's name, whatever the owner's review of 2026-12-
 | `map:n:<leader>ll` | diagnostic float | `<Space>ll` in `nvim`, `<Space>Dl` in `default` | have | - | accepted (owner 2026-12-15) |
 | `map:n:<leader>]]` `map:n:<leader>[[` | next / previous diagnostic | `<Space>]]` `<Space>[[` in `nvim`; `]d [d` everywhere | have | - | accepted (owner 2026-12-15) |
 | `map:n:<leader>sv` `map:n:<leader>sh` `map:n:<leader>se` `map:n:<leader>sc` | vsplit, split, equalize, close | `<Space>sv sh se sc` in `nvim` (his `sh` also means surround highlight; the split wins, as in his config) | have | - | accepted (owner 2026-12-15) |
-| `map:n:<leader>ps` | `:Lazy sync` | no counterpart | add-core, done: `tests/test_pluginmgr.sh`, `tests/pluginmgr_pty.py`. m3's own plugin manager (the owner's lazy): install, update, pin, enable and disable out-of-tree plugins from one command, plus `<Space>ps` to sync them in `nvim` | 1.0.0-rc1 | vetoed: owner 2026-12-15: "we also have our own versions of mason and lazy"; the plugin manager is core |
+| `map:n:<leader>ps` | `:Lazy sync` | no counterpart | add-core, done: `tests/test_pluginmgr.sh`, `tests/pluginmgr_pty.py`. m3's own plugin manager (the owner's lazy): install, update, pin, enable and disable out-of-tree plugins from one command, plus `<Space>ps` to sync them in `nvim` | 0.33.0 | vetoed: owner 2026-12-15: "we also have our own versions of mason and lazy"; the plugin manager is core |
 | `map:n:<leader>ms` | `:Mason` | none | add-plugin `lsp`, done: `plugins/lsp/tests/lspinstall_pty.py`. `<Space>ms` opens `:LspInstall`, m3's own mason (user-local servers) in `nvim` | 0.33.0 | accepted (owner 2026-12-15) |
 | `map:n:<leader>cc` `map:n:<leader>ca` | CodeCompanion chat / actions (the plugin itself is `enabled = false`) | `<Space>ca` is code action in `nvim` | post-1.0: AI is a plugin after 1.0; 1.0 proves the API with a mock streaming assistant. Until then `ca` stays code action | after 1.0 | accepted (owner 2026-12-15) |
 | `map:n:<leader>b` | buffer_manager menu | `<Space>b` runs `:Buffers` (picker) in `nvim` | have (the list is a picker, not an editable buffer; delete from it with B19 `dd`) | - | accepted (owner 2026-12-15) |
@@ -123,7 +123,7 @@ are `add-plugin` with the plugin's name, whatever the owner's review of 2026-12-
 
 | item | why it is installed | verdict | lands in | review |
 |---|---|---|---|---|
-| `lock:lazy.nvim` | the plugin manager | add-core, done: `tests/test_pluginmgr.sh`, `tests/plugins_pty.py`. m3's own plugin manager (the owner's lazy): install, update, pin, enable and disable out-of-tree plugins from one command, plus `<Space>ps` to sync them in `nvim` | 1.0.0-rc1 | vetoed: owner 2026-12-15: "we also have our own versions of mason and lazy" |
+| `lock:lazy.nvim` | the plugin manager | add-core, done: `tests/test_pluginmgr.sh`, `tests/plugins_pty.py`. m3's own plugin manager (the owner's lazy): install, update, pin, enable and disable out-of-tree plugins from one command, plus `<Space>ps` to sync them in `nvim` | 0.33.0 | vetoed: owner 2026-12-15: "we also have our own versions of mason and lazy" |
 | `lock:plenary.nvim` | Lua library for many specs | add-core, done: `tests/t_ext_rpc.m31` (processes, HTTP), `tests/t_util.m31`. plenary's jobs are part of the built-in library: async jobs and processes, paths and directory scans, HTTP through a helper, a test harness for plugins | 0.41.0 | vetoed: owner 2026-12-15: plenary and nui are part of the built-in UI library |
 | `lock:friendly-snippets` | snippet collection for LuaSnip | post-1.0: a snippet-collection plugin in the VS Code format m3 already reads | after 1.0 | accepted (owner 2026-12-15) |
 | `lock:nvim-dap` | debugger client (pulled in by nvim-java) | post-1.0: a debugger is a plugin after 1.0; 1.0 proves the API with a mock DAP plugin | after 1.0 | accepted (owner 2026-12-15) |
@@ -160,7 +160,7 @@ At this derivation: 136 ids (60 lock, 53 spec, 23 map) in 73 rows: have 25, add-
 What 0.40.x gets (accepted 2026-12-15), beyond rows an earlier release already covers (0.33.0 installer and LSP navigation, 0.34.0 and 0.35.0
 tree-sitter, 0.37.0 virtual text, 0.38.0 miller columns, 0.39.0 `:diffthis`):
 
-* outside 0.40.x, from the owner review: the built-in library takes nui and plenary (0.41.0), a built-in icon set (0.41.0), m3's own plugin manager with `<Space>ps` (1.0.0-rc1); `:LspInstall` is m3's own mason (0.33.0).
+* outside 0.40.x, from the owner review: the built-in library takes nui and plenary (0.41.0), a built-in icon set (0.41.0), m3's own plugin manager with `<Space>ps` (0.33.0); `:LspInstall` is m3's own mason (0.33.0).
 * core: `<Space>R` reloads every buffer; finder resume; `nvim` `fg` buffer grep, `gh` hunk picker, `ms` installer; the completion docs pane; surround find.
 * plugins: `conflict` (git-conflict), `colors` (highlight-colors), `center` (no-neck-pain), the missing mini.bracketed targets, the gitsigns toggles,
   `<C-\><C-]>` in the terminal.

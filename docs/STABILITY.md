@@ -1,6 +1,9 @@
 # What 1.x keeps
 
-m3 1.0.0 is the first version that makes a promise: **what this page names works in every later 1.x as it does in 1.0.0.** A change that breaks it waits for 2.0.
+**This promise starts with m3 1.0.0, which is not released yet.** 0.x releases, 0.33.0 among them, do not make it: they keep these names as well as they can, and the
+CHANGELOG says what changed. 1.0.0 waits until the reference loops inside m3 are fixed (docs/NORTH-STAR.md section 8 row 22), and that fix may change the extension API.
+
+m3 1.0.0 will be the first version that makes a promise: **what this page names works in every later 1.x as it does in 1.0.0.** A change that breaks it waits for 2.0.
 Release candidates (`1.0.0-rcN`) show what the promise will be; a fault found in one may still change it, and the CHANGELOG then says so.
 
 What a 1.x release may do: add options, commands, keys, themes, plugins and calls; fix a bug, also one somebody relied on (the CHANGELOG names it); change how things
@@ -22,7 +25,8 @@ look; and give a default key or option a better default, with a line in the CHAN
 
 ## The extension API
 
-`MED_ext.API_VERSION` has its own number, `major.minor.patch`. It begins 1.x together with m3 and then moves on its own.
+`MED_ext.API_VERSION` has its own number, `major.minor.patch`. It is 0.16.0 now, where every minor may break a plugin (docs/EXTENSIONS.md section 3). It begins 1.x together with m3 and then
+moves on its own; from then on:
 
 * **A plugin written for API `1.M` runs on every m3 with API `1.N`, `M <= N`.** It says so with `Spec.api_major` and `Spec.api_minor`; m3 refuses it otherwise, with a message, and
   goes on without it.

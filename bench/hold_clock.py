@@ -4,7 +4,7 @@ budgets: uxperf.py --check-budgets, tsbench.py --check, termbench.py --check).
 
 Between two steps an editor sleeps, and with the powersave governor of intel_pstate the cores then fall to their lowest
 clock. How soon they come back depends on how much the editor did BEFORE the keys, so a binary that idles more cheaply is
-timed at a lower clock: 0.32.3 and 1.0.0-rc1 took the same 70 million cycles for 200 CTRL-D, and 20 against 50 ms. The
+timed at a lower clock: 0.32.3 and 0.33.0 took the same 70 million cycles for 200 CTRL-D, and 20 against 50 ms. The
 cores share one clock, so one process of the lowest priority that spins on any of them keeps it up for every binary alike.
 
 A number measured with the clock held is not what a user sees on an idle laptop: docs/UX-PERF.md has both.

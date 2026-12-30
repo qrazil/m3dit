@@ -1,4 +1,4 @@
-/* Commands of the front end (`:w`, `:e`, `:q` ...) in the middle of file_a command line, file_a macro, file_a mapping or file_a script: they run where
+/* Commands of the front end (`:w`, `:e`, `:q` ...) in the middle of a command line, a macro, a mapping or a script: they run where
  * they stand, what follows them goes on in the buffer they lead to, and one that fails drops the rest. */
 
 import fs;
@@ -24,7 +24,7 @@ bool is_quit(TUI_app.Action action) {
     }
 }
 
-// Type `text`: `\n` is Enter, `\x1b` is Esc. True when the editor ends.
+// Type `text`: `\n` is Enter, `\x1b` is Esc, `\x01` to `\x1a` are CTRL-A to CTRL-Z. True when the editor ends.
 bool did_quit(MED_app.App app, str text) {
     bool is_done = false;
     for (int code_point in text.chars()) {
@@ -34,7 +34,12 @@ bool did_quit(MED_app.App app, str text) {
         } else if (code_point == 27) {
             code = term.Code.Escape;
         }
-        is_done = is_quit(app.handle(term.Event.Key(term.Key(code, 0))));
+        int modifiers = 0;
+        if (code_point < 27 && code_point != 10) {
+            code = term.Code.Char(code_point + 96);
+            modifiers = term.CTRL;
+        }
+        is_done = is_quit(app.handle(term.Event.Key(term.Key(code, modifiers))));
     }
     return is_done;
 }
@@ -282,4 +287,173 @@ check.eq_str("only with !", text_in(file_a), "two\nthree\n");
 app = fresh(two);
 did_quit(app, ":nnoremap Qx :e " + file_b + "<CR>\n:nnoremap Qxy <Nop>\nQxdd");
 check.eq_str("keys typed behind a mapping go where it leads", app.editor.buffer.dump(), "cee\n");
+// ------------------------------------------------------- CTRL-O in Insert mode, and commands that lead elsewhere
+app = fresh(two);
+did_quit(app, "ihi\x0f:" + format + "\ndd");
+check.eq_str("a reload under CTRL-O goes on in Insert mode", app.editor.buffer.dump(), "hidd" + "one\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":autocmd BufWritePost * " + format + "\n:inoremap Q <C-o>:w<CR>\nihQdd\x1b");
+check.eq_str("a write with a formatter", app.editor.buffer.dump(), "hddone\nTWO\nthree\n");
+did_quit(app, "u");
+check.eq_str("the text typed after it is one undo step", app.editor.buffer.dump(), "hone\nTWO\nthree\n");
+app = fresh(two);
+did_quit(app, ":autocmd BufWritePost * " + format + "\nA\n\x0f:up\ndd");
+check.eq_str("at the end of a line", app.editor.buffer.dump(), "one\ndd\nTWO\nthree\n");
+app = fresh(two);
+did_quit(app, "ihi\x0f:n\ndd");
+check.eq_str(":n under CTRL-O", app.editor.buffer.dump(), "ddbee\ncee\n");
+app = fresh(two);
+did_quit(app, "ihi\x0f:e " + file_b + "\ndd");
+check.eq_str(":e", app.editor.buffer.dump(), "ddbee\ncee\n");
+app = fresh(two);
+did_quit(app, "Rhi\x0f:bn\ndd");
+check.eq_str(":bn goes on in Replace mode", app.editor.buffer.dump(), "dde\ncee\n");
+app = fresh(two);
+did_quit(app, "ihi\x0f\x17sdd");
+check.eq_str("CTRL-W s", app.editor.buffer.dump(), "hiddone\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":sp " + file_b + "\nihi\x0f\x17wdd");
+check.eq_str("CTRL-W w", app.editor.buffer.dump(), "ddone\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, "ihi\x0f:exe \"normal :bn\\r\"\ndd");
+check.eq_str(":normal", app.editor.buffer.dump(), "ddbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":inoremap Q <Cmd>e " + file_b + "<CR>\nihQdd\x1b:wa\n");
+check.eq_str("<Cmd>e in Insert mode ends the insert there and goes on here", text_in(file_a) + text_in(file_b), "hone\ntwo\nthree\nddbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":autocmd InsertEnter * ++once e " + file_b + "\nihi");
+check.eq_str(":e on InsertEnter", app.editor.buffer.dump(), "hibee\ncee\n");
+app = fresh(two);
+did_quit(app, ":autocmd BufWritePost * " + format + "\n:inoremap Q <Cmd>w<CR>\nihQdd");
+check.eq_str("<Cmd>w with a formatter", app.editor.buffer.dump(), "hddone\nTWO\nthree\n");
+did_quit(app, "\x1b:w\n");
+check.eq_str("and the next write", text_in(file_a), "hddone\nTWO\nthree\n");
+app = fresh(two);
+did_quit(app, ":inoremap Q <Cmd>w<CR>\nihQdd");
+write_file(file_a, "theirs\n");
+did_quit(app, "\x0f:checktime\n");
+check.ok("text typed since the write is not read over", app.notice.starts_with("W12:") && app.editor.buffer.dump() == "hddone\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, "qqihi\x0f:up\nho\x1bq:%d\n@q");
+check.eq_str("CTRL-O in a macro", app.editor.buffer.dump(), "hiho\n");
+app = fresh(two);
+did_quit(app, ":let @a=\":w\\rx\"\nihi\x0f@add");
+check.eq_str("a macro as the command of CTRL-O", app.editor.buffer.dump(), "hiddne\ntwo\nthree\n");
+// ------------------------------------------------------- reading a file again
+app = fresh(one);
+did_quit(app, "AX\x1b:w\njma:" + format + "\n");
+check.eq_str("a reload", app.editor.buffer.dump(), "oneX\nTWO\nthree\n");
+check.ok("leaves the buffer unmodified", !app.is_modified());
+did_quit(app, "gg`ax");
+check.eq_str("keeps the marks", app.editor.buffer.dump(), "oneX\nTW\nthree\n");
+did_quit(app, "uu");
+check.eq_str("is one undo step", app.editor.buffer.dump(), "oneX\ntwo\nthree\n");
+check.ok("and undone it is a change", app.is_modified());
+did_quit(app, "u");
+check.eq_str("the steps before it are there", app.editor.buffer.dump(), TEXT);
+app = fresh(one);
+did_quit(app, "dd:e!\nu");
+check.eq_str(":e! can be undone", app.editor.buffer.dump(), "two\nthree\n");
+app = fresh(one);
+did_quit(app, "dd:e " + file_a + "\n");
+check.ok(":e with the buffer's own name is refused", app.notice.starts_with("E37:"));
+did_quit(app, ":e! " + file_a + "\n");
+check.eq_str("and with ! reads the file", app.editor.buffer.dump(), TEXT);
+app = fresh(one);
+write_file(file_a, "");
+did_quit(app, ":e!\n");
+check.eq_str("a file that is empty now", app.editor.buffer.dump(), "");
+write_file(file_a, "x\n" + TEXT + "y\n");
+did_quit(app, ":e!\n");
+check.eq_str("and long again", app.editor.buffer.dump(), "x\n" + TEXT + "y\n");
+write_file(file_a, "two\n");
+did_quit(app, "G:e!\nix\x1b");
+check.eq_str("shorter than the cursor's line", app.editor.buffer.dump(), "xtwo\n");
+// ------------------------------------------------------- :q! gives up one buffer
+app = fresh(two);
+app.state_directory = base + "-state";
+did_quit(app, "AX\x1b:e " + file_b + "\nAY\x1b:preserve\n");
+check.ok(":q! stays while a hidden buffer has changes", !did_quit(app, ":q!\n"));
+check.eq_str("and shows it", app.editor.buffer.dump(), "oneX\ntwo\nthree\n");
+check.ok("with E162", app.notice.starts_with("E162:"));
+check.ok("the next one ends the editor", did_quit(app, ":q!\n"));
+app = fresh(two);
+did_quit(app, "AX\x1b:e " + file_b + "\nAY\x1b");
+check.ok("ZQ too", !did_quit(app, "ZQ") && did_quit(app, "ZQ"));
+app = fresh(two);
+did_quit(app, "AX\x1b:e " + file_b + "\n");
+check.ok(":wq! too", !did_quit(app, ":wq!\n"));
+app = fresh(two);
+did_quit(app, "AX\x1b:e " + file_b + "\nAY\x1b");
+check.ok(":qa! ends at once", did_quit(app, ":qa!\n"));
+app = fresh(two);
+did_quit(app, ":sp " + file_b + "\ndd:q!\n");
+check.ok(":q! in one of two windows gives up its buffer", did_quit(app, ":q!\n"));
+app = fresh(two);
+did_quit(app, ":tabnew " + file_b + "\ndd:q!\n");
+check.ok("and in a tab page", did_quit(app, ":q!\n"));
+app = fresh(two);
+did_quit(app, "dd:sp\n:q!\n");
+check.eq_str("not while another window shows it", app.editor.buffer.dump(), "two\nthree\n");
+// ------------------------------------------------------- autocommands that cause events
+app = fresh(two);
+did_quit(app, ":n " + file_a + " " + file_b + "\n:autocmd BufEnter * argdo s/^/N/\n:bn\n");
+did_quit(app, ":wa\n");
+check.eq_str("argdo on BufEnter runs once", text_in(file_a) + text_in(file_b), "None\ntwo\nthree\nNbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":autocmd BufEnter * bufdo s/^/N/\n:e " + file_b + "\n:wa\n");
+check.eq_str("bufdo too", text_in(file_a) + text_in(file_b), "None\ntwo\nthree\nNbee\ncee\n");
+app = fresh(two);
+did_quit(app, ":autocmd BufEnter * ++nested argdo s/^/N/\n:e " + file_b + "\n");
+check.ok("++nested ends with an error", app.notice.starts_with("E218:"));
+did_quit(app, ":autocmd! BufEnter\n:e " + file_a + "\n");
+check.ok("and the editor goes on", app.editor.buffer.path == file_a && app.notice.starts_with("\""));
+app = fresh(one);
+did_quit(app, ":autocmd BufWritePost * w! " + copy + " | 1d\n:w\n");
+check.eq_str("a write on BufWritePost does not start itself", app.editor.buffer.dump(), "two\nthree\n");
+app = fresh(one);
+did_quit(app, ":autocmd InsertLeave * w\nAX\x1b");
+check.eq_str("a write on InsertLeave is done at once", text_in(file_a), "oneX\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":autocmd InsertLeave * argdo update\nihi\x1boho\x1b");
+check.eq_str("argdo on InsertLeave comes before the next key", text_in(file_a) + text_in(file_b), "hione\ntwo\nthree\nbee\nho\ncee\n");
+app = fresh(one);
+check.ok("a quit on InsertLeave", did_quit(app, ":autocmd InsertLeave * q!\nihi\x1b"));
+// ------------------------------------------------------- a paste
+app = fresh(one);
+did_quit(app, "i");
+app.handle(term.Event.Paste("a\rb\r\nc\n\rd"));
+check.eq_str("CR, LF and CRLF end a line", app.editor.buffer.dump(), "a\nb\nc\n\ndone\ntwo\nthree\n");
+app = fresh(one);
+did_quit(app, "i");
+app.handle(term.Event.Paste("a\x1b:%d\r\x01\x7f\t"));
+check.eq_str("an Escape in it is text", app.editor.buffer.dump(), "a\x1b:%d\n\x01\x7f\tone\ntwo\nthree\n");
+app = fresh(one);
+did_quit(app, ":");
+app.handle(term.Event.Paste("2d\rq!\r"));
+check.eq_str("on the command line it is not run", app.editor.cmdline + "|" + app.editor.buffer.dump(), "2d|" + TEXT);
+app = fresh(one);
+did_quit(app, "jli");
+str many = "";
+for (int count in 0 .. 100) {
+    many = many + count.to_str() + "\n";
+}
+app.handle(term.Event.Paste(many + "end"));
+check.eq_str("a hundred lines in the middle of one", app.editor.buffer.dump(), "one\nt" + many + "endwo\nthree\n");
+did_quit(app, "\x1bu");
+check.eq_str("are one undo step", app.editor.buffer.dump(), TEXT);
+// ------------------------------------------------------- the keymap file
+app = fresh(one);
+write_file(base + "-keys.vim", "1d\nq\n");
+app.load_keymap(base + "-keys.vim", true);
+check.ok("a change and q in it do not end the editor", !app.should_quit_at_once() && app.notice.starts_with("E37:"));
+// ------------------------------------------------------- a file in a folder that is not there
+app = opened(["m3-nodir/n.txt"]);
+app.state_directory = base + "-state";
+did_quit(app, "ihi\x1b:preserve\n");
+app = opened(["m3-nodir/n.txt"]);
+app.state_directory = base + "-state";
+did_quit(app, ":recover\n");
+check.eq_str("it has a recovery file", app.editor.buffer.dump(), "hi\n");
+did_quit(app, ":recover!\n");
 check.finish("t_front");
