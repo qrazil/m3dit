@@ -5295,6 +5295,7 @@ pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
     editor.is_replaying = true;
     bool is_ok = true;
     int spot = 0;
+    int stay = editor.departures;
     for (int key in keys) {
         editor.is_failed = false;
         spot = spot + 1;
@@ -5303,7 +5304,7 @@ pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
             is_ok = false;
             break;
         }
-        if (editor.ex_queue.size() > 0 || editor.nested_macro.size() > 0) {
+        if (editor.ex_queue.size() > 0 || editor.nested_macro.size() > 0 || editor.departures != stay) {
             editor.park = keys.slice(spot, keys.size());
             editor.is_park_set = true;
             break;
@@ -5943,13 +5944,12 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
     } else if (key == 90) {
         int second = parsed.keys[1];
         if (second == 90 || second == 81) {
-            if (second == 90) {
-                // ZZ is :x: the UI layer writes the file
-                editor.requests.push("update ");
+            if (second == 81) {
+                is_ok = editor.did_ask("quit! one");
+            } else {
+                // ZZ is :x
+                is_ok = editor.did_ask("update ") && editor.did_ask("quit one");
             }
-            editor.is_quit = true;
-            editor.is_quit_one = true;
-            editor.is_force_quit = second == 81;
         } else {
             is_ok = false;
         }
@@ -5962,9 +5962,9 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
     } else if (key == 30) {
         // CTRL-^: the alternate buffer, or buffer COUNT: the UI layer switches
         if (count > 0) {
-            editor.requests.push("buffer " + count.to_str());
+            is_ok = editor.did_ask("buffer " + count.to_str());
         } else {
-            editor.requests.push("buffer #");
+            is_ok = editor.did_ask("buffer #");
         }
     } else {
         is_ok = false;
@@ -6095,8 +6095,7 @@ bool did_run_g(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> type
         if (count > 0) {
             word = word + " " + count.to_str();
         }
-        editor.requests.push(word);
-        return true;
+        return editor.did_ask(word);
     }
     str chord = "g" + str.from_chars([second]);
     if (MED_removed.key_hint(chord).size() > 0) {

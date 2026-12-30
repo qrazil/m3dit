@@ -145,6 +145,21 @@ pub str read_recovery(str directory, str file) {
     }
 }
 
+/// The `stamp` that `save_recovery` was given.
+pub str recovery_stamp(str directory, str file) {
+    match (io.read(recovery_file(directory, file))) {
+        case Ok(str data): {
+            List<str> parts = data.split("\n");
+            if (parts.size() >= 4) {
+                return parts[2];
+            }
+        }
+        case Err(io.Error error): {
+        }
+    }
+    return "";
+}
+
 /// Whether a recovery file exists for `file`.
 pub bool has_recovery(str directory, str file) {
     return directory.size() > 0 && file.size() > 0 && fs.is_file(recovery_file(directory, file));

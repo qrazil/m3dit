@@ -70,10 +70,39 @@ void feed_plain(MED_editor.Editor editor, int key) {
         MED_view.update(editor);
         return;
     }
-    MED_cursors.feed(editor, key, (MED_editor.Editor subject) => drain(subject));
-    drain(editor);
+    int stay = editor.departures;
+    MED_cursors.feed(editor, key, (MED_editor.Editor subject) => run_drain(subject));
     // Vim's update_topline() runs after the command, ex lines included
-    MED_view.update(editor);
+    MED_view.update(drain(follow(editor, stay)));
+}
+
+void run_drain(MED_editor.Editor editor) {
+    drain(editor);
+}
+
+/* The editor that has the keys, when a command since `stay` gave them to another buffer: the lines and macro rounds that wait
+ * go there. A macro stays one undo step in each buffer. */
+MED_editor.Editor follow(MED_editor.Editor editor, int stay) {
+    if (editor.departures == stay) {
+        return editor;
+    }
+    MED_editor.Editor next = editor.since(stay);
+    List<str> lines = editor.ex_queue;
+    List<MED_editor.Resume> frames = editor.resume;
+    editor.ex_queue = [];
+    editor.resume = [];
+    if (editor.macro_holds > 0) {
+        editor.release_macro_holds();
+        next.block_hold = next.block_hold + 1;
+        next.macro_holds = next.macro_holds + 1;
+    }
+    for (str line in lines) {
+        next.ex_queue.push(line);
+    }
+    for (MED_editor.Resume frame in frames) {
+        next.resume.push(frame);
+    }
+    return next;
 }
 
 /** Where a typeahead key came from: typed, or expanded from a mapping (which
@@ -86,7 +115,8 @@ const int MAX_EXPANSIONS = 1000;
 /** Resolve the typeahead: expand mappings and feed what is left to the editor.
  * A key that begins a longer mapping stays queued until the next key, or
  * until `flush_maps`. */
-pub void pump(MED_editor.Editor editor, bool is_flush) {
+pub void pump(MED_editor.Editor first, bool is_flush) {
+    MED_editor.Editor editor = first;
     int expansions = 0;
     bool did_feed_mapped = false;
     while (editor.ta_keys.size() > 0) {
@@ -114,8 +144,10 @@ pub void pump(MED_editor.Editor editor, bool is_flush) {
         }
         int key = editor.ta_keys[0];
         int origin = editor.ta_flags[0];
+        int stay = editor.departures;
         if (key == MED_key.CMD && origin != TYPED) {
             run_cmd_key(editor);
+            editor = editor.since(stay);
             continue;
         }
         editor.ta_keys.remove_at(0);
@@ -140,6 +172,7 @@ pub void pump(MED_editor.Editor editor, bool is_flush) {
             editor.block_hold = editor.block_hold - 1;
         }
         editor.is_map_key = false;
+        editor = editor.since(stay);
         bool is_bad = editor.is_failed;
         editor.is_failed = was_failed || is_bad;
         if (is_bad) {
@@ -215,7 +248,18 @@ void run_cmd_key(MED_editor.Editor editor) {
         MED_vim.feed(editor, 15);
     }
     editor.ex_queue.push(line);
-    drain(editor);
+    int stay = editor.departures;
+    MED_editor.Editor next = drain(editor);
+    if (editor.departures != stay) {
+        // the operator or the insert stays behind in the buffer that was left
+        editor.block_hold = editor.block_hold - 1;
+        editor.is_map_key = false;
+        if (next.is_failed) {
+            drop_mapped(next);
+        }
+        MED_view.update(next);
+        return;
+    }
     if (is_insert_normal) {
         editor.is_restart_skip = false;
         MED_vim.try_restart(editor);
@@ -711,9 +755,11 @@ Step let_option(MED_editor.Editor editor, str text) {
     return done();
 }
 
-/// Run queued ex lines; continue macros that were stopped for one.
-pub void drain(MED_editor.Editor editor) {
+/// Run queued ex lines; continue macros that were stopped for one. The result is the editor that has the keys then.
+pub MED_editor.Editor drain(MED_editor.Editor first) {
+    MED_editor.Editor editor = first;
     while (true) {
+        int stay = editor.departures;
         if (editor.ex_queue.size() > 0) {
             str line = editor.ex_queue[0];
             editor.ex_queue.remove_at(0);
@@ -723,9 +769,8 @@ pub void drain(MED_editor.Editor editor) {
                 line = line.substr(1, line.size());
             }
             editor.is_colon_skip = false;
-            editor.is_line_last = editor.ex_depth == 0 && editor.ex_queue.size() == 0 && editor.resume.size() == 0 && editor.ta_keys.size() == 0;
             bool is_ok = did_run_isolated(editor, line);
-            editor.is_line_last = false;
+            editor = follow(editor, stay);
             if (is_remembered && line != "" && !editor.is_colon_skip) {
                 // remembered only after it ran, so that `:@:` inside it sees the line before
                 editor.regs.set_special(":", line);
@@ -748,6 +793,7 @@ pub void drain(MED_editor.Editor editor) {
             MED_editor.Resume frame = editor.resume[0];
             editor.resume.remove_at(0);
             MED_vim.run_keys(editor, frame.keys, frame.full, frame.again);
+            editor = follow(editor, stay);
             if (editor.is_failed) {
                 editor.ex_queue = [];
                 editor.resume = [];
@@ -758,7 +804,7 @@ pub void drain(MED_editor.Editor editor) {
         if (editor.ex_depth == 0) {
             MED_vim.try_restart(editor);
         }
-        break;
+        return editor;
     }
 }
 
@@ -853,6 +899,21 @@ Step fail(MED_editor.Editor editor, str message) {
 
 Step done() {
     return Step();
+}
+
+/// The front end could not do it, and has said why.
+Step refused() {
+    Step step = Step();
+    step.is_ok = false;
+    return step;
+}
+
+/// A command that the front end carries out.
+Step ask(MED_editor.Editor editor, str request) {
+    if (editor.did_ask(request)) {
+        return done();
+    }
+    return refused();
 }
 
 /// A parsed command: its range, name and argument.
@@ -1187,13 +1248,10 @@ Step run_tab_modifier(MED_editor.Editor editor, Cmd cmd) {
     }
     str sub = resolve(rest.substr(0, word_end));
     if (sub == "split" || sub == "vsplit" || sub == "new" || sub == "vnew") {
-        editor.requests.push("tabcmd " + place.to_str() + " " + sub + " " + skip_one_white(rest.substr(word_end, rest.size())));
-        return done();
+        return ask(editor, "tabcmd " + place.to_str() + " " + sub + " " + skip_one_white(rest.substr(word_end, rest.size())));
     }
     if (!did_run_line(editor, rest)) {
-        Step failed = Step();
-        failed.is_ok = false;
-        return failed;
+        return refused();
     }
     return done();
 }
@@ -1208,7 +1266,7 @@ bool is_ui_command(MED_editor.Editor editor, str name) {
 
 /* "full:shortest": a word names the first command whose full name it starts
  * and whose shortest form it reaches (Vim's order matters for ambiguity). */
-const List<str> COMMAND_TABLE = ["substitute:1", "delete:1", "move:1", "t:1", "copy:2", "join:1", "global:1", "vglobal:1", "yank:1", "undo:1", "print:1", "put:2", "normal:4", "execute:3", "k:1", "mark:2", "nohlsearch:3", "set:2", "setfiletype:4", "echo:2", "echomsg:5", "redraw:4", "messages:3", "highlight:2", "syntax:2", "filetype:5", "version:2", "history:3", "pwd:2", "setlocal:4", "setglobal:4", "undojoin:5", "redo:3", "read:1", "sort:3", "number:2", "quit:1", "write:1", "wq:2", "delmarks:4", "earlier:2", "later:3", "list:1", "update:2", "xit:1", "wall:2", "qall:2", "wqall:3", "xall:2", "registers:3", "display:2", "marks:5", "jumps:2", "changes:7", "startinsert:4", "stopinsert:5", "retab:3", "left:2", "right:2", "center:2", "noautocmd:3", "edit:1", "enew:3", "bnext:2", "bprevious:2", "bNext:2", "buffer:1", "bdelete:2", "bwipeout:2", "bunload:3", "bfirst:2", "brewind:2", "blast:2", "ls:2", "buffers:7", "files:5", "close:3", "only:2", "split:2", "vsplit:2", "new:3", "vnew:3", "wincmd:4", "resize:3", "vertical:4", "tab:3", "tabnew:6", "tabedit:4", "tabnext:4", "tabprevious:4", "tabNext:4", "tabfirst:6", "tabrewind:4", "tablast:4", "tabclose:4", "tabonly:4", "tabs:4", "tabmove:4", "help:1", "Keys:4", "Plugins:7", "PluginEnable:12", "PluginDisable:13", "PluginSync:10", "PluginUpdate:12", "PluginStatus:12", "PluginRollback:14", "Registers:9", "colorscheme:4", "theme:5", "checktime:6", "recover:3", "Session:7", "fold:2", "foldopen:5", "foldclose:5", "map:3", "nmap:2", "vmap:2", "xmap:2", "omap:2", "imap:2", "cmap:2", "noremap:2", "nnoremap:2", "vnoremap:2", "xnoremap:2", "onoremap:3", "inoremap:3", "cnoremap:3", "unmap:3", "nunmap:3", "vunmap:2", "xunmap:2", "ounmap:2", "iunmap:2", "cunmap:2", "mapclear:4", "nmapclear:5", "vmapclear:5", "xmapclear:5", "omapclear:5", "imapclear:5", "cmapclear:5", "let:3", "abbreviate:2", "iabbrev:2", "noreabbrev:5", "inoreabbrev:6", "unabbreviate:3", "iunabbrev:4", "abclear:3", "iabclear:4", "cabbrev:2", "cnoreabbrev:5", "cunabbrev:4", "cabclear:4", "abbreviate:2", "iabbrev:2", "noreabbrev:5", "inoreabbrev:6", "unabbreviate:3", "iunabbrev:4", "abclear:3", "iabclear:4", "source:2", "bufdo:4", "List:4", "ListNext:8", "ListPrev:8", "ListFirst:9", "ListLast:8", "ListClear:9", "lnext:2", "lprev:2", "lfirst:2", "llast:2", "lclear:3", "ldo:3", "lfdo:4", "autocmd:2", "augroup:3", "doautocmd:5", "command:3", "delcommand:4", "args:2", "next:1", "Next:1", "previous:4", "argadd:4", "argdelete:4", "argdo:5", "windo:5", "tabdo:6", "tag:2", "pop:2", "tags:4", "make:3", "grep:2", "vimgrep:3", "file:1", "preserve:3", "Profile:7", "write!:99", "Cursors:4"];
+const List<str> COMMAND_TABLE = ["substitute:1", "delete:1", "move:1", "t:1", "copy:2", "join:1", "global:1", "vglobal:1", "yank:1", "undo:1", "print:1", "put:2", "normal:4", "execute:3", "k:1", "mark:2", "nohlsearch:3", "set:2", "setfiletype:4", "echo:2", "echomsg:5", "redraw:4", "messages:3", "highlight:2", "syntax:2", "filetype:5", "version:2", "history:3", "pwd:2", "setlocal:4", "setglobal:4", "undojoin:5", "redo:3", "read:1", "sort:3", "number:2", "quit:1", "write:1", "wq:2", "delmarks:4", "earlier:2", "later:3", "list:1", "update:2", "xit:1", "wall:2", "qall:2", "wqall:3", "xall:2", "registers:3", "display:2", "marks:5", "jumps:2", "changes:7", "startinsert:4", "stopinsert:5", "retab:3", "left:2", "right:2", "center:2", "noautocmd:3", "edit:1", "enew:3", "bnext:2", "bprevious:2", "bNext:2", "buffer:1", "bdelete:2", "bwipeout:2", "bunload:3", "bfirst:2", "brewind:2", "blast:2", "ls:2", "buffers:7", "files:5", "close:3", "only:2", "split:2", "vsplit:2", "new:3", "vnew:3", "wincmd:4", "resize:3", "vertical:4", "tab:3", "tabnew:6", "tabedit:4", "tabnext:4", "tabprevious:4", "tabNext:4", "tabfirst:6", "tabrewind:4", "tablast:4", "tabclose:4", "tabonly:4", "tabs:4", "tabmove:4", "help:1", "Keys:4", "Plugins:7", "PluginEnable:12", "PluginDisable:13", "PluginSync:10", "PluginUpdate:12", "PluginStatus:12", "PluginRollback:14", "Registers:9", "colorscheme:4", "theme:5", "checktime:6", "recover:3", "Session:7", "fold:2", "foldopen:5", "foldclose:5", "map:3", "nmap:2", "vmap:2", "xmap:2", "omap:2", "imap:2", "cmap:2", "noremap:2", "nnoremap:2", "vnoremap:2", "xnoremap:2", "onoremap:3", "inoremap:3", "cnoremap:3", "unmap:3", "nunmap:3", "vunmap:2", "xunmap:2", "ounmap:2", "iunmap:2", "cunmap:2", "mapclear:4", "nmapclear:5", "vmapclear:5", "xmapclear:5", "omapclear:5", "imapclear:5", "cmapclear:5", "let:3", "abbreviate:2", "iabbrev:2", "noreabbrev:5", "inoreabbrev:6", "unabbreviate:3", "iunabbrev:4", "abclear:3", "iabclear:4", "cabbrev:2", "cnoreabbrev:5", "cunabbrev:4", "cabclear:4", "abbreviate:2", "iabbrev:2", "noreabbrev:5", "inoreabbrev:6", "unabbreviate:3", "iunabbrev:4", "abclear:3", "iabclear:4", "source:2", "bufdo:4", "List:4", "ListNext:8", "ListPrev:8", "ListFirst:9", "ListLast:8", "ListClear:9", "lnext:2", "lprev:2", "lfirst:2", "llast:2", "lclear:3", "ldo:3", "lfdo:4", "autocmd:2", "augroup:3", "doautocmd:5", "command:3", "delcommand:4", "args:2", "next:1", "Next:1", "previous:4", "argadd:4", "argdelete:4", "argdo:5", "windo:5", "tabdo:4", "tag:2", "pop:2", "tags:4", "make:3", "grep:2", "vimgrep:3", "file:1", "preserve:3", "Profile:7", "write!:99", "Cursors:4"];
 
 /// Whether `word` names (or abbreviates) one of the editor's own ex commands; extensions may not take those names.
 pub bool is_builtin_command(str word) {
@@ -1372,26 +1430,13 @@ pub bool did_run_line(MED_editor.Editor editor, str line) {
     return is_ok;
 }
 
-/// A request with this in front holds the rest of a command line, for `run_rest`.
-pub const str REST = "| ";
-
-/** Run the rest of a command line whose first part was for the front end, once that is done. The front end leaves it out when
- * that part failed: an error ends the line. */
-pub void run_rest(MED_editor.Editor editor, str line) {
-    bool was_failed = editor.is_failed;
-    editor.is_failed = false;
-    editor.ex_queue.push(line);
-    drain(editor);
-    editor.is_failed = was_failed;
-    MED_view.update(editor);
-}
-
-bool did_run_commands(MED_editor.Editor editor, str line) {
+bool did_run_commands(MED_editor.Editor first, str line) {
+    MED_editor.Editor editor = first;
     str text = line;
-    bool can_wait = editor.is_line_last && editor.line_depth == 1;
-    int asked = editor.requests.size();
     while (true) {
+        int stay = editor.departures;
         Step step = run_one(editor, text);
+        editor = editor.since(stay);
         if (!step.is_ok) {
             return false;
         }
@@ -1401,10 +1446,6 @@ bool did_run_commands(MED_editor.Editor editor, str line) {
         if (editor.sub_run.is_active) {
             // a `:s///c` prompt is waiting for its answer: the rest follows it
             editor.sub_run.rest = step.rest;
-            return true;
-        }
-        if (can_wait && editor.requests.size() > asked) {
-            editor.requests.push(REST + step.rest);
             return true;
         }
         text = step.rest;
@@ -2000,43 +2041,41 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return cmd_at(editor, cmd);
     }
     if (name == "quit" || name == "qall") {
+        str request = "quit";
         if (cmd.is_bang) {
-            editor.is_force_quit = true;
+            request = "quit!";
         }
-        editor.is_quit = true;
-        editor.is_quit_one = name == "quit";
-        return done();
+        if (name == "quit") {
+            request = request + " one";
+        }
+        return ask(editor, request);
     }
-    if (name == "write") {
-        editor.requests.push(write_request(editor, "write", cmd));
-        return done();
-    }
-    if (name == "update") {
-        editor.requests.push(write_request(editor, "update", cmd));
-        return done();
+    if (name == "write" || name == "update") {
+        return ask(editor, write_request(editor, name, cmd));
     }
     if (name == "wall") {
-        editor.requests.push(wall_request(cmd));
-        return done();
+        return ask(editor, wall_request(cmd));
     }
-    if (name == "wq") {
-        editor.requests.push(write_request(editor, "write", cmd));
-        editor.is_quit = true;
-        editor.is_quit_written = cmd.is_bang;
-        editor.is_quit_one = true;
-        return done();
-    }
-    if (name == "xit") {
-        editor.requests.push(write_request(editor, "update", cmd));
-        editor.is_quit = true;
-        editor.is_quit_written = cmd.is_bang;
-        editor.is_quit_one = true;
-        return done();
+    if (name == "wq" || name == "xit") {
+        str request = "write";
+        if (name == "xit") {
+            request = "update";
+        }
+        str quit = "quit one";
+        if (cmd.is_bang) {
+            // `:x! file`: the text need not be in the buffer's own file, once it is written to that one
+            quit = "quit one written";
+        }
+        if (!editor.did_ask(write_request(editor, request, cmd))) {
+            return refused();
+        }
+        return ask(editor, quit);
     }
     if (name == "wqall" || name == "xall") {
-        editor.requests.push(wall_request(cmd));
-        editor.is_quit = true;
-        return done();
+        if (!editor.did_ask(wall_request(cmd))) {
+            return refused();
+        }
+        return ask(editor, "quit");
     }
     if (is_ui_command(editor, name)) {
         str bang = "";
@@ -2052,8 +2091,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
                 ui_arg = cmd.line2.to_str();
             }
         }
-        editor.requests.push(name + bang + " " + ui_arg);
-        return done();
+        return ask(editor, name + bang + " " + ui_arg);
     }
     if (name == "tab") {
         return run_tab_modifier(editor, cmd);
@@ -2065,15 +2103,15 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         str word = resolve(rest.substr(0, space));
         str tail = rest.substr(space, rest.size()).trim();
         if (word == "resize") {
-            editor.requests.push("vresize " + tail);
-        } else if (word == "split") {
-            editor.requests.push("vsplit " + tail);
-        } else if (word == "new") {
-            editor.requests.push("vnew " + tail);
-        } else {
-            return fail(editor, "E492: Not an editor command: vertical " + rest);
+            return ask(editor, "vresize " + tail);
         }
-        return done();
+        if (word == "split") {
+            return ask(editor, "vsplit " + tail);
+        }
+        if (word == "new") {
+            return ask(editor, "vnew " + tail);
+        }
+        return fail(editor, "E492: Not an editor command: vertical " + rest);
     }
     if (name == "messages") {
         if (cmd.arg.trim() == "clear") {
@@ -2125,8 +2163,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
             // the range goes in front, the way it was typed: "3,5:Name args"
             rows = cmd.line1.to_str() + "," + cmd.line2.to_str() + ":";
         }
-        editor.requests.push(rows + name + user_bang + " " + cmd.arg);
-        return done();
+        return ask(editor, rows + name + user_bang + " " + cmd.arg);
     }
     return fail(editor, "E492: Not an editor command: " + name);
 }
@@ -2867,7 +2904,8 @@ Step cmd_earlier(MED_editor.Editor editor, Cmd cmd) {
     return done();
 }
 
-Step cmd_at(MED_editor.Editor editor, Cmd cmd) {
+Step cmd_at(MED_editor.Editor first, Cmd cmd) {
+    MED_editor.Editor editor = first;
     str name = cmd.arg;
     if (cmd.reg != "") {
         name = cmd.reg;
@@ -2903,7 +2941,10 @@ Step cmd_at(MED_editor.Editor editor, Cmd cmd) {
         }
     }
     for (str line in text.split("\n")) {
-        if (!did_run_line(editor, line)) {
+        int stay = editor.departures;
+        bool is_ok = did_run_line(editor, line);
+        editor = editor.since(stay);
+        if (!is_ok) {
             return fail(editor, editor.message);
         }
     }
@@ -2925,16 +2966,19 @@ bool did_run_normal(MED_editor.Editor editor, List<int> keys) {
     editor.is_replaying = true;
     editor.is_failed = false;
     editor.message = "";
+    int stay = editor.departures;
     MED_vim.run_keys(editor, keys, keys, 0);
-    drain(editor);
-    if (editor.mode == MED_editor.CMDLINE) {
-        MED_vim.feed(editor, 3);
-    } else if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE || editor.pending.size() > 0) {
-        MED_vim.feed(editor, 27);
+    MED_editor.Editor last = drain(follow(editor, stay));
+    if (last.mode == MED_editor.CMDLINE) {
+        MED_vim.feed(last, 3);
+    } else if (last.mode == MED_editor.INSERT || last.mode == MED_editor.REPLACE || last.pending.size() > 0) {
+        MED_vim.feed(last, 27);
     }
-    if (editor.op_wait.is_active) {
-        MED_vim.cancel_plugin_operator(editor);
+    if (last.op_wait.is_active) {
+        MED_vim.cancel_plugin_operator(last);
     }
+    last.pending = [];
+    last.is_failed = false;
     editor.pending = [];
     editor.is_replaying = is_saved_replaying;
     editor.restart_edit = saved_restart;
@@ -2943,7 +2987,7 @@ bool did_run_normal(MED_editor.Editor editor, List<int> keys) {
     editor.o_lnum = saved_lnum;
     editor.is_failed = false;
     // an error message (not just a beep) makes the calling command fail
-    return !(editor.message.size() > 3 && editor.message.byte_at(0) == 69 && is_digit(editor.message.byte_at(1)));
+    return !(last.message.size() > 3 && last.message.byte_at(0) == 69 && is_digit(last.message.byte_at(1)));
 }
 
 /** Type `keys` as Normal mode commands for a plugin (`Ctx.did_type`), as `:normal!` does, with a queue and pending keys of
@@ -2971,7 +3015,9 @@ pub bool did_type_commands(MED_editor.Editor editor, List<int> keys) {
     bool was_hook_off = editor.is_hook_off;
     editor.is_hook_off = true;
     int tick = editor.buffer.tick;
+    editor.ask_hold = editor.ask_hold + 1;
     bool is_ok = did_run_normal(editor, keys);
+    editor.ask_hold = editor.ask_hold - 1;
     editor.is_hook_off = was_hook_off;
     if (is_inserting) {
         editor.mode = saved_mode;
@@ -3178,11 +3224,14 @@ pub void fire_event(MED_editor.Editor editor, str event, str subject) {
     bool is_sub_was_last = editor.is_last_is_sub;
     bool is_no_hl_was_set = editor.is_no_hl;
     editor.autocmd_depth = editor.autocmd_depth + 1;
+    // the front end is in the middle of what caused the event: a `:w` in it waits until that is done
+    editor.ask_hold = editor.ask_hold + 1;
     for (str command in commands) {
         if (!did_run_isolated(editor, command)) {
             break;
         }
     }
+    editor.ask_hold = editor.ask_hold - 1;
     editor.autocmd_depth = editor.autocmd_depth - 1;
     editor.search_pattern = saved_search;
     editor.sub_pattern = saved_sub;
@@ -3616,7 +3665,13 @@ Step global_loop(MED_editor.Editor editor, str cmd) {
         }
         editor.row = row;
         editor.col = 0;
+        int stay = editor.departures;
         Step step = run_global_cmd(editor, cmd);
+        if (editor.departures != stay) {
+            // the command went to another buffer, which has no marked lines
+            is_ok = step.is_ok;
+            break;
+        }
         if (!step.is_ok) {
             is_ok = false;
             break;
@@ -4972,7 +5027,10 @@ Step cmd_bang(MED_editor.Editor editor, Cmd cmd) {
         if (shown.ends_with("\n")) {
             shown = shown.substr(0, shown.size() - 1);
         }
-        editor.message = shown;
+        // the command may have changed the file of the buffer (a formatter): that is seen now, before the next edit
+        int stay = editor.departures;
+        editor.did_ask("checktime quiet");
+        editor.since(stay).message = shown;
         return done();
     }
     int first = cmd.line1 - 1;
@@ -5022,7 +5080,7 @@ Step cmd_read(MED_editor.Editor editor, Cmd cmd) {
         editor.last_shell = command;
         lines = output_lines(run_shell(command, "").text);
     } else {
-        str file = expand_shell(editor, arg);
+        str file = expand_shell(editor, arg.trim());
         if (file.size() == 0) {
             file = editor.file_name;
         }

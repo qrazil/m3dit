@@ -385,6 +385,13 @@ match (MED_app.open_all(files)) {
             startup_lines.insert(0, "recover");
         }
         app.run_startup(startup_lines);
+        if (app.should_quit_at_once()) {
+            app.ext_stop();
+            if (is_project_session) {
+                app.save_session("");
+            }
+            os.exit(0);
+        }
         if (is_self_test) {
             test_once(app);
             say("self-test: ok\n");

@@ -1,7 +1,7 @@
 /* The ex commands the engine hands to the front end.
  *
  * The engine parses every ex line but cannot carry out the commands that need files, buffers, windows or
- * the terminal: it leaves them in `Editor.requests` for the UI layer. This module is that list as data. The
+ * the terminal: it asks the front end (`Editor.did_ask`). This module is that list as data. The
  * editor starts with it (`Editor.ui_commands`); a plugin that moves out of the core takes its names out of
  * the list and registers them itself (docs/CORE-AND-PLUGINS.md 3.1, 7.2 step S0).
  *

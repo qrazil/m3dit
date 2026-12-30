@@ -6,6 +6,7 @@
 // ---
 /*   MED_host.Slot                    one buffer of the session: its editor, file and saved state
  *   MED_host.share_state(from, into) what the engine keeps across buffers (registers, search, options)
+ *   MED_host.hand_over(from, into)   what goes to the buffer that gets the keys (keys that wait, a recording)
  *   MED_host.ranged(request)         a request of the engine without the range in front of it, and that range
  *   MED_host.Buffers                 the slots as plugins see them
  *                                    (it implements ext/MED_ext_buf.m31's Host: what a buffer handle reaches)
@@ -72,6 +73,7 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.plugin_options = from.plugin_options;
     into.plugin_keys = from.plugin_keys;
     into.key_host = from.key_host;
+    into.front = from.front;
     into.message_logged = from.message_logged;
     into.notice_logged = from.notice_logged;
     into.search_pattern = from.search_pattern;
@@ -127,6 +129,26 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.scroll_opt = from.scroll_opt;
     into.view_height = from.view_height;
     into.maps = from.maps;
+}
+
+/** `into` gets the keys that `from` had: with them go the keys and requests that wait, and a recording (`q` ends it in any
+ * buffer). After `share_state`. */
+pub void hand_over(MED_editor.Editor from, MED_editor.Editor into) {
+    from.close_step();
+    from.departures = from.departures + 1;
+    into.is_failed = false;
+    into.macro_reg = from.macro_reg;
+    into.macro_keys = from.macro_keys;
+    from.macro_reg = "";
+    from.macro_keys = [];
+    into.ta_keys = from.ta_keys;
+    into.ta_flags = from.ta_flags;
+    from.ta_keys = [];
+    from.ta_flags = [];
+    for (str request in from.requests) {
+        into.requests.push(request);
+    }
+    from.requests = [];
 }
 
 /// The buffers of the session as plugins see them. The App hands over its list of slots and never replaces it.

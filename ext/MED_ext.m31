@@ -4417,7 +4417,9 @@ pub bool Ctx.did_run_ex(str line) {
     if (!registry.edits.did_open(editor)) {
         return false;
     }
+    editor.ask_hold = editor.ask_hold + 1;
     bool did_run = MED_ex.did_run_line(editor, line);
+    editor.ask_hold = editor.ask_hold - 1;
     edits = edits + 1;
     return did_run;
 }
