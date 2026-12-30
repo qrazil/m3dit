@@ -87,6 +87,10 @@ MED_app.App fresh(List<str> names) {
     for (str name in names) {
         files.push(base + name);
     }
+    return opened(files);
+}
+
+MED_app.App opened(List<str> files) {
     match (MED_app.open_all(files)) {
         case Ok(MED_app.App app): {
             return app;
@@ -232,7 +236,6 @@ check.ok("nor with ++opt", app.notice.starts_with("E319:") && text_in("++ff=dos 
 did_quit(app, ":w \\!m3-front.txt\n");
 check.eq_str("the name with a backslash", text_in("!m3-front.txt"), TEXT);
 remove_file("!m3-front.txt");
-
 // ------------------------------------------------------- a formatter
 str format = "silent !sed -i s/two/TWO/ " + file_a;
 app = fresh(one);
@@ -249,7 +252,32 @@ check.ok("and do not go over what the command wrote", app.notice.starts_with("E1
 app = fresh(one);
 did_quit(app, ":!echo hi; echo >> " + file_a + "\n");
 check.eq_str("the output is shown after a reload", app.editor.message, "hi");
-
+// ------------------------------------------------------- recovery files
+str state = base + "-state";
+app = opened(["m3-front.txt"]);
+app.state_directory = state;
+did_quit(app, "ihi\x1b:preserve\n");
+app = opened(["m3-front.txt"]);
+app.state_directory = state;
+did_quit(app, ":recover\n");
+check.eq_str("a new file has one", app.editor.buffer.dump(), "hi\n");
+check.ok("and nothing to warn of", app.notice.starts_with("Recovered"));
+did_quit(app, ":w\n");
+check.eq_str("it can be written", text_in("m3-front.txt"), "hi\n");
+remove_file("m3-front.txt");
+app = fresh(one);
+app.state_directory = state;
+did_quit(app, "dd:preserve\n");
+write_file(file_a, "theirs\n");
+app = opened([file_a]);
+app.state_directory = state;
+did_quit(app, ":recover\n");
+check.eq_str("the text comes back over a file that changed", app.editor.buffer.dump(), "two\nthree\n");
+check.ok("with a warning", app.notice.starts_with("W12:"));
+did_quit(app, ":w\n");
+check.ok("and does not go over the change unasked", app.notice.starts_with("E13:") && text_in(file_a) == "theirs\n");
+did_quit(app, ":w!\n");
+check.eq_str("only with !", text_in(file_a), "two\nthree\n");
 // ------------------------------------------------------- typed keys
 app = fresh(two);
 did_quit(app, ":nnoremap Qx :e " + file_b + "<CR>\n:nnoremap Qxy <Nop>\nQxdd");

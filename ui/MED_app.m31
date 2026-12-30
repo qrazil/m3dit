@@ -1147,7 +1147,13 @@ void App.recover(bool is_forced) {
     editor.col = 0;
     editor.clamp();
     editor.want_from_cursor();
+    // the text belongs to the file as it was then: when that has changed since, a write is refused like any other over a change
+    slot.stamp = MED_persist.recovery_stamp(state_directory, file);
+    slot.seen_stamp = stamp_of(slot, true);
     notice = "Recovered the unsaved text; :w to keep it";
+    if (slot.seen_stamp != slot.stamp) {
+        notice = "W12: Recovered the unsaved text, but the file has changed since (:w! writes over it)";
+    }
 }
 
 /// `:e [file]`, `:e!`, `:e #`, `:enew`.
@@ -5893,14 +5899,7 @@ str App.absolute_of(str file) {
     if (file.size() == 0 || file.starts_with("/") || MED_ext.scheme_of(file).size() > 0) {
         return file;
     }
-    match (fs.realpath(file)) {
-        case Ok(str real): {
-            return real;
-        }
-        case Err(io.Error error): {
-            return "";
-        }
-    }
+    return MED_projconf.absolute_path(file);
 }
 
 /// The word under the cursor ("" when there is none).
