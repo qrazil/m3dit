@@ -8416,6 +8416,7 @@ Result<MED_host.Slot, str> read_slot(int id, str name) {
  * their line numbers and the cursor its place. */
 void take_text(MED_editor.Editor into, MED_buffer.Buffer fresh) {
     MED_buffer.Buffer old = into.buffer;
+    bool was_eol = old.is_eol;
     old.is_eol = fresh.is_eol;
     old.format = fresh.format;
     old.encoding = fresh.encoding;
@@ -8426,9 +8427,13 @@ void take_text(MED_editor.Editor into, MED_buffer.Buffer fresh) {
     while (first < shorter && old.line(first) == fresh.line(first)) {
         first = first + 1;
     }
+    // what `:e` read starts at line 1
+    into.marks.set("[", MED_buffer.Pos(0, 0));
+    into.marks.set("]", MED_buffer.Pos(fresh.line_count() - 1, 0));
     if (first == shorter && old.line_count() == fresh.line_count()) {
         return;
     }
+    int changed = MED_num.smaller(first, fresh.line_count() - 1);
     int same = 0;
     while (same < shorter - first && old.line(old.line_count() - 1 - same) == fresh.line(fresh.line_count() - 1 - same)) {
         same = same + 1;
@@ -8452,6 +8457,17 @@ void take_text(MED_editor.Editor into, MED_buffer.Buffer fresh) {
     into.is_change_unnoted = false;
     into.is_adjust_off = false;
     into.close_block();
+    MED_editor.Node step = into.nodes[into.current];
+    // undo and redo go to the first line that is not the same
+    step.before = MED_buffer.Pos(changed, 0);
+    if (was_eol != old.is_eol) {
+        step.eol = 0;
+        if (was_eol) {
+            step.eol = 1;
+        }
+    }
+    // no lines at all: what finds nothing to delete is no undo step
+    old.is_empty = old.line_count() == 1 && old.line_size(0) == 0;
     List<MED_editor.Fold> folds = [];
     for (MED_editor.Fold fold in into.folds) {
         if (fold.end < old.line_count()) {
@@ -8461,6 +8477,11 @@ void take_text(MED_editor.Editor into, MED_buffer.Buffer fresh) {
     into.folds = folds;
     into.row = MED_num.smaller(row, old.line_count() - 1);
     into.col = col;
+    if (into.restart_edit != 0 && col >= old.line_size(into.row)) {
+        // the insert that CTRL-O interrupted goes on at the end of the line, not before its last character
+        into.is_ins_at_eol = true;
+        into.o_lnum = into.row;
+    }
     into.clamp();
     into.want_from_cursor();
     // the other end of a selection

@@ -129,6 +129,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed: after `CTRL-O` and a finder (`:Files`, `:Buffers`, `<Space>ff`), Insert mode goes on once something is picked. One more Normal mode command was taken before.
 - Fixed: `.`, a count and a macro repeat a paste as it was: lines with indents were indented again, control characters were lost, and a paste of more than 64 characters was missing from a macro. A tab in a
   short paste stays a tab with `expandtab`.
+- After a file was read again: `u` brings a missing last line end back too, `u` and `CTRL-R` go to the first line that differs, `'[` is line 1, and `x` or `dd` in a file without lines is no undo step.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

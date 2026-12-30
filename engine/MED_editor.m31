@@ -65,6 +65,8 @@ pub type Node {
     pub Map<str, MED_buffer.Pos> namedm = {};
     /// The last Visual area as it was before the change, swapped in the same way (not kept in the undo file).
     pub VisualArea area = no_area();
+    /// A reload that changed the last line end: whether the text on the other side of it has one (1, 0), swapped in the same way.
+    pub int eol = -1;
 }
 
 /// The last f/F/t/T so `;` and `,` can repeat it.
@@ -1372,6 +1374,14 @@ pub void Editor.restore_area(VisualArea area) {
 /* After undoing or redoing `node`: its marks come back, and it keeps the ones
  * that were set before (Vim's u_undoredo()). */
 void Editor.swap_named(Node node, Map<str, MED_buffer.Pos> before, VisualArea area) {
+    if (node.eol >= 0) {
+        bool is_eol = node.eol == 1;
+        node.eol = 0;
+        if (buffer.is_eol) {
+            node.eol = 1;
+        }
+        buffer.is_eol = is_eol;
+    }
     if (node.area.kind != 0) {
         restore_area(node.area);
         node.area = area;
