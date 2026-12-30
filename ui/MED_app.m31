@@ -3439,6 +3439,9 @@ TUI_app.Action App.handle_picker(term.Event event) {
     if (has_picker) {
         picker.refresh();
         update_preview();
+    } else if (did_finish()) {
+        // the pick may be the command of a CTRL-O: Insert mode goes on here
+        return TUI_app.Action.Quit;
     }
     return TUI_app.Action.Redraw;
 }

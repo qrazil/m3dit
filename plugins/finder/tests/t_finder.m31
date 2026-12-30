@@ -11,6 +11,7 @@ import term;
 import tests.MED_check;
 import timer;
 import tui.core.TUI_buffer;
+import engine.MED_editor;
 import ui.MED_app;
 import ui.MED_picker;
 import ui.MED_state;
@@ -128,6 +129,13 @@ match (MED_app.open_all(["m3.m31", "deps"])) {
         check.ok("as :ls names them", app.picker.entries[0].text.contains("m3.m31"));
         type_text(app, "deps\r");
         check.eq_str("Enter switches", app.path, "deps");
+        // under CTRL-O
+        type_text(app, "ix\x0f:Buffers\r");
+        type_text(app, "m3.m31\rddqz");
+        check.ok("the pick is the command of CTRL-O: Insert mode goes on there", app.path == "m3.m31" && app.editor.mode == MED_editor.INSERT && app.editor.buffer.dump().contains("ddqz"));
+        type_text(app, "\x1buix\x0f ff\x1by");
+        check.ok("and one that is closed ends it too", app.editor.mode == MED_editor.INSERT && app.editor.buffer.dump().contains("xy"));
+        type_text(app, "\x1bu:bn\ru:b deps\r");
         // lines
         type_text(app, " fg");
         check.ok("<Space>fg lists the lines of the buffer", app.picker.title == "Lines" && app.picker.entries.size() > 1);

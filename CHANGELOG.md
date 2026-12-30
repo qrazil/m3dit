@@ -126,6 +126,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed, the wrong file could be changed: **`CTRL-W` commands work in mappings, macros and `:normal`** (`:nnoremap <C-k> <C-w>k`), with a count before or after `CTRL-W`. They did nothing there, and the keys after
   them were dropped or ran in the old window. After `<C-o><C-w>s` in a macro or an Insert mapping, Insert mode goes on. A mapping may start with `<C-w>`, and `K`, `CTRL-]` and `CTRL-T` work in mappings and
   macros, too.
+- Fixed: after `CTRL-O` and a finder (`:Files`, `:Buffers`, `<Space>ff`), Insert mode goes on once something is picked. One more Normal mode command was taken before.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.
