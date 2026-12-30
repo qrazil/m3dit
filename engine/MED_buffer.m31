@@ -231,7 +231,19 @@ pub Edit Buffer.splice(Pos from, Pos position, str replacement) {
     for (int i in 0 .. shared) {
         lines[from.row + i] = pieces[i];
     }
-    if (pieces.size() > count) {
+    if (pieces.size() > count + 64) {
+        // many lines: the ones after them move once, not once for each
+        List<str> after = lines.slice(from.row + count, lines.size());
+        while (lines.size() > from.row + count) {
+            lines.pop();
+        }
+        for (int i in count .. pieces.size()) {
+            lines.push(pieces[i]);
+        }
+        for (str line in after) {
+            lines.push(line);
+        }
+    } else if (pieces.size() > count) {
         for (int i in count .. pieces.size()) {
             lines.insert(from.row + i, pieces[i]);
         }

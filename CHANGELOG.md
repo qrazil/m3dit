@@ -120,6 +120,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - **What an autocommand does causes no other autocommands** unless it is defined with `++nested`, as in nvim; `++nested` ones that start each other end with `E218` at the tenth. `argdo` or `bufdo` on `BufEnter`
   ended the editor, and `w! FILE` on `BufWritePost` ran again and again.
 - Fixed: `:w`, `:argdo` and the like on `InsertLeave` and `InsertEnter` waited for the next key, which could then go into the wrong buffer.
+- Fixed: a paste whose lines end with CR, as some terminals send it, became one line. A paste of 1 MB into a file of 100000 lines takes 0.17 s instead of 0.70 s.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

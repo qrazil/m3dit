@@ -31,6 +31,7 @@ import time
 import fixture_dir  # bench/fixture_dir.py (bench/ is on sys.path as the script directory)
 
 QUIET = 0.15
+PASTE_QUIET = 1.5
 ROWS, COLS = int(os.environ.get("BENCH_ROWS", "60")), int(os.environ.get("BENCH_COLS", "200"))
 
 
@@ -143,8 +144,10 @@ def session(name, binary, path, steps, cwd):
     for label, keys in steps:
         began = time.time()
         send(master, keys)
-        quiet_seconds, _ = drain(master)
-        result[label] = time.time() - began - QUIET
+        # the editor is silent while it puts a paste in: with QUIET only the sending was timed when that took longer
+        quiet = PASTE_QUIET if label.startswith("paste") else QUIET
+        drain(master, quiet=quiet)
+        result[label] = time.time() - began - quiet
     peak = hwm_kb(proc.pid)
     stop(proc, master)
     return result, peak

@@ -419,4 +419,19 @@ did_quit(app, ":autocmd InsertLeave * argdo update\nihi\x1boho\x1b");
 check.eq_str("argdo on InsertLeave comes before the next key", text_in(file_a) + text_in(file_b), "hione\ntwo\nthree\nbee\nho\ncee\n");
 app = fresh(one);
 check.ok("a quit on InsertLeave", did_quit(app, ":autocmd InsertLeave * q!\nihi\x1b"));
+// ------------------------------------------------------- a paste
+app = fresh(one);
+did_quit(app, "i");
+app.handle(term.Event.Paste("a\rb\r\nc\n\rd"));
+check.eq_str("CR, LF and CRLF end a line", app.editor.buffer.dump(), "a\nb\nc\n\ndone\ntwo\nthree\n");
+app = fresh(one);
+did_quit(app, "jli");
+str many = "";
+for (int count in 0 .. 100) {
+    many = many + count.to_str() + "\n";
+}
+app.handle(term.Event.Paste(many + "end"));
+check.eq_str("a hundred lines in the middle of one", app.editor.buffer.dump(), "one\nt" + many + "endwo\nthree\n");
+did_quit(app, "\x1bu");
+check.eq_str("are one undo step", app.editor.buffer.dump(), TEXT);
 check.finish("t_front");
