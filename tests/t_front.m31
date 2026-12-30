@@ -1,6 +1,7 @@
 /* Commands of the front end (`:w`, `:e`, `:q` ...) in the middle of file_a command line, file_a macro, file_a mapping or file_a script: they run where
  * they stand, what follows them goes on in the buffer they lead to, and one that fails drops the rest. */
 
+import fs;
 import io;
 import os;
 import term;
@@ -55,6 +56,15 @@ void write_file(str path, str text) {
         }
         case Err(io.Error error): {
             print("cannot write " + path);
+        }
+    }
+}
+
+void remove_file(str path) {
+    match (fs.remove(path)) {
+        case Ok(bool did_remove): {
+        }
+        case Err(io.Error error): {
         }
     }
 }
@@ -202,6 +212,27 @@ check.eq_str("-c", text_in(copy) + "|" + text_in(file_a), TEXT + "|");
 app = fresh(one);
 did_quit(app, ":autocmd BufWritePost * w! " + copy + "\n:w | %d\n");
 check.eq_str("a write in an event of the write comes before the rest of the line", text_in(copy), TEXT);
+// ------------------------------------------------------- the name that is checked is the one that is written
+str spaced = " m3-front.txt";
+app = fresh(one);
+write_file(spaced, "old\n");
+did_quit(app, ":w \\ m3-front.txt\n");
+check.ok("a file with a blank before its name is there", app.notice.starts_with("E13:"));
+remove_file(spaced);
+did_quit(app, ":2w \\ m3-front.txt\n");
+check.eq_str("and written when it is not", text_in(spaced) + text_in("m3-front.txt"), "two\n(none)");
+remove_file(spaced);
+did_quit(app, ":w m3-front.txt\\ \n");
+check.eq_str("a blank behind the name", text_in("m3-front.txt "), TEXT);
+remove_file("m3-front.txt ");
+did_quit(app, ":w !m3-front.txt\n");
+check.ok("no write to a command", app.notice.starts_with("E319:") && text_in("!m3-front.txt") == "(none)");
+did_quit(app, ":wq ++ff=dos m3-front.txt\n");
+check.ok("nor with ++opt", app.notice.starts_with("E319:") && text_in("++ff=dos m3-front.txt") == "(none)");
+did_quit(app, ":w \\!m3-front.txt\n");
+check.eq_str("the name with a backslash", text_in("!m3-front.txt"), TEXT);
+remove_file("!m3-front.txt");
+
 // ------------------------------------------------------- typed keys
 app = fresh(two);
 did_quit(app, ":nnoremap Qx :e " + file_b + "<CR>\n:nnoremap Qxy <Nop>\nQxdd");

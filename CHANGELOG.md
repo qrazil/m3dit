@@ -103,6 +103,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   changed the file before it. A command that fails drops what stands behind it, and a forced quit no longer waits in the buffer that was left.
 - Fixed: `q` ends a recording in another buffer than the one it began in; `m3 -c qa` ends without a key; a mapping that waits for 'timeoutlen' can end the editor; `:tabdo` was not known;
   `:r FILE | w` did not find the file.
+- Fixed: `:w \ ex.txt` (a name with a blank in front) looked for one file and wrote over another; a blank typed with a backslash behind a name stays: `:w a.txt\ `.
+- `:w !CMD` and `:w ++opt FILE` say that they are not supported (`E319`); they made a file named `!CMD` or `++opt FILE`. `:w \!name` has such a name.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

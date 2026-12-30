@@ -374,10 +374,15 @@ int App.index_of(int id) {
  * what is there), or with `rows` (first and last) only these lines. */
 void App.write_file(str given, List<int> rows, bool is_forced) {
     MED_host.Slot slot = active_slot();
-    str name = given.trim();
+    str name = trim_name(given);
     bool is_append = name.starts_with(">>");
     if (is_append) {
-        name = name.substr(2, name.size()).trim();
+        name = trim_name(name.substr(2, name.size()));
+    }
+    if (name.starts_with("!") || name.starts_with("++")) {
+        notice = "E319: Not supported: :w " + name.split(" ")[0] + " (a file name that begins so is typed with a backslash before it)";
+        is_write_failed = true;
+        return;
     }
     match (typed_file(name, slot.path)) {
         case Ok(str file): {
@@ -7341,7 +7346,7 @@ Result<MED_host.Slot, str> App.load_slot(int id, str name) {
 
 /// `write_slot`, to the plugin that has the buffer when it is no file.
 str App.store_slot(MED_host.Slot slot, str target, List<int> rows) {
-    str name = target.trim();
+    str name = target;
     if (name.size() == 0) {
         name = slot.path;
     }
@@ -7436,7 +7441,7 @@ str App.write_hooked_inner(MED_host.Slot slot, str target, List<int> rows) {
     if (!ext.has_handler(MED_ext.Event.BufferWritePre) && !ext.has_handler(MED_ext.Event.BufferWritePost)) {
         return store_slot(slot, target, rows);
     }
-    str file = target.trim();
+    str file = target;
     if (file.size() == 0) {
         file = slot.path;
     }
@@ -8044,6 +8049,19 @@ bool is_same_file(str one, str two) {
     return stamp.size() > 0 && stamp == MED_persist.disk_stamp(two) && MED_shell.run(["test", one, "-ef", two], "", "", timeout_ms: 2000).code == 0;
 }
 
+// `text` without the blanks around it; one behind a backslash belongs to the name.
+str trim_name(str text) {
+    str name = text.trim();
+    int slashes = 0;
+    while (slashes < name.size() && name.byte_at(name.size() - 1 - slashes) == 92) {
+        slashes = slashes + 1;
+    }
+    if (slashes % 2 == 1 && !text.ends_with(name)) {
+        return name + " ";
+    }
+    return name;
+}
+
 /** The file name of a write as it was typed: `%` is the file of the buffer, `~/` the home directory, and what follows a
  * backslash is taken as it is (`a\ b`, `\%`). */
 Result<str, str> typed_file(str typed, str own) {
@@ -8061,7 +8079,7 @@ Result<str, str> typed_file(str typed, str own) {
                 return Result<str, str>.Err("E499: Empty file name for '%'");
             }
             if (index + 1 < text.size() && text.byte_at(index + 1) == 58) {
-                return Result<str, str>.Err("E499: `%:h` and the like are not known here (\\%: stands for the characters)");
+                return Result<str, str>.Err("E499: Modifiers like `%:h` are not known here (\\%: stands for the characters)");
             }
             name = name + own;
             index = index + 1;
@@ -8135,7 +8153,7 @@ str write_slot(MED_host.Slot slot, str target, List<int> rows) {
     if (slot.is_listing) {
         return "E382: Cannot write, 'buftype' option is set";
     }
-    str name = target.trim();
+    str name = target;
     if (name.size() == 0) {
         name = slot.path;
     }
