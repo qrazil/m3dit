@@ -4360,15 +4360,18 @@ pub List<int> paste_keys(str body) {
     return keys;
 }
 
-// Whether `key` is one of a paste that is repeated; the last one gives the text in `paste_keys`.
+/* Whether `key` is one of a paste that is repeated; the last one gives the text in `paste_keys`. Only keys that are replayed
+ * can be, never one from the keyboard. */
 bool did_collect_paste(MED_editor.Editor editor, int key) {
-    if (key == MED_key.PASTE_START) {
+    if (key == MED_key.PASTE_START && editor.is_replaying) {
         editor.paste_keys = [];
         editor.is_pasting = true;
         return true;
     }
     if (!editor.is_pasting) {
-        return false;
+        // an end without a start says nothing
+        editor.paste_keys = [];
+        return key == MED_key.PASTE_START || key == MED_key.PASTE_END;
     }
     if (key == MED_key.PASTE_END) {
         editor.is_pasting = false;
@@ -4378,6 +4381,17 @@ bool did_collect_paste(MED_editor.Editor editor, int key) {
         editor.paste_keys.push(key);
     }
     return true;
+}
+
+// The keys ended inside a paste (a register without PASTE_END, edited by hand): what there is of it goes in.
+void end_paste(MED_editor.Editor editor) {
+    if (!editor.is_pasting) {
+        return;
+    }
+    editor.is_pasting = false;
+    if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
+        paste_plain(editor, str.from_chars(editor.paste_keys));
+    }
 }
 
 void put_paste(MED_editor.Editor editor, str body) {
@@ -5355,6 +5369,7 @@ pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
             break;
         }
     }
+    end_paste(editor);
     editor.is_replaying = is_saved;
     if (!is_ok) {
         editor.pending = [];
