@@ -18,7 +18,7 @@ In the order of what m3 would gain. The evidence and the expected gain of each a
 
 | request | where m3 pays |
 |---|---|
-| m31-5: a start that does not touch 4 MiB. `rt_sched_create` fills the green-thread table through `rt_gtstate_set`. Let "runnable" be the zero state, so that fresh pages need no fill, grow the table when it is needed, and start carriers on demand | 86 % of the CPU time of a start is in the kernel. The budget `startup-1k` waited for this until 1.0.0-rc1; it is met now: 14 to 15 ms of 18 with the processor's clock held up (58 to 59 ms on a machine that idles) |
+| m31-5: a start that does not touch 4 MiB. `rt_sched_create` fills the green-thread table through `rt_gtstate_set`. Let "runnable" be the zero state, so that fresh pages need no fill, grow the table when it is needed, and start carriers on demand | 86 % of the CPU time of a start is in the kernel. The budget `startup-1k` waited for this until 0.33.0; it is met now: 14 to 15 ms of 18 with the processor's clock held up (58 to 59 ms on a machine that idles) |
 | m31-1: reference counts inline, the release out of line | 8 to 12 % of the CPU on the key and render paths |
 | m31-2: an allocator with size classes, or free lists for objects up to 256 bytes | 8 to 14.5 %; 25,000 objects for one `G` |
 | m31-3: `rt_str_byte_at` and the size of a `str` inline | 4 to 12.6 % |

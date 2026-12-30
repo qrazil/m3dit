@@ -1,6 +1,6 @@
 # m3 as a daily driver: what is there, what is missing
 
-Status: m3 1.0.0-rc1, checked 2026-12-24 against the code (`plugins/profiles/default.txt`, the command table in `engine/MED_ex.m31`, `ui/MED_plugin.m31`) and docs/CORE-STATUS.md.
+Status: m3 0.33.0, checked 2026-12-24 against the code (`plugins/profiles/default.txt`, the command table in `engine/MED_ex.m31`, `ui/MED_plugin.m31`) and docs/CORE-STATUS.md.
 First written at 0.17.0/0.18.0 (2026-11-01); the rows that moved since then are rewritten below, and the history is in the CHANGELOG. The order of the remaining work is the queue of
 [NORTH-STAR.md](NORTH-STAR.md) section 6; what the owner hits while dogfooding goes to [DOGFOOD.md](DOGFOOD.md).
 

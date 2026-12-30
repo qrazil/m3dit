@@ -21,7 +21,7 @@ is a `./dev baseline` file or several runs, not one; p99s are shown, not failed)
 
 **Two numbers for each time.** `./dev budgets` holds the processor's clock up (`bench/hold_clock.py`), because the powersave governor otherwise lets it fall between two keys and one
 binary measured 6.7 and 9.6 ms in two runs. The limits in `bench/budgets.toml` are for the held clock. *What a user sees on an idle laptop is the unheld number*, 2 to 4 times as
-long; `python3 bench/uxperf.py --m3d ./m3` without `--check-budgets` (or `M3_HOLD_CLOCK=0 ./dev budgets`, which then misses limits) measures that. 1.0.0-rc1, 2026-12-27, the lowest
+long; `python3 bench/uxperf.py --m3d ./m3` without `--check-budgets` (or `M3_HOLD_CLOCK=0 ./dev budgets`, which then misses limits) measures that. 0.33.0, 2026-12-27, the lowest
 and the highest run (held 10 runs, 100 cursors 30, plugin costs 5; unheld 6, 100 cursors 24, start-up and the tree 4, plugin costs 3):
 
 | budget | unheld | held | limit (held) | limit before (unheld) |
@@ -38,7 +38,7 @@ and the highest run (held 10 runs, 100 cursors 30, plugin costs 5; unheld 6, 100
 The other budgets (bytes, memory, the terminal, the tree of 10,000 lines) keep their limits: the clock does not make them better. `term-flood-echo-p99` is 0.5 ms higher with it (11.1 against 10.6 ms, limit 16) and
 `plugin-cost-rss` moves more (1.07 to 1.097 against 1.069, limit 1.10).
 
-`startup-1k` was waived for m31 until 1.0.0-rc1, because runs of 50 to 70 ms were put down to memory pressure. With the clock held it is met, so the waiver is gone and a miss fails
+`startup-1k` was waived for m31 until 0.33.0, because runs of 50 to 70 ms were put down to memory pressure. With the clock held it is met, so the waiver is gone and a miss fails
 the check. Only `idle-wakeups` is still waived.
 
 | what | budget | status |

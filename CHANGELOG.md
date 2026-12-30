@@ -6,10 +6,13 @@ in the next tag after it. These tags have no section: v0.0.1 to v0.0.3 and v0.1.
 `args` grammar, built against m31 v0.6.0). From 0.32.2 on, every section is tagged only once its
 CI is green, and a version whose CI is red is not tagged: the fix ships as the next patch version.
 
-## 1.0.0-rc1
+## 0.33.0
 
-The release candidate for 1.0: the core is a pure nvim-like editor, and everything else is a plugin on a public API that is now frozen. All plugins are built in and switched
-on, so the editor that starts looks and works like 0.32.3, plus what is new below. There were no releases 0.33.0 to 0.39.0; their content is here.
+The core is a pure nvim-like editor, and everything else is a plugin on a public API. All plugins are built in and switched
+on, so the editor that starts looks and works like 0.32.3, plus what is new below. The plan had spread this over releases up to 0.39.0; it is all in this one.
+
+**This is not 1.0 and not a release candidate.** m3 still has reference loops inside (the app holds the editor, the editor the app, and the plugin registry is part of it too), which
+reference counting cannot free. 1.0.0 waits until they are fixed, which needs the next phase of m31. **The plugin API is not frozen yet, and that fix may still change it.**
 
 **What to do when you come from 0.32.3**
 
@@ -21,15 +24,15 @@ on, so the editor that starts looks and works like 0.32.3, plus what is new belo
 - *In the `nvim` profile* `<Space>e` opens miller columns; the tree is `:Neotree`.
 - *With `--no-plugins` or a reduced build*: an option of a plugin that is not built in is `E518: Unknown option`, so take its line out of the keymap file. These are the options
   of autopairs, surround, whichkey, smooth, guides, statusline, git, explorer, finder, lsp and todo; docs/OPTIONS.md lists them by plugin. Only the theme `default` is built in.
-- *If you wrote a plugin*: build it against API 1.0. `Ctx.editor` is replaced by the calls of `Ctx` and by `Ctx.buffer()`, the git summary calls by the service `vcs.summary`,
+- *If you wrote a plugin*: build it against API 0.16, and expect to do so again before 1.0.0. `Ctx.editor` is replaced by the calls of `Ctx` and by `Ctx.buffer()`, the git summary calls by the service `vcs.summary`,
   `Ctx.set_toasts` by floats, and `Spec.api_patch` by nothing (docs/EXTENSIONS.md section 0.16). `MED_ui.stack` is called `MED_ui.arrange`.
 
 **Not in it:** known limits that wait for m31: the terminal is not restored
 after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspend (docs/NORTH-STAR.md section 8).
 
-- **The extension API is 1.0** (docs/EXTENSIONS.md section 0.16) and frozen: within 1.x it only grows, and a plugin written for API 1.M runs on every m3 with API 1.N,
-  M <= N. docs/STABILITY.md says what else stays as it is until 2.0: the keymap file, the command line, the state directory, sessions, `.m3.toml`, `.editorconfig`,
-  `plugins.toml`, `m3.lock` and theme files. Gone from the API: `Ctx.editor`, `Ctx.set_git_summary`, `Registry.git_summary_of`, `Ctx.set_hunk_spans`, `Spec.api_patch`.
+- **The extension API is 0.16.0** (docs/EXTENSIONS.md section 0.16), not frozen: a plugin that names an API version runs on that minor only, as before. From 1.0.0 the API will only
+  grow within 1.x. docs/STABILITY.md says what 1.0.0 will promise, for the API and for the keymap file, the command line, the state directory, sessions, `.m3.toml`,
+  `.editorconfig`, `plugins.toml`, `m3.lock` and theme files; the promise starts there, not here. Gone from the API: `Ctx.editor`, `Ctx.set_git_summary`, `Registry.git_summary_of`, `Ctx.set_hunk_spans`, `Spec.api_patch`.
 - docs/PLUGIN-GUIDE.md has a chapter on big plugins: a program that answers late, text that streams in, files that are elsewhere, two people in one text.
 - The options `semantictokens` (`lsp`), `indentguides` (`guides`), `bufferline` (`statusline`), `gitsigns` (`git`), `treeglyphs`, `treewidth`, `treehidden` (`explorer`) and
   `finderhalflife` (`finder`) belong to those plugins now, with the same names and defaults; a build without the plugin does not know them.
@@ -199,7 +202,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - `:checktime!`, on `<Space>R` in the `legacy` and `nvim` trees, reads every buffer without unsaved changes from the disk again and reports the count.
 - With `pumkeys=blink`, `<C-d>` hides and shows the documentation beside the completion popup, and `J` and `K` scroll it while it shows.
 - Lines are drawn in runs of equal cells instead of one cell at a time: a key that redraws a full 200x60 screen takes 2.8 ms instead of 3.8 ms.
-- Releases carry `SHA256SUMS` over all their assets.
+- Releases carry `SHA256SUMS` over all their assets, and are normal releases on GitHub from this one on; all before are marked pre-release.
 - **Fewer bytes per frame** (`ui/MED_shorten.m31`). A window that scrolls by a few lines moves in the terminal (a scroll region) and only the new rows
   are written: held `j` at 80x24 writes 199 bytes a frame instead of 1641, at 200x60 185 instead of 2710. A character typed in front of
   others is put in by the terminal ("insert character"): 142 bytes instead of 187, more on lines with colours. The finder's frames, side-by-side
@@ -210,7 +213,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   each other (`MED_service`: icons, diagnostics, version control, snippets), buffers that are not files (`did_buffer_source`: `:e SCHEME://NAME`),
   and a time limit for what a plugin does before a write: 500 ms, then the file is written and the message names the plugin. The fixture plugins `mock_dap`
   (a debugger) and `mock_remote` (files of another host) prove it. `Ctx.set_git_summary`, `git_summary_of`, `set_hunk_spans` and `Ctx.editor` were
-  deprecated here and are gone in 1.0. Nothing changes for a user of the bundled plugins, except that what a plugin reports during `:w` is shown after the message of the write.
+  deprecated in API 0.14 and are gone in 0.16. Nothing changes for a user of the bundled plugins, except that what a plugin reports during `:w` is shown after the message of the write.
 - **Extension API 0.13.0** (docs/EXTENSIONS.md section 0.11); plugins built for 0.12 must be rebuilt. Marks on a buffer that move with its text
   (`Ctx.layer`: highlights, text after, between and over the characters, lines between the lines), a hook on each line as it is drawn
   (`did_render`), providers of folds (`:set foldmethod=expr`), indents (`=`, `o`, `O`, <CR>) and rows of the completion popup, and views for floats and

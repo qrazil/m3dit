@@ -164,7 +164,8 @@ esac
 [ "$os" = macos ] && [ "$(uname -m)" != arm64 ] && die "macOS releases are Apple silicon (arm64) only"
 
 if [ -z "${VERSION:-}" ]; then
-    # The newest release, prereleases included (the /latest alias skips them).
+    # The newest release, prereleases included (the /latest alias skips them, and
+    # every release before 0.33.0 is one).
     VERSION=$(curl -fsSL "https://api.github.com/repos/qrazil/$REPO/releases?per_page=1" |
         sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
     [ -n "$VERSION" ] || die "could not find a release of $REPO"

@@ -1,6 +1,6 @@
 # lsp
 
-Default plugin: the language server client. It was in the core until 0.36.0; keys and looks are the same.
+Default plugin: the language server client. It was in the core until 0.32.3; keys and looks are the same.
 
 | command | what it does |
 |---|---|

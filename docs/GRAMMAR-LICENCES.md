@@ -1,6 +1,6 @@
 # Grammar and query licences
 
-Status: **every grammar and query file of the 26 grammars built into m3 1.0 is audited** (first audit 2026-12-17, the rest 2026-12-25;
+Status: **every grammar and query file of the 26 grammars built into m3 0.33.0 is audited** (first audit 2026-12-17, the rest 2026-12-25;
 `plugins/treesitter/grammars/`, without the locals queries), and `:TSInstall` fetches groovy at the commit below. Every file is listed
 with its source repository, the exact commit and its licence, read from the licence file at that commit (not from memory). A
 grammar is vendored only when it is in this table and its licence is MIT, Apache-2.0 or MPL-2.0 (docs/TREE-SITTER.md section 7):

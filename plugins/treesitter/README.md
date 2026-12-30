@@ -1,6 +1,6 @@
 # treesitter
 
-Default plugin (0.37.0). A parse of the file, by [grove](https://github.com/qrazil/grove) (tree-sitter grammars in pure m31, compiled into m3),
+Default plugin (0.33.0). A parse of the file, by [grove](https://github.com/qrazil/grove) (tree-sitter grammars in pure m31, compiled into m3),
 gives colours, text objects, folds, indents and growing selections. No server and no helper program.
 
 * **Languages.** Built in: `java` `python` `javascript` `typescript` `tsx` `m31` `c` `cpp` `lua` `json` `yaml` `toml` `markdown` `c_sharp` `go` `rust`

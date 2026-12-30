@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Core features of m3 1.0 in a running m3 (a pty and the pyte emulator):
+"""Core features of m3 0.33.0 in a running m3 (a pty and the pyte emulator):
 
     python3 tests/cursors_pty.py M3_BINARY
 

@@ -643,7 +643,7 @@ for splits (`sv sh se sc`) and for mini.surround (`sa sd sf sF sh sr`), where
 
 ## 13. Language server client
 
-The client is the bundled plugin `lsp` (`plugins/lsp`, since 0.36.0; before, `ui/MED_lsp.m31` and `ui/MED_app.m31`). The conversation (framing, JSON-RPC,
+The client is the bundled plugin `lsp` (`plugins/lsp`, since 0.33.0; before, `ui/MED_lsp.m31` and `ui/MED_app.m31`). The conversation (framing, JSON-RPC,
 requests, polling on the tick) is `ext/MED_rpc.m31`; the plugin's modules are listed in `MEDX_lsp.m31`. The core has the completion popup, the picker, the
 signs and the layers it draws in, and knows no server.
 

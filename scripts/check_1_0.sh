@@ -2,11 +2,11 @@
 # The 1.0 bar: every row of docs/NORTH-STAR.md section 8, in its order (row 3, the suite, runs first), on the commit that is checked out.
 #
 #   bash scripts/check_1_0.sh                 every local row; hours, on a quiet machine
-#   bash scripts/check_1_0.sh --released      also the rows that need the tag, its CI and the installed m3 (5 and 16)
+#   bash scripts/check_1_0.sh --released      also the rows that need the tag, its CI and the installed m3 (5; 16 from 1.0.0 on)
 #   bash scripts/check_1_0.sh --only 8,14     these rows
 #   bash scripts/check_1_0.sh --list          what each row runs, without running it
 #
-# It prints one line per row, PASS, FAIL or LATER (a row that needs the release), then the waivers: what is blocked by m31 and
+# It prints one line per row, PASS, FAIL or LATER (a row that needs the release, or 1.0.0 itself while m3 is 0.x), then the waivers: what is blocked by m31 and
 # waived out loud in section 8. A waiver is never counted as a pass. Exit 0 when no row failed, 1 otherwise, 2 on bad usage.
 #
 # Rows 3, 6 and 20 measure or are long: run nothing else meanwhile. Row 3 is the whole test suite from a clean clone; a later row
@@ -14,7 +14,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-LAST=21
+LAST=22
+# the version of this tree; the rows 16 and 22 are about 1.0.0 only and wait while it is 0.x
+version=$(sed -n 's/^const str VERSION = "\(.*\)";$/\1/p' m3.m31)
+[ -n "$version" ] || { echo "check_1_0: no VERSION in m3.m31" >&2; exit 2; }
+is_before_one() { case "$version" in 0.*) return 0 ;; esac; return 1; }
 only=""
 is_list=0
 is_released=0
@@ -61,7 +65,7 @@ row_1() {
     local open
     open=$(grep -E '^\| .*\| (queued|parked|in progress) \|$' docs/NORTH-STAR.md | grep -v '^| 1\.0\.0 |')
     if [ -n "$open" ]; then printf '%s\n' "$open"; return 1; fi
-    if [ "$is_released" = 1 ]; then grep -qE '^\| 1\.0\.0 \|.*\| shipped v1\.0\.0 \|$' docs/NORTH-STAR.md; fi
+    if [ "$is_released" = 1 ] && ! is_before_one; then grep -qE '^\| 1\.0\.0 \|.*\| shipped v1\.0\.0 \|$' docs/NORTH-STAR.md; fi
 }
 row_2() { python3 scripts/divergences.py --check docs/CORE-STATUS.md && part_of_suite engine_oracle; }
 engine_oracle() { toolchain && in_scratch bash scripts/oracle.sh; }
@@ -103,7 +107,12 @@ row_7() {
     part_of_suite treesitter_tests
 }
 treesitter_tests() { ./dev unit t_treesitter && default_binary && in_scratch python3 plugins/treesitter/tests/ts_pty.py tmp/m3; }
-row_8() { python3 scripts/check_docs.py --api && grep -E '^pub const str API_VERSION = "1\.0\.[0-9]+(-rc[0-9]+)?";' ext/MED_ext.m31; }
+row_8() {
+    # the API is frozen as 1.0 together with m3 1.0, and not before
+    local api='1\.0\.[0-9]+(-rc[0-9]+)?'
+    if is_before_one; then api='0\.[0-9]+\.[0-9]+'; fi
+    python3 scripts/check_docs.py --api && grep -E "^pub const str API_VERSION = \"$api\";" ext/MED_ext.m31
+}
 row_9() {
     local open
     open=$(awk -F'|' '/^\| `/ && $(NF-1) !~ /^ *done *$/' docs/TOOLKIT-ADOPTION.md)
@@ -164,6 +173,7 @@ big_plugins() {
     ./dev build -o "$PWD/tmp/m3-mocks" --plugin-dir tests/fixtures/plugins --plugins "$mocks" &&
         in_scratch python3 tests/plugins_pty.py --only "$mocks" --mocks "$PWD/tmp/m3-mocks"
 }
+row_22() { echo "no check yet: it comes with the fix of the reference loops (docs/NORTH-STAR.md section 8 row 22)"; return 1; }
 
 title() { sed -n -E "s/^$1\. \*\*([^*]*)\*\*.*/\1/p" docs/NORTH-STAR.md | head -1; }
 is_wanted() {
@@ -202,6 +212,11 @@ for row in 3 $(seq 1 "$LAST" | grep -vx 3); do
         later=$((later + 1))
         continue
     fi
+    if is_before_one && { [ "$row" = 16 ] || [ "$row" = 22 ]; }; then
+        printf 'LATER   %2d  %s (needs 1.0.0, this is %s)\n' "$row" "$(title "$row")" "$version"
+        later=$((later + 1))
+        continue
+    fi
     # a subshell, so that no row changes the environment of the next one
     if ("row_$row") > "$logs/row$row.log" 2>&1; then
         result=PASS
@@ -219,5 +234,6 @@ for row in 3 $(seq 1 "$LAST" | grep -vx 3); do
 done
 waivers
 echo
+if is_before_one; then echo "m3 $version is before 1.0.0: the bar is not met while a row is LATER"; fi
 echo "check_1_0: $passed passed, $failed failed, $later later (of $LAST rows)"
 [ "$failed" = 0 ]

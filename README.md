@@ -541,5 +541,5 @@ aarch64 and macOS arm64 for every push to master. Pushing a `v*` tag runs
 `.github/workflows/release.yml`: the test workflow is a hard precondition, then
 it builds `m3` on the same three platforms and attaches
 `m3-linux-x86_64`, `m3-linux-aarch64` and `m3-macos-arm64`
-tarballs to the GitHub Release. The release is marked a pre-release; v0.0.2 is tagged on the
+tarballs to the GitHub Release. A tag with a suffix (`v1.0.0-rc1`) becomes a pre-release, every other tag a normal release (since 0.33.0; all before are pre-releases). v0.0.2 is tagged on the
 user's instruction. Version 0.1.0 is not tagged by the branch that introduced the default plugins; the lead tags after review.

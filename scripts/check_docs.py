@@ -45,7 +45,7 @@ STALE = [
     ("gh-motion", re.compile(r"g[hH]\{motion\}"),
      "the hunk operators gh{motion} / gH{motion} were removed in 0.31.0: Visual + ghs / ghr"),
     ("miller-declined", re.compile(r"(?i)miller.*(declined|not planned|never)|(declined|not planned|never).*miller"),
-     "miller columns are planned (1.0.0-rc1, docs/NORTH-STAR.md section 6)"),
+     "miller columns are planned (0.33.0, docs/NORTH-STAR.md section 6)"),
     ("treesitter-declined", re.compile(r"(?i)tree-sitter.*(declined|never in scope|not planned|non-goal)|(declined|never in scope|not planned|non-goal).*tree-sitter"),
      "tree-sitter is required before 1.0 (docs/TREE-SITTER.md)"),
     ("plugin-planned", re.compile(r"planned plugin `?(explorer|terminal|git|statusline)\b"),
@@ -56,11 +56,11 @@ STALE = [
     ("builtins-core", re.compile(r"(?i)\b(which-?key|surround|auto-?pairs?|indent guides|label jump)\b" + NEAR + r"\b(are|is|stays?|remains?|kept)\s+(in\s+)?(the\s+)?core\b"),
      "which-key, surround, autopairs, guides and jump are bundled plugins since 2026-12-21 (docs/NORTH-STAR.md section 2)"),
     ("lsp-core", re.compile(r"(?i)\bLSP\b" + NEAR + r"(\b(in|is|stays?|remains?|lives in)\s+(the\s+)?core\b)|\bLSP\b.*\bdone \(core\)"),
-     "LSP is the bundled plugin `lsp` (1.0.0-rc1, docs/NORTH-STAR.md section 5)"),
+     "LSP is the bundled plugin `lsp` (0.33.0, docs/NORTH-STAR.md section 5)"),
     ("finder-core", re.compile(r"(?i)\bfinder\b" + NEAR + r"\b(do|does|will) not move\b|\b(do|does) not move\b" + NEAR + r"\bfinder\b|\bfinder\b" + NEAR + r"\b(is|stays?|remains?)\s+(in\s+)?(the\s+)?core\b"),
-     "the finder sources and commands are the bundled plugin `finder` (1.0.0-rc1); only the picker primitive is core"),
+     "the finder sources and commands are the bundled plugin `finder` (0.33.0); only the picker primitive is core"),
     ("treesitter-core", re.compile(r"(?i)\btree-sitter\s+((is|stays?|in)\s+)?(the\s+)?core\b(?!\s+(grammars?|set|six|static|tables?))|\btree-sitter\b" + NEAR + r"\b(is|stays?|lives)\s+in\s+(the\s+)?core\b"),
-     "tree-sitter is the bundled plugin `treesitter` (grove compiled in, 1.0.0-rc1, docs/TREE-SITTER.md section 9)"),
+     "tree-sitter is the bundled plugin `treesitter` (grove compiled in, 0.33.0, docs/TREE-SITTER.md section 9)"),
 ]
 # words that make a line history instead of a claim
 HISTORY = re.compile(r"(?i)\b(removed|gone|refused|dropped|replaced|replaces|instead|no longer|until|reversed|withdrew|withdrawn|used to|renamed|earlier|superseded|were planned|is planned|are planned|planned for|planned \(|moves (out|to|into)|moved (out|to|into)|old split)")

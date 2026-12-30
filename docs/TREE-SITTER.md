@@ -1,6 +1,6 @@
 # Tree-sitter in m3: the feasibility spike
 
-Status: **route decided 2026-12-21 (section 9): tree-sitter is the bundled plugin `treesitter` on grove, compiled into the one binary, parsing in a background job off the key path, the first frame lexical; no `m3-ts` helper executable (owner's answer Q2 = B). Shipped in 1.0.0-rc1 with 24 languages built in (section 9, "Core grammars").** The spike of 2026-12-17 (section 8) is the record of the numbers; its design-B decision was superseded by section 9. The licence table is in docs/GRAMMAR-LICENCES.md. Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
+Status: **route decided 2026-12-21 (section 9): tree-sitter is the bundled plugin `treesitter` on grove, compiled into the one binary, parsing in a background job off the key path, the first frame lexical; no `m3-ts` helper executable (owner's answer Q2 = B). Shipped in 0.33.0 with 24 languages built in (section 9, "Core grammars").** The spike of 2026-12-17 (section 8) is the record of the numbers; its design-B decision was superseded by section 9. The licence table is in docs/GRAMMAR-LICENCES.md. Sections 1 to 6 were written 2026-11-09 at m3 0.32 and are kept as the record of
 the options; section 7 (2026-12-15) holds the owner's answer and the gates the spike must pass. Written 2026-11-09 at m3 0.32. The owner's decision: tree-sitter is a must before 1.0 (Helix, Zed and nvim all depend on it); structural
 text objects, indent, folds and injections have to work with no language server. This replaces the earlier "declined" in ROADMAP, DAILY-DRIVER and NORTH-STAR. The questions at the end are for the
 owner; grammar vendoring starts only after they are answered.
@@ -97,10 +97,10 @@ Re-planned 2026-12-21 (docs/NORTH-STAR.md section 6); the rows of 2026-12-15 put
 
 | version | content |
 |---|---|
-| 1.0.0-rc1 | API 0.12: the operator and text-object registries the plugin's text objects use (C7) |
-| 1.0.0-rc1 | API 0.13: highlight namespaces, fold and indent providers (C10) |
-| 1.0.0-rc1 | API 0.14: background jobs and service slots (C14) |
-| 1.0.0-rc1 | the `treesitter` plugin (C18): grove behind the `MED_ts` seam, the core grammars, parse and incremental re-parse in a background job, highlights with injections, text objects, indent, folds and incremental selection, the lexical first frame and fallback, `treesitter_maxfile` / `treesitter_maxline`, `:TSInstall`, `:TSUpdate`, `:TSInfo`; budgets in `bench/budgets.toml` |
+| 0.33.0 | API 0.12: the operator and text-object registries the plugin's text objects use (C7) |
+| 0.33.0 | API 0.13: highlight namespaces, fold and indent providers (C10) |
+| 0.33.0 | API 0.14: background jobs and service slots (C14) |
+| 0.33.0 | the `treesitter` plugin (C18): grove behind the `MED_ts` seam, the core grammars, parse and incremental re-parse in a background job, highlights with injections, text objects, indent, folds and incremental selection, the lexical first frame and fallback, `treesitter_maxfile` / `treesitter_maxline`, `:TSInstall`, `:TSUpdate`, `:TSInfo`; budgets in `bench/budgets.toml` |
 
 ## 6. Questions for the owner (answered 2026-12: section 7)
 
@@ -253,7 +253,7 @@ job, off the key path, and the first frame of a file is lexical. **There is no `
 stays one binary per target, the plugin manager has nothing extra to rebuild, and the CI and release workflows need no
 second asset. This replaces the design-B decision of section 8; the spike's numbers stand.
 
-- **Where it lives.** `plugins/treesitter/` (from 1.0.0-rc1, milestone C18): grove behind the `MED_ts` seam (the spike's
+- **Where it lives.** `plugins/treesitter/` (from 0.33.0, milestone C18): grove behind the `MED_ts` seam (the spike's
   `engine/MED_ts.m31` and `MED_ts_grove.m31` are the reference, branch `ns2/ts-spike`, commit `fd0d85a`); highlights
   through the highlight namespaces of API 0.13; text objects through the registry of API 0.12; fold and indent providers
   (API 0.13); the background job and service slots of API 0.14. The plugin never imports `engine/` or `ui/`.
