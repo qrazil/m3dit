@@ -4014,6 +4014,12 @@ void ins_cr_open(MED_editor.Editor editor) {
 
 // One key in insert mode without the bookkeeping of `ins_keys`.
 void insert_key_raw(MED_editor.Editor editor, int key) {
+    if (did_collect_paste(editor, key)) {
+        if (key == MED_key.PASTE_END) {
+            put_paste(editor, str.from_chars(editor.paste_keys));
+        }
+        return;
+    }
     if (key == 13 || key == 10) {
         ins_cr(editor);
     } else if (key == 127 || key == 8) {
@@ -4332,10 +4338,50 @@ void ins_text(MED_editor.Editor editor, str text) {
  * no pairs, tabs as they are; `.` repeats it. The text uses "\n" for line
  * breaks. The same as typing every character, only faster. */
 pub void paste_plain(MED_editor.Editor editor, str body) {
-    stop_arrow(editor);
-    if (body.size() == 0) {
-        return;
+    if (body.size() > 0) {
+        put_paste(editor, body);
+        for (int key in paste_keys(body)) {
+            editor.ins_keys.push(key);
+        }
     }
+}
+
+/// The keys that repeat a paste.
+pub List<int> paste_keys(str body) {
+    List<int> keys = [MED_key.PASTE_START];
+    for (int code_point in body.chars()) {
+        if (code_point == 10) {
+            keys.push(MED_key.CARRIAGE_RETURN);
+        } else {
+            keys.push(code_point);
+        }
+    }
+    keys.push(MED_key.PASTE_END);
+    return keys;
+}
+
+// Whether `key` is one of a paste that is repeated; the last one gives the text in `paste_keys`.
+bool did_collect_paste(MED_editor.Editor editor, int key) {
+    if (key == MED_key.PASTE_START) {
+        editor.paste_keys = [];
+        editor.is_pasting = true;
+        return true;
+    }
+    if (!editor.is_pasting) {
+        return false;
+    }
+    if (key == MED_key.PASTE_END) {
+        editor.is_pasting = false;
+    } else if (key == MED_key.CARRIAGE_RETURN) {
+        editor.paste_keys.push(10);
+    } else {
+        editor.paste_keys.push(key);
+    }
+    return true;
+}
+
+void put_paste(MED_editor.Editor editor, str body) {
+    stop_arrow(editor);
     MED_buffer.Pos at_cursor = MED_buffer.Pos(editor.row, editor.col);
     editor.change(at_cursor, at_cursor, body);
     int breaks = 0;
@@ -4356,13 +4402,6 @@ pub void paste_plain(MED_editor.Editor editor, str body) {
     editor.did_space = false;
     editor.ins_previous = 0;
     editor.ins_text = editor.ins_text + body;
-    for (int code_point in body.chars()) {
-        if (code_point == 10) {
-            editor.ins_keys.push(13);
-        } else {
-            editor.ins_keys.push(code_point);
-        }
-    }
 }
 
 /* Typing after an arrow key starts a fresh insert (Vim's stop_arrow): only
@@ -4958,6 +4997,12 @@ void insert_key(MED_editor.Editor editor, int key) {
             editor.ins_mark = editor.ins_start;
         }
         editor.is_ins_next_set = false;
+    }
+    if (did_collect_paste(editor, key)) {
+        if (key == MED_key.PASTE_END) {
+            paste_plain(editor, str.from_chars(editor.paste_keys));
+        }
+        return;
     }
     if (editor.ins_wait == 11) {
         editor.dig_first = key;

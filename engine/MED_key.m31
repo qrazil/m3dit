@@ -337,6 +337,10 @@ pub const int SPECIAL = 128;
 /** What nvim records after the character of `f`, `t`, `r` ... when more keys
  * follow: K_IGNORE, nothing when replayed. */
 pub const int IGNORE = 63301;
+/** A paste in a macro and in what `.` repeats stands between these two (nvim's K_PASTE_START and K_PASTE_END): it goes in as
+ * it was, with no autoindent and control characters as text. */
+pub const int PASTE_START = 63303;
+pub const int PASTE_END = 63304;
 
 // The two characters after K_SPECIAL for a key, or "".
 str special_tail(int key) {
@@ -384,6 +388,12 @@ str special_tail(int key) {
     }
     if (key == FKEY_BASE + 12) {
         return "F2";
+    }
+    if (key == PASTE_START) {
+        return "PS";
+    }
+    if (key == PASTE_END) {
+        return "PE";
     }
     return "";
 }
@@ -444,7 +454,7 @@ pub List<int> decode(str text) {
 }
 
 List<int> special_keys() {
-    List<int> found = [UP_KEY, DOWN, LEFT, RIGHT, HOME, END, PAGE_UP, PAGE_DOWN, DEL, INSERT, BACKSPACE];
+    List<int> found = [UP_KEY, DOWN, LEFT, RIGHT, HOME, END, PAGE_UP, PAGE_DOWN, DEL, INSERT, BACKSPACE, PASTE_START, PASTE_END];
     for (int number in 1 .. 13) {
         found.push(FKEY_BASE + number);
     }

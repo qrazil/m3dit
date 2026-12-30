@@ -406,6 +406,9 @@ pub type Editor {
     pub int ins_cmd = 0;
     pub int ins_count = 1;
     pub List<int> ins_keys = [];
+    /// The keys of a paste that `.`, a count or a macro repeats, from MED_key.PASTE_START on.
+    pub List<int> paste_keys = [];
+    pub bool is_pasting = false;
     pub str ins_text = "";
     pub bool did_ai = false;
     /// Vim's Insstart_orig: where backspacing with CTRL-W / CTRL-U stops.

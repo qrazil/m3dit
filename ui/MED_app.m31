@@ -4002,13 +4002,9 @@ bool App.did_quit_after_paste(List<int> keys) {
     editor.is_hook_off = true;
     editor.maps = MED_map.Maps();
     editor.local_maps = MED_map.Maps();
-    if (editor.mode == MED_editor.INSERT && editor.textwidth == 0 && keys.size() > 64) {
-        // a big paste goes in as one piece
-        List<int> body = [];
-        for (int key in keys) {
-            body.push(key);
-        }
-        MED_cursors.paste_plain(editor, paste_text(body));
+    if (editor.mode == MED_editor.INSERT && editor.textwidth == 0 && editor.ins_wait == 0 && keys.size() > 0) {
+        // in one piece, as `.`, a count and a macro repeat it
+        MED_cursors.paste_plain(editor, paste_text(keys));
     } else {
         // the buffer that is pasted into stays the active one
         editor.ask_hold = editor.ask_hold + 1;

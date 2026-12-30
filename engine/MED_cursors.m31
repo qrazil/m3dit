@@ -697,6 +697,12 @@ pub void put_completion(MED_editor.Editor editor, int start, str text) {
 
 /// MED_vim.paste_plain at every cursor.
 pub void paste_plain(MED_editor.Editor editor, str body) {
+    if (editor.macro_reg != "" && !editor.is_replaying) {
+        // once, for every cursor
+        for (int key in MED_vim.paste_keys(body)) {
+            editor.macro_keys.push(key);
+        }
+    }
     if (editor.cursors.size() == 0) {
         MED_vim.paste_plain(editor, body);
         return;

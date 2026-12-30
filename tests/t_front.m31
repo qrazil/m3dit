@@ -287,6 +287,32 @@ check.eq_str("only with !", text_in(file_a), "two\nthree\n");
 app = fresh(two);
 did_quit(app, ":nnoremap Qx :e " + file_b + "<CR>\n:nnoremap Qxy <Nop>\nQxdd");
 check.eq_str("keys typed behind a mapping go where it leads", app.editor.buffer.dump(), "cee\n");
+// ------------------------------------------------------- a paste that is repeated
+str piece = "  in\r    in2\r";
+app = fresh(two);
+did_quit(app, "O");
+app.handle(term.Event.Paste(piece));
+did_quit(app, "\x1b.");
+check.eq_str("`.` of a paste with indents", app.editor.buffer.dump(), "  in\n    in2\n  in\n    in2\n\n\none\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, "2i");
+app.handle(term.Event.Paste("  a\x01\r  b"));
+did_quit(app, "\x1b");
+check.eq_str("a count with a control character", app.editor.buffer.dump(), "  a\x01\n  b  a\x01\n  bone\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, "qqi");
+app.handle(term.Event.Paste(piece));
+did_quit(app, "\x1bqu@q");
+check.eq_str("a macro", app.editor.buffer.dump(), "  in\n    in2\none\ntwo\nthree\n");
+app = fresh(two);
+str long_piece = "";
+for (int turn in 0 .. 60) {
+    long_piece = long_piece + " line\r";
+}
+did_quit(app, "qqi");
+app.handle(term.Event.Paste(long_piece));
+did_quit(app, "\x1bq@q");
+check.eq_int("a long paste in a macro", app.editor.buffer.line_count(), 123);
 // ------------------------------------------------------- CTRL-W in mappings and macros
 str split_b = ":sp " + file_b + "\n";
 app = fresh(two);
