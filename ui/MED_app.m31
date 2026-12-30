@@ -2036,17 +2036,31 @@ void App.quit(str arg, bool is_forced) {
     List<str> words = arg.split(" ");
     bool is_one = words.contains("one");
     bool is_written = words.contains("written");
+    MED_host.Slot left = active_slot();
     if (is_one && wins.size() < 2 && pages.size() > 1) {
         close_page(page_index, is_forced || is_written);
+        if (is_forced) {
+            give_up(left);
+        }
         return;
     }
     if (is_one && wins.size() > 1) {
         if (is_forced || is_written || is_close_allowed()) {
             close_window(current_win);
         }
+        if (is_forced) {
+            give_up(left);
+        }
         return;
     }
     if (is_forced) {
+        save_active();
+        int unsaved = other_unsaved();
+        if (is_one && unsaved > 0) {
+            // only this buffer is given up: another one that nobody sees has changes too
+            give_up_for(unsaved);
+            return;
+        }
         forget_recovery();
         is_ending = true;
         return;
@@ -2057,16 +2071,59 @@ void App.quit(str arg, bool is_forced) {
         notice = "E37: No write since last change (add ! to override)";
         return;
     }
-    for (MED_host.Slot slot in slots) {
-        if (is_slot_modified(slot) && slot.id != current_id) {
-            notice = "E162: No write since last change for buffer \"" + slot_name(slot) + "\" (add ! to override)";
-            return;
-        }
+    int unsaved_id = other_unsaved();
+    if (unsaved_id > 0) {
+        notice = unsaved_note(unsaved_id);
+        return;
     }
     if (is_modified()) {
         forget_recovery();
     }
     is_ending = true;
+}
+
+/// The first buffer with unsaved changes other than the active one, 0 when there is none.
+int App.other_unsaved() {
+    for (MED_host.Slot slot in slots) {
+        if (is_slot_modified(slot) && slot.id != current_id) {
+            return slot.id;
+        }
+    }
+    return 0;
+}
+
+str App.unsaved_note(int id) {
+    return "E162: No write since last change for buffer \"" + slot_name(slots[index_of(id)]) + "\" (add ! to override)";
+}
+
+/// `:q!` in the last window while buffer `id` has unsaved changes: the window shows that one.
+void App.give_up_for(int id) {
+    MED_host.Slot left = active_slot();
+    activate(id);
+    give_up(left);
+    notice = unsaved_note(id);
+}
+
+/// `:q!` left the buffer in `slot`: its changes go, unless another window shows it.
+void App.give_up(MED_host.Slot slot) {
+    save_active();
+    if (!is_slot_modified(slot)) {
+        return;
+    }
+    for (int index in 0 .. page_count()) {
+        List<MED_window.Win> in_page = page_wins(index);
+        for (MED_window.Win win in in_page) {
+            if (win.buffer_id == slot.id) {
+                return;
+            }
+        }
+    }
+    if (reload_slot(slot).size() > 0) {
+        // the file cannot be read: the text is given up all the same
+        take_text(slot.editor, MED_buffer.load(""));
+        slot.saved_current = slot.editor.current;
+    }
+    drop_recovery(slot);
 }
 
 /// The whole screen as the loop gives it.

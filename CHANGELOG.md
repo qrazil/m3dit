@@ -115,6 +115,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   with a `CTRL-O` command line in it.
 - **Reading a file again is one undo step** (a change on disk, `:e!`, `:checktime`, a formatter), as in nvim: `u` goes back to the text before it, and the steps and marks from before stay. `:e` with the buffer's
   own name does the same as `:e` without one: it is refused with `E37` when the buffer has changes, and `:e! NAME` reads the file.
+- Fixed, text was lost: `:q!`, `ZQ` and `:wq!` in the last window ended the editor although a buffer nobody sees had changes. As in nvim they show that buffer (`E162`); `:qa!` gives up all. The changes that
+  `:q!` gives up in one of several windows are gone now, too.
 - **What an autocommand does causes no other autocommands** unless it is defined with `++nested`, as in nvim; `++nested` ones that start each other end with `E218` at the tenth. `argdo` or `bufdo` on `BufEnter`
   ended the editor, and `w! FILE` on `BufWritePost` ran again and again.
 - Fixed: `:w`, `:argdo` and the like on `InsertLeave` and `InsertEnter` waited for the next key, which could then go into the wrong buffer.
