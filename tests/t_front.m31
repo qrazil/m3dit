@@ -9,6 +9,7 @@ import tests.MED_check;
 import tui.app.TUI_app;
 import ui.MED_app;
 import engine.MED_editor;
+import engine.MED_key;
 import engine.MED_register;
 
 bool is_quit(TUI_app.Action action) {
@@ -394,7 +395,7 @@ check.ok("a file goes on after it", sourced == "" && app.editor.autocmds.size() 
 check.ok(":messages keeps it", app.editor.message_log.contains("Autocommand ignored: m3 has no event CursorHold"));
 did_quit(app, ":autocmd G BufEnter * norm x\n:autocmd! G\n");
 check.eq_int("a group that exists is named in the line", app.editor.autocmds.size(), 0);
-// ------------------------------------------------------- a paste with 'textwidth' and in Replace mode
+// ------------------------------------------------------- a paste with 'textwidth', in Replace mode, after CTRL-R
 app = fresh(two);
 did_quit(app, ":set tw=10 et noai\nO");
 app.handle(term.Event.Paste("  aaa bbb ccc ddd\r    \tb"));
@@ -428,6 +429,14 @@ did_quit(app, "R");
 app.handle(term.Event.Paste("XY\rZ"));
 did_quit(app, "\x7f".repeat(4));
 check.eq_str("<BS> over all of it", app.editor.buffer.dump(), TEXT);
+List<str> waiting = ["\x12", "\x12\x12", "\x16", "\x16u12", "\x0b", "\x0ba", "\x07", "\x07U", "\x18"];
+for (str start in waiting) {
+    app = fresh(two);
+    did_quit(app, "i" + start);
+    app.handle(term.Event.Paste("0:c"));
+    did_quit(app, "d\x1bj0.");
+    check.eq_str("a paste drops the key that waits: " + MED_key.name(start.byte_at(0)), app.editor.buffer.dump(), "0:cdone\n0:cdtwo\nthree\n");
+}
 // ------------------------------------------------------- CTRL-W in mappings and macros
 str split_b = ":sp " + file_b + "\n";
 app = fresh(two);

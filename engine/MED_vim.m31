@@ -4360,10 +4360,33 @@ void insert_last(MED_editor.Editor editor) {
     ins_text(editor, text.substr(done, text.size()));
 }
 
+// CTRL-R, CTRL-V, CTRL-K and the like wait for a key, and a paste is none: what was typed of the command is dropped.
+void cancel_waiting(MED_editor.Editor editor) {
+    if (editor.is_completing) {
+        end_completion(editor, true);
+    }
+    if (editor.ins_wait == 22) {
+        // CTRL-V and the digits after it
+        while (editor.ins_keys.size() > 0 && editor.ins_keys.pop() != 22) {
+        }
+        editor.is_lit_hex = false;
+        editor.is_lit_octal = false;
+        editor.lit_uni = 0;
+        editor.lit_cc = 0;
+        editor.lit_i = 0;
+    } else if (editor.ins_wait == 8) {
+        // CTRL-G U
+        editor.ins_keys.pop();
+        editor.ins_keys.pop();
+    }
+    editor.ins_wait = 0;
+}
+
 /** A pasted text in one go, in Insert and Replace mode: no autoindent, no
  * pairs, no 'textwidth', tabs as they are; `.` repeats it. The text uses "\n"
  * for line breaks. */
 pub void paste_plain(MED_editor.Editor editor, str body) {
+    cancel_waiting(editor);
     if (body.size() > 0) {
         put_paste(editor, body);
         for (int key in paste_keys(body)) {
