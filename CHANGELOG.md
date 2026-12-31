@@ -127,10 +127,14 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
   them were dropped or ran in the old window. After `<C-o><C-w>s` in a macro or an Insert mapping, Insert mode goes on. A mapping may start with `<C-w>`, and `K`, `CTRL-]` and `CTRL-T` work in mappings and
   macros, too.
 - Fixed: after `CTRL-O` and a finder (`:Files`, `:Buffers`, `<Space>ff`), Insert mode goes on once something is picked. One more Normal mode command was taken before.
-- Fixed: `.`, a count and a macro repeat a paste as it was: lines with indents were indented again, control characters were lost, and a paste of more than 64 characters was missing from a macro. A tab in a
-  short paste stays a tab with `expandtab`.
+- Fixed: `.`, a count, a macro and `CTRL-A` in Insert mode repeat a paste as it was: lines with indents were indented again, control characters were lost, and a paste of more than 64 characters was missing
+  from a macro. A tab in a paste stays a tab with `expandtab`, 'textwidth' breaks no pasted line, and in Replace mode a paste is repeated the same way.
+- Fixed: a paste after `CTRL-R`, `CTRL-V` or `CTRL-K` in Insert mode lost its first characters to that command; the command is dropped now, and the whole paste goes in.
 - After a file was read again: `u` brings a missing last line end back too, `u` and `CTRL-R` go to the first line that differs, `'[` is line 1, and `x` or `dd` in a file without lines is no undo step.
 - `:autocmd! GROUP` removes the autocommands of the group; it was refused with `E471`.
+- Fixed, a file was written unasked: `:autocmd` with an event that m3 does not have took its name for a group and the next word for the events, so `:autocmd CursorHold * silent! w` ran on
+  every event. A name that is no event and no group is refused with `E216`. For an event of nvim that m3 does not have nothing is registered: a message names it, the other events
+  of the line are registered, and the rest of the file is read. The names of events may be written in any case.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.

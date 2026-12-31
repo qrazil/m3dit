@@ -9,6 +9,7 @@ import tests.MED_check;
 import tui.app.TUI_app;
 import ui.MED_app;
 import engine.MED_editor;
+import engine.MED_key;
 import engine.MED_register;
 
 bool is_quit(TUI_app.Action action) {
@@ -370,6 +371,77 @@ did_quit(app, ":augroup G\n:autocmd BufWritePre * s/^/x/\n:augroup END\n:autocmd
 check.eq_str(":autocmd! GROUP takes its autocommands away", app.editor.buffer.dump(), TEXT);
 did_quit(app, ":autocmd! NoGroup\n");
 check.eq_str("a group that is not there", app.editor.message, "E216: No such group or event: NoGroup");
+// ------------------------------------------------------- :autocmd with a name m3 does not know
+List<str> unknown = [":autocmd Foo * norm x", ":autocmd BufWritePre,Foo * norm x", ":autocmd! Foo * norm x", ":augroup G\n:autocmd Foo * norm x\n:augroup END"];
+for (str line in unknown) {
+    app = fresh(two);
+    did_quit(app, line + "\n");
+    check.eq_str("E216: " + line, app.editor.message, "E216: No such group or event: Foo * norm x");
+    check.eq_int("nothing is registered", app.editor.autocmds.size(), 0);
+}
+app = fresh(two);
+check.ok("the case of the round 12 report", !did_quit(app, "x:autocmd WinEnter * norm x\ni\x1b"));
+check.eq_str("does not write", text_in(file_a), TEXT);
+check.eq_int("and registers nothing", app.editor.autocmds.size(), 0);
+app = fresh(two);
+did_quit(app, ":autocmd FocusGained,cursorhold * norm x\n:autocmd! WinEnter * norm x\n");
+check.eq_int("events of nvim that m3 does not have register nothing", app.editor.autocmds.size(), 0);
+did_quit(app, ":autocmd focusgained,BufWritePre,WinEnter * s/^/x/\n");
+check.eq_str("they are named", app.editor.message, "No autocommand for FocusGained, WinEnter: m3 has no such event");
+check.eq_int("the event in the list that m3 has is registered", app.editor.autocmds.size(), 1);
+did_quit(app, ":w\n");
+check.eq_str("and runs", text_in(file_a), "xone\ntwo\nthree\n");
+app = fresh(two);
+did_quit(app, ":autocmd bufwritepre * s/^/x/\n:autocmd! WinEnter\n");
+check.eq_int("events in any case; :autocmd! of a missing event removes nothing", app.editor.autocmds.size(), 1);
+app = fresh(two);
+str sourced = app.run_script("augroup G\nautocmd!\nautocmd CursorHold * silent! w\nautocmd BufWritePre * s/^/x/\naugroup END\n", "init");
+check.ok("a file goes on after it", sourced == "" && app.editor.autocmds.size() == 1);
+check.ok(":messages keeps it", app.editor.message_log.contains("No autocommand for CursorHold: m3 has no such event"));
+did_quit(app, ":autocmd G BufEnter * norm x\n:autocmd! G\n");
+check.eq_int("a group that exists is named in the line", app.editor.autocmds.size(), 0);
+// ------------------------------------------------------- a paste with 'textwidth', in Replace mode, after CTRL-R
+app = fresh(two);
+did_quit(app, ":set tw=10 et noai\nO");
+app.handle(term.Event.Paste("  aaa bbb ccc ddd\r    \tb"));
+did_quit(app, "\x1b.");
+check.eq_str("'textwidth' leaves a paste alone, `.` too", app.editor.buffer.dump(), "  aaa bbb ccc ddd\n  aaa bbb ccc ddd\n    \tb\n    \tb\n" + TEXT);
+app = fresh(two);
+did_quit(app, ":set ai\nO");
+app.handle(term.Event.Paste("  a\r    b\x01" + icons));
+did_quit(app, "\x1bGo\x01\x1b");
+check.ok("CTRL-A repeats a paste as it was", app.editor.buffer.dump().ends_with("three\n  a\n    b\x01" + icons + "\n"));
+app = fresh(two);
+did_quit(app, "ix ");
+app.handle(term.Event.Paste("  a\r  b"));
+did_quit(app, "yz\x1bGo\x01\x1b");
+check.ok("with what was typed around it", app.editor.buffer.dump().ends_with("three\nx   a\n  byz\n"));
+app = fresh(two);
+did_quit(app, "R");
+app.handle(term.Event.Paste("X\u{e9}"));
+check.eq_str("a paste in Replace mode overwrites", app.editor.buffer.dump(), "X\u{e9}e\ntwo\nthree\n");
+did_quit(app, "\x7f");
+check.eq_str("<BS> brings a character back", app.editor.buffer.dump(), "Xne\ntwo\nthree\n");
+did_quit(app, "\x1bj0.");
+app = fresh(two);
+did_quit(app, "R");
+app.handle(term.Event.Paste("  Q\r  WXYZ"));
+check.eq_str("lines in Replace mode", app.editor.buffer.dump(), "  Q\n  WXYZ\ntwo\nthree\n");
+did_quit(app, "\x1bj0.");
+check.eq_str("`.` does it again", app.editor.buffer.dump(), "  Q\n  WXYZ\n  Q\n  WXYZ\nthree\n");
+app = fresh(two);
+did_quit(app, "R");
+app.handle(term.Event.Paste("XY\rZ"));
+did_quit(app, "\x7f".repeat(4));
+check.eq_str("<BS> over all of it", app.editor.buffer.dump(), TEXT);
+List<str> waiting = ["\x12", "\x12\x12", "\x16", "\x16u12", "\x0b", "\x0ba", "\x07", "\x07U", "\x18"];
+for (str start in waiting) {
+    app = fresh(two);
+    did_quit(app, "i" + start);
+    app.handle(term.Event.Paste("0:c"));
+    did_quit(app, "d\x1bj0.");
+    check.eq_str("a paste drops the key that waits: " + MED_key.name(start.byte_at(0)), app.editor.buffer.dump(), "0:cdone\n0:cdtwo\nthree\n");
+}
 // ------------------------------------------------------- CTRL-W in mappings and macros
 str split_b = ":sp " + file_b + "\n";
 app = fresh(two);

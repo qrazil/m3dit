@@ -44,6 +44,7 @@ pub type Cursor {
     pub int ins_count = 1;
     pub List<int> ins_keys = [];
     pub str ins_text = "";
+    pub List<int> ins_pastes = [];
     pub MED_buffer.Pos ins_start = MED_buffer.Pos(0, 0);
     pub int ins_textlen = 0;
     pub MED_buffer.Pos ins_mark = MED_buffer.Pos(0, 0);

@@ -3295,12 +3295,9 @@ Step cmd_autocmd(MED_editor.Editor editor, Cmd cmd) {
     }
     MED_autocmd.Parsed parsed = MED_autocmd.Parsed();
     if (arg != "") {
-        parsed = MED_autocmd.parse(arg, editor.autocmd_group);
+        parsed = MED_autocmd.parse(arg, editor.autocmd_group, has_autocmd_group(editor, arg.split(" ")[0]));
         if (!parsed.is_ok && !(cmd.is_bang && parsed.is_group_only)) {
             return fail(editor, parsed.error);
-        }
-        if (parsed.is_group_only && !has_autocmd_group(editor, parsed.group)) {
-            return fail(editor, "E216: No such group or event: " + parsed.group);
         }
     } else {
         parsed.group = editor.autocmd_group;
@@ -3311,7 +3308,7 @@ Step cmd_autocmd(MED_editor.Editor editor, Cmd cmd) {
         for (str record in editor.autocmds) {
             List<str> parts = record.split(MED_autocmd.SEP);
             bool is_hit = parts.size() >= 5 && parts[2] == parsed.group;
-            if (is_hit && parsed.events.size() > 0 && !parsed.events.contains(parts[0])) {
+            if (is_hit && parsed.events.size() + parsed.missing.size() > 0 && !parsed.events.contains(parts[0])) {
                 is_hit = false;
             }
             if (is_hit && parsed.patterns.size() > 0 && !parsed.patterns.contains(parts[1])) {
@@ -3336,6 +3333,11 @@ Step cmd_autocmd(MED_editor.Editor editor, Cmd cmd) {
     }
     if (parsed.patterns.size() == 0) {
         return fail(editor, "E471: Argument required");
+    }
+    if (parsed.missing.size() > 0) {
+        // no failure: the events m3 has are registered, the rest of a keymap file is read, and `:messages` keeps this
+        editor.message = "No autocommand for " + parsed.missing.join(", ") + ": m3 has no such event";
+        editor.log_message();
     }
     str flags = "";
     if (parsed.is_once) {
@@ -3376,7 +3378,7 @@ Step cmd_doautocmd(MED_editor.Editor editor, Cmd cmd) {
     List<str> words = cmd.arg.trim().split(" ");
     str event = "";
     int at_word = 0;
-    if (words.size() > 1 && !MED_autocmd.is_event(words[0]) && MED_autocmd.is_event(words[1])) {
+    if (words.size() > 1 && !MED_autocmd.is_event(words[0]) && has_autocmd_group(editor, words[0])) {
         at_word = 1;
     }
     if (at_word < words.size()) {

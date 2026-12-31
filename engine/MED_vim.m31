@@ -3475,6 +3475,7 @@ void start_insert(MED_editor.Editor editor, int cmd, int count, bool is_replace)
     editor.ins_count = count1(count);
     editor.ins_keys = [];
     editor.ins_text = "";
+    editor.ins_pastes = [];
     editor.did_space = false;
     editor.ins_previous = 0;
     editor.ins_start = MED_buffer.Pos(editor.row, editor.col);
@@ -3942,6 +3943,7 @@ void finish_insert(MED_editor.Editor editor) {
     editor.is_ins_arrow = false;
     editor.ins_count = 1;
     str typed_text = editor.ins_text;
+    List<int> typed_pastes = editor.ins_pastes.slice(0, editor.ins_pastes.size());
     if (count > 1 && !editor.is_failed) {
         List<int> typed = editor.ins_keys;
         int replays = count - 1;
@@ -3989,6 +3991,7 @@ void finish_insert(MED_editor.Editor editor) {
     }
     if (!is_untouched && !is_arrow_only) {
         editor.regs.set_special(".", typed_text);
+        editor.regs.last_pastes = typed_pastes;
     }
     if (!editor.is_in_dot && !is_untouched && !is_arrow_only) {
         List<int> tail = editor.ins_keys.slice(0, editor.ins_keys.size());
@@ -4198,6 +4201,7 @@ void ins_move(MED_editor.Editor editor, int key) {
         /* stop_insert(): what was typed so far is the last inserted text
          * and, with the command, what `.` repeats */
         editor.regs.set_special(".", editor.ins_text);
+        editor.regs.last_pastes = editor.ins_pastes;
         List<int> typed_so_far = editor.ins_keys.slice(0, editor.ins_keys.size());
         typed_so_far.push(27);
         editor.dot_tail = typed_so_far;
@@ -4257,6 +4261,7 @@ void ins_move(MED_editor.Editor editor, int key) {
     editor.ins_previous = 0;
     editor.ins_keys = [];
     editor.ins_text = "";
+    editor.ins_pastes = [];
     editor.is_ins_arrow = true;
     editor.ins_count = 1;
     editor.ins_cmd = 105;
@@ -4334,10 +4339,54 @@ void ins_text(MED_editor.Editor editor, str text) {
     ins_text_typed(editor, text, false);
 }
 
-/** A pasted text typed in one go (Insert mode, 'textwidth' 0): no autoindent,
- * no pairs, tabs as they are; `.` repeats it. The text uses "\n" for line
- * breaks. The same as typing every character, only faster. */
+// CTRL-A in Insert mode: the text inserted last as if typed, but a paste in it as it was.
+void insert_last(MED_editor.Editor editor) {
+    str text = editor.regs.last_insert;
+    List<int> bounds = editor.regs.last_pastes;
+    int done = 0;
+    for (int index in 0 .. bounds.size() / 2) {
+        // a completion may have taken away some of the text since
+        int from = MED_num.larger(done, MED_num.smaller(bounds[2 * index], text.size()));
+        int until = MED_num.larger(from, MED_num.smaller(bounds[2 * index + 1], text.size()));
+        ins_text(editor, text.substr(done, from));
+        if (editor.mode != MED_editor.INSERT && editor.mode != MED_editor.REPLACE) {
+            // an Escape in what was typed ended the insert
+            ins_text(editor, text.substr(from, text.size()));
+            return;
+        }
+        paste_plain(editor, text.substr(from, until));
+        done = until;
+    }
+    ins_text(editor, text.substr(done, text.size()));
+}
+
+// CTRL-R, CTRL-V, CTRL-K and the like wait for a key, and a paste is none: what was typed of the command is dropped.
+void cancel_waiting(MED_editor.Editor editor) {
+    if (editor.is_completing) {
+        end_completion(editor, true);
+    }
+    if (editor.ins_wait == 22) {
+        // CTRL-V and the digits after it
+        while (editor.ins_keys.size() > 0 && editor.ins_keys.pop() != 22) {
+        }
+        editor.is_lit_hex = false;
+        editor.is_lit_octal = false;
+        editor.lit_uni = 0;
+        editor.lit_cc = 0;
+        editor.lit_i = 0;
+    } else if (editor.ins_wait == 8) {
+        // CTRL-G U
+        editor.ins_keys.pop();
+        editor.ins_keys.pop();
+    }
+    editor.ins_wait = 0;
+}
+
+/** A pasted text in one go, in Insert and Replace mode: no autoindent, no
+ * pairs, no 'textwidth', tabs as they are; `.` repeats it. The text uses "\n"
+ * for line breaks. */
 pub void paste_plain(MED_editor.Editor editor, str body) {
+    cancel_waiting(editor);
     if (body.size() > 0) {
         put_paste(editor, body);
         for (int key in paste_keys(body)) {
@@ -4394,10 +4443,33 @@ void end_paste(MED_editor.Editor editor) {
     }
 }
 
+/* Where the text ends that `body` replaces in Replace mode: each character takes the place of one, up to the end of the line,
+ * and a line break of none. <BS> brings them back one by one (`replaced`). */
+int replaced_until(MED_editor.Editor editor, str body) {
+    str line = editor.buffer.line(editor.row);
+    int col = editor.col;
+    for (int code_point in body.chars()) {
+        if (code_point == 10) {
+            editor.replaced.push("\n");
+        } else if (col < line.size()) {
+            int next = MED_text.next_col(line, col);
+            editor.replaced.push(line.substr(col, next));
+            col = next;
+        } else {
+            editor.replaced.push("");
+        }
+    }
+    return col;
+}
+
 void put_paste(MED_editor.Editor editor, str body) {
     stop_arrow(editor);
     MED_buffer.Pos at_cursor = MED_buffer.Pos(editor.row, editor.col);
-    editor.change(at_cursor, at_cursor, body);
+    MED_buffer.Pos until = at_cursor;
+    if (editor.mode == MED_editor.REPLACE) {
+        until = MED_buffer.Pos(editor.row, replaced_until(editor, body));
+    }
+    editor.change(at_cursor, until, body);
     int breaks = 0;
     int last_break = -1;
     for (int index in 0 .. body.size()) {
@@ -4415,7 +4487,9 @@ void put_paste(MED_editor.Editor editor, str body) {
     editor.did_ai = false;
     editor.did_space = false;
     editor.ins_previous = 0;
+    editor.ins_pastes.push(editor.ins_text.size());
     editor.ins_text = editor.ins_text + body;
+    editor.ins_pastes.push(editor.ins_text.size());
 }
 
 /* Typing after an arrow key starts a fresh insert (Vim's stop_arrow): only
@@ -4745,7 +4819,7 @@ void end_completion(MED_editor.Editor editor, bool is_keep) {
 // ------------------------------------------------- plugins in Insert mode
 
 /* A plugin's Insert-mode hook for `key`; true when it took the key over: the keys it gave are typed instead, through no hook.
- * Not in a paste (`is_hook_off`) and not while `.` repeats an insert (the keys typed are in it already); in a macro the hooks
+ * Not with `is_hook_off` (an ex line on the way) and not while `.` repeats an insert (the keys typed are in it already); in a macro the hooks
  * run, because the macro holds only what the user typed. */
 bool did_insert_hook(MED_editor.Editor editor, int key) {
     if (editor.plugin_keys.inserts.size() == 0 || editor.mode != MED_editor.INSERT || editor.is_hook_off || editor.is_in_dot || editor.ins_wait != 0 || editor.is_completing) {
@@ -5220,14 +5294,7 @@ void insert_key(MED_editor.Editor editor, int key) {
     }
     if (key == 1 || key == 0) {
         stop_arrow(editor);
-        Option<MED_register.Reg> last = editor.regs.get(".");
-        match (last) {
-            case None: {
-            }
-            case Some(MED_register.Reg reg): {
-                ins_text(editor, reg.text());
-            }
-        }
+        insert_last(editor);
         if (key == 0) {
             finish_insert(editor);
         }
