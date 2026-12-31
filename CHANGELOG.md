@@ -126,6 +126,7 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - Fixed, the wrong file could be changed: **`CTRL-W` commands work in mappings, macros and `:normal`** (`:nnoremap <C-k> <C-w>k`), with a count before or after `CTRL-W`. They did nothing there, and the keys after
   them were dropped or ran in the old window. After `<C-o><C-w>s` in a macro or an Insert mapping, Insert mode goes on. A mapping may start with `<C-w>`, and `K`, `CTRL-]` and `CTRL-T` work in mappings and
   macros, too.
+- Fixed: without `rg` and `fd`, `<Space>ff` in a git repository listed hidden files (`.gitignore`) that `rg` leaves out.
 - Fixed: after `CTRL-O` and a finder (`:Files`, `:Buffers`, `<Space>ff`), Insert mode goes on once something is picked. One more Normal mode command was taken before.
 - Fixed: `.`, a count, a macro and `CTRL-A` in Insert mode repeat a paste as it was: lines with indents were indented again, control characters were lost, and a paste of more than 64 characters was missing
   from a macro. A tab in a paste stays a tab with `expandtab`, 'textwidth' breaks no pasted line, and in Replace mode a paste is repeated the same way.

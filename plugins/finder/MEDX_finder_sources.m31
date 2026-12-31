@@ -13,7 +13,8 @@ pub List<str> files_command(List<str> programs, bool has_hidden, bool has_ignore
         return with_flags(["fd", "--type", "f", "--color", "never", "--exclude", ".git"], has_hidden, has_ignored);
     }
     if (is_git_repository && programs.contains("git") && !has_ignored && !has_hidden) {
-        return ["git", "ls-files", "--cached", "--others", "--exclude-standard"];
+        // git lists the hidden files that it tracks; rg and fd leave them out
+        return ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", ".", ":(exclude,glob)**/.*", ":(exclude,glob)**/.*/**"];
     }
     return [];
 }
