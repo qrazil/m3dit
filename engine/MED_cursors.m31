@@ -88,6 +88,7 @@ void save(MED_editor.Editor editor, MED_sel.Cursor into) {
     into.ins_count = editor.ins_count;
     into.ins_keys = editor.ins_keys;
     into.ins_text = editor.ins_text;
+    into.ins_pastes = editor.ins_pastes;
     into.ins_start = editor.ins_start;
     into.ins_textlen = editor.ins_textlen;
     into.ins_mark = editor.ins_mark;
@@ -171,6 +172,7 @@ void load(MED_editor.Editor editor, MED_sel.Cursor from) {
     editor.ins_count = from.ins_count;
     editor.ins_keys = from.ins_keys;
     editor.ins_text = from.ins_text;
+    editor.ins_pastes = from.ins_pastes;
     editor.ins_start = from.ins_start;
     editor.ins_textlen = from.ins_textlen;
     editor.ins_mark = from.ins_mark;

@@ -412,6 +412,8 @@ pub type Editor {
     pub List<int> paste_keys = [];
     pub bool is_pasting = false;
     pub str ins_text = "";
+    /// Where pastes begin and end in `ins_text`, in turn.
+    pub List<int> ins_pastes = [];
     pub bool did_ai = false;
     /// Vim's Insstart_orig: where backspacing with CTRL-W / CTRL-U stops.
     pub MED_buffer.Pos ins_start = MED_buffer.Pos(0, 0);

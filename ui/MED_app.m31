@@ -3993,34 +3993,12 @@ bool App.is_paste_in_insert(term.Event event) {
     return false;
 }
 
-/// Insert pasted keys as plain typed text, as Vim's bracketed paste does.
+/// Insert pasted keys as plain text, as nvim's bracketed paste does.
 bool App.did_quit_after_paste(List<int> keys) {
-    bool was_autoindent = editor.is_autoindent;
-    MED_map.Maps was_maps = editor.maps;
-    MED_map.Maps was_local = editor.local_maps;
-    editor.is_autoindent = false;
-    editor.is_hook_off = true;
-    editor.maps = MED_map.Maps();
-    editor.local_maps = MED_map.Maps();
-    if (editor.mode == MED_editor.INSERT && editor.textwidth == 0 && editor.ins_wait == 0 && keys.size() > 0) {
+    if (keys.size() > 0) {
         // in one piece, as `.`, a count and a macro repeat it
         MED_cursors.paste_plain(editor, paste_text(keys));
-    } else {
-        // the buffer that is pasted into stays the active one
-        editor.ask_hold = editor.ask_hold + 1;
-        for (int key in keys) {
-            if (key != 9 && key != MED_key.CARRIAGE_RETURN && (key < 32 || key == MED_key.BACKSPACE)) {
-                // CTRL-V: a control character is text here, or an Escape would make commands of the rest
-                MED_ex.feed(editor, 22);
-            }
-            MED_ex.feed(editor, key);
-        }
-        editor.ask_hold = editor.ask_hold - 1;
     }
-    editor.is_hook_off = false;
-    editor.is_autoindent = was_autoindent;
-    editor.maps = was_maps;
-    editor.local_maps = was_local;
     return did_finish();
 }
 

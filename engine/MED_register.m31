@@ -63,6 +63,8 @@ pub type Registers {
     pub str last_command = "";
     pub str last_search = "";
     pub str last_insert = "";
+    /// Where pastes begin and end in `last_insert`, in turn: CTRL-A in Insert mode puts them in as they are.
+    pub List<int> last_pastes = [];
     pub str file_name = "";
 }
 
@@ -86,6 +88,7 @@ pub Registers Registers.copy() {
     made.last_command = last_command;
     made.last_search = last_search;
     made.last_insert = last_insert;
+    made.last_pastes = last_pastes;
     made.file_name = file_name;
     return made;
 }
@@ -179,6 +182,7 @@ pub void Registers.did_flush_clipboard() {
 pub void Registers.set_special(str name, str text) {
     if (name == ".") {
         last_insert = text;
+        last_pastes = [];
     } else if (name == ":") {
         last_command = text;
     } else if (name == "/") {
