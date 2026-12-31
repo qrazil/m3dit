@@ -99,7 +99,8 @@ match (MED_app.open_all([base + "/main.txt"])) {
         type_text(app, "g.");
         check.ok("g. shows the dotfiles", shown(app, 100).contains(".dot"));
         type_text(app, "g.gs");
-        check.ok("gs sorts by time", shown(app, 100).contains("(newest first)"));
+        // wide: the title starts with the path of the scratch directory, long on macOS
+        check.ok("gs sorts by time", shown(app, 240).contains("(newest first)"));
         type_text(app, "gsg?");
         check.ok("g? is the help", shown(app, 100).contains("Miller column keys"));
         type_text(app, "q");

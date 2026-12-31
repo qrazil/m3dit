@@ -40,8 +40,9 @@ import time
 try:
     import pyte
 except ImportError:
-    print("skip screen_pty: pyte is not installed")
-    sys.exit(0)
+    if "--list" not in sys.argv:  # the names need no emulator
+        print("skip screen_pty: pyte is not installed")
+        sys.exit(0)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bench"))

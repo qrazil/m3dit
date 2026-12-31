@@ -105,13 +105,14 @@ match (MED_app.open_all(["m3.m31", "deps"])) {
         wait_for_rows(app);
         check.ok("and finds it", has_row(app, "ui/MED_picker.m31"));
         check.ok("not in another file", !has_row(app, "ui/MED_fuzzy.m31"));
-        type_text(app, "\x15pub type Ranking");
+        // a pattern that no line of this file matches: the order of the files is the search program's
+        type_text(app, "\x15pub type Rankin[g]");
         app.tick(150);
         wait_for_rows(app);
         check.ok("a new prompt searches again", has_row(app, "ui/MED_fuzzy.m31") && !has_row(app, "ui/MED_picker.m31"));
         type_text(app, "\r");
         check.eq_str("Enter goes to the file", app.path, "ui/MED_fuzzy.m31");
-        check.ok("and the line", app.editor.buffer.line(app.editor.row).contains("pub type Ranking"));
+        check.ok("and the line", app.editor.buffer.line(app.editor.row).contains("type Ranking {"));
         app.tick(50);
         app.tick(50);
         check.ok("no program is left", !app.ext.has_procs());

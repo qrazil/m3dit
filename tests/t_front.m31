@@ -244,7 +244,8 @@ did_quit(app, ":w \\!m3-front.txt\n");
 check.eq_str("the name with a backslash", text_in("!m3-front.txt"), TEXT);
 remove_file("!m3-front.txt");
 // ------------------------------------------------------- a formatter
-str format = "silent !sed -i s/two/TWO/ " + file_a;
+// "-i" with a suffix: the sed of macOS has no other form
+str format = "silent !sed -i.bak s/two/TWO/ " + file_a;
 app = fresh(one);
 did_quit(app, "dd:w | " + format + "\nGox\x1b:w\n");
 check.eq_str("what a `!` command did to the file is read before the next edit", text_in(file_a), "TWO\nthree\nx\n");

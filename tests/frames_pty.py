@@ -50,6 +50,8 @@ class Session:
         self.stream = pyte.ByteStream(self.screen)
         self.written = b""
         self.ed.settle(0.4, 10)
+        # the parser works beside the editor: on a slow machine its colours would come between the two screens of a step
+        self.ed.key(":PluginDisable treesitter\r", quiet=0.3, limit=5.0)
         self.show()
 
     def take(self):
@@ -64,7 +66,7 @@ class Session:
 
     def step(self, keys):
         """Type `keys`; the first row that differs from a repaint, or None."""
-        self.ed.key(keys, quiet=0.06, limit=2.0)
+        self.ed.key(keys, quiet=0.3, limit=5.0)
         self.show()
         shown = cells(self.screen)
         self.ed.resize(ROWS + 1, COLS)
