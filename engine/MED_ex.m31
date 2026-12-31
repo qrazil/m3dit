@@ -3335,10 +3335,9 @@ Step cmd_autocmd(MED_editor.Editor editor, Cmd cmd) {
         return fail(editor, "E471: Argument required");
     }
     if (parsed.missing.size() > 0) {
-        // no failure: the rest of a keymap file is read, and `:messages` keeps this
-        editor.message = "Autocommand ignored: m3 has no event " + parsed.missing.join(", ");
+        // no failure: the events m3 has are registered, the rest of a keymap file is read, and `:messages` keeps this
+        editor.message = "No autocommand for " + parsed.missing.join(", ") + ": m3 has no such event";
         editor.log_message();
-        return done();
     }
     str flags = "";
     if (parsed.is_once) {

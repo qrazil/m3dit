@@ -384,15 +384,20 @@ check.ok("the case of the round 12 report", !did_quit(app, "x:autocmd WinEnter *
 check.eq_str("does not write", text_in(file_a), TEXT);
 check.eq_int("and registers nothing", app.editor.autocmds.size(), 0);
 app = fresh(two);
-did_quit(app, ":autocmd BufEnter,focusgained * norm x\n");
-check.eq_str("an event of nvim is named", app.editor.message, "Autocommand ignored: m3 has no event FocusGained");
-check.eq_int("the whole line is ignored", app.editor.autocmds.size(), 0);
+did_quit(app, ":autocmd FocusGained,cursorhold * norm x\n:autocmd! WinEnter * norm x\n");
+check.eq_int("events of nvim that m3 does not have register nothing", app.editor.autocmds.size(), 0);
+did_quit(app, ":autocmd focusgained,BufWritePre,WinEnter * s/^/x/\n");
+check.eq_str("they are named", app.editor.message, "No autocommand for FocusGained, WinEnter: m3 has no such event");
+check.eq_int("the event in the list that m3 has is registered", app.editor.autocmds.size(), 1);
+did_quit(app, ":w\n");
+check.eq_str("and runs", text_in(file_a), "xone\ntwo\nthree\n");
+app = fresh(two);
 did_quit(app, ":autocmd bufwritepre * s/^/x/\n:autocmd! WinEnter\n");
 check.eq_int("events in any case; :autocmd! of a missing event removes nothing", app.editor.autocmds.size(), 1);
 app = fresh(two);
 str sourced = app.run_script("augroup G\nautocmd!\nautocmd CursorHold * silent! w\nautocmd BufWritePre * s/^/x/\naugroup END\n", "init");
 check.ok("a file goes on after it", sourced == "" && app.editor.autocmds.size() == 1);
-check.ok(":messages keeps it", app.editor.message_log.contains("Autocommand ignored: m3 has no event CursorHold"));
+check.ok(":messages keeps it", app.editor.message_log.contains("No autocommand for CursorHold: m3 has no such event"));
 did_quit(app, ":autocmd G BufEnter * norm x\n:autocmd! G\n");
 check.eq_int("a group that exists is named in the line", app.editor.autocmds.size(), 0);
 // ------------------------------------------------------- a paste with 'textwidth', in Replace mode, after CTRL-R

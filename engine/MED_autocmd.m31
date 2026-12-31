@@ -12,7 +12,7 @@
  *   MED_autocmd.expand(template, arguments, bang, line1, line2, count) the replacement text of a user command
  *
  * Events: BufWritePre BufWritePost BufReadPost (BufRead) BufNewFile BufEnter BufLeave FileType InsertEnter InsertLeave
- * VimEnter VimLeavePre TextYankPost. The other events of nvim are known by name, and a line with one registers nothing.
+ * VimEnter VimLeavePre TextYankPost. The other events of nvim are known by name; nothing is registered for them.
  * For FileType the pattern is matched against the file type, for the others against the buffer's path (a pattern without
  * `/` against its last component, `{a,b}` alternatives, `*` and `?`).
  *

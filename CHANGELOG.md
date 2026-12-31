@@ -133,8 +133,8 @@ after a signal, `:w!` cannot write a read-only file, and `CTRL-Z` does not suspe
 - After a file was read again: `u` brings a missing last line end back too, `u` and `CTRL-R` go to the first line that differs, `'[` is line 1, and `x` or `dd` in a file without lines is no undo step.
 - `:autocmd! GROUP` removes the autocommands of the group; it was refused with `E471`.
 - Fixed, a file was written unasked: `:autocmd` with an event that m3 does not have took its name for a group and the next word for the events, so `:autocmd CursorHold * silent! w` ran on
-  every event. A name that is no event and no group is refused with `E216`. A line with an event of nvim that m3 does not have is ignored: a message names the event, and the rest of the
-  file is read. The names of events may be written in any case.
+  every event. A name that is no event and no group is refused with `E216`. For an event of nvim that m3 does not have nothing is registered: a message names it, the other events
+  of the line are registered, and the rest of the file is read. The names of events may be written in any case.
 - Messages have one form: a number, a colon and a capital letter (`E426: Tag not found: x`).
 - **The mouse wheel moves the cursor**, three lines per notch, and the window follows it, so it always reaches the first and the last line.
   It scrolled the window before (`CTRL-E` / `CTRL-Y`) and left the cursor behind; `:set wheel=view` brings that back.
