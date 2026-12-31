@@ -5,15 +5,16 @@
  *
  * API */
 // ---
-/*   MED_autocmd.is_event(name)                         a known event name (case as Vim writes it)
- *   MED_autocmd.parse(arg, group)                      Parsed: events, patterns, once, command (for `:autocmd EVENT PAT CMD`)
+/*   MED_autocmd.is_event(name)                         a known event name, in any case
+ *   MED_autocmd.parse(arg, group, is_group_first)      Parsed: events, patterns, once, command (for `:autocmd EVENT PAT CMD`)
  *   MED_autocmd.matching(editor, event, subject)       the commands to run now (Found); `++once` records are dropped
  *   MED_autocmd.is_glob_match(pattern, name)                    does the file pattern match this path (or its tail)
  *   MED_autocmd.expand(template, arguments, bang, line1, line2, count) the replacement text of a user command
  *
  * Events: BufWritePre BufWritePost BufReadPost (BufRead) BufNewFile BufEnter BufLeave FileType InsertEnter InsertLeave
- * VimEnter VimLeavePre TextYankPost. For FileType the pattern is matched against the file type, for the others
- * against the buffer's path (a pattern without `/` against its last component, `{a,b}` alternatives, `*` and `?`).
+ * VimEnter VimLeavePre TextYankPost. The other events of nvim are known by name, and a line with one registers nothing.
+ * For FileType the pattern is matched against the file type, for the others against the buffer's path (a pattern without
+ * `/` against its last component, `{a,b}` alternatives, `*` and `?`).
  *
  * A record is "EVENT\x01PATTERN\x01GROUP\x01FLAGS\x01COMMAND", with the flags `o` for ++once and `n` for ++nested. */
 
@@ -21,26 +22,42 @@ import engine.MED_editor;
 
 pub const str SEP = "\x01";
 const List<str> EVENTS = ["BufWritePre", "BufWritePost", "BufReadPost", "BufRead", "BufNewFile", "BufEnter", "BufLeave", "FileType", "InsertEnter", "InsertLeave", "VimEnter", "VimLeavePre", "TextYankPost", "BufWrite"];
+/// The events of nvim that m3 does not have: a line with one is no mistake, but nothing would ever run it.
+const str OTHER_EVENTS = "BufAdd BufCreate BufDelete BufFilePost BufFilePre BufHidden BufModifiedSet BufNew BufReadCmd BufReadPre BufUnload BufWinEnter BufWinLeave BufWipeout BufWriteCmd ChanInfo ChanOpen CmdUndefined CmdlineChanged CmdlineEnter CmdlineLeave CmdlineLeavePre CmdwinEnter CmdwinLeave ColorScheme ColorSchemePre CompleteChanged CompleteDone CompleteDonePre CursorHold CursorHoldI CursorMoved CursorMovedC CursorMovedI DiagnosticChanged DiffUpdated DirChanged DirChangedPre EncodingChanged ExitPre FileAppendCmd FileAppendPost FileAppendPre FileChangedRO FileChangedShell FileChangedShellPost FileEncoding FileReadCmd FileReadPost FileReadPre FileWriteCmd FileWritePost FileWritePre FilterReadPost FilterReadPre FilterWritePost FilterWritePre FocusGained FocusLost FuncUndefined GUIEnter GUIFailed InsertChange InsertCharPre InsertLeavePre LspAttach LspDetach LspNotify LspProgress LspRequest LspTokenUpdate MenuPopup ModeChanged OptionSet PackChanged PackChangedPre Progress QuickFixCmdPost QuickFixCmdPre QuitPre RecordingEnter RecordingLeave RemoteReply SafeState SearchWrapped SessionLoadPost SessionWritePost ShellCmdPost ShellFilterPost Signal SourceCmd SourcePost SourcePre SpellFileMissing StdinReadPost StdinReadPre SwapExists Syntax TabClosed TabEnter TabLeave TabNew TabNewEntered TermChanged TermClose TermEnter TermLeave TermOpen TermRequest TermResponse TextChanged TextChangedI TextChangedP TextChangedT UIEnter UILeave User VimLeave VimResized VimResume VimSuspend WinClosed WinEnter WinLeave WinNew WinResized WinScrolled";
 
-pub bool is_event(str name) {
-    return EVENTS.contains(name);
+// The name in `names` that is `name` in any case, or "".
+str spelled_in(List<str> names, str name) {
+    str wanted = name.to_lower();
+    for (str one in names) {
+        if (one.to_lower() == wanted) {
+            return one;
+        }
+    }
+    return "";
 }
 
-/// The event as the records and `fire` spell it (aliases folded).
+pub bool is_event(str name) {
+    return spelled_in(EVENTS, name) != "";
+}
+
+/// The event as the records and `fire` spell it (any case, aliases folded).
 pub str canonical_event(str name) {
-    if (name == "BufRead") {
+    str known = spelled_in(EVENTS, name);
+    if (known == "BufRead") {
         return "BufReadPost";
     }
-    if (name == "BufWrite") {
+    if (known == "BufWrite") {
         return "BufWritePre";
     }
-    return name;
+    return known;
 }
 
 pub type Parsed {
     pub bool is_ok = true;
     pub str error = "";
     pub List<str> events = [];
+    /// The events of nvim in the line that m3 does not have.
+    pub List<str> missing = [];
     pub List<str> patterns = [];
     pub bool is_once = false;
     pub bool is_nested = false;
@@ -60,9 +77,9 @@ List<str> words_of(str text) {
     return out;
 }
 
-/** `EVENT[,EVENT] PATTERN[,PATTERN] [++once] [++nested|nested] COMMAND` (the group, when it is named in the line, is
- * the first word and must not be an event). */
-pub Parsed parse(str arg, str current_group) {
+/** `EVENT[,EVENT] PATTERN[,PATTERN] [++once] [++nested|nested] COMMAND`, after the group when the line names one:
+ * `is_group_first` tells that the first word is a group that exists. Any other first word is events, or an error. */
+pub Parsed parse(str arg, str current_group, bool is_group_first) {
     Parsed out = Parsed();
     out.group = current_group;
     str rest = arg.trim();
@@ -73,19 +90,20 @@ pub Parsed parse(str arg, str current_group) {
             is_first_event = false;
         }
     }
-    if (!is_first_event && first.size() > 0) {
+    if (!is_first_event && is_group_first) {
         out.group = first;
         rest = rest.substr(first.size(), rest.size()).trim();
     }
     if (rest.size() == 0) {
         out.is_ok = false;
         out.error = "E471: Argument required";
-        out.is_group_only = first.size() > 0;
+        out.is_group_only = true;
         return out;
     }
     int space = rest.index_of(" ").or(rest.size());
     str event_text = rest.substr(0, space);
     rest = rest.substr(space, rest.size()).trim();
+    int name_at = 0;
     for (str one in event_text.split(",")) {
         if (one == "*") {
             for (str known in EVENTS) {
@@ -96,10 +114,16 @@ pub Parsed parse(str arg, str current_group) {
         } else if (is_event(one)) {
             out.events.push(canonical_event(one));
         } else {
-            out.is_ok = false;
-            out.error = "E216: No such group or event: " + one;
-            return out;
+            str other = spelled_in(OTHER_EVENTS.split(" "), one);
+            if (other == "") {
+                // nvim shows the line from the name on
+                out.is_ok = false;
+                out.error = "E216: No such group or event: " + (event_text.substr(name_at, event_text.size()) + " " + rest).trim();
+                return out;
+            }
+            out.missing.push(other);
         }
+        name_at = name_at + one.size() + 1;
     }
     if (rest.size() == 0) {
         return out;
