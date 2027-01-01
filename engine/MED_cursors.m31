@@ -263,8 +263,8 @@ interface Work {
 }
 
 /* `work` at every cursor, the lowest in the text first and the primary last, as one undo step. */
-void run_round(MED_editor.Editor editor, Work work, Work last) {
-    MED_autofold.sync(editor, editor.links());
+void run_round(MED_editor.Editor editor, MED_editor.Host host, Work work, Work last) {
+    MED_autofold.sync(editor, host);
     MED_sel.Cursor home = MED_sel.Cursor();
     save(editor, home);
     MED_buffer.Pos before = editor.cursor();
@@ -314,7 +314,7 @@ void run_round(MED_editor.Editor editor, Work work, Work last) {
     }
     home.is_live = false;
     editor.cursors = kept;
-    agree(editor, home);
+    agree(editor, host, home);
     editor.ask_hold = editor.ask_hold - 1;
     editor.block_hold = editor.block_hold - 1;
     if (editor.is_block_open && (!was_open || editor.cursor_round == MED_editor.ROUND_CLOSED)) {
@@ -330,7 +330,7 @@ void run_round(MED_editor.Editor editor, Work work, Work last) {
 
 /* After a turn: when the command failed at the primary and took another cursor into another mode, that one becomes the
  * primary (the next keys are meant for it). */
-void agree(MED_editor.Editor editor, MED_sel.Cursor home) {
+void agree(MED_editor.Editor editor, MED_editor.Host host, MED_sel.Cursor home) {
     if (editor_state(editor) == 0) {
         for (int index in 0 .. editor.cursors.size()) {
             MED_sel.Cursor other = editor.cursors[index];
@@ -343,11 +343,11 @@ void agree(MED_editor.Editor editor, MED_sel.Cursor home) {
             }
         }
     }
-    align(editor);
+    align(editor, host);
 }
 
 // A cursor left in a mode the primary is not in goes back to Normal mode.
-void align(MED_editor.Editor editor) {
+void align(MED_editor.Editor editor, MED_editor.Host host) {
     int state = editor_state(editor);
     MED_sel.Cursor held = MED_sel.Cursor();
     bool is_held = false;
@@ -363,7 +363,7 @@ void align(MED_editor.Editor editor) {
         enter(editor, other);
         int tries = 0;
         while (editor_state(editor) != 0 && tries < 4) {
-            MED_vim.feed_one(editor, MED_key.ESC);
+            MED_vim.feed_one(editor, host, MED_key.ESC);
             tries = tries + 1;
         }
         leave(editor, other);
@@ -478,9 +478,9 @@ bool did_absorb(MED_sel.Cursor into, MED_sel.Area own, MED_sel.Area area) {
 // ------------------------------------------------------------------ keys
 
 /// One key. With one cursor this is MED_vim.feed.
-pub void feed(MED_editor.Editor editor, int key, Drain drain) {
+pub void feed(MED_editor.Editor editor, MED_editor.Host host, int key, Drain drain) {
     if (editor.cursor_round != MED_editor.NO_ROUND || editor.ex_depth > 0) {
-        MED_vim.feed(editor, key);
+        MED_vim.feed(editor, host, key);
         return;
     }
     if (key >= MED_key.MOD_CTRL && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.restart_edit == 0) {
@@ -494,39 +494,39 @@ pub void feed(MED_editor.Editor editor, int key, Drain drain) {
         }
     }
     if (editor.cursors.size() == 0) {
-        MED_vim.feed(editor, key);
+        MED_vim.feed(editor, host, key);
         return;
     }
-    int turn = turn_of(editor, key);
+    int turn = turn_of(editor, host, key);
     if (turn == EVERY) {
-        run_round(editor, (MED_editor.Editor subject) => run_key(subject, key, drain), (MED_editor.Editor subject) => run_last(subject, key, drain));
+        run_round(editor, host, (MED_editor.Editor subject) => run_key(subject, host, key, drain), (MED_editor.Editor subject) => run_last(subject, host, key, drain));
         return;
     }
     if (turn == COLLAPSE) {
         collapse(editor);
     }
     if (turn == MIRROR) {
-        run_mirror(editor, key);
+        run_mirror(editor, host, key);
         return;
     }
-    MED_vim.feed(editor, key);
+    MED_vim.feed(editor, host, key);
     if (turn == PRIMARY) {
-        settle(editor);
+        settle(editor, host);
     }
 }
 
-void run_key(MED_editor.Editor editor, int key, Drain drain) {
-    MED_vim.feed_one(editor, key);
+void run_key(MED_editor.Editor editor, MED_editor.Host host, int key, Drain drain) {
+    MED_vim.feed_one(editor, host, key);
     drain.run(editor);
 }
 
-void run_last(MED_editor.Editor editor, int key, Drain drain) {
-    MED_vim.feed(editor, key);
+void run_last(MED_editor.Editor editor, MED_editor.Host host, int key, Drain drain) {
+    MED_vim.feed(editor, host, key);
     drain.run(editor);
 }
 
 // The primary ran a command alone: the others end what they waited with it (CTRL-R =, CTRL-O).
-void settle(MED_editor.Editor editor) {
+void settle(MED_editor.Editor editor, MED_editor.Host host) {
     bool is_waiting = false;
     for (int turn in 0 .. editor.cursors.size()) {
         MED_sel.Cursor one = editor.cursors[turn];
@@ -538,7 +538,7 @@ void settle(MED_editor.Editor editor) {
     }
     if (!is_waiting) {
         // `:` typed in Visual mode ends the selections
-        align(editor);
+        align(editor, host);
         return;
     }
     MED_sel.Cursor home = MED_sel.Cursor();
@@ -553,12 +553,12 @@ void settle(MED_editor.Editor editor) {
 }
 
 // Where `key` runs.
-int turn_of(MED_editor.Editor editor, int key) {
+int turn_of(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.mode == MED_editor.CMDLINE) {
         return PRIMARY;
     }
     if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
-        return insert_turn(editor, key);
+        return insert_turn(editor, host, key);
     }
     if (editor.op_wait.is_active) {
         return EVERY;
@@ -626,7 +626,7 @@ int command_turn(MED_editor.Editor editor, MED_parse.Parsed parsed) {
     return PRIMARY;
 }
 
-int insert_turn(MED_editor.Editor editor, int key) {
+int insert_turn(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.ins_wait == 18 && key == 61) {
         // CTRL-R = asks for an expression
         return PRIMARY;
@@ -638,7 +638,7 @@ int insert_turn(MED_editor.Editor editor, int key) {
         if (key == 14 || key == 16 || key == 24 || (editor.is_completing && (key == 5 || key == 25))) {
             return MIRROR;
         }
-        if (editor.plugin_keys.is_follow_key(key) && (editor.follower >= 0 || editor.key_host.taker_of(editor, key) >= 0)) {
+        if (editor.plugin_keys.is_follow_key(key) && (editor.follower >= 0 || host.keys.taker_of(editor, key) >= 0)) {
             // a plugin follows the primary
             return PRIMARY;
         }
@@ -647,10 +647,10 @@ int insert_turn(MED_editor.Editor editor, int key) {
 }
 
 // A completion key at the primary; the other cursors that stand after the same text get the same text.
-void run_mirror(MED_editor.Editor editor, int key) {
+void run_mirror(MED_editor.Editor editor, MED_editor.Host host, int key) {
     int row = editor.row;
     str before = editor.buffer.line(row).substr(0, editor.col);
-    MED_vim.feed(editor, key);
+    MED_vim.feed(editor, host, key);
     if (editor.row != row) {
         return;
     }
@@ -661,13 +661,13 @@ void run_mirror(MED_editor.Editor editor, int key) {
     }
     same = MED_text.snap(before, same);
     if (same < before.size() || same < after.size()) {
-        type_elsewhere(editor, before.substr(same, before.size()), after.substr(same, after.size()));
+        type_elsewhere(editor, host, before.substr(same, before.size()), after.substr(same, after.size()));
     }
 }
 
 /* `added` instead of `typed` before every cursor but the primary, where that is what stands there. It belongs to the undo
  * step of the insert. */
-void type_elsewhere(MED_editor.Editor editor, str typed, str added) {
+void type_elsewhere(MED_editor.Editor editor, MED_editor.Host host, str typed, str added) {
     MED_sel.Cursor home = MED_sel.Cursor();
     save(editor, home);
     List<MED_sel.Cursor> others = editor.cursors;
@@ -680,7 +680,7 @@ void type_elsewhere(MED_editor.Editor editor, str typed, str added) {
             continue;
         }
         enter(editor, one);
-        MED_vim.put_completion(editor, editor.col - typed.size(), added);
+        MED_vim.put_completion(editor, host, editor.col - typed.size(), added);
         editor.want_from_cursor();
         leave(editor, one);
     }
@@ -689,16 +689,16 @@ void type_elsewhere(MED_editor.Editor editor, str typed, str added) {
 }
 
 /// MED_vim.put_completion at the primary, and at each cursor after the same typed text.
-pub void put_completion(MED_editor.Editor editor, int start, str text) {
+pub void put_completion(MED_editor.Editor editor, MED_editor.Host host, int start, str text) {
     str typed = editor.buffer.line(editor.row).substr(start, editor.col);
-    MED_vim.put_completion(editor, start, text);
+    MED_vim.put_completion(editor, host, start, text);
     if (editor.cursors.size() > 0) {
-        type_elsewhere(editor, typed, text);
+        type_elsewhere(editor, host, typed, text);
     }
 }
 
 /// MED_vim.paste_plain at every cursor.
-pub void paste_plain(MED_editor.Editor editor, str body) {
+pub void paste_plain(MED_editor.Editor editor, MED_editor.Host host, str body) {
     if (editor.macro_reg != "" && !editor.is_replaying) {
         // once, for every cursor
         for (int key in MED_vim.paste_keys(body)) {
@@ -706,10 +706,10 @@ pub void paste_plain(MED_editor.Editor editor, str body) {
         }
     }
     if (editor.cursors.size() == 0) {
-        MED_vim.paste_plain(editor, body);
+        MED_vim.paste_plain(editor, host, body);
         return;
     }
-    run_round(editor, (MED_editor.Editor subject) => MED_vim.paste_plain(subject, body), (MED_editor.Editor subject) => MED_vim.paste_plain(subject, body));
+    run_round(editor, host, (MED_editor.Editor subject) => MED_vim.paste_plain(subject, host, body), (MED_editor.Editor subject) => MED_vim.paste_plain(subject, host, body));
 }
 
 // ------------------------------------------------------------------ making cursors
@@ -1010,13 +1010,13 @@ pub bool did_add_all(MED_editor.Editor editor) {
 
 /** A cursor on each line of the Visual selection, in Normal mode: where the selection starts in the line (its first
  * non-blank for whole lines). */
-pub bool did_split(MED_editor.Editor editor) {
+pub bool did_split(MED_editor.Editor editor, MED_editor.Host host) {
     if (editor.mode != MED_editor.VISUAL) {
         return false;
     }
     MED_sel.Area area = primary_area(editor);
     int kind = editor.vkind;
-    MED_vim.feed_one(editor, MED_key.ESC);
+    MED_vim.feed_one(editor, host, MED_key.ESC);
     editor.cursors = [];
     for (int row in area.first.row .. area.last.row + 1) {
         str line = editor.buffer.line(row);

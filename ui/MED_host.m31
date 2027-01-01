@@ -159,7 +159,7 @@ pub void hand_over(MED_editor.Editor from, MED_editor.Editor into, bool is_text 
         if (from.mode == MED_editor.REPLACE) {
             restart = 82;
         }
-        MED_vim.feed(from, MED_key.ESC);
+        MED_vim.feed(from, from.links(), MED_key.ESC);
         from.is_ins_at_eol = false;
     }
     from.close_step();

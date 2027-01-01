@@ -195,7 +195,7 @@ MED_ex.feed_keys(editor, MED_key.parse("d<Esc>"));
 check.eq_str("deleted", text_of(editor), " food \nbar \n.");
 editor = MED_editor.new("a\n  b\nc\n");
 MED_ex.feed_keys(editor, MED_key.parse("VG"));
-check.ok("split", MED_cursors.did_split(editor));
+check.ok("split", MED_cursors.did_split(editor, editor.links()));
 check.eq_int("a cursor for each line", editor.cursors.size(), 2);
 MED_ex.feed_keys(editor, MED_key.parse("i- <Esc>"));
 check.eq_str("typed on each line", text_of(editor), "- a\n  - b\n- c");
@@ -222,7 +222,7 @@ editor.row = 2;
 MED_ex.feed_keys(editor, MED_key.parse("a<C-n>"));
 check.eq_str("CTRL-N", text_of(editor), "alphabet\nalphabet\nalphabet");
 MED_ex.feed_keys(editor, MED_key.parse("<Esc>a"));
-MED_cursors.paste_plain(editor, "-1\n-2");
+MED_cursors.paste_plain(editor, editor.links(), "-1\n-2");
 MED_ex.feed_keys(editor, MED_key.parse("<Esc>"));
 check.eq_str("a paste", text_of(editor), "alphabet\nalphabet-1\n-2\nalphabet-1\n-2");
 // cursors in one word: the text is taken once

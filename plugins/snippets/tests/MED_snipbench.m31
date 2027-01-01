@@ -26,7 +26,7 @@ pub bool Bench.did_expand(str body) {
     MED_ext.Ctx context = MED_ext.context(api, editor, editor.buffer.path, host: buffers);
     context.buffer_id = editor.number;
     MED_buffer.Pos place = editor.cursor();
-    bool did_run = MED_vim.did_in_insert(editor, (MED_editor.Editor subject) => MED_service.did_expand_snippet(context, body, place, place));
+    bool did_run = MED_vim.did_in_insert(editor, editor.links(), (MED_editor.Editor subject) => MED_service.did_expand_snippet(context, body, place, place));
     context.close_edits();
     return did_run;
 }

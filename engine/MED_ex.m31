@@ -75,7 +75,7 @@ void feed_plain(MED_editor.Editor editor, int key) {
         return;
     }
     int stay = editor.departures;
-    MED_cursors.feed(editor, key, (MED_editor.Editor subject) => run_drain(subject));
+    MED_cursors.feed(editor, editor.links(), key, (MED_editor.Editor subject) => run_drain(subject));
     // Vim's update_topline() runs after the command, ex lines included
     MED_view.update(drain(follow(editor, stay)));
 }
@@ -249,7 +249,7 @@ void run_cmd_key(MED_editor.Editor editor) {
     bool is_insert_normal = (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) && is_normal_line(line);
     if (is_insert_normal) {
         // `:normal` inside an insert session runs as Normal mode commands and the session goes on after it
-        MED_vim.feed(editor, 15);
+        MED_vim.feed(editor, editor.links(), 15);
     }
     editor.ex_queue.push(line);
     int stay = editor.departures;
@@ -799,7 +799,7 @@ pub MED_editor.Editor drain(MED_editor.Editor first) {
             if (!frame.is_in_ctrl_o) {
                 MED_vim.restart_insert(editor);
             }
-            MED_vim.run_keys(editor, frame.keys, frame.full, frame.again);
+            MED_vim.run_keys(editor, editor.links(), frame.keys, frame.full, frame.again);
             editor = follow(editor, stay);
             if (editor.is_failed) {
                 editor.ex_queue = [];
@@ -1829,7 +1829,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         }
         if (name == "delete") {
             set_pcmark(editor);
-            MED_vim.ex_delete(editor, cmd.line1 - 1, cmd.line2 - 1, cmd.reg);
+            MED_vim.ex_delete(editor, editor.links(), cmd.line1 - 1, cmd.line2 - 1, cmd.reg);
         } else {
             MED_vim.ex_yank(editor, cmd.line1 - 1, cmd.line2 - 1, cmd.reg);
         }
@@ -1854,7 +1854,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         set_pcmark(editor);
         editor.row = cmd.line1 - 1;
         begin_sol(editor);
-        MED_vim.ex_shift(editor, cmd.line1 - 1, cmd.line2 - 1, name == "<", amount);
+        MED_vim.ex_shift(editor, editor.links(), cmd.line1 - 1, cmd.line2 - 1, name == "<", amount);
         return done();
     }
     if (name == "join") {
@@ -1874,7 +1874,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
             cmd.line2 = cmd.line2 + 1;
         }
         editor.row = cmd.line1 - 1;
-        if (!MED_vim.did_ex_join(editor, cmd.line1 - 1, cmd.line2 - cmd.line1 + 1, !cmd.is_bang)) {
+        if (!MED_vim.did_ex_join(editor, editor.links(), cmd.line1 - 1, cmd.line2 - cmd.line1 + 1, !cmd.is_bang)) {
             return fail(editor, "");
         }
         return done();
@@ -1905,7 +1905,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
             row = 0;
             is_above = true;
         }
-        if (!MED_vim.did_ex_put(editor, cmd.reg, row, is_above)) {
+        if (!MED_vim.did_ex_put(editor, editor.links(), cmd.reg, row, is_above)) {
             return fail(editor, "E353: Nothing in register");
         }
         return done();
@@ -1981,7 +1981,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         if (cmd.arg != "" && name == "undo") {
             return cmd_undo_to(editor, cmd);
         }
-        MED_vim.cmd_undo(editor, 1, name == "redo");
+        MED_vim.cmd_undo(editor, editor.links(), 1, name == "redo");
         return done();
     }
     if (name == "earlier" || name == "later") {
@@ -2153,9 +2153,9 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
     if (name == "startinsert") {
         if (editor.mode == MED_editor.NORMAL) {
             if (cmd.is_bang) {
-                MED_vim.feed(editor, 65);
+                MED_vim.feed(editor, editor.links(), 65);
             } else {
-                MED_vim.feed(editor, 105);
+                MED_vim.feed(editor, editor.links(), 105);
             }
         }
         return done();
@@ -2336,7 +2336,7 @@ Step cmd_cursors(MED_editor.Editor editor, Cmd cmd) {
     } else if (cmd.arg == "all") {
         is_ok = MED_cursors.did_add_all(editor);
     } else if (cmd.arg == "split") {
-        is_ok = MED_cursors.did_split(editor);
+        is_ok = MED_cursors.did_split(editor, editor.links());
     } else if (cmd.arg == "clear") {
         MED_cursors.collapse(editor);
     } else {
@@ -2974,12 +2974,12 @@ bool did_run_normal(MED_editor.Editor editor, List<int> keys) {
     editor.is_failed = false;
     editor.message = "";
     int stay = editor.departures;
-    MED_vim.run_keys(editor, keys, keys, 0);
+    MED_vim.run_keys(editor, editor.links(), keys, keys, 0);
     MED_editor.Editor last = drain(follow(editor, stay));
     if (last.mode == MED_editor.CMDLINE) {
-        MED_vim.feed(last, 3);
+        MED_vim.feed(last, last.links(), 3);
     } else if (last.mode == MED_editor.INSERT || last.mode == MED_editor.REPLACE || last.pending.size() > 0) {
-        MED_vim.feed(last, 27);
+        MED_vim.feed(last, last.links(), 27);
     }
     if (last.op_wait.is_active) {
         MED_vim.cancel_plugin_operator(last);
@@ -4420,7 +4420,7 @@ Step cmd_sub(MED_editor.Editor editor, Cmd cmd_value) {
             count = count + 1;
         }
         if (count > 1) {
-            MED_vim.did_do_join(editor, cmd_value.line1 - 1, count, false);
+            MED_vim.did_do_join(editor, editor.links(), cmd_value.line1 - 1, count, false);
         }
         MED_search.set_last_pattern(editor, pattern, true);
         return done();
@@ -5094,10 +5094,10 @@ Step cmd_bang(MED_editor.Editor editor, Cmd cmd) {
     editor.col = 0;
     editor.open_block();
     if (lines.size() > 0) {
-        MED_vim.did_ex_put_lines(editor, lines, last, false);
+        MED_vim.did_ex_put_lines(editor, editor.links(), lines, last, false);
     }
     // the old lines go (marks inside them with them), the new ones are the range
-    MED_vim.ex_delete(editor, first, last, "_");
+    MED_vim.ex_delete(editor, editor.links(), first, last, "_");
     int count = lines.size();
     editor.row = first;
     if (editor.row > editor.buffer.line_count() - 1) {
@@ -5155,7 +5155,7 @@ Step cmd_read(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     editor.open_block();
-    MED_vim.did_ex_put_lines(editor, lines, row, is_above);
+    MED_vim.did_ex_put_lines(editor, editor.links(), lines, row, is_above);
     if (!is_command) {
         // a file leaves the cursor on its first line
         MED_buffer.Pos first = editor.marks.get("[").or(MED_buffer.Pos(editor.row, 0));

@@ -4476,8 +4476,8 @@ pub void Ctx.close_edits() {
         registry.is_screen_dirty = true;
     }
     if (editor.places.size() > 0 && !editor.is_plugin_block) {
-        MED_vim.settle_place(editor);
-        MED_vim.follow_key(editor);
+        MED_vim.settle_place(editor, editor.links());
+        MED_vim.follow_key(editor, editor.links());
         registry.is_screen_dirty = true;
     }
 }

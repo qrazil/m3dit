@@ -1364,9 +1364,9 @@ MED_buffer.Pos exclusive_end(MED_editor.Editor editor, Oap oap) {
 }
 
 // A no-op edit so the undo block exists (Vim's u_save_cursor on an empty region).
-void touch(MED_editor.Editor editor) {
+void touch(MED_editor.Editor editor, MED_editor.Host host) {
     MED_buffer.Pos position = MED_buffer.Pos(editor.row, editor.col);
-    editor.change(editor.links(), position, position, "");
+    editor.change(host, position, position, "");
 }
 
 // The '[ and '] marks.
@@ -1412,21 +1412,21 @@ bool is_in_indent(str line, int col) {
 }
 
 // Delete `rows` whole lines starting at `first`, leaving at least one line.
-void delete_lines(MED_editor.Editor editor, int first, int last) {
+void delete_lines(MED_editor.Editor editor, MED_editor.Host host, int first, int last) {
     int count = editor.buffer.line_count();
     if (first == 0 && last == count - 1) {
         editor.is_adjust_off = true;
-        editor.change(editor.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
+        editor.change(host, MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
         editor.is_adjust_off = false;
         editor.adjust_last_lines(0, count);
         editor.buffer.is_empty = true;
     } else if (last == count - 1) {
         editor.is_adjust_off = true;
-        editor.change(editor.links(), MED_buffer.Pos(first - 1, editor.buffer.line_size(first - 1)), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
+        editor.change(host, MED_buffer.Pos(first - 1, editor.buffer.line_size(first - 1)), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
         editor.is_adjust_off = false;
         editor.adjust_last_lines(first, last - first + 1);
     } else {
-        editor.change(editor.links(), MED_buffer.Pos(first, 0), MED_buffer.Pos(last + 1, 0), "");
+        editor.change(host, MED_buffer.Pos(first, 0), MED_buffer.Pos(last + 1, 0), "");
     }
     // deleting lines forgets the line "U" would restore
     editor.uline_row = -1;
@@ -1459,7 +1459,7 @@ void note_yank(MED_editor.Editor editor, MED_buffer.Pos first, MED_buffer.Pos la
 
 /* Vim's op_delete (also the first half of op_change). Returns false if the
  * operation did not happen. */
-bool did_op_delete(MED_editor.Editor editor, Oap oap) {
+bool did_op_delete(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
     MED_buffer.Buffer buffer = editor.buffer;
     if (buffer.is_empty && oap.is_linewise) {
         return true;
@@ -1467,7 +1467,7 @@ bool did_op_delete(MED_editor.Editor editor, Oap oap) {
     if (oap.is_empty) {
         // a delete saves nothing in a buffer without lines (ML_EMPTY); the other operators do
         if (!buffer.is_empty) {
-            touch(editor);
+            touch(editor, host);
         }
         return true;
     }
@@ -1498,7 +1498,7 @@ bool did_op_delete(MED_editor.Editor editor, Oap oap) {
     if (oap.is_linewise) {
         if (oap.operator == "c") {
             if (oap.end.row > oap.start.row) {
-                delete_lines(editor, oap.start.row + 1, oap.end.row);
+                delete_lines(editor, host, oap.start.row + 1, oap.end.row);
             }
             str line = buffer.line(oap.start.row);
             int keep = 0;
@@ -1506,7 +1506,7 @@ bool did_op_delete(MED_editor.Editor editor, Oap oap) {
                 keep = MED_text.first_nonblank(line);
                 editor.did_ai = true;
             }
-            editor.change(editor.links(), MED_buffer.Pos(oap.start.row, keep), MED_buffer.Pos(oap.start.row, line.size()), "");
+            editor.change(host, MED_buffer.Pos(oap.start.row, keep), MED_buffer.Pos(oap.start.row, line.size()), "");
             editor.row = oap.start.row;
             editor.col = keep;
             if (oap.end.row > oap.start.row) {
@@ -1516,7 +1516,7 @@ bool did_op_delete(MED_editor.Editor editor, Oap oap) {
                 editor.uline_col = keep;
             }
         } else {
-            delete_lines(editor, oap.start.row, oap.end.row);
+            delete_lines(editor, host, oap.start.row, oap.end.row);
             editor.row = MED_num.smaller(oap.start.row, buffer.line_count() - 1);
             if (oap.is_end_adjusted) {
                 editor.col = first_nonblank_fix(buffer.line(editor.row));
@@ -1532,7 +1532,7 @@ bool did_op_delete(MED_editor.Editor editor, Oap oap) {
             // the marks on the last line go with the rest of it
             editor.join_marks(position.row - 1, [oap.start.col], [0]);
         }
-        editor.change(editor.links(), oap.start, position, "");
+        editor.change(host, oap.start, position, "");
         if (position.row > oap.start.row) {
             // a character-wise delete over lines ends in a join of two lines
             editor.override_change(MED_buffer.Pos(oap.start.row + 1, 0));
@@ -1602,8 +1602,8 @@ int shifted_width(MED_editor.Editor editor, int width, bool is_left, int amount,
 }
 
 // Vim's op_shift for `>` and `<` over whole lines.
-void op_shift(MED_editor.Editor editor, Oap oap) {
-    touch(editor);
+void op_shift(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
+    touch(editor, host);
     bool is_saved_off = editor.is_uline_off;
     if (oap.end.row > oap.start.row) {
         editor.is_uline_off = true;
@@ -1616,7 +1616,7 @@ void op_shift(MED_editor.Editor editor, Oap oap) {
         int width = shifted_width(editor, indent_width(editor, line), oap.operator == "<", oap.amount, editor.is_shiftround);
         str replaced = with_indent(editor, line, width);
         if (replaced != line) {
-            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
+            editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
         }
     }
     editor.is_uline_off = is_saved_off;
@@ -1685,16 +1685,16 @@ int reindent_width(MED_editor.Editor editor, int row) {
 }
 
 // The indent a plugin gives line `row` (nvim's 'indentexpr'), None without one; below 0: the line stays as it is.
-Option<int> plugin_indent(MED_editor.Editor editor, int row) {
+Option<int> plugin_indent(MED_editor.Editor editor, MED_editor.Host host, int row) {
     if (!editor.plugin_keys.has_indents) {
         return Option<int>.None;
     }
-    return editor.key_host.indent_of(editor, row);
+    return host.keys.indent_of(editor, row);
 }
 
 // A line was just opened with the cursor after its indent: a plugin may know a better one. True when one said.
-bool did_indent_opened(MED_editor.Editor editor) {
-    match (plugin_indent(editor, editor.row)) {
+bool did_indent_opened(MED_editor.Editor editor, MED_editor.Host host) {
+    match (plugin_indent(editor, host, editor.row)) {
         case Some(int width): {
             if (width < 0) {
                 return true;
@@ -1702,7 +1702,7 @@ bool did_indent_opened(MED_editor.Editor editor) {
             str line = editor.buffer.line(editor.row);
             str fresh = make_indent(editor, width);
             if (line.substr(0, editor.col) != fresh) {
-                editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
+                editor.change(host, MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
                 editor.col = fresh.size();
             }
             return true;
@@ -1714,8 +1714,8 @@ bool did_indent_opened(MED_editor.Editor editor) {
 }
 
 // Vim's op_reindent for `=` (get_c_indent without a language).
-void op_reindent(MED_editor.Editor editor, Oap oap) {
-    touch(editor);
+void op_reindent(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
+    touch(editor, host);
     bool is_saved_off = editor.is_uline_off;
     if (oap.end.row > oap.start.row) {
         editor.is_uline_off = true;
@@ -1725,14 +1725,14 @@ void op_reindent(MED_editor.Editor editor, Oap oap) {
         str line = editor.buffer.line(row);
         str replaced = "";
         if (!is_blank_line(line)) {
-            int width = plugin_indent(editor, row).or(reindent_width(editor, row));
+            int width = plugin_indent(editor, host, row).or(reindent_width(editor, row));
             replaced = line;
             if (width >= 0) {
                 replaced = with_indent(editor, line, width);
             }
         }
         if (replaced != line) {
-            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
+            editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
         }
     }
     editor.reindent_rows = [];
@@ -2017,8 +2017,8 @@ void format_into(MED_editor.Editor editor, List<str> paragraph, int width, List<
 }
 
 // `gq` and `gw`: reformat the lines of the area to 'textwidth'.
-void op_format(MED_editor.Editor editor, Oap oap, bool is_keep_cursor) {
-    touch(editor);
+void op_format(MED_editor.Editor editor, MED_editor.Host host, Oap oap, bool is_keep_cursor) {
+    touch(editor, host);
     int width = format_width(editor);
     MED_buffer.Pos saved = MED_buffer.Pos(editor.row, editor.col);
     if (oap.cursor_row >= 0) {
@@ -2078,7 +2078,7 @@ void op_format(MED_editor.Editor editor, Oap oap, bool is_keep_cursor) {
         }
     }
     if (!is_same) {
-        editor.change(editor.links(), MED_buffer.Pos(first, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), out.join("\n"));
+        editor.change(host, MED_buffer.Pos(first, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), out.join("\n"));
     }
     if (dot_spot.row >= 0) {
         editor.override_change(dot_spot);
@@ -2196,8 +2196,8 @@ str map_case(str text, str operator) {
 }
 
 // Vim's op_tilde: g~ gu gU g? over a range.
-void op_case(MED_editor.Editor editor, Oap oap) {
-    touch(editor);
+void op_case(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
+    touch(editor, host);
     MED_buffer.Pos from = copy_position(oap.start);
     MED_buffer.Pos position = exclusive_end(editor, oap);
     if (!oap.is_linewise && !oap.is_inclusive && oap.start.row == oap.end.row && oap.start.col == oap.end.col) {
@@ -2221,7 +2221,7 @@ void op_case(MED_editor.Editor editor, Oap oap) {
     str text = editor.buffer.text(from, position);
     str mapped = map_case(text, oap.operator);
     if (mapped != text) {
-        editor.change(editor.links(), from, position, mapped);
+        editor.change(host, from, position, mapped);
     }
     if (oap.is_linewise) {
         int end_length = editor.buffer.line_size(oap.end.row);
@@ -2242,7 +2242,7 @@ void op_case(MED_editor.Editor editor, Oap oap) {
 }
 
 // Vim's do_join: join `count` lines starting at `row`.
-pub bool did_do_join(MED_editor.Editor editor, int row, int count, bool is_insert_space) {
+pub bool did_do_join(MED_editor.Editor editor, MED_editor.Host host, int row, int count, bool is_insert_space) {
     if (row + count > editor.buffer.line_count()) {
         return false;
     }
@@ -2283,7 +2283,7 @@ pub bool did_do_join(MED_editor.Editor editor, int row, int count, bool is_inser
     editor.join_marks(row, mark_shift, mark_removed);
     str first = editor.buffer.line(row);
     int last_row = row + count - 1;
-    editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(last_row, editor.buffer.line_size(last_row)), acc);
+    editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(last_row, editor.buffer.line_size(last_row)), acc);
     int end_col = acc.size();
     if (end_col > 0) {
         end_col = end_col - 1;
@@ -2301,7 +2301,7 @@ const int PUT_LINE_FORWARD = 4;
 const int PUT_FIXINDENT = 8;
 
 // Vim's do_put. `directory` 1 for p / gp, -1 for P / gP; `is_cursor_end` for gp / gP.
-bool did_do_put(MED_editor.Editor editor, str regname, int directory, int count, bool is_cursor_end) {
+bool did_do_put(MED_editor.Editor editor, MED_editor.Host host, str regname, int directory, int count, bool is_cursor_end) {
     Option<MED_register.Reg> found = editor.regs.get(regname);
     match (found) {
         case None: {
@@ -2311,14 +2311,14 @@ bool did_do_put(MED_editor.Editor editor, str regname, int directory, int count,
             return false;
         }
         case Some(MED_register.Reg reg): {
-            return did_put_reg(editor, reg, directory, count, is_cursor_end, 0, 0);
+            return did_put_reg(editor, host, reg, directory, count, is_cursor_end, 0, 0);
         }
     }
 }
 
 /* Put a block-wise register: each line goes into the same columns of the
  * lines below the cursor. */
-bool did_put_block(MED_editor.Editor editor, MED_register.Reg reg, int directory, int count, bool is_cursor_end) {
+bool did_put_block(MED_editor.Editor editor, MED_editor.Host host, MED_register.Reg reg, int directory, int count, bool is_cursor_end) {
     int total = count1(count);
     MED_buffer.Buffer buffer = editor.buffer;
     str current = buffer.line(editor.row);
@@ -2339,7 +2339,7 @@ bool did_put_block(MED_editor.Editor editor, MED_register.Reg reg, int directory
         int row = row0 + i;
         if (row >= buffer.line_count()) {
             int last_row = buffer.line_count() - 1;
-            editor.change(editor.links(), MED_buffer.Pos(last_row, buffer.line_size(last_row)), MED_buffer.Pos(last_row, buffer.line_size(last_row)), "\n");
+            editor.change(host, MED_buffer.Pos(last_row, buffer.line_size(last_row)), MED_buffer.Pos(last_row, buffer.line_size(last_row)), "\n");
         }
         str old = buffer.line(row);
         int spot = 0;
@@ -2385,7 +2385,7 @@ bool did_put_block(MED_editor.Editor editor, MED_register.Reg reg, int directory
         }
         pieces.push(" ".repeat(endspaces));
         pieces.push(old.substr(textcol + delcount, old.size()));
-        editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, old.size()), pieces.join(""));
+        editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, old.size()), pieces.join(""));
         if (i == 0) {
             cursor_col = cursor_col + startspaces;
         }
@@ -2408,7 +2408,7 @@ bool did_put_block(MED_editor.Editor editor, MED_register.Reg reg, int directory
 
 /* PUT_FIXINDENT: the put lines keep their relative indent, the first one
  * getting `orig_indent`; empty lines get none. */
-void fix_put_indent(MED_editor.Editor editor, int first_row, int last_row, int orig_indent) {
+void fix_put_indent(MED_editor.Editor editor, MED_editor.Host host, int first_row, int last_row, int orig_indent) {
     int diff = 0;
     bool is_first = true;
     for (int row in first_row .. last_row + 1) {
@@ -2425,21 +2425,21 @@ void fix_put_indent(MED_editor.Editor editor, int first_row, int last_row, int o
         }
         str fixed = with_indent(editor, line, width);
         if (fixed != line) {
-            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fixed);
+            editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fixed);
         }
     }
 }
 
 /* Vim's do_put with its flags (PUT_LINE and friends, used by Visual `p`).
  * `vi_row` is the row the Visual end was on, for PUT_LINE_FORWARD. */
-bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int count, bool is_cursor_end, int flags, int vi_row) {
+bool did_put_reg(MED_editor.Editor editor, MED_editor.Host host, MED_register.Reg reg0, int dir0, int count, bool is_cursor_end, int flags, int vi_row) {
     MED_register.Reg reg = reg0;
     int directory = dir0;
     int amount = count1(count);
     set_op_marks(editor, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, editor.col));
     MED_buffer.Buffer buffer = editor.buffer;
     if (reg.kind == MED_register.BLOCK && (flags & PUT_LINE) == 0) {
-        return did_put_block(editor, reg, directory, count, is_cursor_end);
+        return did_put_block(editor, host, reg, directory, count, is_cursor_end);
     }
     bool was_line = reg.kind == MED_register.LINE;
     if (was_line) {
@@ -2449,7 +2449,7 @@ bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int 
             if (directory > 0 && spot < current.size()) {
                 spot = MED_text.next_col(current, spot);
             }
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, spot), MED_buffer.Pos(editor.row, spot), "\n");
+            editor.change(host, MED_buffer.Pos(editor.row, spot), MED_buffer.Pos(editor.row, spot), "\n");
             directory = 1;
         }
         if ((flags & PUT_LINE_FORWARD) != 0) {
@@ -2482,16 +2482,16 @@ bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int 
         str text = parts.join("\n");
         int first_row = 0;
         if (directory > 0) {
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), "\n" + text);
+            editor.change(host, MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), "\n" + text);
             first_row = editor.row + 1;
         } else {
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, 0), text + "\n", is_above: true);
+            editor.change(host, MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, 0), text + "\n", is_above: true);
             first_row = editor.row;
         }
         int total = reg.lines.size() * amount;
         int last_put = first_row + total - 1;
         if ((flags & PUT_FIXINDENT) != 0) {
-            fix_put_indent(editor, first_row, last_put, orig_indent);
+            fix_put_indent(editor, host, first_row, last_put, orig_indent);
         }
         editor.override_change(MED_buffer.Pos(first_row, 0));
         int last_length = buffer.line_size(last_put);
@@ -2531,7 +2531,7 @@ bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int 
     }
     str text = parts.join("");
     MED_buffer.Pos start = MED_buffer.Pos(editor.row, spot);
-    editor.change(editor.links(), start, start, text);
+    editor.change(host, start, start, text);
     MED_buffer.Pos end = MED_buffer.advance(start, text);
     if (text.size() > 0) {
         if (end.col == 0 && end.row > start.row) {
@@ -2596,7 +2596,7 @@ type Range {
     bool is_no_adj = false;
 }
 
-Range object_range(MED_editor.Editor editor, List<int> keys, int count) {
+Range object_range(MED_editor.Editor editor, MED_editor.Host host, List<int> keys, int count) {
     Range range = Range();
     if (keys.size() < 2) {
         range.is_ok = false;
@@ -2606,7 +2606,7 @@ Range object_range(MED_editor.Editor editor, List<int> keys, int count) {
     int plugin = editor.plugin_keys.object_at(keys[1]);
     if (plugin >= 0) {
         MED_plugkeys.Query query = MED_plugkeys.Query(cursor, keys[0] == 97, count, MED_plugkeys.Area(cursor, cursor));
-        match (plugin_area(editor, plugin, query)) {
+        match (plugin_area(editor, host, plugin, query)) {
             case Some(MED_plugkeys.Area area): {
                 range.start = area.from;
                 range.end = area.stop;
@@ -2643,7 +2643,7 @@ Range object_range(MED_editor.Editor editor, List<int> keys, int count) {
 
 /* Vim's do_pending_operator for a normal-mode operator: find the range,
  * then run the operator on it. Returns false when the command failed. */
-bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, List<int> keys, bool is_doubled, int force, int plugin = -1) {
+bool did_operate(MED_editor.Editor editor, MED_editor.Host host, str operator, str reg, int count, List<int> keys, bool is_doubled, int force, int plugin = -1) {
     Oap oap = Oap();
     oap.plugin = plugin;
     oap.count = count;
@@ -2678,7 +2678,7 @@ bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, Lis
         end = MED_buffer.Pos(end_row, lineop_col(editor, operator, end_row, total > 1));
         is_linewise = true;
     } else if (keys[0] == 105 || keys[0] == 97) {
-        Range range = object_range(editor, keys, count);
+        Range range = object_range(editor, host, keys, count);
         if (!range.is_ok) {
             return false;
         }
@@ -2762,10 +2762,10 @@ bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, Lis
         editor.row = block.start.row;
         editor.col = block.start.col;
         if (plugin >= 0) {
-            begin_plugin_operator(editor, block);
+            begin_plugin_operator(editor, host, block);
             return true;
         }
-        return did_block_operator(editor, block);
+        return did_block_operator(editor, host, block);
     }
     if (force == 118) {
         if (is_linewise) {
@@ -2835,10 +2835,10 @@ bool did_operate(MED_editor.Editor editor, str operator, str reg, int count, Lis
     editor.row = start.row;
     editor.col = start.col;
     if (plugin >= 0) {
-        begin_plugin_operator(editor, oap);
+        begin_plugin_operator(editor, host, oap);
         return true;
     }
-    return did_run_op(editor, oap);
+    return did_run_op(editor, host, oap);
 }
 
 // ------------------------------------------------------------------ comment
@@ -2943,7 +2943,7 @@ str uncomment_line(str line, str left, str right) {
 }
 
 // The rows first..last toggled; false when 'commentstring' cannot be used.
-bool did_toggle_comment(MED_editor.Editor editor, int first, int last) {
+bool did_toggle_comment(MED_editor.Editor editor, MED_editor.Host host, int first, int last) {
     if (!editor.is_option_on("comment", true)) {
         return false;
     }
@@ -2989,18 +2989,18 @@ bool did_toggle_comment(MED_editor.Editor editor, int first, int last) {
             made = indent + left + line.substr(indent.size(), line.size()) + right;
         }
         if (made != line) {
-            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), made);
+            editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), made);
             is_changed = true;
         }
     }
     if (!is_changed) {
-        touch(editor);
+        touch(editor, host);
     }
     return true;
 }
 
-bool did_op_comment(MED_editor.Editor editor, Oap oap) {
-    bool is_ok = did_toggle_comment(editor, oap.start.row, oap.end.row);
+bool did_op_comment(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
+    bool is_ok = did_toggle_comment(editor, host, oap.start.row, oap.end.row);
     set_op_marks(editor, MED_buffer.Pos(oap.start.row, 0), MED_buffer.Pos(oap.end.row, 0));
     editor.row = oap.start.row;
     editor.col = oap.start.col;
@@ -3010,10 +3010,10 @@ bool did_op_comment(MED_editor.Editor editor, Oap oap) {
 }
 
 // The operator itself, with the cursor already on the start of the range.
-bool did_run_op(MED_editor.Editor editor, Oap oap) {
+bool did_run_op(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
     str operator = oap.operator;
     if (operator == "d") {
-        did_op_delete(editor, oap);
+        did_op_delete(editor, host, oap);
         if (oap.is_linewise && editor.is_global_busy) {
             editor.want_from_cursor();
         } else {
@@ -3023,7 +3023,7 @@ bool did_run_op(MED_editor.Editor editor, Oap oap) {
     } else if (operator == "c") {
         // Vim skips the delete in an empty buffer (ML_EMPTY)
         if (!editor.buffer.is_empty) {
-            did_op_delete(editor, oap);
+            did_op_delete(editor, host, oap);
         }
         start_insert(editor, 99, 1, false);
         editor.clamp();
@@ -3042,20 +3042,20 @@ bool did_run_op(MED_editor.Editor editor, Oap oap) {
             editor.want_from_cursor();
         }
     } else if (operator == "<" || operator == ">") {
-        op_shift(editor, oap);
+        op_shift(editor, host, oap);
         editor.want_from_cursor();
     } else if (operator == "=") {
-        op_reindent(editor, oap);
+        op_reindent(editor, host, oap);
         editor.want_from_cursor();
     } else if (operator == "g~" || operator == "gu" || operator == "gU" || operator == "g?") {
-        op_case(editor, oap);
+        op_case(editor, host, oap);
         editor.clamp();
         editor.want_from_cursor();
     } else if (operator == "gq" || operator == "gw") {
-        op_format(editor, oap, operator == "gw");
+        op_format(editor, host, oap, operator == "gw");
         editor.want_from_cursor();
     } else if (operator == "zf") {
-        MED_fold.create(editor, editor.links(), oap.start.row, oap.end.row);
+        MED_fold.create(editor, host, oap.start.row, oap.end.row);
         editor.row = oap.start.row;
         editor.col = oap.start.col;
         editor.clamp();
@@ -3074,7 +3074,7 @@ bool did_run_op(MED_editor.Editor editor, Oap oap) {
         set_cmdline(editor, range + "!");
         return true;
     } else if (operator == "gc") {
-        return did_op_comment(editor, oap);
+        return did_op_comment(editor, host, oap);
     } else {
         return false;
     }
@@ -3128,8 +3128,8 @@ bool is_area_inside(MED_editor.Editor editor, MED_plugkeys.Area area) {
 }
 
 // The text a plugin's object names here, checked.
-Option<MED_plugkeys.Area> plugin_area(MED_editor.Editor editor, int plugin, MED_plugkeys.Query query) {
-    match (editor.key_host.area_of(editor, plugin, query)) {
+Option<MED_plugkeys.Area> plugin_area(MED_editor.Editor editor, MED_editor.Host host, int plugin, MED_plugkeys.Query query) {
+    match (host.keys.area_of(editor, plugin, query)) {
         case Some(MED_plugkeys.Area area): {
             if (is_area_inside(editor, area)) {
                 return Option<MED_plugkeys.Area>.Some(area);
@@ -3162,26 +3162,26 @@ MED_plugkeys.Call call_of(MED_editor.Editor editor, Oap oap) {
 }
 
 // The range is known: collect the keys the operator still wants, then run it.
-void begin_plugin_operator(MED_editor.Editor editor, Oap oap) {
+void begin_plugin_operator(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
     MED_plugkeys.Wait wait = MED_plugkeys.Wait(is_active: true, dot: editor.op_wait.dot);
     wait.call = Option<MED_plugkeys.Call>.Some(call_of(editor, oap));
     editor.op_wait = wait;
-    advance_plugin_operator(editor);
+    advance_plugin_operator(editor, host);
 }
 
-void advance_plugin_operator(MED_editor.Editor editor) {
+void advance_plugin_operator(MED_editor.Editor editor, MED_editor.Host host) {
     MED_plugkeys.Wait wait = editor.op_wait;
     match (wait.call) {
         case Some(MED_plugkeys.Call call): {
             Guard guard = enter_plugin(editor);
-            int want = editor.key_host.wants(editor, call);
+            int want = host.keys.wants(editor, call);
             leave_plugin(editor, guard);
             if (!wait.is_held && editor.is_block_open && want != MED_plugkeys.READY) {
                 wait.is_held = true;
                 editor.block_hold = editor.block_hold + 1;
             }
             if (want == MED_plugkeys.READY) {
-                run_plugin_operator(editor, call);
+                run_plugin_operator(editor, host, call);
             } else if (want == MED_plugkeys.CANCEL) {
                 cancel_plugin_operator(editor);
             } else {
@@ -3217,7 +3217,7 @@ pub void cancel_plugin_operator(MED_editor.Editor editor) {
     editor.is_failed = true;
 }
 
-void run_plugin_operator(MED_editor.Editor editor, MED_plugkeys.Call call) {
+void run_plugin_operator(MED_editor.Editor editor, MED_editor.Host host, MED_plugkeys.Call call) {
     bool was_held = editor.op_wait.is_held;
     editor.op_wait = MED_plugkeys.Wait();
     if (!editor.is_in_dot) {
@@ -3227,7 +3227,7 @@ void run_plugin_operator(MED_editor.Editor editor, MED_plugkeys.Call call) {
         }
     }
     Guard guard = enter_plugin(editor);
-    bool did_run = editor.key_host.did_operate(editor, call);
+    bool did_run = host.keys.did_operate(editor, call);
     if (!editor.is_in_dot && call.repeat.size() > 0) {
         guard.dot.body = call.repeat;
     }
@@ -3237,7 +3237,7 @@ void run_plugin_operator(MED_editor.Editor editor, MED_plugkeys.Call call) {
 }
 
 // One key for the operator that waits.
-void plugin_operator_key(MED_editor.Editor editor, int key) {
+void plugin_operator_key(MED_editor.Editor editor, MED_editor.Host host, int key) {
     MED_plugkeys.Wait wait = editor.op_wait;
     bool is_escape = key == 27 || key == 3;
     if ((is_escape || MED_key.is_special(key)) && wait.want == MED_plugkeys.KEY) {
@@ -3247,7 +3247,7 @@ void plugin_operator_key(MED_editor.Editor editor, int key) {
     match (wait.call) {
         case Some(MED_plugkeys.Call call): {
             call.input.push(key);
-            advance_plugin_operator(editor);
+            advance_plugin_operator(editor, host);
             if (is_escape && editor.op_wait.is_active) {
                 // the user always gets out
                 cancel_plugin_operator(editor);
@@ -3260,7 +3260,7 @@ void plugin_operator_key(MED_editor.Editor editor, int key) {
 }
 
 // A plugin's command that is complete without a motion: at the cursor, or on the Visual selection.
-void run_plugin_command(MED_editor.Editor editor, MED_parse.Parsed parsed) {
+void run_plugin_command(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed) {
     editor.op_wait.dot = dot_of(editor);
     if (editor.mode == MED_editor.VISUAL) {
         Oap area = visual_oap(editor, "plugin", parsed.reg);
@@ -3271,7 +3271,7 @@ void run_plugin_command(MED_editor.Editor editor, MED_parse.Parsed parsed) {
         area.count = parsed.count;
         editor.row = area.start.row;
         editor.col = area.start.col;
-        begin_plugin_operator(editor, area);
+        begin_plugin_operator(editor, host, area);
         return;
     }
     record_dot(editor, parsed);
@@ -3281,16 +3281,16 @@ void run_plugin_command(MED_editor.Editor editor, MED_parse.Parsed parsed) {
     oap.reg = parsed.reg;
     oap.start = MED_buffer.Pos(editor.row, editor.col);
     oap.end = MED_buffer.Pos(editor.row, editor.col);
-    begin_plugin_operator(editor, oap);
+    begin_plugin_operator(editor, host, oap);
 }
 
 /* `i{key}` / `a{key}` of a plugin in Visual mode: the area becomes the selection. The object gets the present selection
  * too, so that typing it again can grow it. */
-void visual_plugin_object(MED_editor.Editor editor, int plugin, MED_parse.Parsed parsed) {
+void visual_plugin_object(MED_editor.Editor editor, MED_editor.Host host, int plugin, MED_parse.Parsed parsed) {
     MED_buffer.Pos cursor = MED_buffer.Pos(editor.row, editor.col);
     Oap now = visual_oap(editor, "plugin", "");
     MED_plugkeys.Query query = MED_plugkeys.Query(cursor, parsed.keys[0] == 97, parsed.count, call_of(editor, now).area, is_visual: true);
-    match (plugin_area(editor, plugin, query)) {
+    match (plugin_area(editor, host, plugin, query)) {
         case Some(MED_plugkeys.Area area): {
             MED_buffer.Pos last = copy_position(area.stop);
             if (area.is_linewise) {
@@ -3513,7 +3513,7 @@ bool has_format_flag(MED_editor.Editor editor, str flag) {
  * column plus the character is past 'textwidth', break the line at the last
  * blank run that starts within the width (or the first one), and carry what
  * follows to a new line with the same indent ('autoindent'). */
-void ins_auto_wrap(MED_editor.Editor editor, int code_point) {
+void ins_auto_wrap(MED_editor.Editor editor, MED_editor.Host host, int code_point) {
     int width = wrap_width(editor);
     str typed = str.from_chars([code_point]);
     bool is_comments = has_format_flag(editor, "c");
@@ -3591,14 +3591,14 @@ void ins_auto_wrap(MED_editor.Editor editor, int code_point) {
                 end_found = end_found + 1;
             }
         }
-        editor.change(editor.links(), MED_buffer.Pos(editor.row, found), MED_buffer.Pos(editor.row, end_found), "\n" + indent);
+        editor.change(host, MED_buffer.Pos(editor.row, found), MED_buffer.Pos(editor.row, end_found), "\n" + indent);
         editor.row = editor.row + 1;
         editor.col = indent.size() + MED_num.larger(cursor - end_found, 0);
     }
 }
 
 // Vim's ins_try_si: smart indenting when `{`, `}` or `#` is typed.
-void si_before_char(MED_editor.Editor editor, int code_point) {
+void si_before_char(MED_editor.Editor editor, MED_editor.Host host, int code_point) {
     str line = editor.buffer.line(editor.row);
     bool is_at_indent = editor.col > 0 && is_in_indent_before(line, editor.col);
     bool is_back = code_point == 123 && editor.can_si_back && editor.has_si_extra && editor.col > 0;
@@ -3610,7 +3610,7 @@ void si_before_char(MED_editor.Editor editor, int code_point) {
             str rest = line.substr(editor.col, line.size());
             int cursor_at = editor.col;
             str fresh = make_indent(editor, width - step);
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, cursor_at), fresh);
+            editor.change(host, MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, cursor_at), fresh);
             editor.col = fresh.size();
         }
     } else if (code_point == 125 && is_at_indent && editor.can_si) {
@@ -3632,7 +3632,7 @@ void si_before_char(MED_editor.Editor editor, int code_point) {
                 }
             }
             str fresh = make_indent(editor, width);
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
+            editor.change(host, MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
             editor.col = fresh.size();
         } else {
             // no `{` to line up with: one level back
@@ -3641,20 +3641,20 @@ void si_before_char(MED_editor.Editor editor, int code_point) {
                 width = 0;
             }
             str fresh = make_indent(editor, width);
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
+            editor.change(host, MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
             editor.col = fresh.size();
         }
     } else if (code_point == 35 && is_at_indent && editor.can_si) {
         // a `#` goes to column 0 and the next line comes back to this indent
         editor.si_hash_indent = indent_width(editor, line);
-        editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), "");
+        editor.change(host, MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), "");
         editor.col = 0;
     }
 }
 
-void ins_char(MED_editor.Editor editor, int code_point) {
+void ins_char(MED_editor.Editor editor, MED_editor.Host host, int code_point) {
     if (is_smartindent(editor) && editor.mode == MED_editor.INSERT) {
-        si_before_char(editor, code_point);
+        si_before_char(editor, host, code_point);
         editor.did_si = false;
         editor.can_si = false;
         editor.is_no_si = false;
@@ -3662,7 +3662,7 @@ void ins_char(MED_editor.Editor editor, int code_point) {
         editor.has_si_extra = false;
     }
     if ((editor.mode == MED_editor.INSERT || (editor.mode == MED_editor.REPLACE && editor.col >= editor.buffer.line_size(editor.row))) && editor.textwidth > 0 && code_point != 32 && code_point != 9 && (has_format_flag(editor, "t") || has_format_flag(editor, "c"))) {
-        ins_auto_wrap(editor, code_point);
+        ins_auto_wrap(editor, host, code_point);
     }
     str text = str.from_chars([code_point]);
     str line = editor.buffer.line(editor.row);
@@ -3670,12 +3670,12 @@ void ins_char(MED_editor.Editor editor, int code_point) {
     if (editor.mode == MED_editor.REPLACE && editor.col < line.size()) {
         int next = MED_text.next_col(line, editor.col);
         editor.replaced.push(line.substr(editor.col, next));
-        editor.change(editor.links(), position, MED_buffer.Pos(editor.row, next), text);
+        editor.change(host, position, MED_buffer.Pos(editor.row, next), text);
     } else {
         if (editor.mode == MED_editor.REPLACE) {
             editor.replaced.push("");
         }
-        editor.change(editor.links(), position, position, text);
+        editor.change(host, position, position, text);
     }
     editor.col = editor.col + text.size();
     editor.did_ai = false;
@@ -3683,7 +3683,7 @@ void ins_char(MED_editor.Editor editor, int code_point) {
 }
 
 // <CR> in insert mode: Vim's open_line for the cursor's line.
-void ins_cr(MED_editor.Editor editor) {
+void ins_cr(MED_editor.Editor editor, MED_editor.Host host) {
     // a typed line break forgets the "U" line and nothing typed after it is saved
     editor.uline_row = -1;
     editor.is_uline_off = true;
@@ -3713,10 +3713,10 @@ void ins_cr(MED_editor.Editor editor) {
             }
         }
     }
-    editor.change(editor.links(), MED_buffer.Pos(editor.row, cut), MED_buffer.Pos(editor.row, skip), "\n" + indent);
+    editor.change(host, MED_buffer.Pos(editor.row, cut), MED_buffer.Pos(editor.row, skip), "\n" + indent);
     editor.row = editor.row + 1;
     editor.col = indent.size();
-    editor.did_ai = did_indent_opened(editor) || editor.is_autoindent || is_smartindent(editor);
+    editor.did_ai = did_indent_opened(editor, host) || editor.is_autoindent || is_smartindent(editor);
     editor.ins_text = editor.ins_text + "\n";
     if (editor.mode == MED_editor.REPLACE) {
         editor.replaced.push("\n");
@@ -3743,7 +3743,7 @@ bool is_in_indent_before(str line, int col) {
     return col > 0;
 }
 
-bool did_ins_bs(MED_editor.Editor editor, int mode) {
+bool did_ins_bs(MED_editor.Editor editor, MED_editor.Host host, int mode) {
     if (editor.row == 0 && editor.col == 0) {
         return false;
     }
@@ -3759,7 +3759,7 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
     }
     if (editor.col == 0) {
         int size = editor.buffer.line_size(editor.row - 1);
-        editor.change(editor.links(), MED_buffer.Pos(editor.row - 1, size), MED_buffer.Pos(editor.row, 0), "");
+        editor.change(host, MED_buffer.Pos(editor.row - 1, size), MED_buffer.Pos(editor.row, 0), "");
         if (editor.ins_start.row == editor.row) {
             editor.ins_start = MED_buffer.Pos(editor.row - 1, size + editor.ins_start.col);
         }
@@ -3797,17 +3797,17 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
             if (is_replace) {
                 if (editor.replaced.size() > 0) {
                     str back = editor.replaced.pop();
-                    editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
+                    editor.change(host, MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
                 }
             } else {
-                editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
+                editor.change(host, MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
             }
             editor.col = previous;
             line = editor.buffer.line(editor.row);
             vcol = MED_text.display_col(line, editor.col, editor.tab);
         }
         if (vcol < want && !is_replace) {
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, editor.col), " ".repeat(want - vcol));
+            editor.change(host, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, editor.col), " ".repeat(want - vcol));
             editor.col = editor.col + want - vcol;
             vcol = want;
         }
@@ -3816,10 +3816,10 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
             if (is_replace) {
                 if (editor.replaced.size() > 0) {
                     str back = editor.replaced.pop();
-                    editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
+                    editor.change(host, MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
                 }
             } else {
-                editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
+                editor.change(host, MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
             }
             editor.col = previous;
         }
@@ -3858,10 +3858,10 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
         if (editor.mode == MED_editor.REPLACE) {
             if (editor.replaced.size() > 0) {
                 str back = editor.replaced.pop();
-                editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
+                editor.change(host, MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
             }
         } else {
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
+            editor.change(host, MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
         }
         editor.col = previous;
         if (mode == 0) {
@@ -3880,23 +3880,23 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
 }
 
 // <Del> in insert mode.
-bool did_ins_del(MED_editor.Editor editor) {
+bool did_ins_del(MED_editor.Editor editor, MED_editor.Host host) {
     editor.did_ai = false;
     str line = editor.buffer.line(editor.row);
     if (editor.col < line.size()) {
         int next = MED_text.next_col(line, editor.col);
-        editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, next), "");
+        editor.change(host, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, next), "");
         return true;
     }
     if (editor.row + 1 >= editor.buffer.line_count()) {
         return false;
     }
-    editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row + 1, 0), "");
+    editor.change(host, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row + 1, 0), "");
     return true;
 }
 
 // Remove the whitespace an auto-indent left behind (Vim's stop_insert).
-void strip_autoindent(MED_editor.Editor editor) {
+void strip_autoindent(MED_editor.Editor editor, MED_editor.Host host) {
     int row = editor.row;
     int col = editor.col;
     int orig_row = editor.row;
@@ -3919,7 +3919,7 @@ void strip_autoindent(MED_editor.Editor editor) {
         if (!is_white_byte(current_col)) {
             break;
         }
-        editor.change(editor.links(), MED_buffer.Pos(row, col), MED_buffer.Pos(row, col + 1), "");
+        editor.change(host, MED_buffer.Pos(row, col), MED_buffer.Pos(row, col + 1), "");
     }
     line = editor.buffer.line(row);
     if (current_col != 0 && MED_text.next_col(line, col) >= line.size()) {
@@ -3933,7 +3933,7 @@ void strip_autoindent(MED_editor.Editor editor) {
 }
 
 // <Esc>: repeat the insert for a count, tidy up, and go back to normal mode.
-void finish_insert(MED_editor.Editor editor) {
+void finish_insert(MED_editor.Editor editor, MED_editor.Host host) {
     int count = editor.ins_count;
     if (editor.is_ins_arrow) {
         count = 1;
@@ -3951,10 +3951,10 @@ void finish_insert(MED_editor.Editor editor) {
         editor.is_replaying = true;
         for (int i in 0 .. replays) {
             if (editor.ins_cmd == 111 || editor.ins_cmd == 79) {
-                ins_cr_open(editor);
+                ins_cr_open(editor, host);
             }
             for (int key in typed) {
-                insert_key_raw(editor, key);
+                insert_key_raw(editor, host, key);
             }
         }
         editor.is_replaying = is_saved;
@@ -3963,7 +3963,7 @@ void finish_insert(MED_editor.Editor editor) {
     int want_at_esc = 0;
     if (editor.did_ai) {
         want_at_esc = MED_text.display_col(editor.buffer.line(editor.row), editor.col, editor.tab);
-        strip_autoindent(editor);
+        strip_autoindent(editor, host);
         editor.did_ai = false;
     }
     editor.is_uline_off = false;
@@ -3987,7 +3987,7 @@ void finish_insert(MED_editor.Editor editor) {
     }
     editor.mode = MED_editor.NORMAL;
     if (editor.blk_op != 0) {
-        block_insert_end(editor);
+        block_insert_end(editor, host);
     }
     if (!is_untouched && !is_arrow_only) {
         editor.regs.set_special(".", typed_text);
@@ -4011,50 +4011,50 @@ void finish_insert(MED_editor.Editor editor) {
 }
 
 // `o` / `O` repeats start with a line break.
-void ins_cr_open(MED_editor.Editor editor) {
-    ins_cr(editor);
+void ins_cr_open(MED_editor.Editor editor, MED_editor.Host host) {
+    ins_cr(editor, host);
 }
 
 // One key in insert mode without the bookkeeping of `ins_keys`.
-void insert_key_raw(MED_editor.Editor editor, int key) {
+void insert_key_raw(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (did_collect_paste(editor, key)) {
         if (key == MED_key.PASTE_END) {
-            put_paste(editor, str.from_chars(editor.paste_keys));
+            put_paste(editor, host, str.from_chars(editor.paste_keys));
         }
         return;
     }
     if (key == 13 || key == 10) {
-        ins_cr(editor);
+        ins_cr(editor, host);
     } else if (key == 127 || key == 8) {
-        did_ins_bs(editor, 0);
+        did_ins_bs(editor, host, 0);
     } else if (key == 23) {
-        did_ins_bs(editor, 1);
+        did_ins_bs(editor, host, 1);
     } else if (key == 21) {
-        did_ins_bs(editor, 2);
+        did_ins_bs(editor, host, 2);
     } else if (key == 63240) {
-        did_ins_del(editor);
+        did_ins_del(editor, host);
     } else if (key == 9) {
-        ins_tab(editor);
+        ins_tab(editor, host);
     } else if (key == 20 || key == 4) {
-        ins_shift(editor, key, editor.ins_previous);
+        ins_shift(editor, host, key, editor.ins_previous);
     } else if (key >= 32 && key < 63232) {
         if (key == 32) {
             editor.did_space = true;
         }
-        ins_char(editor, key);
+        ins_char(editor, host, key);
     }
     editor.ins_previous = key;
 }
 
 /* CTRL-T / CTRL-D in insert mode (Vim's ins_shift and change_indent): shift
  * the line's indent and keep the cursor on the same character. */
-void ins_shift(MED_editor.Editor editor, int key, int last_key) {
+void ins_shift(MED_editor.Editor editor, MED_editor.Host host, int key, int last_key) {
     stop_arrow(editor);
     str line = editor.buffer.line(editor.row);
     bool is_clear = key == 4 && (last_key == 48 || last_key == 94) && editor.col > 0;
     if (is_clear) {
         int before = editor.col - 1;
-        editor.change(editor.links(), MED_buffer.Pos(editor.row, before), MED_buffer.Pos(editor.row, editor.col), "");
+        editor.change(host, MED_buffer.Pos(editor.row, before), MED_buffer.Pos(editor.row, editor.col), "");
         editor.col = before;
         line = editor.buffer.line(editor.row);
     }
@@ -4070,7 +4070,7 @@ void ins_shift(MED_editor.Editor editor, int key, int last_key) {
         new_indent = shifted_width(editor, old_indent, key == 4, 1, true);
     }
     str fresh = make_indent(editor, new_indent);
-    editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, first), fresh);
+    editor.change(host, MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, first), fresh);
     int new_first = fresh.size();
     int insstart_less = first - new_first;
     if (offset >= 0) {
@@ -4114,12 +4114,12 @@ bool is_cursor_in_indent(MED_editor.Editor editor) {
 
 /* <Tab> in insert mode (Vim's ins_tab): a tab, or spaces to the next
  * 'shiftwidth' / 'softtabstop' / 'tabstop', turned into tabs when 'expandtab' is off. */
-void ins_tab(MED_editor.Editor editor) {
+void ins_tab(MED_editor.Editor editor, MED_editor.Host host) {
     bool is_indent = is_cursor_in_indent(editor);
     int soft = editor.soft_width();
     bool is_special_sta = editor.is_smarttab && is_indent;
     if (!editor.is_expandtab && !(is_special_sta && editor.tab != editor.shift_size()) && soft == 0) {
-        ins_char(editor, 9);
+        ins_char(editor, host, 9);
         return;
     }
     str typed = editor.ins_text;
@@ -4134,10 +4134,10 @@ void ins_tab(MED_editor.Editor editor) {
     int cursor_vcol = MED_text.display_col(line, editor.col, editor.tab);
     int count = width - (cursor_vcol % width);
     bool is_replace = editor.mode == MED_editor.REPLACE;
-    ins_char(editor, 32);
+    ins_char(editor, host, 32);
     for (int i in 1 .. count) {
         MED_buffer.Pos here = MED_buffer.Pos(editor.row, editor.col);
-        editor.change(editor.links(), here, here, " ");
+        editor.change(host, here, here, " ");
         editor.col = editor.col + 1;
         if (is_replace) {
             editor.replaced.push("");
@@ -4164,7 +4164,7 @@ void ins_tab(MED_editor.Editor editor) {
     if (run == line.substr(first, editor.col)) {
         return;
     }
-    editor.change(editor.links(), MED_buffer.Pos(editor.row, first), MED_buffer.Pos(editor.row, editor.col), run);
+    editor.change(host, MED_buffer.Pos(editor.row, first), MED_buffer.Pos(editor.row, editor.col), run);
     editor.col = first + run.size();
     if (editor.row == editor.ins_start.row && first < editor.ins_start.col) {
         editor.ins_start = MED_buffer.Pos(editor.row, first);
@@ -4173,7 +4173,7 @@ void ins_tab(MED_editor.Editor editor) {
 
 /* Move the cursor with an arrow key: that ends the undo block and the
  * insert restarts as a fresh `i`. */
-void ins_move(MED_editor.Editor editor, int key) {
+void ins_move(MED_editor.Editor editor, MED_editor.Host host, int key) {
     str line = editor.buffer.line(editor.row);
     /* 'whichwrap' is "b,s": no wrapping in insert mode, and a move that cannot
      * happen is only a beep (it does not count as an arrow key). */
@@ -4192,7 +4192,7 @@ void ins_move(MED_editor.Editor editor, int key) {
     /* Vim's stop_insert() only removes the autoindent when the cursor leaves
      * the line, which Up and Down do and the sideways keys do not. */
     if (editor.did_ai && (key == 63232 || key == 63233)) {
-        strip_autoindent(editor);
+        strip_autoindent(editor, host);
         line = editor.buffer.line(editor.row);
     }
     editor.is_uline_off = false;
@@ -4272,7 +4272,7 @@ void ins_move(MED_editor.Editor editor, int key) {
 /* CTRL-R: type a register's text as if it were typed. `kind` 0 is CTRL-R,
  * 1 CTRL-R CTRL-R (literally), 2 CTRL-R CTRL-O (no auto-indent, a line-wise
  * register goes above the line), 3 CTRL-R CTRL-P (as 2, fixing the indent). */
-void ins_register(MED_editor.Editor editor, str name, int kind) {
+void ins_register(MED_editor.Editor editor, MED_editor.Host host, str name, int kind) {
     Option<MED_register.Reg> found = editor.regs.get(name);
     if (kind >= 2) {
         editor.ins_text = editor.ins_text + "\x12" + str.from_chars([kind + 13]) + name;
@@ -4287,7 +4287,7 @@ void ins_register(MED_editor.Editor editor, str name, int kind) {
                 if (kind == 3) {
                     flags = PUT_FIXINDENT;
                 }
-                did_put_reg(editor, reg, -1, 1, true, flags, 0);
+                did_put_reg(editor, host, reg, -1, 1, true, flags, 0);
                 if (reg.kind == MED_register.LINE) {
                     editor.col = 0;
                 }
@@ -4301,7 +4301,7 @@ void ins_register(MED_editor.Editor editor, str name, int kind) {
         case Some(MED_register.Reg reg): {
             int text_size = editor.ins_text.size();
             int keys_size = editor.ins_keys.size();
-            ins_text_typed(editor, reg.text(), kind == 1);
+            ins_text_typed(editor, host, reg.text(), kind == 1);
             if (name == "-") {
                 // the small delete register is recorded by name, not by text
                 editor.ins_text = editor.ins_text.substr(0, text_size) + "\x12-";
@@ -4318,29 +4318,29 @@ void ins_register(MED_editor.Editor editor, str name, int kind) {
 /* Insert `text` as if typed (a newline starts a line, <Esc> leaves Insert
  * mode and what follows is typed in Normal mode). With `is_literal` control
  * characters other than <Tab> are inserted as themselves. */
-void ins_text_typed(MED_editor.Editor editor, str text, bool is_literal) {
+void ins_text_typed(MED_editor.Editor editor, MED_editor.Host host, str text, bool is_literal) {
     for (int code_point in text.chars()) {
         bool is_insert = editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE;
         if (!is_insert) {
-            feed_key(editor, code_point);
+            feed_key(editor, host, code_point);
         } else if (code_point == 10) {
-            insert_key(editor, 13);
+            insert_key(editor, host, 13);
         } else if (is_literal && ((code_point < 32 && code_point != 9) || code_point == 127)) {
             editor.ins_keys.push(code_point);
-            ins_char(editor, code_point);
+            ins_char(editor, host, code_point);
         } else {
-            insert_key(editor, code_point);
+            insert_key(editor, host, code_point);
         }
     }
 }
 
 // Insert `text` as if typed.
-void ins_text(MED_editor.Editor editor, str text) {
-    ins_text_typed(editor, text, false);
+void ins_text(MED_editor.Editor editor, MED_editor.Host host, str text) {
+    ins_text_typed(editor, host, text, false);
 }
 
 // CTRL-A in Insert mode: the text inserted last as if typed, but a paste in it as it was.
-void insert_last(MED_editor.Editor editor) {
+void insert_last(MED_editor.Editor editor, MED_editor.Host host) {
     str text = editor.regs.last_insert;
     List<int> bounds = editor.regs.last_pastes;
     int done = 0;
@@ -4348,22 +4348,22 @@ void insert_last(MED_editor.Editor editor) {
         // a completion may have taken away some of the text since
         int from = MED_num.larger(done, MED_num.smaller(bounds[2 * index], text.size()));
         int until = MED_num.larger(from, MED_num.smaller(bounds[2 * index + 1], text.size()));
-        ins_text(editor, text.substr(done, from));
+        ins_text(editor, host, text.substr(done, from));
         if (editor.mode != MED_editor.INSERT && editor.mode != MED_editor.REPLACE) {
             // an Escape in what was typed ended the insert
-            ins_text(editor, text.substr(from, text.size()));
+            ins_text(editor, host, text.substr(from, text.size()));
             return;
         }
-        paste_plain(editor, text.substr(from, until));
+        paste_plain(editor, host, text.substr(from, until));
         done = until;
     }
-    ins_text(editor, text.substr(done, text.size()));
+    ins_text(editor, host, text.substr(done, text.size()));
 }
 
 // CTRL-R, CTRL-V, CTRL-K and the like wait for a key, and a paste is none: what was typed of the command is dropped.
-void cancel_waiting(MED_editor.Editor editor) {
+void cancel_waiting(MED_editor.Editor editor, MED_editor.Host host) {
     if (editor.is_completing) {
-        end_completion(editor, true);
+        end_completion(editor, host, true);
     }
     if (editor.ins_wait == 22) {
         // CTRL-V and the digits after it
@@ -4385,10 +4385,10 @@ void cancel_waiting(MED_editor.Editor editor) {
 /** A pasted text in one go, in Insert and Replace mode: no autoindent, no
  * pairs, no 'textwidth', tabs as they are; `.` repeats it. The text uses "\n"
  * for line breaks. */
-pub void paste_plain(MED_editor.Editor editor, str body) {
-    cancel_waiting(editor);
+pub void paste_plain(MED_editor.Editor editor, MED_editor.Host host, str body) {
+    cancel_waiting(editor, host);
     if (body.size() > 0) {
-        put_paste(editor, body);
+        put_paste(editor, host, body);
         for (int key in paste_keys(body)) {
             editor.ins_keys.push(key);
         }
@@ -4433,13 +4433,13 @@ bool did_collect_paste(MED_editor.Editor editor, int key) {
 }
 
 // The keys ended inside a paste (a register without PASTE_END, edited by hand): what there is of it goes in.
-void end_paste(MED_editor.Editor editor) {
+void end_paste(MED_editor.Editor editor, MED_editor.Host host) {
     if (!editor.is_pasting) {
         return;
     }
     editor.is_pasting = false;
     if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
-        paste_plain(editor, str.from_chars(editor.paste_keys));
+        paste_plain(editor, host, str.from_chars(editor.paste_keys));
     }
 }
 
@@ -4462,14 +4462,14 @@ int replaced_until(MED_editor.Editor editor, str body) {
     return col;
 }
 
-void put_paste(MED_editor.Editor editor, str body) {
+void put_paste(MED_editor.Editor editor, MED_editor.Host host, str body) {
     stop_arrow(editor);
     MED_buffer.Pos at_cursor = MED_buffer.Pos(editor.row, editor.col);
     MED_buffer.Pos until = at_cursor;
     if (editor.mode == MED_editor.REPLACE) {
         until = MED_buffer.Pos(editor.row, replaced_until(editor, body));
     }
-    editor.change(editor.links(), at_cursor, until, body);
+    editor.change(host, at_cursor, until, body);
     int breaks = 0;
     int last_break = -1;
     for (int index in 0 .. body.size()) {
@@ -4622,20 +4622,20 @@ bool is_literal_name(MED_editor.Editor editor, int key) {
 }
 
 // A special key where CTRL-K waits for a character: it is typed by name, as after CTRL-V.
-void ins_key_name(MED_editor.Editor editor, int key) {
+void ins_key_name(MED_editor.Editor editor, MED_editor.Host host, int key) {
     stop_arrow(editor);
     editor.ins_wait = 0;
     editor.ins_keys.push(22);
     editor.ins_keys.push(key);
-    ins_literal_key(editor, key);
+    ins_literal_key(editor, host, key);
 }
 
-void ins_literal_key(MED_editor.Editor editor, int next_col) {
+void ins_literal_key(MED_editor.Editor editor, MED_editor.Host host, int next_col) {
     if (is_literal_name(editor, next_col)) {
         editor.ins_wait = 0;
         editor.ins_text = editor.ins_text + "\x16";
         for (int code_point in MED_key.name(next_col).chars()) {
-            ins_char(editor, code_point);
+            ins_char(editor, host, code_point);
         }
         return;
     }
@@ -4650,10 +4650,10 @@ void ins_literal_key(MED_editor.Editor editor, int next_col) {
          * would split the line under the cursor */
         current_col = 0;
     }
-    ins_char(editor, current_col);
+    ins_char(editor, host, current_col);
     if (editor.is_lit_reuse) {
         editor.ins_keys.pop();
-        insert_key(editor, next_col);
+        insert_key(editor, host, next_col);
     }
 }
 
@@ -4785,25 +4785,25 @@ bool did_start_completion(MED_editor.Editor editor, bool is_forward) {
 }
 
 // Show the next (`step` 1) or previous (-1) item.
-void cycle_completion(MED_editor.Editor editor, int step) {
+void cycle_completion(MED_editor.Editor editor, MED_editor.Host host, int step) {
     int count = editor.completion_items.size();
     int index = (editor.completion_index + step + count) % count;
     editor.completion_index = index;
     str word = editor.completion_items[index];
-    editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.completion_col), MED_buffer.Pos(editor.row, editor.col), word);
+    editor.change(host, MED_buffer.Pos(editor.row, editor.completion_col), MED_buffer.Pos(editor.row, editor.col), word);
     editor.col = editor.completion_col + word.size();
     editor.did_ai = false;
 }
 
 // Leave completion keeping what is shown (`is_keep`) or the typed text.
-void end_completion(MED_editor.Editor editor, bool is_keep) {
+void end_completion(MED_editor.Editor editor, MED_editor.Host host, bool is_keep) {
     if (!editor.is_completing) {
         return;
     }
     if (!is_keep && editor.completion_index != 0) {
         editor.completion_index = 0;
         str word = editor.completion_items[0];
-        editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.completion_col), MED_buffer.Pos(editor.row, editor.col), word);
+        editor.change(host, MED_buffer.Pos(editor.row, editor.completion_col), MED_buffer.Pos(editor.row, editor.col), word);
         editor.col = editor.completion_col + word.size();
     }
     editor.is_completing = false;
@@ -4821,7 +4821,7 @@ void end_completion(MED_editor.Editor editor, bool is_keep) {
 /* A plugin's Insert-mode hook for `key`; true when it took the key over: the keys it gave are typed instead, through no hook.
  * Not with `is_hook_off` (an ex line on the way) and not while `.` repeats an insert (the keys typed are in it already); in a macro the hooks
  * run, because the macro holds only what the user typed. */
-bool did_insert_hook(MED_editor.Editor editor, int key) {
+bool did_insert_hook(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.plugin_keys.inserts.size() == 0 || editor.mode != MED_editor.INSERT || editor.is_hook_off || editor.is_in_dot || editor.ins_wait != 0 || editor.is_completing) {
         return false;
     }
@@ -4832,7 +4832,7 @@ bool did_insert_hook(MED_editor.Editor editor, int key) {
     int col = editor.col;
     int tick = editor.buffer.tick;
     Guard guard = enter_plugin(editor);
-    Option<List<int>> answer = editor.key_host.typed_for(editor, key);
+    Option<List<int>> answer = host.keys.typed_for(editor, key);
     leave_plugin(editor, guard);
     if (editor.is_ins_arrow && (editor.row != row || editor.col != col || editor.buffer.tick != tick)) {
         // the hook began a new insert, where the cursor was
@@ -4850,9 +4850,9 @@ bool did_insert_hook(MED_editor.Editor editor, int key) {
             editor.is_hook_typing = true;
             for (int code in keys) {
                 if (editor.mode == MED_editor.INSERT) {
-                    insert_key(editor, code);
+                    insert_key(editor, host, code);
                 } else {
-                    feed(editor, code);
+                    feed(editor, host, code);
                 }
             }
             editor.is_hook_off = false;
@@ -4871,22 +4871,22 @@ pub interface InsertCall {
 }
 
 /// Let `call` edit in the middle of an insert: what it changes belongs to the insert's undo step.
-pub bool did_in_insert(MED_editor.Editor editor, InsertCall call) {
+pub bool did_in_insert(MED_editor.Editor editor, MED_editor.Host host, InsertCall call) {
     Guard guard = enter_plugin(editor);
     bool did_run = call.did_edit(editor);
     leave_plugin(editor, guard);
     if (editor.places.size() > 0 && !guard.was_plugin_block) {
-        settle_place(editor);
-        follow_key(editor);
+        settle_place(editor, host);
+        follow_key(editor, host);
     }
     return did_run;
 }
 
 /** Take a completion: `text` instead of what is typed from byte `start` of the cursor's line, the cursor after it. It is typed
  * text to `.` and to the insert's undo step. */
-pub void put_completion(MED_editor.Editor editor, int start, str text) {
+pub void put_completion(MED_editor.Editor editor, MED_editor.Host host, int start, str text) {
     str typed = editor.buffer.line(editor.row).substr(start, editor.col);
-    editor.change(editor.links(), MED_buffer.Pos(editor.row, start), MED_buffer.Pos(editor.row, editor.col), text);
+    editor.change(host, MED_buffer.Pos(editor.row, start), MED_buffer.Pos(editor.row, editor.col), text);
     MED_buffer.Pos end = MED_buffer.advance(MED_buffer.Pos(editor.row, start), text);
     editor.row = end.row;
     editor.col = end.col;
@@ -4950,7 +4950,7 @@ bool is_alnum_code(int code_point) {
  * end-id one (ends in a keyword character) matches anywhere; one that ends in
  * a non-keyword character only expands on <Esc>, <CR> and CTRL-] (what nvim
  * does; the probes are in corpus 104). */
-bool did_abbreviate(MED_editor.Editor editor, int key) {
+bool did_abbreviate(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.abbr_lhs.size() == 0 || editor.is_abbr_busy || editor.is_in_dot) {
         return false;
     }
@@ -4974,10 +4974,10 @@ bool did_abbreviate(MED_editor.Editor editor, int key) {
     }
     editor.is_abbr_busy = true;
     for (int count in 0 .. editor.abbr_lhs[index].chars().size()) {
-        insert_key(editor, 8);
+        insert_key(editor, host, 8);
     }
     for (int code in MED_key.parse(editor.abbr_rhs[index], leader: "")) {
-        insert_key(editor, code);
+        insert_key(editor, host, code);
     }
     editor.is_abbr_busy = false;
     return true;
@@ -5078,7 +5078,7 @@ bool did_cmd_abbreviate(MED_editor.Editor editor, int key) {
     return true;
 }
 
-void insert_key(MED_editor.Editor editor, int key) {
+void insert_key(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.is_ins_next_set) {
         if (!editor.is_ins_hold) {
             editor.ins_start = editor.ins_next;
@@ -5088,7 +5088,7 @@ void insert_key(MED_editor.Editor editor, int key) {
     }
     if (did_collect_paste(editor, key)) {
         if (key == MED_key.PASTE_END) {
-            paste_plain(editor, str.from_chars(editor.paste_keys));
+            paste_plain(editor, host, str.from_chars(editor.paste_keys));
         }
         return;
     }
@@ -5098,21 +5098,21 @@ void insert_key(MED_editor.Editor editor, int key) {
         if (key == 27) {
             editor.ins_wait = 0;
         } else if (MED_key.is_special(key)) {
-            ins_key_name(editor, key);
+            ins_key_name(editor, host, key);
         }
         return;
     }
     if (editor.ins_wait == 12) {
         editor.ins_wait = 0;
         if (MED_key.is_special(key)) {
-            ins_key_name(editor, key);
+            ins_key_name(editor, host, key);
         } else if (key != 27) {
             stop_arrow(editor);
             int made = digraph_of(editor.dig_first, key);
             editor.ins_keys.push(22);
             editor.ins_keys.push(made);
             editor.ins_text = editor.ins_text + "\x16";
-            ins_char(editor, made);
+            ins_char(editor, host, made);
         }
         return;
     }
@@ -5135,7 +5135,7 @@ void insert_key(MED_editor.Editor editor, int key) {
         stop_arrow(editor);
         if (key >= 32 && !MED_key.is_special(key)) {
             // a control character and a special key name no register: nothing is inserted
-            ins_register(editor, str.from_chars([key]), 0);
+            ins_register(editor, host, str.from_chars([key]), 0);
         }
         return;
     }
@@ -5146,7 +5146,7 @@ void insert_key(MED_editor.Editor editor, int key) {
             return;
         }
         stop_arrow(editor);
-        ins_register(editor, str.from_chars([key]), kind);
+        ins_register(editor, host, str.from_chars([key]), kind);
         return;
     }
     if (editor.ins_wait == 8) {
@@ -5167,7 +5167,7 @@ void insert_key(MED_editor.Editor editor, int key) {
             }
             editor.want_from_cursor();
         } else {
-            insert_key(editor, key);
+            insert_key(editor, host, key);
         }
         return;
     }
@@ -5183,36 +5183,36 @@ void insert_key(MED_editor.Editor editor, int key) {
         if (key == 117) {
             editor.close_block();
         } else if (key == 106 || key == 10 || key == 63233) {
-            ins_move(editor, 63233);
+            ins_move(editor, host, 63233);
         } else if (key == 107 || key == 11 || key == 63232) {
-            ins_move(editor, 63232);
+            ins_move(editor, host, 63232);
         }
         return;
     }
     if (editor.ins_wait == 22) {
         stop_arrow(editor);
         editor.ins_keys.push(key);
-        ins_literal_key(editor, key);
+        ins_literal_key(editor, host, key);
         return;
     }
     if (editor.is_completing) {
         if (key == 14 || key == 16) {
             if (key == 14) {
-                cycle_completion(editor, 1);
+                cycle_completion(editor, host, 1);
             } else {
-                cycle_completion(editor, -1);
+                cycle_completion(editor, host, -1);
             }
             return;
         }
         if (key == 25) {
-            end_completion(editor, true);
+            end_completion(editor, host, true);
             return;
         }
         if (key == 5) {
-            end_completion(editor, false);
+            end_completion(editor, host, false);
             return;
         }
-        end_completion(editor, true);
+        end_completion(editor, host, true);
     }
     if (editor.ins_wait == 24) {
         editor.ins_wait = 0;
@@ -5220,9 +5220,9 @@ void insert_key(MED_editor.Editor editor, int key) {
             stop_arrow(editor);
             if (did_start_completion(editor, key == 14)) {
                 if (key == 14) {
-                    cycle_completion(editor, 1);
+                    cycle_completion(editor, host, 1);
                 } else {
-                    cycle_completion(editor, -1);
+                    cycle_completion(editor, host, -1);
                 }
             } else {
                 editor.ins_wait = 24;
@@ -5241,9 +5241,9 @@ void insert_key(MED_editor.Editor editor, int key) {
         stop_arrow(editor);
         if (did_start_completion(editor, key == 14)) {
             if (key == 14) {
-                cycle_completion(editor, 1);
+                cycle_completion(editor, host, 1);
             } else {
-                cycle_completion(editor, -1);
+                cycle_completion(editor, host, -1);
             }
         } else {
             editor.ins_wait = 24;
@@ -5251,10 +5251,10 @@ void insert_key(MED_editor.Editor editor, int key) {
         return;
     }
     if (key != 3) {
-        did_abbreviate(editor, key);
+        did_abbreviate(editor, host, key);
     }
     if (key == 27 || key == 3) {
-        finish_insert(editor);
+        finish_insert(editor, host);
         return;
     }
     if (key == 15) {
@@ -5265,7 +5265,7 @@ void insert_key(MED_editor.Editor editor, int key) {
         }
         editor.is_ins_ctrl_o = true;
         editor.ins_count = 1;
-        finish_insert(editor);
+        finish_insert(editor, host);
         editor.is_ins_ctrl_o = false;
         editor.restart_edit = back;
         editor.is_restart_skip = true;
@@ -5289,18 +5289,18 @@ void insert_key(MED_editor.Editor editor, int key) {
         return;
     }
     if (key >= 63232 && key <= 63239) {
-        ins_move(editor, key);
+        ins_move(editor, host, key);
         return;
     }
     if (key == 1 || key == 0) {
         stop_arrow(editor);
-        insert_last(editor);
+        insert_last(editor, host);
         if (key == 0) {
-            finish_insert(editor);
+            finish_insert(editor, host);
         }
         return;
     }
-    if (did_insert_hook(editor, key)) {
+    if (did_insert_hook(editor, host, key)) {
         return;
     }
     if (key == 5 || key == 25) {
@@ -5317,7 +5317,7 @@ void insert_key(MED_editor.Editor editor, int key) {
                 editor.ins_text = editor.ins_text + "\x16";
             }
             editor.ins_keys.push(copied);
-            ins_char(editor, copied);
+            ins_char(editor, host, copied);
             editor.ins_previous = key;
         }
         return;
@@ -5329,9 +5329,9 @@ void insert_key(MED_editor.Editor editor, int key) {
     stop_arrow(editor);
     editor.ins_keys.push(key);
     if (key == 13 || key == 10) {
-        ins_cr(editor);
+        ins_cr(editor, host);
     } else if (key == 127 || key == 8) {
-        if (!did_ins_bs(editor, 0)) {
+        if (!did_ins_bs(editor, host, 0)) {
             editor.ins_keys.pop();
         } else if (key == 127) {
             // nvim keeps <BS> in the `.` register as its key bytes (here U+0080 + "kb")
@@ -5342,31 +5342,31 @@ void insert_key(MED_editor.Editor editor, int key) {
     } else if (key == 23) {
         // CTRL-W and CTRL-U start a new undoable change
         editor.close_block();
-        if (did_ins_bs(editor, 1)) {
+        if (did_ins_bs(editor, host, 1)) {
             editor.ins_text = editor.ins_text + "\x17";
         } else {
             editor.ins_keys.pop();
         }
     } else if (key == 21) {
         editor.close_block();
-        if (did_ins_bs(editor, 2)) {
+        if (did_ins_bs(editor, host, 2)) {
             editor.ins_text = editor.ins_text + "\x15";
         } else {
             editor.ins_keys.pop();
         }
     } else if (key == 63240) {
-        if (did_ins_del(editor)) {
+        if (did_ins_del(editor, host)) {
             editor.ins_text = editor.ins_text + str.from_chars([128]) + "kD";
         }
     } else if (key == 9) {
-        ins_tab(editor);
+        ins_tab(editor, host);
     } else if (key == 20 || key == 4) {
-        ins_shift(editor, key, editor.ins_previous);
+        ins_shift(editor, host, key, editor.ins_previous);
     } else if (key >= 32 && key < 63232) {
         if (key == 32) {
             editor.did_space = true;
         }
-        ins_char(editor, key);
+        ins_char(editor, host, key);
     } else {
         editor.ins_keys.pop();
     }
@@ -5415,7 +5415,7 @@ List<int> count_keys(int count) {
 /* Run `keys` as if typed. A failing command stops the rest (macros, dot). A
  * command that queued an ex line, or a macro of its own (`run_macro`), also stops
  * it: the keys after it are parked in `ed.park` and run once that is done. */
-pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
+pub bool did_replay(MED_editor.Editor editor, MED_editor.Host host, List<int> keys) {
     editor.replay_runs = editor.replay_runs + 1;
     bool is_saved = editor.is_replaying;
     editor.is_replaying = true;
@@ -5425,7 +5425,7 @@ pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
     for (int key in keys) {
         editor.is_failed = false;
         spot = spot + 1;
-        feed(editor, key);
+        feed(editor, host, key);
         if (editor.is_failed) {
             is_ok = false;
             break;
@@ -5436,7 +5436,7 @@ pub bool did_replay(MED_editor.Editor editor, List<int> keys) {
             break;
         }
     }
-    end_paste(editor);
+    end_paste(editor, host);
     editor.is_replaying = is_saved;
     if (!is_ok) {
         editor.pending = [];
@@ -5464,7 +5464,7 @@ bool is_macro_endless(MED_editor.Editor editor, int calls) {
 /* Run `first`, then `again` more rounds of `full`; park the rest when an ex line interrupts. A macro that one of the keys
  * runs takes its place in the list of what is still to run, as in Vim's typeahead, so that one that calls itself needs no
  * stack; it leaves nothing there when it was the last key. */
-pub void run_keys(MED_editor.Editor editor, List<int> first, List<int> full, int again) {
+pub void run_keys(MED_editor.Editor editor, MED_editor.Host host, List<int> first, List<int> full, int again) {
     // the innermost last
     List<MED_editor.Resume> waiting = [];
     // what belongs to the callers goes behind it
@@ -5477,7 +5477,7 @@ pub void run_keys(MED_editor.Editor editor, List<int> first, List<int> full, int
     int calls = 0;
     while (true) {
         editor.is_nesting = true;
-        bool is_ok = did_replay(editor, keys);
+        bool is_ok = did_replay(editor, host, keys);
         editor.is_nesting = was_nesting;
         List<MED_editor.Resume> nested = editor.nested_macro;
         editor.nested_macro = [];
@@ -5530,7 +5530,7 @@ pub void run_keys(MED_editor.Editor editor, List<int> first, List<int> full, int
 }
 
 // Execute the register's text as typed keys, `count` times.
-void run_macro(MED_editor.Editor editor, str name, int count) {
+void run_macro(MED_editor.Editor editor, MED_editor.Host host, str name, int count) {
     str reg_name = name;
     if (name == "@") {
         reg_name = editor.last_macro;
@@ -5568,7 +5568,7 @@ void run_macro(MED_editor.Editor editor, str name, int count) {
             }
             editor.block_hold = editor.block_hold + 1;
             editor.macro_holds = editor.macro_holds + 1;
-            run_keys(editor, keys, keys, count1(count) - 1);
+            run_keys(editor, host, keys, keys, count1(count) - 1);
             if (editor.ex_queue.size() == 0 && editor.resume.size() == 0) {
                 editor.block_hold = editor.block_hold - 1;
                 editor.macro_holds = editor.macro_holds - 1;
@@ -5580,7 +5580,7 @@ void run_macro(MED_editor.Editor editor, str name, int count) {
     }
 }
 
-void dot_repeat(MED_editor.Editor editor, int count) {
+void dot_repeat(MED_editor.Editor editor, MED_editor.Host host, int count) {
     if (editor.dot_body.size() == 0) {
         editor.is_failed = true;
         return;
@@ -5621,7 +5621,7 @@ void dot_repeat(MED_editor.Editor editor, int count) {
     }
     bool is_saved = editor.is_in_dot;
     editor.is_in_dot = true;
-    bool is_ok = did_replay(editor, keys);
+    bool is_ok = did_replay(editor, host, keys);
     editor.is_in_dot = is_saved;
     if (!is_ok) {
         editor.is_failed = true;
@@ -5655,13 +5655,13 @@ void set_mark(MED_editor.Editor editor, int key) {
 }
 
 // `x`, `D`, `s` ... : a one-key synonym for an operator and a motion.
-bool is_synonym(MED_editor.Editor editor, MED_parse.Parsed parsed, str operator, List<int> motion, bool is_doubled) {
+bool is_synonym(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, str operator, List<int> motion, bool is_doubled) {
     record_dot(editor, parsed);
-    return did_operate(editor, operator, parsed.reg, parsed.count, motion, is_doubled, 0);
+    return did_operate(editor, host, operator, parsed.reg, parsed.count, motion, is_doubled, 0);
 }
 
 // `~`: swap the case of `count` characters and step over them.
-bool did_cmd_tilde(MED_editor.Editor editor, int count) {
+bool did_cmd_tilde(MED_editor.Editor editor, MED_editor.Host host, int count) {
     str line = editor.buffer.line(editor.row);
     if (line.size() == 0) {
         return false;
@@ -5687,7 +5687,7 @@ bool did_cmd_tilde(MED_editor.Editor editor, int count) {
             shown = MED_text.previous_col(line, shown);
         }
         if (mapped != text) {
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), mapped);
+            editor.change(host, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), mapped);
             is_changed = true;
             set_op_marks(editor, MED_buffer.Pos(first_row, first_col), MED_buffer.Pos(editor.row, shown));
         } else if (!is_changed) {
@@ -5710,7 +5710,7 @@ bool did_cmd_tilde(MED_editor.Editor editor, int count) {
 }
 
 // `r{char}`
-bool did_cmd_replace_char(MED_editor.Editor editor, List<int> keys, int count) {
+bool did_cmd_replace_char(MED_editor.Editor editor, MED_editor.Host host, List<int> keys, int count) {
     int key = keys[1];
     if (key == 27) {
         return true;
@@ -5729,11 +5729,11 @@ bool did_cmd_replace_char(MED_editor.Editor editor, List<int> keys, int count) {
     editor.regs.set_special(".", str.from_chars([key]));
     if (key == 13 || key == 10) {
         // Vim deletes the characters, then types <CR><Esc> in insert mode.
-        editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), "");
+        editor.change(host, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), "");
         List<int> saved_tail = editor.dot_tail;
         start_insert(editor, 114, 1, false);
-        ins_cr(editor);
-        finish_insert(editor);
+        ins_cr(editor, host);
+        finish_insert(editor, host);
         editor.dot_tail = saved_tail;
         return true;
     }
@@ -5742,7 +5742,7 @@ bool did_cmd_replace_char(MED_editor.Editor editor, List<int> keys, int count) {
         code_point = keys[2];
     }
     str one = str.from_chars([code_point]);
-    editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), one.repeat(total));
+    editor.change(host, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), one.repeat(total));
     set_op_marks(editor, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, editor.col + one.size() * (total - 1)));
     editor.col = editor.col + one.size() * (total - 1);
     editor.clamp();
@@ -5751,7 +5751,7 @@ bool did_cmd_replace_char(MED_editor.Editor editor, List<int> keys, int count) {
 }
 
 // `o` and `O`: open a line (Vim's open_line) and start inserting.
-void cmd_open(MED_editor.Editor editor, bool is_below, int count) {
+void cmd_open(MED_editor.Editor editor, MED_editor.Host host, bool is_below, int count) {
     // open below the last line of a closed fold, above its first line
     if (is_below) {
         int fold_end = editor.fold_end_of(editor.row);
@@ -5789,14 +5789,14 @@ void cmd_open(MED_editor.Editor editor, bool is_below, int count) {
     }
     if (is_below) {
         MED_buffer.Pos position = MED_buffer.Pos(editor.row, line.size());
-        editor.change(editor.links(), position, position, "\n" + indent);
+        editor.change(host, position, position, "\n" + indent);
         editor.row = editor.row + 1;
     } else {
         MED_buffer.Pos position = MED_buffer.Pos(editor.row, 0);
-        editor.change(editor.links(), position, position, indent + "\n", is_above: true);
+        editor.change(host, position, position, indent + "\n", is_above: true);
     }
     editor.col = indent.size();
-    bool did_indent = did_indent_opened(editor);
+    bool did_indent = did_indent_opened(editor, host);
     int cmd = 111;
     if (!is_below) {
         cmd = 79;
@@ -5810,7 +5810,7 @@ void cmd_open(MED_editor.Editor editor, bool is_below, int count) {
 }
 
 // `J` and `gJ`. On the last line they fail and `.` repeats what it did; a count that is too large is cut, also for `.`.
-bool did_cmd_join(MED_editor.Editor editor, MED_parse.Parsed parsed, int count, bool is_spaces) {
+bool did_cmd_join(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, int count, bool is_spaces) {
     int total = count;
     if (total <= 1) {
         total = 2;
@@ -5825,20 +5825,20 @@ bool did_cmd_join(MED_editor.Editor editor, MED_parse.Parsed parsed, int count, 
     if (total < count && !editor.is_in_dot) {
         editor.dot_count = total;
     }
-    did_do_join(editor, editor.row, total, is_spaces);
+    did_do_join(editor, host, editor.row, total, is_spaces);
     editor.clamp();
     editor.want_from_cursor();
     return true;
 }
 
-pub void cmd_undo(MED_editor.Editor editor, int count, bool is_redo) {
+pub void cmd_undo(MED_editor.Editor editor, MED_editor.Host host, int count, bool is_redo) {
     bool is_any = false;
     for (int i in 0 .. count1(count)) {
         bool is_ok = false;
         if (is_redo) {
-            is_ok = editor.did_redo(editor.links());
+            is_ok = editor.did_redo(host);
         } else {
-            is_ok = editor.did_undo(editor.links());
+            is_ok = editor.did_undo(host);
         }
         if (!is_ok) {
             break;
@@ -5851,7 +5851,7 @@ pub void cmd_undo(MED_editor.Editor editor, int count, bool is_redo) {
 }
 
 // g- and g+: step through the undo states in the order they were made.
-bool did_cmd_undo_time(MED_editor.Editor editor, int count, bool is_forward) {
+bool did_cmd_undo_time(MED_editor.Editor editor, MED_editor.Host host, int count, bool is_forward) {
     editor.close_block();
     int total = count1(count);
     int target = editor.current - total;
@@ -5867,7 +5867,7 @@ bool did_cmd_undo_time(MED_editor.Editor editor, int count, bool is_forward) {
     if (target == editor.current) {
         return false;
     }
-    return editor.did_undo_to(editor.links(), target);
+    return editor.did_undo_to(host, target);
 }
 
 pub void enter_cmdline(MED_editor.Editor editor, int kind, List<int> saved) {
@@ -5887,7 +5887,7 @@ bool is_view_key(int key) {
 }
 
 // The window commands: CTRL-E CTRL-Y CTRL-D CTRL-U CTRL-F CTRL-B and z.
-bool did_view_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed) {
+bool did_view_cmd(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed) {
     int key = parsed.keys[0];
     int count = parsed.count;
     if (key == 122) {
@@ -5901,14 +5901,14 @@ bool did_view_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed) {
             if (total > 1 && editor.row >= last_row) {
                 return false;
             }
-            MED_fold.create(editor, editor.links(), editor.row, MED_num.smaller(editor.row + total - 1, last_row));
+            MED_fold.create(editor, host, editor.row, MED_num.smaller(editor.row + total - 1, last_row));
             if (total == 1) {
                 editor.col = MED_num.smaller(editor.col, first_nonblank_fix(editor.buffer.line(editor.row)));
             }
             editor.want_from_cursor();
             return true;
         }
-        if (MED_fold.did_z_command(editor, editor.links(), parsed.keys[1], count)) {
+        if (MED_fold.did_z_command(editor, host, parsed.keys[1], count)) {
             return true;
         }
         return MED_view.did_z_command(editor, parsed.keys[1], count);
@@ -5926,31 +5926,31 @@ bool did_view_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed) {
     return MED_view.did_page(editor, key == 6, count, false);
 }
 
-void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed) {
+void run_cmd(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, List<int> typed) {
     int key = parsed.keys[0];
     int count = parsed.count;
     bool is_ok = true;
     if (key == 120) {
-        is_ok = is_synonym(editor, parsed, "d", [108], false);
+        is_ok = is_synonym(editor, host, parsed, "d", [108], false);
     } else if (key == 88) {
-        is_ok = is_synonym(editor, parsed, "d", [104], false);
+        is_ok = is_synonym(editor, host, parsed, "d", [104], false);
     } else if (key == 68) {
-        is_ok = is_synonym(editor, parsed, "d", [36], false);
+        is_ok = is_synonym(editor, host, parsed, "d", [36], false);
     } else if (key == 67) {
-        is_ok = is_synonym(editor, parsed, "c", [36], false);
+        is_ok = is_synonym(editor, host, parsed, "c", [36], false);
     } else if (key == 115) {
-        is_ok = is_synonym(editor, parsed, "c", [108], false);
+        is_ok = is_synonym(editor, host, parsed, "c", [108], false);
     } else if (key == 83) {
-        is_ok = is_synonym(editor, parsed, "c", [99], true);
+        is_ok = is_synonym(editor, host, parsed, "c", [99], true);
     } else if (key == 89) {
-        is_ok = did_operate(editor, "y", parsed.reg, parsed.count, [36], false, 0);
+        is_ok = did_operate(editor, host, "y", parsed.reg, parsed.count, [36], false, 0);
     } else if (key == 112 || key == 80) {
         record_dot(editor, parsed);
         int directory = 1;
         if (key == 80) {
             directory = -1;
         }
-        is_ok = did_do_put(editor, parsed.reg, directory, count, false);
+        is_ok = did_do_put(editor, host, parsed.reg, directory, count, false);
         editor.clamp();
         editor.want_from_cursor();
     } else if ((key == 93 || key == 91) && parsed.keys.size() == 2 && (parsed.keys[1] == 112 || parsed.keys[1] == 80)) {
@@ -5968,30 +5968,30 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
                 is_ok = false;
             }
             case Some(MED_register.Reg reg): {
-                is_ok = did_put_reg(editor, reg, directory, count, false, PUT_FIXINDENT, 0);
+                is_ok = did_put_reg(editor, host, reg, directory, count, false, PUT_FIXINDENT, 0);
             }
         }
         editor.clamp();
         editor.want_from_cursor();
     } else if (key == 117) {
         int undo_tick = editor.buffer.tick;
-        cmd_undo(editor, count, false);
+        cmd_undo(editor, host, count, false);
         if (editor.folds.size() > 0 && !editor.is_replaying && editor.buffer.tick != undo_tick) {
             MED_fold.open_at(editor, editor.row);
         }
     } else if (key == 85) {
-        if (!editor.did_undo_line(editor.links())) {
+        if (!editor.did_undo_line(host)) {
             editor.is_failed = true;
         }
         editor.end_block();
     } else if (key == 18) {
         int redo_tick = editor.buffer.tick;
-        cmd_undo(editor, count, true);
+        cmd_undo(editor, host, count, true);
         if (editor.folds.size() > 0 && !editor.is_replaying && editor.buffer.tick != redo_tick) {
             MED_fold.open_at(editor, editor.row);
         }
     } else if (key == 46) {
-        dot_repeat(editor, count);
+        dot_repeat(editor, host, count);
     } else if (key == 105 || key == 97 || key == 73 || key == 65) {
         record_dot(editor, parsed);
         str line = editor.buffer.line(editor.row);
@@ -6005,23 +6005,23 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
         start_insert(editor, key, count, false);
     } else if (key == 111 || key == 79) {
         record_dot(editor, parsed);
-        cmd_open(editor, key == 111, count);
+        cmd_open(editor, host, key == 111, count);
     } else if (key == 82) {
         record_dot(editor, parsed);
         start_insert(editor, 82, count, true);
     } else if (key == 74) {
-        is_ok = did_cmd_join(editor, parsed, count, true);
+        is_ok = did_cmd_join(editor, host, parsed, count, true);
     } else if (key == 126) {
         // `~` and `r` that find nothing to change leave what `.` repeats
-        is_ok = did_cmd_tilde(editor, count);
+        is_ok = did_cmd_tilde(editor, host, count);
         if (is_ok) {
             record_dot(editor, parsed);
         }
     } else if (key == 1 || key == 24) {
         record_dot(editor, parsed);
-        is_ok = did_cmd_addsub(editor, key == 24, count);
+        is_ok = did_cmd_addsub(editor, host, key == 24, count);
     } else if (key == 114) {
-        is_ok = did_cmd_replace_char(editor, parsed.keys, count);
+        is_ok = did_cmd_replace_char(editor, host, parsed.keys, count);
         if (is_ok) {
             record_dot(editor, parsed);
         }
@@ -6036,7 +6036,7 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
             is_ok = false;
         }
     } else if (key == 64) {
-        run_macro(editor, str.from_chars([parsed.keys[1]]), count);
+        run_macro(editor, host, str.from_chars([parsed.keys[1]]), count);
     } else if (key == 118 || key == 86 || key == 22) {
         enter_visual(editor, key);
         if (count > 1 && editor.dot_vkind == 0) {
@@ -6064,20 +6064,20 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
         if (editor.last_recorded == "") {
             is_ok = false;
         } else {
-            run_macro(editor, editor.last_recorded, count);
+            run_macro(editor, host, editor.last_recorded, count);
         }
     } else if (key == 38) {
         editor.ex_queue.push("&&");
     } else if (key == 103) {
-        is_ok = did_run_g(editor, parsed, typed);
+        is_ok = did_run_g(editor, host, parsed, typed);
     } else if (key == 90) {
         int second = parsed.keys[1];
         if (second == 90 || second == 81) {
             if (second == 81) {
-                is_ok = editor.did_ask(editor.links(), "quit! one");
+                is_ok = editor.did_ask(host, "quit! one");
             } else {
                 // ZZ is :x
-                is_ok = editor.did_ask(editor.links(), "update ") && editor.did_ask(editor.links(), "quit one");
+                is_ok = editor.did_ask(host, "update ") && editor.did_ask(host, "quit one");
             }
         } else {
             is_ok = false;
@@ -6085,24 +6085,24 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
     } else if (key == 27) {
         editor.pending = [];
     } else if (is_view_key(key)) {
-        is_ok = did_view_cmd(editor, parsed);
+        is_ok = did_view_cmd(editor, host, parsed);
     } else if (key == 12 || key == 7) {
         editor.pending = [];
     } else if (key == 30) {
         // CTRL-^: the alternate buffer, or buffer COUNT: the UI layer switches
         if (count > 0) {
-            is_ok = editor.did_ask(editor.links(), "buffer " + count.to_str());
+            is_ok = editor.did_ask(host, "buffer " + count.to_str());
         } else {
-            is_ok = editor.did_ask(editor.links(), "buffer #");
+            is_ok = editor.did_ask(host, "buffer #");
         }
     } else if (key == 23) {
-        is_ok = did_window_key(editor, parsed);
+        is_ok = did_window_key(editor, host, parsed);
     } else if (key == 29) {
-        is_ok = editor.did_ask(editor.links(), "tag-word");
+        is_ok = editor.did_ask(host, "tag-word");
     } else if (key == 20) {
-        is_ok = editor.did_ask(editor.links(), "pop");
+        is_ok = editor.did_ask(host, "pop");
     } else if (key == 75) {
-        is_ok = editor.did_ask(editor.links(), "keywordprg");
+        is_ok = editor.did_ask(host, "keywordprg");
     } else {
         is_ok = false;
     }
@@ -6120,7 +6120,7 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
 
 /* CTRL-W {key}: the front end has the windows. A count before CTRL-W and one after it are multiplied, as those around an
  * operator. False when there is no such window, which ends a macro or a mapping. */
-bool did_window_key(MED_editor.Editor editor, MED_parse.Parsed parsed) {
+bool did_window_key(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed) {
     int last = parsed.keys.size() - 1;
     if (parsed.keys[last] == MED_key.ESC) {
         return true;
@@ -6130,7 +6130,7 @@ bool did_window_key(MED_editor.Editor editor, MED_parse.Parsed parsed) {
         int inner = str.from_chars(parsed.keys.slice(1, last)).parse_int().or(1);
         count = MED_num.clamp(inner, 1, 9999) * MED_num.clamp(count, 1, 9999);
     }
-    return editor.did_ask(editor.links(), "window-key " + parsed.keys[last].to_str() + " " + count.to_str());
+    return editor.did_ask(host, "window-key " + parsed.keys[last].to_str() + " " + count.to_str());
 }
 
 /* The hunk family `gh{s r S R d D b l}`: the git plugin does the work, through an ex command it owns (`:Hunk toggle`, `reset`,
@@ -6188,17 +6188,17 @@ bool did_hunk_key(MED_editor.Editor editor, MED_parse.Parsed parsed) {
     return true;
 }
 
-bool did_run_g(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed) {
+bool did_run_g(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, List<int> typed) {
     int second = parsed.keys[1];
     int count = parsed.count;
     if (second == 104) {
         return did_hunk_key(editor, parsed);
     }
     if (second == 45 || second == 43) {
-        return did_cmd_undo_time(editor, count, second == 43);
+        return did_cmd_undo_time(editor, host, count, second == 43);
     }
     if (second == 74) {
-        return did_cmd_join(editor, parsed, count, false);
+        return did_cmd_join(editor, host, parsed, count, false);
     }
     if (second == 112 || second == 80) {
         record_dot(editor, parsed);
@@ -6206,7 +6206,7 @@ bool did_run_g(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> type
         if (second == 80) {
             directory = -1;
         }
-        bool is_ok = did_do_put(editor, parsed.reg, directory, count, true);
+        bool is_ok = did_do_put(editor, host, parsed.reg, directory, count, true);
         editor.clamp();
         editor.want_from_cursor();
         return is_ok;
@@ -6247,7 +6247,7 @@ bool did_run_g(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> type
         if (count > 0) {
             word = word + " " + count.to_str();
         }
-        return editor.did_ask(editor.links(), word);
+        return editor.did_ask(host, word);
     }
     str chord = "g" + str.from_chars([second]);
     if (MED_removed.key_hint(chord).size() > 0) {
@@ -6329,15 +6329,15 @@ pub str map_mode(MED_editor.Editor editor) {
 // ---------------------------------------------------------------------- feed
 
 /// Process one key in whatever mode `editor` is in.
-pub void feed(MED_editor.Editor editor, int key) {
-    MED_autofold.sync(editor, editor.links());
+pub void feed(MED_editor.Editor editor, MED_editor.Host host, int key) {
+    MED_autofold.sync(editor, host);
     editor.is_restart_skip = false;
     int tick_before = editor.buffer.tick;
     int lines_before = editor.buffer.line_count();
-    feed_key(editor, key);
+    feed_key(editor, host, key);
     try_restart(editor);
-    settle_place(editor);
-    follow_key(editor);
+    settle_place(editor, host);
+    follow_key(editor, host);
     if (editor.buffer.tick != tick_before && editor.buffer.line_count() < lines_before && editor.mode == MED_editor.NORMAL && editor.folds.size() > 0 && editor.row == editor.buffer.line_count() - 1) {
         /* lines were deleted below the cursor: nvim's check_cursor_lnum() puts the cursor on the first line of a
          * closed fold that ends the buffer */
@@ -6351,23 +6351,23 @@ pub void feed(MED_editor.Editor editor, int key) {
 }
 
 /// One key for one of several cursors (engine/MED_cursors.m31), without what `feed` does for the window.
-pub void feed_one(MED_editor.Editor editor, int key) {
+pub void feed_one(MED_editor.Editor editor, MED_editor.Host host, int key) {
     editor.is_restart_skip = false;
-    feed_key(editor, key);
+    feed_key(editor, host, key);
     try_restart(editor);
 }
 
 // ------------------------------------------------------------------ Select mode, and plugins that follow the user
 
 /** Put the cursor where a handler asked (`Ctx.select`, `Ctx.start_insert`), after it returned and its edits are done. */
-pub void settle_place(MED_editor.Editor editor) {
+pub void settle_place(MED_editor.Editor editor, MED_editor.Host host) {
     if (editor.places.size() == 0) {
         return;
     }
     MED_editor.Place place = editor.places[0];
     editor.places = [];
     if (place.is_select) {
-        select_text(editor, place.from, place.stop);
+        select_text(editor, host, place.from, place.stop);
     } else {
         insert_at(editor, place.from);
     }
@@ -6391,12 +6391,12 @@ void insert_at(MED_editor.Editor editor, MED_buffer.Pos place) {
 }
 
 // Select mode from `from` up to `stop` (not included), the cursor at the start.
-void select_text(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop) {
+void select_text(MED_editor.Editor editor, MED_editor.Host host, MED_buffer.Pos from, MED_buffer.Pos stop) {
     if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
         // nvim moves the cursor before the <Esc> it feeds runs, so an autoindent is tidied up there
         editor.row = from.row;
         editor.col = from.col;
-        finish_insert(editor);
+        finish_insert(editor, host);
     } else if (editor.mode == MED_editor.VISUAL) {
         leave_visual(editor);
     }
@@ -6410,13 +6410,13 @@ void select_text(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos s
 }
 
 /// Tell the plugin that follows the user here that a key, or its own handler, has acted.
-pub void follow_key(MED_editor.Editor editor) {
+pub void follow_key(MED_editor.Editor editor, MED_editor.Host host) {
     if (editor.follower < 0) {
         return;
     }
     bool was_open = editor.is_block_open;
     Guard guard = enter_plugin(editor);
-    bool is_on = editor.key_host.did_follow(editor);
+    bool is_on = host.keys.did_follow(editor);
     leave_plugin(editor, guard);
     if (!is_on) {
         editor.follower = -1;
@@ -6427,39 +6427,39 @@ pub void follow_key(MED_editor.Editor editor) {
 }
 
 // Give `key` to the plugin that wants it, if one does.
-bool did_take_key(MED_editor.Editor editor, int key) {
+bool did_take_key(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (!editor.plugin_keys.is_follow_key(key)) {
         return false;
     }
-    int taker = editor.key_host.taker_of(editor, key);
+    int taker = host.keys.taker_of(editor, key);
     if (taker < 0) {
         return false;
     }
     Guard guard = enter_plugin(editor);
-    editor.key_host.take_key(editor, taker, key);
+    host.keys.take_key(editor, taker, key);
     leave_plugin(editor, guard);
-    settle_place(editor);
+    settle_place(editor, host);
     return true;
 }
 
 /* The keys that are not the mode's own: those a following plugin takes in Insert mode, Shift-Tab there, and everything in
  * Select mode. False passes the key on. */
-bool did_handle_select_mode(MED_editor.Editor editor, int key) {
+bool did_handle_select_mode(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.mode != MED_editor.VISUAL) {
         editor.is_select = false;
     }
     if (editor.mode == MED_editor.VISUAL && editor.is_select) {
-        return did_handle_select_key(editor, key);
+        return did_handle_select_key(editor, host, key);
     }
     if (editor.mode != MED_editor.INSERT) {
         return false;
     }
-    if (did_take_key(editor, key)) {
+    if (did_take_key(editor, host, key)) {
         return true;
     }
     if (key == (MED_key.MOD_SHIFT | MED_key.TAB) && editor.ins_wait == 0) {
         // nvim types a Tab for Shift-Tab where nothing maps it
-        insert_key(editor, MED_key.TAB);
+        insert_key(editor, host, MED_key.TAB);
         return true;
     }
     return false;
@@ -6467,7 +6467,7 @@ bool did_handle_select_mode(MED_editor.Editor editor, int key) {
 
 /* A key in Select mode (a Visual selection a plugin made with `Ctx.select`): a following plugin may take it, a character or Enter
  * replaces the selection, Backspace and Delete remove it, Esc leaves; movement keys extend it like Visual mode. */
-bool did_handle_select_key(MED_editor.Editor editor, int key) {
+bool did_handle_select_key(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (key == 27) {
         editor.is_select = false;
         return false;
@@ -6476,7 +6476,7 @@ bool did_handle_select_key(MED_editor.Editor editor, int key) {
         editor.is_select = false;
         return true;
     }
-    if (did_take_key(editor, key) || key == (MED_key.MOD_SHIFT | MED_key.TAB)) {
+    if (did_take_key(editor, host, key) || key == (MED_key.MOD_SHIFT | MED_key.TAB)) {
         return true;
     }
     bool is_text = (key >= 32 && key < 127) || key == 13 || key == 10 || key == MED_key.TAB || (key >= 128 && key < 63232);
@@ -6488,13 +6488,13 @@ bool did_handle_select_key(MED_editor.Editor editor, int key) {
     // the keys run as typed: not recorded again by a macro, the selection goes to the black hole register
     str recording = editor.macro_reg;
     editor.macro_reg = "";
-    feed_key(editor, 34);
-    feed_key(editor, 95);
+    feed_key(editor, host, 34);
+    feed_key(editor, host, 95);
     if (is_delete) {
-        feed_key(editor, 100);
+        feed_key(editor, host, 100);
     } else {
-        feed_key(editor, 99);
-        feed_key(editor, key);
+        feed_key(editor, host, 99);
+        feed_key(editor, host, key);
     }
     editor.macro_reg = recording;
     return true;
@@ -6541,7 +6541,7 @@ pub void restart_insert(MED_editor.Editor editor) {
     editor.ins_mark = start;
 }
 
-void feed_key(MED_editor.Editor editor, int key) {
+void feed_key(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.needs_stale) {
         editor.needs_stale = false;
         editor.want_from_cursor();
@@ -6550,7 +6550,7 @@ void feed_key(MED_editor.Editor editor, int key) {
         if (editor.macro_reg != "" && !editor.is_replaying) {
             editor.macro_keys.push(key);
         }
-        plugin_operator_key(editor, key);
+        plugin_operator_key(editor, host, key);
         return;
     }
     if (editor.macro_reg != "" && !editor.is_replaying && !editor.is_hook_typing) {
@@ -6562,15 +6562,15 @@ void feed_key(MED_editor.Editor editor, int key) {
         editor.macro_keys.push(key);
     }
     editor.is_char_done = false;
-    if (did_handle_select_mode(editor, key)) {
+    if (did_handle_select_mode(editor, host, key)) {
         return;
     }
     if (editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) {
-        insert_key(editor, key);
+        insert_key(editor, host, key);
         return;
     }
     if (editor.mode == MED_editor.CMDLINE) {
-        cmdline_key(editor, key);
+        cmdline_key(editor, host, key);
         return;
     }
     if (key == 113 && editor.macro_reg != "" && editor.pending.size() == 0 && (editor.mode == MED_editor.NORMAL || editor.mode == MED_editor.VISUAL)) {
@@ -6582,7 +6582,7 @@ void feed_key(MED_editor.Editor editor, int key) {
         cmd_key = 120;
     }
     editor.pending.push(cmd_key);
-    feed_pending(editor);
+    feed_pending(editor, host);
 }
 
 // `q` while recording: the register gets the keys typed since `q{reg}`.
@@ -6603,7 +6603,7 @@ void stop_recording(MED_editor.Editor editor) {
 }
 
 // Parse what is pending and run it once it is a whole command.
-void feed_pending(MED_editor.Editor editor) {
+void feed_pending(MED_editor.Editor editor, MED_editor.Host host) {
     if (!editor.is_expr_ready && is_expr_register_pending(editor.pending)) {
         // `"=` asks for an expression on the command line before the command
         editor.mode_before_cmd = editor.mode;
@@ -6645,7 +6645,7 @@ void feed_pending(MED_editor.Editor editor) {
         editor.is_failed = true;
         return;
     }
-    execute(editor, parsed, typed);
+    execute(editor, host, parsed, typed);
 }
 
 // f F t T r m q @ ' ` CTRL-V
@@ -6682,15 +6682,15 @@ bool is_expr_register_pending(List<int> keys) {
     return true;
 }
 
-pub void feed_keys(MED_editor.Editor editor, List<int> keys) {
+pub void feed_keys(MED_editor.Editor editor, MED_editor.Host host, List<int> keys) {
     for (int key in keys) {
-        feed(editor, key);
+        feed(editor, host, key);
     }
 }
 
 // Run a whole parsed command; Vim's normal_cmd() ends with checkpcmark().
-void execute(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed) {
-    execute_inner(editor, parsed, typed);
+void execute(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, List<int> typed) {
+    execute_inner(editor, host, parsed, typed);
     if (editor.mode != MED_editor.INSERT && editor.mode != MED_editor.REPLACE && editor.mode != MED_editor.CMDLINE) {
         editor.check_pcmark();
     }
@@ -6716,16 +6716,16 @@ bool is_fold_opening_motion(List<int> keys) {
     return false;
 }
 
-void execute_inner(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed) {
+void execute_inner(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, List<int> typed) {
     if (!editor.is_replaying) {
         editor.is_failed = false;
     }
     if (parsed.kind == MED_parse.K_PLUGIN) {
-        run_plugin_command(editor, parsed);
+        run_plugin_command(editor, host, parsed);
         return;
     }
     if (editor.mode == MED_editor.VISUAL) {
-        execute_visual(editor, parsed, typed);
+        execute_visual(editor, host, parsed, typed);
         return;
     }
     if (parsed.kind == MED_parse.K_MOTION || parsed.kind == MED_parse.K_OP) {
@@ -6765,7 +6765,7 @@ void execute_inner(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> 
         if (parsed.operator != "y" && parsed.operator != "zf") {
             record_dot(editor, parsed);
         }
-        bool is_ok = did_operate(editor, parsed.operator, parsed.reg, parsed.count, parsed.keys, parsed.is_doubled, parsed.force, plugin: parsed.plugin);
+        bool is_ok = did_operate(editor, host, parsed.operator, parsed.reg, parsed.count, parsed.keys, parsed.is_doubled, parsed.force, plugin: parsed.plugin);
         if (!is_ok) {
             editor.is_failed = true;
             if (!editor.is_in_dot) {
@@ -6781,7 +6781,7 @@ void execute_inner(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> 
         }
         return;
     }
-    run_cmd(editor, parsed, typed);
+    run_cmd(editor, host, parsed, typed);
     if (editor.mode == MED_editor.NORMAL) {
         editor.end_block();
     }
@@ -7112,11 +7112,11 @@ MED_register.Reg block_reg(MED_editor.Editor editor, Oap oap) {
     return reg;
 }
 
-void block_delete(MED_editor.Editor editor, Oap oap) {
+void block_delete(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
     MED_register.Reg reg = block_reg(editor, oap);
     editor.regs.delete(oap.reg, reg, oap.line_count > 1, oap.line_count == 1);
     int first_col = oap.start.col;
-    touch_at(editor, oap.start);
+    touch_at(editor, host, oap.start);
     for (int row in oap.start.row .. oap.end.row + 1) {
         BlockCut block_cut_value = block_cut(editor, editor.buffer.line(row), oap.left_vcol, oap.right_vcol, oap.is_eol);
         if (block_cut_value.is_too_short || block_cut_value.target_position <= block_cut_value.from) {
@@ -7125,15 +7125,15 @@ void block_delete(MED_editor.Editor editor, Oap oap) {
         if (row == oap.start.row) {
             first_col = block_cut_value.from + block_cut_value.pre;
         }
-        editor.change(editor.links(), MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), " ".repeat(block_cut_value.pre + block_cut_value.post));
+        editor.change(host, MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), " ".repeat(block_cut_value.pre + block_cut_value.post));
     }
     editor.override_change(MED_buffer.Pos(oap.start.row, first_col));
     editor.row = oap.start.row;
     editor.col = first_col;
 }
 
-void block_case(MED_editor.Editor editor, Oap oap) {
-    touch_at(editor, oap.start);
+void block_case(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
+    touch_at(editor, host, oap.start);
     for (int row in oap.start.row .. oap.end.row + 1) {
         str line = editor.buffer.line(row);
         BlockCut block_cut_value = block_cut(editor, line, oap.left_vcol, oap.right_vcol, oap.is_eol);
@@ -7143,7 +7143,7 @@ void block_case(MED_editor.Editor editor, Oap oap) {
         str text = line.substr(block_cut_value.from, block_cut_value.target_position);
         str mapped = map_case(text, oap.operator);
         if (mapped != text) {
-            editor.change(editor.links(), MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), mapped);
+            editor.change(host, MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), mapped);
         }
     }
     editor.row = oap.start.row;
@@ -7151,10 +7151,10 @@ void block_case(MED_editor.Editor editor, Oap oap) {
 }
 
 // `r{char}` over a block.
-void block_replace(MED_editor.Editor editor, Oap oap, int code_point) {
+void block_replace(MED_editor.Editor editor, MED_editor.Host host, Oap oap, int code_point) {
     str character = str.from_chars([code_point]);
     int char_width = MED_text.cell_width(character, 0, 0, editor.tab);
-    touch_at(editor, oap.start);
+    touch_at(editor, host, oap.start);
     for (int row in oap.start.row .. oap.end.row + 1) {
         str line = editor.buffer.line(row);
         BlockCut block_cut_value = block_cut(editor, line, oap.left_vcol, oap.right_vcol, oap.is_eol);
@@ -7174,7 +7174,7 @@ void block_replace(MED_editor.Editor editor, Oap oap, int code_point) {
             numc = numc / 2;
         }
         str fresh = " ".repeat(block_cut_value.pre) + character.repeat(numc) + " ".repeat(post);
-        editor.change(editor.links(), MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), fresh);
+        editor.change(host, MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), fresh);
     }
     editor.row = oap.start.row;
     editor.col = oap.start.col;
@@ -7185,7 +7185,7 @@ bool is_blank_byte(int right) {
 }
 
 // Vim's shift_block for one line.
-void block_shift_line(MED_editor.Editor editor, Oap oap, int row, bool is_left) {
+void block_shift_line(MED_editor.Editor editor, MED_editor.Host host, Oap oap, int row, bool is_left) {
     str line = editor.buffer.line(row);
     if (line.size() == 0) {
         return;
@@ -7233,7 +7233,7 @@ void block_shift_line(MED_editor.Editor editor, Oap oap, int row, bool is_left) 
             }
         }
         str fresh = line.substr(0, back) + "\t".repeat(tabs) + " ".repeat(spaces) + line.substr(offset, line.size());
-        editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fresh);
+        editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fresh);
         return;
     }
     int walker = from;
@@ -7262,26 +7262,26 @@ void block_shift_line(MED_editor.Editor editor, Oap oap, int row, bool is_left) 
     int fill = dest - verb_width;
     str fresh = line.substr(0, verb_end) + " ".repeat(fill) + line.substr(walker, line.size());
     if (fresh != line) {
-        editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fresh);
+        editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fresh);
     }
 }
 
-void block_shift(MED_editor.Editor editor, Oap oap) {
-    touch_at(editor, oap.start);
+void block_shift(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
+    touch_at(editor, host, oap.start);
     for (int row in oap.start.row .. oap.end.row + 1) {
-        block_shift_line(editor, oap, row, oap.operator == "<");
+        block_shift_line(editor, host, oap, row, oap.operator == "<");
     }
     editor.row = oap.start.row;
     editor.col = oap.start.col;
 }
 
-void touch_at(MED_editor.Editor editor, MED_buffer.Pos position) {
-    editor.change(editor.links(), position, position, "");
+void touch_at(MED_editor.Editor editor, MED_editor.Host host, MED_buffer.Pos position) {
+    editor.change(host, position, position, "");
 }
 
 // Vim's op_replace for a charwise or linewise Visual area.
-void visual_replace(MED_editor.Editor editor, Oap oap, int code_point) {
-    touch_at(editor, oap.start);
+void visual_replace(MED_editor.Editor editor, MED_editor.Host host, Oap oap, int code_point) {
+    touch_at(editor, host, oap.start);
     str one = str.from_chars([code_point]);
     for (int row in oap.start.row .. oap.end.row + 1) {
         str line = editor.buffer.line(row);
@@ -7308,7 +7308,7 @@ void visual_replace(MED_editor.Editor editor, Oap oap, int code_point) {
             spot = MED_text.next_col(line, spot);
             count = count + 1;
         }
-        editor.change(editor.links(), MED_buffer.Pos(row, first_char), MED_buffer.Pos(row, spot), one.repeat(count));
+        editor.change(host, MED_buffer.Pos(row, first_char), MED_buffer.Pos(row, spot), one.repeat(count));
     }
     editor.row = oap.start.row;
     editor.col = oap.start.col;
@@ -7346,7 +7346,7 @@ str nr_op(int key, bool is_group) {
 }
 
 // `<C-a>` / `<C-x>`: add to the number at or after the cursor.
-bool did_cmd_addsub(MED_editor.Editor editor, bool is_sub, int count) {
+bool did_cmd_addsub(MED_editor.Editor editor, MED_editor.Host host, bool is_sub, int count) {
     str line = editor.buffer.line(editor.row);
     MED_nrfmt.NrResult nr_result = MED_nrfmt.addsub(line, editor.col, 0, is_sub, count1(count), false, 0, editor.is_hexupper);
     if (!nr_result.is_changed) {
@@ -7355,7 +7355,7 @@ bool did_cmd_addsub(MED_editor.Editor editor, bool is_sub, int count) {
         return false;
     }
     editor.is_hexupper = nr_result.is_hexupper;
-    editor.change(editor.links(), MED_buffer.Pos(editor.row, nr_result.from), MED_buffer.Pos(editor.row, nr_result.target_position), nr_result.text);
+    editor.change(host, MED_buffer.Pos(editor.row, nr_result.from), MED_buffer.Pos(editor.row, nr_result.target_position), nr_result.text);
     editor.col = nr_result.endcol;
     editor.marks.set("[", MED_buffer.Pos(editor.row, nr_result.startcol));
     editor.marks.set("]", MED_buffer.Pos(editor.row, nr_result.endcol));
@@ -7367,7 +7367,7 @@ bool did_cmd_addsub(MED_editor.Editor editor, bool is_sub, int count) {
 }
 
 // Visual `<C-a>`, `<C-x>`, `g<C-a>`, `g<C-x>`: every line of the selection.
-bool did_visual_addsub(MED_editor.Editor editor, Oap oap, bool is_sub, bool is_progressive) {
+bool did_visual_addsub(MED_editor.Editor editor, MED_editor.Host host, Oap oap, bool is_sub, bool is_progressive) {
     int step = oap.amount;
     int amount = oap.amount;
     int changes = 0;
@@ -7421,7 +7421,7 @@ bool did_visual_addsub(MED_editor.Editor editor, Oap oap, bool is_sub, bool is_p
         MED_nrfmt.NrResult nr_result = MED_nrfmt.addsub(line, col, length, is_sub, amount, true, mode, editor.is_hexupper);
         if (nr_result.is_changed) {
             editor.is_hexupper = nr_result.is_hexupper;
-            editor.change(editor.links(), MED_buffer.Pos(row, nr_result.from), MED_buffer.Pos(row, nr_result.target_position), nr_result.text);
+            editor.change(host, MED_buffer.Pos(row, nr_result.from), MED_buffer.Pos(row, nr_result.target_position), nr_result.text);
             if (changes == 0) {
                 first = MED_buffer.Pos(row, nr_result.startcol);
             }
@@ -7444,7 +7444,7 @@ bool did_visual_addsub(MED_editor.Editor editor, Oap oap, bool is_sub, bool is_p
     return true;
 }
 
-void visual_operator(MED_editor.Editor editor, str operator, str reg, int count, List<int> body, int kind, int shown_kind) {
+void visual_operator(MED_editor.Editor editor, MED_editor.Host host, str operator, str reg, int count, List<int> body, int kind, int shown_kind) {
     int saved_kind = editor.vkind;
     editor.vkind = kind;
     Oap oap = visual_oap(editor, operator, reg);
@@ -7470,28 +7470,28 @@ void visual_operator(MED_editor.Editor editor, str operator, str reg, int count,
         if (oap.start.row + total > editor.buffer.line_count()) {
             editor.is_failed = true;
         } else {
-            did_do_join(editor, oap.start.row, total, operator == "J");
+            did_do_join(editor, host, oap.start.row, total, operator == "J");
             editor.clamp();
             editor.want_from_cursor();
         }
     } else if (operator == "r") {
         if (oap.is_block) {
-            block_replace(editor, oap, nchar);
+            block_replace(editor, host, oap, nchar);
         } else {
-            visual_replace(editor, oap, nchar);
+            visual_replace(editor, host, oap, nchar);
         }
         editor.clamp();
         editor.want_from_cursor();
     } else if (operator.starts_with("nr") || operator.starts_with("gnr")) {
-        is_ok = did_visual_addsub(editor, oap, operator.ends_with("x"), operator.starts_with("g"));
+        is_ok = did_visual_addsub(editor, host, oap, operator.ends_with("x"), operator.starts_with("g"));
         editor.clamp();
         editor.want_from_cursor();
     } else if (oap.is_block && operator != "zf") {
-        is_ok = did_block_operator(editor, oap);
+        is_ok = did_block_operator(editor, host, oap);
     } else if (operator == "I" || operator == "A") {
         is_ok = did_visual_insert(editor, oap);
     } else {
-        is_ok = did_run_op(editor, oap);
+        is_ok = did_run_op(editor, host, oap);
     }
     if (!is_ok) {
         editor.is_failed = true;
@@ -7603,7 +7603,7 @@ BlockPrep block_prep(MED_editor.Editor editor, str operator, int left_vcol, int 
 }
 
 // Vim's block_insert: copy `text` into every line below `top` of the block.
-void block_insert(MED_editor.Editor editor, int top, int bottom, int left_vcol, int right_vcol, bool is_max, bool is_b_insert, str text) {
+void block_insert(MED_editor.Editor editor, MED_editor.Host host, int top, int bottom, int left_vcol, int right_vcol, bool is_max, bool is_b_insert, str text) {
     str operator = "A";
     if (is_b_insert) {
         operator = "I";
@@ -7654,7 +7654,7 @@ void block_insert(MED_editor.Editor editor, int top, int bottom, int left_vcol, 
             post = " ".repeat(ts_value - spaces);
             rest = rest.substr(1, rest.size());
         }
-        editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, old.size()), old.substr(0, offset) + " ".repeat(spaces) + text + post + rest);
+        editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, old.size()), old.substr(0, offset) + " ".repeat(spaces) + text + post + rest);
     }
     if (bottom > top) {
         // changed_lines(start + 1, 0, end + 1)
@@ -7671,7 +7671,7 @@ int white_bytes(str line) {
 }
 
 // Start of a block-wise I, A or c: remember what the end of the insert needs.
-void block_insert_begin(MED_editor.Editor editor, Oap oap, int count) {
+void block_insert_begin(MED_editor.Editor editor, MED_editor.Host host, Oap oap, int count) {
     str operator = oap.operator;
     BlockPrep block_prep_value = block_prep(editor, operator, oap.left_vcol, oap.right_vcol, oap.start.row, true);
     str line = editor.buffer.line(oap.start.row);
@@ -7696,7 +7696,7 @@ void block_insert_begin(MED_editor.Editor editor, Oap oap, int count) {
         }
         editor.col = col;
         if (block_prep_value.is_short && !oap.is_eol) {
-            editor.change(editor.links(), MED_buffer.Pos(editor.row, col), MED_buffer.Pos(editor.row, col), " ".repeat(block_prep_value.endspaces));
+            editor.change(host, MED_buffer.Pos(editor.row, col), MED_buffer.Pos(editor.row, col), " ".repeat(block_prep_value.endspaces));
             editor.col = col + block_prep_value.endspaces;
             editor.blk_tail = block_prep_value.textlen + block_prep_value.endspaces;
         }
@@ -7715,9 +7715,9 @@ void block_insert_begin(MED_editor.Editor editor, Oap oap, int count) {
 }
 
 // Vim's op_change for a block: delete it, then insert on the first line.
-bool did_block_change(MED_editor.Editor editor, Oap oap) {
+bool did_block_change(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
     int start_col = oap.start.col;
-    block_delete(editor, oap);
+    block_delete(editor, host, oap);
     editor.clamp();
     str line = editor.buffer.line(editor.row);
     if (start_col > editor.col && line.size() > 0) {
@@ -7743,7 +7743,7 @@ bool did_block_change(MED_editor.Editor editor, Oap oap) {
 }
 
 // The insert that began with block_insert_begin / block_change has ended.
-void block_insert_end(MED_editor.Editor editor) {
+void block_insert_end(MED_editor.Editor editor, MED_editor.Host host) {
     int op_code = editor.blk_op;
     editor.blk_op = 0;
     int top = editor.blk_top;
@@ -7768,7 +7768,7 @@ void block_insert_end(MED_editor.Editor editor) {
                 BlockPrep block_prep_value = block_prep(editor, "c", editor.blk_sv, editor.blk_ev, row, true);
                 if (!block_prep_value.is_short) {
                     str old = editor.buffer.line(row);
-                    editor.change(editor.links(), MED_buffer.Pos(row, block_prep_value.textcol), MED_buffer.Pos(row, block_prep_value.textcol), text);
+                    editor.change(host, MED_buffer.Pos(row, block_prep_value.textcol), MED_buffer.Pos(row, block_prep_value.textcol), text);
                 }
             }
             editor.clamp();
@@ -7827,7 +7827,7 @@ void block_insert_end(MED_editor.Editor editor) {
     // the places come from the columns of the block, and where a wide character is half in it they can be off
     if (pre_length >= 0 && ins_length > 0 && MED_text.is_boundary(line, add) && MED_text.is_boundary(line, add + ins_length)) {
         str text = line.substr(add, add + ins_length);
-        block_insert(editor, top, bottom, left_vcol, right_vcol, is_max, mode == "I", text);
+        block_insert(editor, host, top, bottom, left_vcol, right_vcol, is_max, mode == "I", text);
         editor.marks.set("]", MED_buffer.Pos(bottom, editor.marks.get("]").or(MED_buffer.Pos(0, 0)).col));
         editor.col = start_col;
         editor.clamp();
@@ -7861,7 +7861,7 @@ bool did_visual_insert(MED_editor.Editor editor, Oap oap) {
 }
 
 // Block-wise operators other than r.
-bool did_block_operator(MED_editor.Editor editor, Oap oap) {
+bool did_block_operator(MED_editor.Editor editor, MED_editor.Host host, Oap oap) {
     str operator = oap.operator;
     if (operator == "y") {
         editor.regs.yank(oap.reg, block_reg(editor, oap));
@@ -7876,35 +7876,35 @@ bool did_block_operator(MED_editor.Editor editor, Oap oap) {
     if (operator == "d") {
         if (oap.line_count == 1 && editor.buffer.line_size(oap.start.row) == 0) {
             // Vim's "delete in an empty line" check also covers a one-line block.
-            touch_at(editor, oap.start);
+            touch_at(editor, host, oap.start);
             editor.row = oap.start.row;
             editor.col = 0;
             return true;
         }
-        block_delete(editor, oap);
+        block_delete(editor, host, oap);
         set_op_marks(editor, oap.start, MED_buffer.Pos(oap.end.row, oap.start.col));
         editor.clamp();
         editor.want_from_cursor();
         return true;
     }
     if (operator == "c") {
-        return did_block_change(editor, oap);
+        return did_block_change(editor, host, oap);
     }
     if (operator == "I" || operator == "A") {
-        block_insert_begin(editor, oap, oap.amount);
+        block_insert_begin(editor, host, oap, oap.amount);
         return true;
     }
     if (operator == "<" || operator == ">") {
-        block_shift(editor, oap);
+        block_shift(editor, host, oap);
         editor.clamp();
         editor.want_from_cursor();
         return true;
     }
     if (operator == "gc") {
-        return did_op_comment(editor, oap);
+        return did_op_comment(editor, host, oap);
     }
     if (operator == "g~" || operator == "gu" || operator == "gU" || operator == "g?") {
-        block_case(editor, oap);
+        block_case(editor, host, oap);
         editor.clamp();
         editor.want_from_cursor();
         return true;
@@ -7914,11 +7914,11 @@ bool did_block_operator(MED_editor.Editor editor, Oap oap) {
 
 const List<int> BLOCK_OBJECTS = [98, 40, 41, 66, 123, 125, 91, 93, 60, 62, 116];
 
-void visual_object(MED_editor.Editor editor, MED_parse.Parsed parsed) {
+void visual_object(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed) {
     List<int> keys = parsed.keys;
     int plugin = editor.plugin_keys.object_at(keys[1]);
     if (plugin >= 0) {
-        visual_plugin_object(editor, plugin, parsed);
+        visual_plugin_object(editor, host, plugin, parsed);
         return;
     }
     MED_buffer.Pos cursor = MED_buffer.Pos(editor.row, editor.col);
@@ -7978,7 +7978,7 @@ void visual_swap(MED_editor.Editor editor, bool is_corner) {
     editor.want_from_cursor();
 }
 
-void execute_visual(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed) {
+void execute_visual(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, List<int> typed) {
     if (parsed.kind == MED_parse.K_MOTION) {
         if (parsed.keys.size() == 1 && (parsed.keys[0] == 47 || parsed.keys[0] == 63) && !editor.is_search_ready) {
             enter_cmdline(editor, parsed.keys[0], typed);
@@ -8004,14 +8004,14 @@ void execute_visual(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int>
         return;
     }
     if (parsed.kind == MED_parse.K_OBJECT) {
-        visual_object(editor, parsed);
+        visual_object(editor, host, parsed);
         return;
     }
-    visual_cmd(editor, parsed, typed);
+    visual_cmd(editor, host, parsed, typed);
 }
 
 // `parsed` / `P` / `gp` / `gP` in Visual mode: the register replaces the selection.
-void visual_put(MED_editor.Editor editor, MED_parse.Parsed parsed, bool is_keep, bool is_back, bool is_cursor_end) {
+void visual_put(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, bool is_keep, bool is_back, bool is_cursor_end) {
     int kind = editor.vkind;
     str regname = parsed.reg;
     Option<MED_register.Reg> found = editor.regs.get(regname);
@@ -8027,7 +8027,7 @@ void visual_put(MED_editor.Editor editor, MED_parse.Parsed parsed, bool is_keep,
     } else {
         del_reg = "";
     }
-    visual_operator(editor, "d", del_reg, 0, [100], kind, kind);
+    visual_operator(editor, host, "d", del_reg, 0, [100], kind, kind);
     bool is_empty = editor.buffer.is_empty;
     int directory = -1;
     if ((kind != 86 && editor.col < op_start.col) || (kind == 86 && editor.row < op_start.row)) {
@@ -8051,12 +8051,12 @@ void visual_put(MED_editor.Editor editor, MED_parse.Parsed parsed, bool is_keep,
             }
         }
         case Some(MED_register.Reg reg): {
-            did_put_reg(editor, reg, directory, parsed.count, is_cursor_end, flags, editor.last_vend.row);
+            did_put_reg(editor, host, reg, directory, parsed.count, is_cursor_end, flags, editor.last_vend.row);
         }
     }
     int last = editor.buffer.line_count() - 1;
     if (is_empty && last > 0 && editor.buffer.line(last) == "") {
-        editor.change(editor.links(), MED_buffer.Pos(last - 1, editor.buffer.line_size(last - 1)), MED_buffer.Pos(last, 0), "");
+        editor.change(host, MED_buffer.Pos(last - 1, editor.buffer.line_size(last - 1)), MED_buffer.Pos(last, 0), "");
         last = last - 1;
         if (editor.row > last) {
             editor.row = last;
@@ -8092,17 +8092,17 @@ void visual_put(MED_editor.Editor editor, MED_parse.Parsed parsed, bool is_keep,
     editor.want_from_cursor();
 }
 
-void visual_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed) {
+void visual_cmd(MED_editor.Editor editor, MED_editor.Host host, MED_parse.Parsed parsed, List<int> typed) {
     int key = parsed.keys[0];
     int kind = editor.vkind;
     str reg = parsed.reg;
     if (key == 122 && parsed.keys.size() > 1 && parsed.keys[1] == 102) {
         // zf on the selection: a fold over its lines
-        visual_operator(editor, "zf", reg, parsed.count, parsed.keys, kind, kind);
+        visual_operator(editor, host, "zf", reg, parsed.count, parsed.keys, kind, kind);
         return;
     }
     if (is_view_key(key)) {
-        if (!did_view_cmd(editor, parsed)) {
+        if (!did_view_cmd(editor, host, parsed)) {
             editor.is_failed = true;
         }
         return;
@@ -8122,7 +8122,7 @@ void visual_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typ
     } else if (key == 79) {
         visual_swap(editor, true);
     } else if (key == 100 || key == 120 || key == 63240) {
-        visual_operator(editor, "d", reg, parsed.count, [100], kind, kind);
+        visual_operator(editor, host, "d", reg, parsed.count, [100], kind, kind);
     } else if (key == 68 || key == 88) {
         int next_key = 86;
         if (kind == 22) {
@@ -8131,46 +8131,46 @@ void visual_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typ
                 editor.want = -1;
             }
         }
-        visual_operator(editor, "d", reg, parsed.count, [key], next_key, kind);
+        visual_operator(editor, host, "d", reg, parsed.count, [key], next_key, kind);
     } else if (key == 121) {
-        visual_operator(editor, "y", reg, parsed.count, [121], kind, kind);
+        visual_operator(editor, host, "y", reg, parsed.count, [121], kind, kind);
     } else if (key == 89) {
         int next_key = 86;
         if (kind == 22) {
             next_key = 22;
         }
-        visual_operator(editor, "y", reg, parsed.count, [89], next_key, kind);
+        visual_operator(editor, host, "y", reg, parsed.count, [89], next_key, kind);
     } else if (key == 99 || key == 115) {
-        visual_operator(editor, "c", reg, parsed.count, [key], kind, kind);
+        visual_operator(editor, host, "c", reg, parsed.count, [key], kind, kind);
     } else if (key == 67) {
         int next_key = 86;
         if (kind == 22) {
             next_key = 22;
             editor.want = -1;
         }
-        visual_operator(editor, "c", reg, parsed.count, [key], next_key, kind);
+        visual_operator(editor, host, "c", reg, parsed.count, [key], next_key, kind);
     } else if (key == 73 || key == 65) {
         int next_key = 86;
         if (kind == 22) {
             next_key = 22;
         }
-        visual_operator(editor, str.from_chars([key]), reg, parsed.count, [key], next_key, kind);
+        visual_operator(editor, host, str.from_chars([key]), reg, parsed.count, [key], next_key, kind);
     } else if (key == 83 || key == 82) {
-        visual_operator(editor, "c", reg, parsed.count, [key], 86, kind);
+        visual_operator(editor, host, "c", reg, parsed.count, [key], 86, kind);
     } else if (key == 60 || key == 62) {
-        visual_operator(editor, str.from_chars([key]), reg, parsed.count, [key], kind, kind);
+        visual_operator(editor, host, str.from_chars([key]), reg, parsed.count, [key], kind, kind);
     } else if (key == 61) {
-        visual_operator(editor, "=", reg, parsed.count, [key], kind, kind);
+        visual_operator(editor, host, "=", reg, parsed.count, [key], kind, kind);
     } else if (key == 126) {
-        visual_operator(editor, "g~", reg, parsed.count, [key], kind, kind);
+        visual_operator(editor, host, "g~", reg, parsed.count, [key], kind, kind);
     } else if (key == 117) {
-        visual_operator(editor, "gu", reg, parsed.count, [key], kind, kind);
+        visual_operator(editor, host, "gu", reg, parsed.count, [key], kind, kind);
     } else if (key == 85) {
-        visual_operator(editor, "gU", reg, parsed.count, [key], kind, kind);
+        visual_operator(editor, host, "gU", reg, parsed.count, [key], kind, kind);
     } else if (key == 1 || key == 24) {
-        visual_operator(editor, nr_op(key, false), reg, parsed.count, [key], kind, kind);
+        visual_operator(editor, host, nr_op(key, false), reg, parsed.count, [key], kind, kind);
     } else if (key == 74) {
-        visual_operator(editor, "J", reg, parsed.count, [key], kind, kind);
+        visual_operator(editor, host, "J", reg, parsed.count, [key], kind, kind);
     } else if (key == 114) {
         int code_point = parsed.keys[1];
         if (parsed.keys.size() == 3) {
@@ -8179,28 +8179,28 @@ void visual_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typ
         if (code_point == 27) {
             leave_visual(editor);
         } else {
-            visual_operator(editor, "r", reg, parsed.count, [114, code_point], kind, kind);
+            visual_operator(editor, host, "r", reg, parsed.count, [114, code_point], kind, kind);
         }
     } else if (key == 109) {
         set_mark(editor, parsed.keys[1]);
     } else if (key == 103) {
         int second = parsed.keys[1];
         if (second == 74) {
-            visual_operator(editor, "gJ", reg, parsed.count, parsed.keys, kind, kind);
+            visual_operator(editor, host, "gJ", reg, parsed.count, parsed.keys, kind, kind);
         } else if (second == 104) {
             if (!did_hunk_key(editor, parsed)) {
                 editor.is_failed = true;
             }
         } else if (second == 126 || second == 117 || second == 85 || second == 63 || second == 99 || second == 113 || second == 119) {
-            visual_operator(editor, "g" + str.from_chars([second]), reg, parsed.count, parsed.keys, kind, kind);
+            visual_operator(editor, host, "g" + str.from_chars([second]), reg, parsed.count, parsed.keys, kind, kind);
         } else if (second == 1 || second == 24) {
-            visual_operator(editor, nr_op(second, true), reg, parsed.count, parsed.keys, kind, kind);
+            visual_operator(editor, host, nr_op(second, true), reg, parsed.count, parsed.keys, kind, kind);
         } else if (second == 118) {
             if (!did_reselect(editor)) {
                 editor.is_failed = true;
             }
         } else if (second == 112 || second == 80) {
-            visual_put(editor, parsed, false, second == 80, true);
+            visual_put(editor, host, parsed, false, second == 80, true);
         } else {
             editor.is_failed = true;
         }
@@ -8216,7 +8216,7 @@ void visual_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typ
             }
             editor.ex_queue.push("'<,'>normal " + name + "@" + str.from_chars([parsed.keys[1]]));
         } else {
-            run_macro(editor, str.from_chars([parsed.keys[1]]), parsed.count);
+            run_macro(editor, host, str.from_chars([parsed.keys[1]]), parsed.count);
         }
     } else if (key == 58 || key == 33) {
         /* `:` is an operator in Visual mode: the cursor goes to the start of the area
@@ -8232,7 +8232,7 @@ void visual_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typ
             set_cmdline(editor, "'<,'>");
         }
     } else if (key == 112 || key == 80) {
-        visual_put(editor, parsed, key == 80, key == 80, false);
+        visual_put(editor, host, parsed, key == 80, key == 80, false);
     } else {
         editor.is_failed = true;
     }
@@ -8301,7 +8301,7 @@ str expr_value(MED_editor.Editor editor, str text) {
 }
 
 // Enter at the `=` prompt: the value goes where CTRL-R = was typed.
-void expr_finish(MED_editor.Editor editor) {
+void expr_finish(MED_editor.Editor editor, MED_editor.Host host) {
     int from = editor.expr_from;
     str value = expr_value(editor, editor.cmdline);
     if (from == 3) {
@@ -8317,7 +8317,7 @@ void expr_finish(MED_editor.Editor editor) {
         editor.regs.set_named("=", MED_register.Reg(lines, kind));
         editor.pending = saved;
         editor.is_expr_ready = true;
-        feed_pending(editor);
+        feed_pending(editor, host);
         editor.is_expr_ready = false;
         return;
     }
@@ -8327,7 +8327,7 @@ void expr_finish(MED_editor.Editor editor) {
         return;
     }
     stop_arrow(editor);
-    ins_text(editor, value);
+    ins_text(editor, host, value);
 }
 
 // The command line becomes `text` with the cursor at its end.
@@ -8566,7 +8566,7 @@ void cmdline_complete(MED_editor.Editor editor, bool is_backward) {
     }
 }
 
-void cmdline_key(MED_editor.Editor editor, int key) {
+void cmdline_key(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.cmd_wait == 11) {
         editor.dig_first = key;
         editor.cmd_wait = 12;
@@ -8604,7 +8604,7 @@ void cmdline_key(MED_editor.Editor editor, int key) {
         }
         cmd_insert(editor, str.from_chars([literal]));
         if (editor.is_lit_reuse) {
-            cmdline_key(editor, key);
+            cmdline_key(editor, host, key);
         }
         return;
     }
@@ -8656,7 +8656,7 @@ void cmdline_key(MED_editor.Editor editor, int key) {
     }
     if (key == 13 || key == 10) {
         if (editor.cmd_type == 61 && editor.expr_from != 0) {
-            expr_finish(editor);
+            expr_finish(editor, host);
             return;
         }
         str line = editor.cmdline;
@@ -8675,7 +8675,7 @@ void cmdline_key(MED_editor.Editor editor, int key) {
             editor.search_typed = line;
             editor.is_search_ready = true;
             editor.pending = saved;
-            feed_pending(editor);
+            feed_pending(editor, host);
             editor.is_search_ready = false;
         }
         return;
@@ -8766,12 +8766,12 @@ Oap ex_oap(str operator, str reg, int first, int last) {
 }
 
 // :d
-pub void ex_delete(MED_editor.Editor editor, int first, int last, str reg) {
+pub void ex_delete(MED_editor.Editor editor, MED_editor.Host host, int first, int last, str reg) {
     int want = editor.want;
     editor.row = first;
     editor.col = col_by_want(editor, first, want);
     editor.open_block();
-    did_op_delete(editor, ex_oap("d", reg, first, last));
+    did_op_delete(editor, host, ex_oap("d", reg, first, last));
     editor.row = MED_num.smaller(editor.row, editor.buffer.line_count() - 1);
     editor.col = first_nonblank_fix(editor.buffer.line(editor.row));
     editor.want = want;
@@ -8784,7 +8784,7 @@ pub void ex_yank(MED_editor.Editor editor, int first, int last, str reg) {
 }
 
 // :> and :<
-pub void ex_shift(MED_editor.Editor editor, int first, int last, bool is_left, int amount) {
+pub void ex_shift(MED_editor.Editor editor, MED_editor.Host host, int first, int last, bool is_left, int amount) {
     editor.row = first;
     editor.col = col_by_want(editor, first, editor.want);
     int col = editor.col;
@@ -8807,7 +8807,7 @@ pub void ex_shift(MED_editor.Editor editor, int first, int last, bool is_left, i
         }
         str replaced = with_indent(editor, line, width);
         if (replaced != line) {
-            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
+            editor.change(host, MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
             col = MED_text.first_nonblank(replaced);
         }
     }
@@ -8824,7 +8824,7 @@ pub void ex_shift(MED_editor.Editor editor, int first, int last, bool is_left, i
 }
 
 // :put after row `row` (-1: above the first line), or above it when `is_above`.
-pub bool did_ex_put(MED_editor.Editor editor, str regname, int row, bool is_above) {
+pub bool did_ex_put(MED_editor.Editor editor, MED_editor.Host host, str regname, int row, bool is_above) {
     int directory = 1;
     if (row < 0) {
         editor.row = 0;
@@ -8847,7 +8847,7 @@ pub bool did_ex_put(MED_editor.Editor editor, str regname, int row, bool is_abov
         }
         case Some(MED_register.Reg reg): {
             int want = editor.want;
-            bool is_ok = did_put_reg(editor, reg, directory, 1, false, PUT_LINE, 0);
+            bool is_ok = did_put_reg(editor, host, reg, directory, 1, false, PUT_LINE, 0);
             editor.row = editor.marks.get("]").or(MED_buffer.Pos(editor.row, 0)).row;
             editor.col = first_nonblank_fix(editor.buffer.line(editor.row));
             editor.want = want;
@@ -8860,7 +8860,7 @@ pub bool did_ex_put(MED_editor.Editor editor, str regname, int row, bool is_abov
 /* `:r` and `:{range}!`: put `lines` below `row` (above row 0 when `is_above`) as
  * whole lines. The cursor is left on the last new line (first non-blank) and
  * the `[` and `]` marks cover the new lines. */
-pub bool did_ex_put_lines(MED_editor.Editor editor, List<str> lines, int row, bool is_above) {
+pub bool did_ex_put_lines(MED_editor.Editor editor, MED_editor.Host host, List<str> lines, int row, bool is_above) {
     if (lines.size() == 0) {
         return true;
     }
@@ -8875,7 +8875,7 @@ pub bool did_ex_put_lines(MED_editor.Editor editor, List<str> lines, int row, bo
     editor.clamp();
     int want = editor.want;
     MED_register.Reg reg = MED_register.Reg(lines, MED_register.LINE);
-    bool is_ok = did_put_reg(editor, reg, directory, 1, false, PUT_LINE, 0);
+    bool is_ok = did_put_reg(editor, host, reg, directory, 1, false, PUT_LINE, 0);
     editor.row = editor.marks.get("]").or(MED_buffer.Pos(editor.row, 0)).row;
     editor.col = first_nonblank_fix(editor.buffer.line(editor.row));
     editor.want = want;
@@ -8884,9 +8884,9 @@ pub bool did_ex_put_lines(MED_editor.Editor editor, List<str> lines, int row, bo
 }
 
 // :join, `count` lines from `row`.
-pub bool did_ex_join(MED_editor.Editor editor, int row, int count, bool is_spaces) {
+pub bool did_ex_join(MED_editor.Editor editor, MED_editor.Host host, int row, int count, bool is_spaces) {
     int want = editor.want;
-    bool is_ok = did_do_join(editor, row, count, is_spaces);
+    bool is_ok = did_do_join(editor, host, row, count, is_spaces);
     editor.col = first_nonblank_fix(editor.buffer.line(editor.row));
     editor.want = want;
     editor.needs_stale = true;
