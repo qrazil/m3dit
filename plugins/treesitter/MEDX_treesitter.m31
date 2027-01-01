@@ -150,7 +150,7 @@ bool Treesitter.did_poll(MED_ext.Ctx context) {
     bool is_installing = false;
     match (installer) {
         case Some(MEDX_treesitter_install.Installer known): {
-            is_installing = known.is_building(context);
+            is_installing = known.is_building(context, this);
         }
         case None: {
         }
@@ -716,13 +716,13 @@ Result<bool, str> Treesitter.install(MED_ext.Ctx context, str arguments) {
                 }
             }
             if (names.contains("--rollback")) {
-                return known.rollback(context);
+                return known.rollback(context, this);
             }
             if (names.size() == 0) {
                 return info(context);
             }
             context.poll((MED_ext.Ctx later) => did_poll(later));
-            return known.start(context, names, context.option("treesitter_source"));
+            return known.start(context, names, context.option("treesitter_source"), this);
         }
     }
 }
@@ -784,7 +784,7 @@ Result<bool, str> Treesitter.opened(MED_ext.Ctx context, int id) {
 Result<bool, str> Treesitter.began(MED_ext.Ctx context) {
     directory = MEDX_treesitter_install.directory_of(context);
     worker.directory = clone(directory);
-    installer = Option<MEDX_treesitter_install.Installer>.Some(MEDX_treesitter_install.new_installer(directory, this));
+    installer = Option<MEDX_treesitter_install.Installer>.Some(MEDX_treesitter_install.new_installer(directory));
     find_languages(context);
     is_coloured = context.is_option_on("treesitter_highlight");
     for (MED_ext_buf.Buf buffer in context.buffers()) {

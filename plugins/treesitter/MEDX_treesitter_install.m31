@@ -71,7 +71,6 @@ type Wanted {
 
 pub type Installer {
     str directory;
-    Report report;
     pub bool is_busy = false;
     List<str> names = [];
     List<Wanted> wanted = [];
@@ -86,8 +85,8 @@ str Installer.folder(str part, str name) {
     return fs.join(fs.join(directory, part), name);
 }
 
-/// `:TSInstall NAME...`; `source` replaces the address the files are fetched from ("" for GitHub).
-pub Result<bool, str> Installer.start(MED_ext.Ctx context, List<str> asked, str source) {
+/// `:TSInstall NAME...`; `source` replaces the address the files are fetched from ("" for GitHub). `report` hears what became of it.
+pub Result<bool, str> Installer.start(MED_ext.Ctx context, List<str> asked, str source, Report report) {
     if (is_busy) {
         return Result<bool, str>.Err("an installation is under way");
     }
@@ -136,44 +135,44 @@ pub Result<bool, str> Installer.start(MED_ext.Ctx context, List<str> asked, str 
     wanted = files;
     to_build = asked.slice(0, asked.size());
     context.say("treesitter: fetching " + asked.join(" "));
-    next(context);
+    next(context, report);
     return Result<bool, str>.Ok(true);
 }
 
-void Installer.give_up(MED_ext.Ctx context, str reason) {
+void Installer.give_up(MED_ext.Ctx context, str reason, Report report) {
     is_busy = false;
     did_remove(fs.join(directory, ".new"), directory);
     report.did_change(context, [], "treesitter: nothing is installed: " + reason);
 }
 
 // The next file, then the next table, then all of it is put in place.
-void Installer.next(MED_ext.Ctx context) {
+void Installer.next(MED_ext.Ctx context, Report report) {
     if (wanted.size() > 0) {
         Wanted one = wanted.remove_at(0);
-        MED_util.fetch(context, MED_util.HttpRequest(one.url, output: fs.join(folder(".new", one.name), one.file)), (MED_ext.Ctx later, MED_util.HttpAnswer answer) => fetched(later, one, answer));
+        MED_util.fetch(context, MED_util.HttpRequest(one.url, output: fs.join(folder(".new", one.name), one.file)), (MED_ext.Ctx later, MED_util.HttpAnswer answer) => fetched(later, one, answer, report));
     } else if (to_build.size() > 0) {
         builder.start(folder(".new", to_build[0]));
     } else {
-        finish(context);
+        finish(context, report);
     }
 }
 
-Result<bool, str> Installer.fetched(MED_ext.Ctx context, Wanted one, MED_util.HttpAnswer answer) {
+Result<bool, str> Installer.fetched(MED_ext.Ctx context, Wanted one, MED_util.HttpAnswer answer, Report report) {
     if (!is_busy) {
         return Result<bool, str>.Ok(true);
     }
     if (answer.is_ok()) {
-        next(context);
+        next(context, report);
     } else if (answer.problem != "") {
-        give_up(context, one.url + ": " + answer.problem);
+        give_up(context, one.url + ": " + answer.problem, report);
     } else {
-        give_up(context, one.url + ": status " + answer.status.to_str());
+        give_up(context, one.url + ": status " + answer.status.to_str(), report);
     }
     return Result<bool, str>.Ok(true);
 }
 
 /// Whether tables are being built; looked at from the plugin's poll.
-pub bool Installer.is_building(MED_ext.Ctx context) {
+pub bool Installer.is_building(MED_ext.Ctx context, Report report) {
     if (!is_busy || wanted.size() > 0 || to_build.size() == 0) {
         return is_busy;
     }
@@ -183,24 +182,24 @@ pub bool Installer.is_building(MED_ext.Ctx context) {
         }
         case Some(str problem): {
             if (problem != "") {
-                give_up(context, to_build[0] + ": " + problem);
+                give_up(context, to_build[0] + ": " + problem, report);
                 return false;
             }
             to_build.remove_at(0);
-            next(context);
+            next(context, report);
             return is_busy;
         }
     }
 }
 
-void Installer.finish(MED_ext.Ctx context) {
+void Installer.finish(MED_ext.Ctx context, Report report) {
     is_busy = false;
     did_remove(fs.join(directory, ".before"), directory);
     match (fs.makedirs(fs.join(directory, ".before"))) {
         case Ok: {
         }
         case Err(io.Error problem): {
-            give_up(context, problem.to_str());
+            give_up(context, problem.to_str(), report);
             return;
         }
     }
@@ -209,7 +208,7 @@ void Installer.finish(MED_ext.Ctx context) {
             case Ok: {
             }
             case Err(str problem): {
-                give_up(context, problem);
+                give_up(context, problem, report);
                 return;
             }
         }
@@ -217,7 +216,7 @@ void Installer.finish(MED_ext.Ctx context) {
             case Ok: {
             }
             case Err(str problem): {
-                give_up(context, problem);
+                give_up(context, problem, report);
                 return;
             }
         }
@@ -234,7 +233,7 @@ void Installer.finish(MED_ext.Ctx context) {
 }
 
 /// `:TSInstall --rollback`: what the last installation changed is as it was before; a second time takes that back.
-pub Result<bool, str> Installer.rollback(MED_ext.Ctx context) {
+pub Result<bool, str> Installer.rollback(MED_ext.Ctx context, Report report) {
     if (is_busy) {
         return Result<bool, str>.Err("an installation is under way");
     }
@@ -270,9 +269,9 @@ pub Result<bool, str> Installer.rollback(MED_ext.Ctx context) {
     return Result<bool, str>.Ok(true);
 }
 
-/// The installer of the grammars in `directory`; `report` hears what became of each command.
-pub Installer new_installer(str directory, Report report) {
-    return Installer(directory, report);
+/// The installer of the grammars in `directory`.
+pub Installer new_installer(str directory) {
+    return Installer(directory);
 }
 
 bool did_remove(str path, str within) {

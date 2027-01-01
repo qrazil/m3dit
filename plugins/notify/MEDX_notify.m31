@@ -18,37 +18,13 @@ const int MIN_WIDTH = 8;
 /// The status line and the message line stay free.
 const int FOOTER_ROWS = 2;
 
-/// One message on screen: a float that draws its own frame, in the colour of its level.
+/// One message on screen.
 type Toast {
     str id;
     int level;
     List<str> lines;
     /// The milliseconds it has left.
     int left;
-    Boxes boxes;
-}
-
-void Toast.draw(MED_ext.Canvas canvas, bool is_focused) {
-    canvas.frame(title_of(level), scope_of(level));
-    for (int index in 0 .. lines.size()) {
-        canvas.text(2, 1 + index, lines[index], "ui.popup", false, canvas.width - 4);
-    }
-}
-
-bool Toast.did_key(MED_ext.Ctx context, int key) {
-    return false;
-}
-
-/// The time is counted by `tick`, for the boxes that found no room too; here the boxes follow a change of the screen's size.
-bool Toast.did_tick(MED_ext.Ctx context, int elapsed_ms) {
-    if (!is_misplaced(boxes, context)) {
-        return false;
-    }
-    place(boxes, context);
-    return true;
-}
-
-void Toast.did_close(MED_ext.Ctx context) {
 }
 
 /// The columns of the box: its longest line or its title, and the frame.
@@ -63,7 +39,36 @@ int Toast.width() {
     return widest + 4;
 }
 
-/// What the plugin keeps between events: the boxes, oldest first, and the history, newest last.
+/// The float of a message: it draws its own frame, in the colour of its level.
+type Box {
+    Toast toast;
+    Boxes boxes;
+}
+
+void Box.draw(MED_ext.Canvas canvas, bool is_focused) {
+    canvas.frame(title_of(toast.level), scope_of(toast.level));
+    for (int index in 0 .. toast.lines.size()) {
+        canvas.text(2, 1 + index, toast.lines[index], "ui.popup", false, canvas.width - 4);
+    }
+}
+
+bool Box.did_key(MED_ext.Ctx context, int key) {
+    return false;
+}
+
+/// The time is counted by `tick`, for the boxes that found no room too; here the boxes follow a change of the screen's size.
+bool Box.did_tick(MED_ext.Ctx context, int elapsed_ms) {
+    if (!is_misplaced(boxes, context)) {
+        return false;
+    }
+    place(boxes, context);
+    return true;
+}
+
+void Box.did_close(MED_ext.Ctx context) {
+}
+
+/// What the plugin keeps between events: the messages on screen, oldest first, and the history, newest last.
 type Boxes {
     List<Toast> toasts = [];
     List<str> history = [];
@@ -147,7 +152,7 @@ void place(Boxes boxes, MED_ext.Ctx context) {
             has_room = false;
         }
         if (has_room) {
-            context.float_open(MED_ext.FloatSpec(toast.id, width: width, height: height, row: y, column: size[0] - width - 1, border: "none", layer: MED_ext.ABOVE_POPUPS, has_focus: false), toast);
+            context.float_open(MED_ext.FloatSpec(toast.id, width: width, height: height, row: y, column: size[0] - width - 1, border: "none", layer: MED_ext.ABOVE_POPUPS, has_focus: false), Box(toast, boxes));
             y = y + height;
         } else {
             context.float_close(toast.id);
@@ -165,7 +170,7 @@ void add(Boxes boxes, MED_ext.Ctx context, int level, str text) {
         time = ERROR_TIMEOUT_MS;
     }
     boxes.next_id = boxes.next_id + 1;
-    boxes.toasts.push(Toast("notify-" + boxes.next_id.to_str(), level, wrap(text, WIDTH), time, boxes));
+    boxes.toasts.push(Toast("notify-" + boxes.next_id.to_str(), level, wrap(text, WIDTH), time));
     while (boxes.toasts.size() > MAX_BOXES) {
         context.float_close(boxes.toasts[0].id);
         boxes.toasts.remove_at(0);
