@@ -263,9 +263,20 @@ def opfixture(binary, parent):
     term = Session(binary, root)
 
     def saved():
+        # A slow machine may still be writing when the screen is quiet: wait
+        # for a new file that is complete.
+        before = os.stat(path)
         term.type("\x1b:w\r")
-        with open(path) as handle:
-            return handle.read().split("\n")
+        text, limit = "", time.time() + 10
+        while time.time() < limit:
+            now = os.stat(path)
+            if (now.st_ino, now.st_mtime_ns) != (before.st_ino, before.st_mtime_ns):
+                with open(path) as handle:
+                    text = handle.read()
+                if text.endswith("\n"):
+                    break
+            time.sleep(0.02)
+        return text.split("\n")
 
     try:
         term.type(":set noautopairs\r")
