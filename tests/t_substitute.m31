@@ -12,8 +12,8 @@ MED_check.Check check = MED_check.Check();
 
 str after(str text, str keys) {
     MED_editor.Editor editor = MED_editor.new(text);
-    MED_ex.feed_keys(editor, editor.links(), MED_key.parse(keys));
-    MED_ex.flush_maps(editor, editor.links());
+    MED_ex.feed_keys(editor, MED_editor.no_host(), MED_key.parse(keys));
+    MED_ex.flush_maps(editor, MED_editor.no_host());
     return editor.buffer.lines.join("|");
 }
 
@@ -66,7 +66,7 @@ check.eq_str("v$<Esc>jj", after("abc\nd\nefghi", "v$<Esc>jjx"), "abc|d|efhi");
 check.eq_str("v$<Esc>dd", after("abc\ndefg", "v$<Esc>ddx"), "deg");
 // undo kept the whole line for each line that was joined to it: 1.1 GB for 8000 lines
 MED_editor.Editor joined = MED_editor.new("foo bar foo\n".repeat(4000));
-MED_ex.feed_keys(joined, joined.links(), MED_key.parse(":%s/\\n/ /<CR>"));
+MED_ex.feed_keys(joined, MED_editor.no_host(), MED_key.parse(":%s/\\n/ /<CR>"));
 int kept_bytes = 0;
 for (MED_buffer.Edit edit in joined.nodes[joined.current].edits) {
     kept_bytes = kept_bytes + edit.removed.size() + edit.inserted.size();

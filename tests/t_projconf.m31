@@ -44,9 +44,9 @@ if (made.is_some()) {
 }
 // trailing blanks are stripped as one undo block
 MED_editor.Editor trimmed = MED_editor.new("a  \n b\t \nc\n");
-MED_projconf.trim_trailing(trimmed, trimmed.links());
+MED_projconf.trim_trailing(trimmed, MED_editor.no_host());
 check.eq_str("trim", trimmed.buffer.dump(), "a\n b\nc\n");
-MED_ex.feed_keys(trimmed, trimmed.links(), MED_key.parse("u"));
+MED_ex.feed_keys(trimmed, MED_editor.no_host(), MED_key.parse("u"));
 check.eq_str("trim is one undo step", trimmed.buffer.dump(), "a  \n b\t \nc\n");
 check.eq_int("relative path ignored", MED_projconf.for_file("a.rs", "rust").size(), 0);
 check.finish("t_projconf");

@@ -262,7 +262,7 @@ Result<bool, str> Diff.take(MED_ext.Ctx context, bool is_put) {
         if (is_empty) {
             stop = 1;
         }
-        if (!into.did_set_lines(one.first, stop, source.slice(one.from, one.from_stop))) {
+        if (!context.did_set_lines(into, one.first, stop, source.slice(one.from, one.from_stop))) {
             return Result<bool, str>.Err("the buffer cannot be changed");
         }
     }

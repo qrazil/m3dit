@@ -4137,6 +4137,8 @@ pub type Ctx {
     /// The buffers of the session and what the App answers (0.17.0); nothing of either in a test without an App.
     MED_ext_buf.Host host = MED_ext_buf.no_host();
     StatusFeed feed = no_feed();
+    /// What the engine runs in, for the edits and commands of the handler (0.17.0).
+    MED_editor.Host engine = MED_editor.no_host();
     pub Asked asked = Asked();
     /// How many edits the handlers made (the dispatcher closes the undo block when there were any).
     pub int edits = 0;
@@ -4258,7 +4260,7 @@ pub bool Ctx.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
         return false;
     }
     registry.edits.did_open(editor);
-    editor.change(editor.links(), from, stop, text, is_above: MED_editor.is_lines_above(from, stop, text));
+    editor.change(engine, from, stop, text, is_above: MED_editor.is_lines_above(from, stop, text));
     edits = edits + 1;
     return true;
 }
@@ -4367,7 +4369,7 @@ pub bool Ctx.did_type(List<int> keys) {
         return false;
     }
     edits = edits + 1;
-    return MED_ex.did_type_commands(editor, editor.links(), keys);
+    return MED_ex.did_type_commands(editor, engine, keys);
 }
 
 /** Give every key to `capture` until it answers false, the user types <Esc> or CTRL-C, or `release_keys` (0.12.0). The labels and
@@ -4463,7 +4465,7 @@ pub bool Ctx.did_run_ex(str line) {
         return false;
     }
     editor.ask_hold = editor.ask_hold + 1;
-    bool did_run = MED_ex.did_run_line(editor, editor.links(), line);
+    bool did_run = MED_ex.did_run_line(editor, engine, line);
     editor.ask_hold = editor.ask_hold - 1;
     edits = edits + 1;
     return did_run;
@@ -4476,8 +4478,8 @@ pub void Ctx.close_edits() {
         registry.is_screen_dirty = true;
     }
     if (editor.places.size() > 0 && !editor.is_plugin_block) {
-        MED_vim.settle_place(editor, editor.links());
-        MED_vim.follow_key(editor, editor.links());
+        MED_vim.settle_place(editor, engine);
+        MED_vim.follow_key(editor, engine);
         registry.is_screen_dirty = true;
     }
 }
@@ -4511,12 +4513,24 @@ pub Option<MED_ext_buf.Buf> Ctx.buffer_of(int id) {
 pub Option<Ctx> Ctx.within(MED_ext_buf.Buf buffer) {
     match (host.editor_of(buffer.buffer_id())) {
         case Some(MED_editor.Editor found): {
-            return Option<Ctx>.Some(Ctx(found, registry, file: buffer.name(), host: host, feed: feed, owner: owner, buffer_id: buffer.buffer_id()));
+            return Option<Ctx>.Some(Ctx(found, registry, file: buffer.name(), host: host, feed: feed, engine: engine, owner: owner, buffer_id: buffer.buffer_id()));
         }
         case None: {
             return Option<Ctx>.None;
         }
     }
+}
+
+/** Replace the text of `buffer` from `from` to `stop` (the end is not included) with `text` (0.17.0). False (and nothing done) when
+ * the buffer may not be edited now (`Buf.can_edit`) or the range is not in it. */
+pub bool Ctx.did_replace_in(MED_ext_buf.Buf buffer, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    return MED_ext_buf.did_replace(buffer, engine, from, stop, text);
+}
+
+/** Replace lines `first` up to `stop` (not included; -1: to the end) of `buffer` with `fresh` (0.17.0): `(buffer, 3, 3, rows)`
+ * inserts, `(buffer, 3, 5, [])` deletes. Lines that stay as they are are not touched. False as for `did_replace_in`. */
+pub bool Ctx.did_set_lines(MED_ext_buf.Buf buffer, int first, int stop, List<str> fresh) {
+    return MED_ext_buf.did_set_lines(buffer, engine, first, stop, fresh);
 }
 
 /** Apply `changes` to `buffer` in order, each in the coordinates the ones before it left: all of them or, when one is out of
@@ -4525,7 +4539,7 @@ pub Option<Ctx> Ctx.within(MED_ext_buf.Buf buffer) {
  * somebody else's, `u` keeps undoing what the user did, around it, and TextChanged names the plugin in `Info.origin`.
  * A local transaction is refused while the user is typing in the buffer; a remote one is not. */
 pub Result<int, str> Ctx.transaction(MED_ext_buf.Buf buffer, List<MED_ext_buf.TextEdit> changes, MED_ext_buf.TransactionOpts opts) {
-    return MED_ext_buf.transact(buffer, changes, opts);
+    return MED_ext_buf.transact(buffer, engine, changes, opts);
 }
 
 /** Map a key from a handler: `spec.buffer` 0 maps globally, the number of the buffer the handler runs for maps
@@ -4540,7 +4554,7 @@ pub bool Ctx.did_map(MapSpec spec) {
         if (!registry.did_map_of(owner, spec)) {
             return false;
         }
-        return MED_ex.did_run_line(editor, editor.links(), registry.map_line_of_last());
+        return MED_ex.did_run_line(editor, engine, registry.map_line_of_last());
     }
     str why = map_problem(spec);
     if (why.size() > 0) {
@@ -4562,7 +4576,7 @@ pub bool Ctx.did_map(MapSpec spec) {
             line = typed;
         }
     }
-    return MED_ex.did_run_line(editor, editor.links(), map_text(spec, line, true));
+    return MED_ex.did_run_line(editor, engine, map_text(spec, line, true));
 }
 
 /// Remove a mapping from a handler: the registry's record of a global one and the editor's mapping.
@@ -4578,7 +4592,7 @@ pub bool Ctx.did_unmap(MapMode mode, str keys, int buffer) {
     if (buffer != 0) {
         flag = "<buffer> ";
     }
-    return MED_ex.did_run_line(editor, editor.links(), mode_letter(mode) + "unmap " + flag + keys);
+    return MED_ex.did_run_line(editor, engine, mode_letter(mode) + "unmap " + flag + keys);
 }
 
 /// The absolute path of the project root.
@@ -5281,9 +5295,9 @@ pub bool Ctx.is_panel_focused() {
 
 /// Open the command line with `text` typed after the colon, for the user to finish (0.6.0).
 pub void Ctx.begin_command(str text) {
-    MED_ex.feed(editor, editor.links(), 58);
+    MED_ex.feed(editor, engine, 58);
     for (int code_point in text.chars()) {
-        MED_ex.feed(editor, editor.links(), code_point);
+        MED_ex.feed(editor, engine, code_point);
     }
 }
 
@@ -5358,8 +5372,8 @@ pub str scheme_of(str name) {
 }
 
 /// A new context for `editor` and `file`; the App gives its buffers and its answers, a test may leave them out.
-pub Ctx context(Registry registry, MED_editor.Editor editor, str file, MED_ext_buf.Host host = MED_ext_buf.no_host(), StatusFeed feed = no_feed(), Asked asked = Asked()) {
-    return Ctx(editor, registry, file: file, host: host, feed: feed, asked: asked);
+pub Ctx context(Registry registry, MED_editor.Editor editor, str file, MED_ext_buf.Host host = MED_ext_buf.no_host(), StatusFeed feed = no_feed(), MED_editor.Host engine = MED_editor.no_host(), Asked asked = Asked()) {
+    return Ctx(editor, registry, file: file, host: host, feed: feed, engine: engine, asked: asked);
 }
 
 /// A finder entry for a place in a file (`line` and `column` 0-based).

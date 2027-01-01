@@ -98,8 +98,8 @@ MED_host.Buffers plugin_host() {
     return host;
 }
 
-// Give `editor` the keys of plugin `name`.
-void wake_plugin(MED_host.Buffers host, MED_editor.Editor editor, str name) {
+// Give `editor` the keys of plugin `name`, and what the engine runs in then.
+MED_editor.Host wake_plugin(MED_host.Buffers host, MED_editor.Editor editor, str name) {
     if (!host.ext.did_activate(host.ext.find_plugin(name))) {
         print("plugin " + name + " did not activate: " + host.ext.problems.join("; "));
         os.exit(2);
@@ -108,7 +108,7 @@ void wake_plugin(MED_host.Buffers host, MED_editor.Editor editor, str name) {
     host.slots = [MED_host.Slot(1, editor, "")];
     editor.plugin_options = host.ext.options;
     editor.plugin_keys = host.ext.keys;
-    editor.key_host = MED_host.KeyCalls(host, MED_ext.no_feed());
+    return MED_editor.Host(keys: MED_host.KeyCalls(host, MED_ext.no_feed(), MED_editor.no_front_end()));
 }
 
 str run_case(MED_host.Buffers host, str line) {
@@ -123,6 +123,7 @@ str run_case(MED_host.Buffers host, str line) {
         }
     }
     MED_editor.Editor editor = MED_editor.new("");
+    MED_editor.Host around = MED_editor.no_host();
     // nvim has the vim plugins only when the case names them
     str plugins = "";
     if (fields.size() > 5) {
@@ -130,10 +131,10 @@ str run_case(MED_host.Buffers host, str line) {
     }
     for (str plugin in plugins.split(",")) {
         if (plugin == "surround") {
-            wake_plugin(host, editor, plugin);
+            around = wake_plugin(host, editor, plugin);
         } else if (plugin == "auto-pairs") {
             // it keeps notes on the buffer: a host of its own for each case
-            wake_plugin(plugin_host(), editor, "autopairs");
+            around = wake_plugin(plugin_host(), editor, "autopairs");
         }
     }
     editor.buffer.lines = text.split("\n");
@@ -150,23 +151,23 @@ str run_case(MED_host.Buffers host, str line) {
     editor.col = col;
     editor.clamp();
     editor.want_from_cursor();
-    MED_view.update(editor, editor.links());
-    MED_ex.feed_keys(editor, editor.links(), keys);
-    MED_ex.flush_maps(editor, editor.links());
+    MED_view.update(editor, around);
+    MED_ex.feed_keys(editor, around, keys);
+    MED_ex.flush_maps(editor, around);
     int escapes = 0;
     while ((editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) && escapes < 3) {
         // typeahead that ran out is an Esc for every prompt still open (<C-r>, <C-v> ...)
-        MED_ex.feed(editor, editor.links(), 27);
+        MED_ex.feed(editor, around, 27);
         escapes = escapes + 1;
     }
     if (editor.mode == MED_editor.CMDLINE) {
-        MED_ex.feed(editor, editor.links(), 27);
+        MED_ex.feed(editor, around, 27);
     }
     int prompts = 0;
     while (editor.sub_run.is_active && prompts < 1000) {
         /* a prompt still waiting when the keys end gets the Esc nvim's feedkeys() supplies
          * (and so does each one a `:g` raises after it) */
-        MED_ex.feed(editor, editor.links(), 27);
+        MED_ex.feed(editor, around, 27);
         prompts = prompts + 1;
     }
     editor.end_block();

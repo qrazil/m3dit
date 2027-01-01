@@ -6,7 +6,7 @@
 // ---
 /*   MED_host.Slot                    one buffer of the session: its editor, file and saved state
  *   MED_host.share_state(from, into) what the engine keeps across buffers (registers, search, options)
- *   MED_host.hand_over(from, into)   what goes to the buffer that gets the keys (keys that wait, a recording)
+ *   MED_host.hand_over(from, into, host)   what goes to the buffer that gets the keys (keys that wait, a recording)
  *   MED_host.ranged(request)         a request of the engine without the range in front of it, and that range
  *   MED_host.Buffers                 the slots as plugins see them
  *                                    (it implements ext/MED_ext_buf.m31's Host: what a buffer handle reaches)
@@ -136,7 +136,7 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
 
 /** `into` gets the keys that `from` had: with them go the keys and requests that wait, an insert (not into a list of files, `is_text`) and a recording (`q` ends it in any
  * buffer). After `share_state`. */
-pub void hand_over(MED_editor.Editor from, MED_editor.Editor into, bool is_text = true) {
+pub void hand_over(MED_editor.Editor from, MED_editor.Editor into, MED_editor.Host host, bool is_text = true) {
     from.departures = from.departures + 1;
     into.is_failed = false;
     into.macro_reg = from.macro_reg;
@@ -159,7 +159,7 @@ pub void hand_over(MED_editor.Editor from, MED_editor.Editor into, bool is_text 
         if (from.mode == MED_editor.REPLACE) {
             restart = 82;
         }
-        MED_vim.feed(from, from.links(), MED_key.ESC);
+        MED_vim.feed(from, host, MED_key.ESC);
         from.is_ins_at_eol = false;
     }
     from.close_step();
@@ -283,10 +283,10 @@ pub void Buffers.look(int id, MED_editor.Editor editor) {
 /** After an event is handled: ModeChanged and CursorMoved for the active buffer, each at most once, and between them
  * TextChanged for each changed stretch of any buffer. Changes the handlers make are not reported back to them. Gives the
  * contexts of the handlers that ran: the App carries out what they asked for. */
-pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, MED_ext.StatusFeed feed, int id, MED_editor.Editor editor, str path) {
+pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, MED_ext.StatusFeed feed, MED_editor.Host engine, int id, MED_editor.Editor editor, str path) {
     List<MED_ext.Ctx> ran = [];
     for (KeyAsked one in key_asked) {
-        MED_ext.Ctx context = MED_ext.context(ext, editor_of(one.buffer_id).or(editor), path, host: this, feed: feed, asked: one.asked);
+        MED_ext.Ctx context = MED_ext.context(ext, editor_of(one.buffer_id).or(editor), path, host: this, feed: feed, engine: engine, asked: one.asked);
         context.buffer_id = one.buffer_id;
         ran.push(context);
     }
@@ -301,17 +301,17 @@ pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, MED_ext.StatusFeed fee
     bool is_mode = is_same && editor.mode != seen_mode && ext.has_handler(MED_ext.Event.ModeChanged);
     bool is_cursor = is_same && (editor.row != seen_row || editor.col != seen_col) && ext.has_handler(MED_ext.Event.CursorMoved);
     if (!is_mode && !is_cursor) {
-        report_changes(ext, feed, ran);
+        report_changes(ext, feed, engine, ran);
         look(id, editor);
         return ran;
     }
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path, host: this, feed: feed);
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path, host: this, feed: feed, engine: engine);
     context.buffer_id = id;
     MED_ext.Info info = MED_ext.Info(file: path, buffer_id: id, mode_before: seen_mode, mode_after: editor.mode, row: editor.row, col: editor.col);
     if (is_mode) {
         ext.fire(MED_ext.Event.ModeChanged, context, info);
     }
-    report_changes(ext, feed, ran);
+    report_changes(ext, feed, engine, ran);
     if (is_cursor) {
         ext.fire(MED_ext.Event.CursorMoved, context, info);
     }
@@ -320,7 +320,7 @@ pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, MED_ext.StatusFeed fee
     return ran;
 }
 
-void Buffers.report_changes(MED_ext.Registry ext, MED_ext.StatusFeed feed, List<MED_ext.Ctx> ran) {
+void Buffers.report_changes(MED_ext.Registry ext, MED_ext.StatusFeed feed, MED_editor.Host engine, List<MED_ext.Ctx> ran) {
     List<Report> reports = [];
     for (Slot slot in slots) {
         if (slot.editor.buffer.changes.size() > 0) {
@@ -332,7 +332,7 @@ void Buffers.report_changes(MED_ext.Registry ext, MED_ext.StatusFeed feed, List<
     }
     for (Report report in reports) {
         Slot slot = report.slot;
-        MED_ext.Ctx context = MED_ext.context(ext, slot.editor, slot.path, host: this, feed: feed);
+        MED_ext.Ctx context = MED_ext.context(ext, slot.editor, slot.path, host: this, feed: feed, engine: engine);
         context.buffer_id = slot.id;
         for (MED_buffer.Change change in report.changes) {
             MED_ext.Info info = MED_ext.Info(file: slot.path, buffer_id: slot.id, row: slot.editor.row, col: slot.editor.col);
@@ -350,7 +350,7 @@ void Buffers.report_changes(MED_ext.Registry ext, MED_ext.StatusFeed feed, List<
 }
 
 /// What the argument of the plugin command on the command line completes to; asked of the plugin when `keys` is <Tab>.
-pub MED_complete.Wanted Buffers.wanted(MED_ext.Registry ext, MED_ext.StatusFeed feed, MED_editor.Editor editor, str path, List<int> keys, int id) {
+pub MED_complete.Wanted Buffers.wanted(MED_ext.Registry ext, MED_ext.StatusFeed feed, MED_editor.Host engine, MED_editor.Editor editor, str path, List<int> keys, int id) {
     if (editor.mode != MED_editor.CMDLINE || editor.cmd_type != 58 || keys.size() != 1 || (keys[0] & 255) != 9) {
         return MED_complete.Wanted();
     }
@@ -358,7 +358,7 @@ pub MED_complete.Wanted Buffers.wanted(MED_ext.Registry ext, MED_ext.StatusFeed 
     if (typed.start < 0) {
         return MED_complete.Wanted();
     }
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path, host: this, feed: feed);
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path, host: this, feed: feed, engine: engine);
     context.buffer_id = id;
     return ext.complete(typed.command, context, typed.argument);
 }
@@ -370,15 +370,16 @@ type KeyAsked {
 }
 
 /** The calls of the engine while it handles a key (MED_editor's KeyHost): a plugin's operator, text object, Insert hook, fold or
- * indent provider, and the plugin that follows the user through a text. */
+ * indent provider, and the plugin that follows the user through a text. Made for a call and not kept: `front` has the editors. */
 pub type KeyCalls {
     pub Buffers buffers;
     pub MED_ext.StatusFeed feed;
+    pub MED_editor.FrontEnd front;
 }
 
 // The context of a call from the engine; what the plugin asks for in it is carried out after the key (`watch`).
 MED_ext.Ctx KeyCalls.key_context(MED_editor.Editor editor) {
-    MED_ext.Ctx context = MED_ext.context(buffers.ext, editor, buffers.name_of(editor.number), host: buffers, feed: feed, asked: buffers.asked_for(editor.number));
+    MED_ext.Ctx context = MED_ext.context(buffers.ext, editor, buffers.name_of(editor.number), host: buffers, feed: feed, engine: MED_editor.Host(keys: this, front: front), asked: buffers.asked_for(editor.number));
     context.buffer_id = editor.number;
     return context;
 }

@@ -89,7 +89,7 @@ MED_app.App app_for(Sample sample, str theme_name, str themes_directory, TUI_sty
             app.editor.opts.set("cursorline", "true");
             app.editor.opts.set("colorcolumn", "70");
             app.editor.opts.set("indentguides", "true");
-            MED_ex.feed_keys(app.editor, app.editor.links(), MED_key.parse(sample.keys));
+            MED_ex.feed_keys(app.editor, app.host(), MED_key.parse(sample.keys));
             app.notice = "";
             return app;
         }

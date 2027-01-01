@@ -225,7 +225,8 @@ Editor NoFrontEnd.active(Editor editor) {
     return editor;
 }
 
-FrontEnd no_front_end() {
+/// No front end: a request stays in `Editor.requests`.
+pub FrontEnd no_front_end() {
     return NoFrontEnd();
 }
 
@@ -494,7 +495,7 @@ pub type Editor {
     pub List<str> user_commands = [];
     /// The options plugins declared (`Spec.options`); their values are in `opts` like the others.
     pub List<MED_option.Spec> plugin_options = [];
-    /// The operators, text objects and Insert-mode hooks of plugins, who runs them, and the operator that waits for its input.
+    /// The operators, text objects and Insert-mode hooks of plugins (`Host.keys` runs them), and the operator that waits for its input.
     pub MED_plugkeys.Table plugin_keys = MED_plugkeys.Table();
     pub KeyHost key_host = no_key_host();
     pub MED_plugkeys.Wait op_wait = MED_plugkeys.Wait();

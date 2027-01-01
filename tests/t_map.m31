@@ -15,7 +15,7 @@ MED_editor.Editor fresh(str text) {
 }
 
 void press(MED_editor.Editor editor, str notation) {
-    MED_ex.feed_keys(editor, editor.links(), MED_key.parse(notation));
+    MED_ex.feed_keys(editor, MED_editor.no_host(), MED_key.parse(notation));
 }
 
 MED_check.Check check = MED_check.Check();
@@ -50,13 +50,13 @@ check.ok("noremap", !MED_map.is_remapping("onoremap"));
 check.ok("remap", MED_map.is_remapping("omap"));
 // resolution
 MED_editor.Editor editor = fresh("one two\nthree four\nfive");
-check.ok("run map", MED_ex.did_run_line(editor, editor.links(), "nnoremap Q dd"));
+check.ok("run map", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap Q dd"));
 check.ok("no map yet for other mode", !editor.maps.has_any("i"));
 press(editor, "Q");
 check.eq_int("Q deleted a line", editor.buffer.lines.size(), 2);
 // a prefix waits until the next key or a flush
 editor = fresh("abc def");
-check.ok("run prefix", MED_ex.did_run_line(editor, editor.links(), "nnoremap xy ix<Esc>"));
+check.ok("run prefix", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap xy ix<Esc>"));
 press(editor, "x");
 check.eq_str("x waits", editor.buffer.lines[0], "abc def");
 check.eq_int("typeahead holds x", editor.ta_keys.size(), 1);
@@ -64,47 +64,47 @@ press(editor, "y");
 check.eq_str("xy runs", editor.buffer.lines[0], "xabc def");
 check.eq_int("typeahead empty", editor.ta_keys.size(), 0);
 press(editor, "x");
-MED_ex.flush_maps(editor, editor.links());
+MED_ex.flush_maps(editor, MED_editor.no_host());
 check.eq_str("flush: x deletes", editor.buffer.lines[0], "abc def");
 // noremap versus remap
 editor = fresh("abc");
-check.ok("m1", MED_ex.did_run_line(editor, editor.links(), "nmap a b"));
-check.ok("m2", MED_ex.did_run_line(editor, editor.links(), "nnoremap b x"));
+check.ok("m1", MED_ex.did_run_line(editor, MED_editor.no_host(), "nmap a b"));
+check.ok("m2", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap b x"));
 press(editor, "a");
 check.eq_str("a -> b -> x", editor.buffer.lines[0], "bc");
 // recursion is cut off
 editor = fresh("abc");
-check.ok("rec", MED_ex.did_run_line(editor, editor.links(), "nmap a a"));
+check.ok("rec", MED_ex.did_run_line(editor, MED_editor.no_host(), "nmap a a"));
 press(editor, "a");
 check.eq_str("E223", editor.message, "E223: Recursive mapping");
 check.eq_int("typeahead dropped", editor.ta_keys.size(), 0);
 // unmap, mapclear
 editor = fresh("abc");
-check.ok("u1", MED_ex.did_run_line(editor, editor.links(), "nnoremap a x"));
-check.ok("u2", MED_ex.did_run_line(editor, editor.links(), "inoremap a y"));
-check.ok("unmap n", MED_ex.did_run_line(editor, editor.links(), "nunmap a"));
+check.ok("u1", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap a x"));
+check.ok("u2", MED_ex.did_run_line(editor, MED_editor.no_host(), "inoremap a y"));
+check.ok("unmap n", MED_ex.did_run_line(editor, MED_editor.no_host(), "nunmap a"));
 check.ok("insert map kept", editor.maps.has_any("i"));
 check.ok("normal map gone", !editor.maps.has_any("n"));
-check.ok("E31", !MED_ex.did_run_line(editor, editor.links(), "nunmap a"));
+check.ok("E31", !MED_ex.did_run_line(editor, MED_editor.no_host(), "nunmap a"));
 check.eq_str("E31 text", editor.message, "E31: No such mapping");
-check.ok("clear", MED_ex.did_run_line(editor, editor.links(), "imapclear"));
+check.ok("clear", MED_ex.did_run_line(editor, MED_editor.no_host(), "imapclear"));
 check.ok("all gone", !editor.maps.has_any_mapping());
 // <leader> uses the leader of the time
 editor = fresh("abc");
-check.ok("let", MED_ex.did_run_line(editor, editor.links(), "let mapleader = \",\""));
-check.ok("leader map", MED_ex.did_run_line(editor, editor.links(), "nnoremap <leader>x dd"));
+check.ok("let", MED_ex.did_run_line(editor, MED_editor.no_host(), "let mapleader = \",\""));
+check.ok("leader map", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap <leader>x dd"));
 check.eq_int("leader key", editor.maps.normal[0].lhs[0], 44);
-check.ok("let space", MED_ex.did_run_line(editor, editor.links(), "let g:mapleader = \"\\<Space>\""));
+check.ok("let space", MED_ex.did_run_line(editor, MED_editor.no_host(), "let g:mapleader = \"\\<Space>\""));
 check.eq_str("space leader", editor.maps.leader, " ");
 // the listing
 editor = fresh("abc");
-check.ok("list1", MED_ex.did_run_line(editor, editor.links(), "nnoremap a x"));
-check.ok("list2", MED_ex.did_run_line(editor, editor.links(), "nmap"));
+check.ok("list1", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap a x"));
+check.ok("list2", MED_ex.did_run_line(editor, MED_editor.no_host(), "nmap"));
 check.ok("listing names the map", editor.message.contains("a"));
 // <buffer> maps: the buffer's own table first, the global one after; each buffer has its own
 editor = fresh("abc");
-check.ok("global", MED_ex.did_run_line(editor, editor.links(), "nnoremap a x"));
-check.ok("local", MED_ex.did_run_line(editor, editor.links(), "nnoremap <buffer> a dd"));
+check.ok("global", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap a x"));
+check.ok("local", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap <buffer> a dd"));
 check.eq_int("one global map", editor.maps.normal.size(), 1);
 check.eq_int("one local map", editor.local_maps.normal.size(), 1);
 check.eq_int("the local one comes first", MED_map.resolve(editor.maps.table_with(editor.local_maps, "n"), [97], false), 0);
@@ -114,12 +114,12 @@ other.maps = editor.maps;
 check.ok("another buffer shares the global maps", other.maps.has_any("n") && !other.local_maps.has_any_mapping());
 press(editor, "a");
 check.eq_str("the local map ran", editor.buffer.dump(), "");
-check.ok("unmap with no flag leaves the local one", MED_ex.did_run_line(editor, editor.links(), "nnoremap <buffer> b x"));
-check.ok("E31 for a global unmap of a local map", !MED_ex.did_run_line(editor, editor.links(), "nunmap b"));
-check.ok("unmap <buffer>", MED_ex.did_run_line(editor, editor.links(), "nunmap <buffer> b"));
-check.ok("mapclear <buffer>", MED_ex.did_run_line(editor, editor.links(), "nmapclear <buffer>"));
+check.ok("unmap with no flag leaves the local one", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap <buffer> b x"));
+check.ok("E31 for a global unmap of a local map", !MED_ex.did_run_line(editor, MED_editor.no_host(), "nunmap b"));
+check.ok("unmap <buffer>", MED_ex.did_run_line(editor, MED_editor.no_host(), "nunmap <buffer> b"));
+check.ok("mapclear <buffer>", MED_ex.did_run_line(editor, MED_editor.no_host(), "nmapclear <buffer>"));
 check.ok("the local table is empty and the global kept", !editor.local_maps.has_any_mapping() && editor.maps.has_any("n"));
-check.ok("a listing marks local maps", MED_ex.did_run_line(editor, editor.links(), "nnoremap <buffer> c x") && MED_ex.did_run_line(editor, editor.links(), "nmap <buffer>") && editor.message.contains("@"));
+check.ok("a listing marks local maps", MED_ex.did_run_line(editor, MED_editor.no_host(), "nnoremap <buffer> c x") && MED_ex.did_run_line(editor, MED_editor.no_host(), "nmap <buffer>") && editor.message.contains("@"));
 // the editor's own table of UI commands is data
 check.ok("UI commands are in the editor", editor.ui_commands.contains("Registers") && editor.ui_commands.contains("Plugins") && !editor.ui_commands.contains("substitute"));
 // a macro that a macro runs needs no stack: one that repeats a change to the end of the file, and one that never ends
@@ -135,6 +135,6 @@ check.ok("a macro without an end is E169", short_text.message.starts_with("E169"
 short_text = fresh("a b\nc d");
 press(short_text, "0y$");
 short_text.regs.set_named("a", MED_register.Reg([":@a"], MED_register.CHAR));
-MED_ex.did_run_line(short_text, short_text.links(), "@a");
+MED_ex.did_run_line(short_text, MED_editor.no_host(), "@a");
 check.ok("a register that runs itself with :@ is E169", short_text.message.starts_with("E169"));
 check.finish("t_map");

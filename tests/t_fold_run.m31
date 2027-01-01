@@ -27,7 +27,7 @@ match (io.read(arguments[1])) {
             List<str> parts = [];
             for (int level in 0 .. 7) {
                 editor.opts.set("foldlevel", level.to_str());
-                MED_autofold.sync(editor, editor.links());
+                MED_autofold.sync(editor, MED_editor.no_host());
                 int row = 0;
                 while (row < editor.buffer.line_count()) {
                     int last = editor.fold_end_of(row);

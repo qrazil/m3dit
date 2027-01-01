@@ -601,7 +601,7 @@ pub str State.edit_file(MED_ext.Ctx context, str key, List<MEDX_lsp_proto.TextEd
     match (target) {
         case Some(MED_ext_buf.Buf buffer): {
             MED_buffer.Pos cursor = context.cursor();
-            if (!buffer.did_set_lines(0, -1, MEDX_lsp_proto.apply_edits(buffer.lines(0, -1), edits))) {
+            if (!context.did_set_lines(buffer, 0, -1, MEDX_lsp_proto.apply_edits(buffer.lines(0, -1), edits))) {
                 return "could not edit " + key;
             }
             if (buffer.buffer_id() == context.buffer_id) {

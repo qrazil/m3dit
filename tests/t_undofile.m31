@@ -11,8 +11,8 @@ MED_check.Check check = MED_check.Check();
 
 MED_editor.Editor edited(str text, str keys) {
     MED_editor.Editor editor = MED_editor.new(text);
-    MED_ex.feed_keys(editor, editor.links(), MED_key.parse(keys));
-    MED_ex.flush_maps(editor, editor.links());
+    MED_ex.feed_keys(editor, MED_editor.no_host(), MED_key.parse(keys));
+    MED_ex.flush_maps(editor, MED_editor.no_host());
     return editor;
 }
 
@@ -29,19 +29,19 @@ check.ok("restored", MED_undofile.did_restore(second, data));
 check.eq_int("nodes", second.nodes.size(), first.nodes.size());
 check.eq_int("current", second.current, first.current);
 // redo on the restored tree gives the same text the original gives
-MED_ex.feed_keys(first, first.links(), MED_key.parse("<C-r><C-r>"));
-MED_ex.feed_keys(second, second.links(), MED_key.parse("<C-r><C-r>"));
+MED_ex.feed_keys(first, MED_editor.no_host(), MED_key.parse("<C-r><C-r>"));
+MED_ex.feed_keys(second, MED_editor.no_host(), MED_key.parse("<C-r><C-r>"));
 check.eq_str("redo text", second.buffer.dump(), first.buffer.dump());
-MED_ex.feed_keys(first, first.links(), MED_key.parse("uuu"));
-MED_ex.feed_keys(second, second.links(), MED_key.parse("uuu"));
+MED_ex.feed_keys(first, MED_editor.no_host(), MED_key.parse("uuu"));
+MED_ex.feed_keys(second, MED_editor.no_host(), MED_key.parse("uuu"));
 check.eq_str("undo to the start", second.buffer.dump(), "one\ntwo\nthree\n");
 check.eq_str("undo to the start (orig)", first.buffer.dump(), "one\ntwo\nthree\n");
 // a branch: undo, change again, then g- and g+ walk the same way in the copy
 MED_editor.Editor third = edited("alpha beta", "xuiq<Esc>g-g-");
 MED_editor.Editor fourth = fresh(third.buffer.dump());
 check.ok("branch restored", MED_undofile.did_restore(fourth, MED_undofile.encode(third)));
-MED_ex.feed_keys(third, third.links(), MED_key.parse("g+g+"));
-MED_ex.feed_keys(fourth, fourth.links(), MED_key.parse("g+g+"));
+MED_ex.feed_keys(third, MED_editor.no_host(), MED_key.parse("g+g+"));
+MED_ex.feed_keys(fourth, MED_editor.no_host(), MED_key.parse("g+g+"));
 check.eq_str("g+ on a branch", fourth.buffer.dump(), third.buffer.dump());
 // text that changed is refused and nothing is touched
 MED_editor.Editor fifth = fresh("different");

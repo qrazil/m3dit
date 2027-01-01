@@ -8,7 +8,7 @@
  *                                         number and ask context.buffer_of(number) again
  *     read     buf.buffer_id() is_open() name() filetype() line_count() line(row) lines(first, stop) text() cursor()
  *              change_count()
- *     edit     buf.can_edit() did_set_lines(first, stop, lines) did_replace(from, stop, text)
+ *     edit     buf.can_edit(), then context.did_set_lines(buf, first, stop, lines) did_replace_in(buf, from, stop, text)
  *              (all edits of one handler are one undo step of that buffer)
  *     keep     buf.data(key) set_data(key, value)      a plugin's own notes, gone with the buffer
  *   MED_ext_buf.TextEdit                  one replacement, for context.transaction(buf, edits, options)
@@ -284,68 +284,6 @@ pub bool Buf.can_edit() {
     }
 }
 
-/** Replace the text from `from` to `stop` (the end is not included) with `text`. False (and nothing done) when the buffer
- * may not be edited now or the range is not in it. */
-pub bool Buf.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
-    match (editor()) {
-        case Some(MED_editor.Editor found): {
-            if (!is_writable() || MED_editor.range_problem(found, from, stop).size() > 0 || !edits.did_open(found)) {
-                return false;
-            }
-            MED_buffer.Edit done = found.change(found.links(), from, stop, text, is_above: MED_editor.is_lines_above(from, stop, text));
-            MED_undorebase.follow(found, from, done.removed, text);
-            return true;
-        }
-        case None: {
-            return false;
-        }
-    }
-}
-
-/** Replace lines `first` up to `stop` (not included; -1: to the end) with `fresh`: `did_set_lines(3, 3, rows)` inserts,
- * `did_set_lines(3, 5, [])` deletes. Lines that stay as they are are not touched. False as for `did_replace`. */
-pub bool Buf.did_set_lines(int first, int stop, List<str> fresh) {
-    int count = line_count();
-    int end = stop;
-    if (end < 0) {
-        end = count;
-    }
-    if (first < 0 || end > count || first > end || !can_edit()) {
-        return false;
-    }
-    int start = first;
-    int low = 0;
-    int high = fresh.size();
-    while (start < end && low < high && line(start) == fresh[low]) {
-        start = start + 1;
-        low = low + 1;
-    }
-    while (start < end && low < high && line(end - 1) == fresh[high - 1]) {
-        end = end - 1;
-        high = high - 1;
-    }
-    if (start == end && low == high) {
-        return true;
-    }
-    str text = fresh.slice(low, high).join("\n");
-    if (end < count) {
-        if (low < high) {
-            text = text + "\n";
-        }
-        return did_replace(MED_buffer.Pos(start, 0), MED_buffer.Pos(end, 0), text);
-    }
-    MED_buffer.Pos last = MED_buffer.Pos(count - 1, line(count - 1).size());
-    if (start == 0 || (low < high && start < end)) {
-        return did_replace(MED_buffer.Pos(start, 0), last, text);
-    }
-    // the last lines go, or lines come after the last
-    MED_buffer.Pos before = MED_buffer.Pos(start - 1, line(start - 1).size());
-    if (low < high) {
-        text = "\n" + text;
-    }
-    return did_replace(before, last, text);
-}
-
 /// The plugin the handle was given to (its layers are kept under this name).
 pub str Buf.owner_name() {
     return owner;
@@ -460,18 +398,79 @@ pub Buf handle_on(Host host, Edits edits, int number, MED_editor.Editor editor, 
     return Buf(number, host, [editor], edits, owner);
 }
 
+/** `Ctx.did_replace_in`: replace the text from `from` to `stop` (the end is not included) with `text`. False (and nothing done) when the buffer
+ * may not be edited now or the range is not in it. */
+pub bool did_replace(Buf buffer, MED_editor.Host engine, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    match (buffer.editor()) {
+        case Some(MED_editor.Editor found): {
+            if (!buffer.is_writable() || MED_editor.range_problem(found, from, stop).size() > 0 || !buffer.edits.did_open(found)) {
+                return false;
+            }
+            MED_buffer.Edit done = found.change(engine, from, stop, text, is_above: MED_editor.is_lines_above(from, stop, text));
+            MED_undorebase.follow(found, from, done.removed, text);
+            return true;
+        }
+        case None: {
+            return false;
+        }
+    }
+}
+
+/** `Ctx.did_set_lines`: replace lines `first` up to `stop` (not included; -1: to the end) with `fresh`. Lines that stay as they are are not touched. False as for `did_replace`. */
+pub bool did_set_lines(Buf buffer, MED_editor.Host engine, int first, int stop, List<str> fresh) {
+    int count = buffer.line_count();
+    int end = stop;
+    if (end < 0) {
+        end = count;
+    }
+    if (first < 0 || end > count || first > end || !buffer.can_edit()) {
+        return false;
+    }
+    int start = first;
+    int low = 0;
+    int high = fresh.size();
+    while (start < end && low < high && buffer.line(start) == fresh[low]) {
+        start = start + 1;
+        low = low + 1;
+    }
+    while (start < end && low < high && buffer.line(end - 1) == fresh[high - 1]) {
+        end = end - 1;
+        high = high - 1;
+    }
+    if (start == end && low == high) {
+        return true;
+    }
+    str text = fresh.slice(low, high).join("\n");
+    if (end < count) {
+        if (low < high) {
+            text = text + "\n";
+        }
+        return did_replace(buffer, engine, MED_buffer.Pos(start, 0), MED_buffer.Pos(end, 0), text);
+    }
+    MED_buffer.Pos last = MED_buffer.Pos(count - 1, buffer.line(count - 1).size());
+    if (start == 0 || (low < high && start < end)) {
+        return did_replace(buffer, engine, MED_buffer.Pos(start, 0), last, text);
+    }
+    // the last lines go, or lines come after the last
+    MED_buffer.Pos before = MED_buffer.Pos(start - 1, buffer.line(start - 1).size());
+    if (low < high) {
+        text = "\n" + text;
+    }
+    return did_replace(buffer, engine, before, last, text);
+}
+
 /** `Ctx.transaction`: apply `changes` in order, each in the coordinates the ones before it left, all of them or none. Gives
  * how many there were. */
-pub Result<int, str> transact(Buf buffer, List<TextEdit> changes, TransactionOpts opts) {
+pub Result<int, str> transact(Buf buffer, MED_editor.Host engine, List<TextEdit> changes, TransactionOpts opts) {
     match (buffer.editor()) {
         case Some(MED_editor.Editor editor): {
             if (!buffer.is_writable()) {
                 return Result<int, str>.Err("the buffer is not text to edit");
             }
             if (opts.is_remote) {
-                return apply_remote(buffer, editor, changes);
+                return apply_remote(buffer, engine, editor, changes);
             }
-            return apply_local(buffer, editor, changes);
+            return apply_local(buffer, engine, editor, changes);
         }
         case None: {
             return Result<int, str>.Err("the buffer is closed");
@@ -480,7 +479,7 @@ pub Result<int, str> transact(Buf buffer, List<TextEdit> changes, TransactionOpt
 }
 
 // The user's kind of change: one undo step, or a part of the one the handler has open.
-Result<int, str> apply_local(Buf buffer, MED_editor.Editor editor, List<TextEdit> changes) {
+Result<int, str> apply_local(Buf buffer, MED_editor.Host engine, MED_editor.Editor editor, List<TextEdit> changes) {
     if (editor.is_block_open && !editor.is_plugin_block) {
         return Result<int, str>.Err("the buffer is being edited");
     }
@@ -494,7 +493,7 @@ Result<int, str> apply_local(Buf buffer, MED_editor.Editor editor, List<TextEdit
             editor.set_cursor(cursor);
             return Result<int, str>.Err(why);
         }
-        MED_buffer.Edit edit = editor.change(editor.links(), one.from, one.stop, one.text, is_above: MED_editor.is_lines_above(one.from, one.stop, one.text));
+        MED_buffer.Edit edit = editor.change(engine, one.from, one.stop, one.text, is_above: MED_editor.is_lines_above(one.from, one.stop, one.text));
         MED_undorebase.follow(editor, one.from, edit.removed, one.text);
         done = done + 1;
     }
@@ -507,7 +506,7 @@ Result<int, str> apply_local(Buf buffer, MED_editor.Editor editor, List<TextEdit
     return Result<int, str>.Ok(done);
 }
 
-Result<int, str> apply_remote(Buf buffer, MED_editor.Editor editor, List<TextEdit> changes) {
+Result<int, str> apply_remote(Buf buffer, MED_editor.Host engine, MED_editor.Editor editor, List<TextEdit> changes) {
     if (MED_undorebase.is_busy(editor)) {
         return Result<int, str>.Err("the buffer is busy with a command: try again");
     }
@@ -521,12 +520,12 @@ Result<int, str> apply_remote(Buf buffer, MED_editor.Editor editor, List<TextEdi
             break;
         }
         back.push(TextEdit(one.from, MED_buffer.advance(one.from, one.text), editor.buffer.text(one.from, one.stop)));
-        MED_undorebase.apply(editor, editor.links(), one.from, one.stop, one.text);
+        MED_undorebase.apply(editor, engine, one.from, one.stop, one.text);
     }
     if (why.size() > 0) {
         int index = back.size() - 1;
         while (index >= 0) {
-            MED_undorebase.apply(editor, editor.links(), back[index].from, back[index].stop, back[index].text);
+            MED_undorebase.apply(editor, engine, back[index].from, back[index].stop, back[index].text);
             index = index - 1;
         }
         editor.buffer.origin = origin;

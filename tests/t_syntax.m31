@@ -103,11 +103,11 @@ check.ok("self is a builtin variable", has_class(classes_at(calls, 0), SYN_class
 // --- incremental: edits move the states -------------------------------------------
 MED_editor.Editor edited = open("a.c", "int a;\nint b;\nint c;\n");
 check.eq_int("before: plain", classes_at(edited, 2)[0], SYN_class.TYPE);
-edited.change(edited.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "/* ");
+edited.change(MED_editor.no_host(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "/* ");
 check.eq_int("an opened comment reaches the later lines", classes_at(edited, 2)[0], SYN_class.COMMENT);
-edited.change(edited.links(), MED_buffer.Pos(1, 0), MED_buffer.Pos(1, 0), "*/ ");
+edited.change(MED_editor.no_host(), MED_buffer.Pos(1, 0), MED_buffer.Pos(1, 0), "*/ ");
 check.eq_int("closed again", classes_at(edited, 2)[0], SYN_class.TYPE);
-edited.change(edited.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "x\ny\n");
+edited.change(MED_editor.no_host(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "x\ny\n");
 check.eq_int("lines inserted above keep the states", classes_at(edited, 4)[0], SYN_class.TYPE);
 check.eq_int("the new line is code", classes_at(edited, 2)[0], SYN_class.COMMENT);
 // --- ten languages opened as files -----------------------------------------------------
@@ -132,12 +132,12 @@ for (int index in 0 .. paths.size()) {
 // --- several changes between two looks -------------------------------------------------------
 MED_editor.Editor twice = open("a.c", "int a;\nint b;\nint c;\nint d;\nint e;");
 classes_at(twice, 4);
-twice.change(twice.links(), MED_buffer.Pos(3, 0), MED_buffer.Pos(3, 0), "/* ");
-twice.change(twice.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), " ");
+twice.change(MED_editor.no_host(), MED_buffer.Pos(3, 0), MED_buffer.Pos(3, 0), "/* ");
+twice.change(MED_editor.no_host(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), " ");
 check.eq_int("a comment opened below another change", classes_at(twice, 4)[0], SYN_class.COMMENT);
 MED_editor.Editor whole = open("a.c", "int a;\nint b;\nint c;\nint d;\nint e;");
 classes_at(whole, 4);
-whole.change(whole.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(3, 6), " int a;\nint b;\n/* c;\nint d;");
+whole.change(MED_editor.no_host(), MED_buffer.Pos(0, 0), MED_buffer.Pos(3, 6), " int a;\nint b;\n/* c;\nint d;");
 check.eq_int("a comment opened in the third of four rows replaced at once", classes_at(whole, 4)[0], SYN_class.COMMENT);
 // --- speed: 20k lines, incremental ---------------------------------------------------------
 List<str> big = [];
@@ -155,7 +155,7 @@ check.ok("20k lines classified", shown > 0);
 // 1000 keystrokes at the top of the file, each followed by a redraw of 50 lines
 started = timer.monotonic_ns();
 for (int key in 0 .. 1000) {
-    large.change(large.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "x");
+    large.change(MED_editor.no_host(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "x");
     for (int row in 0 .. 50) {
         classes_at(large, row);
     }

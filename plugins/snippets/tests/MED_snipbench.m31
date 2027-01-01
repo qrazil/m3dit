@@ -17,16 +17,21 @@ pub type Bench {
     pub MEDX_snippets.Snippets plugin;
 }
 
+/// What the engine runs in: the plugin, and no front end.
+pub MED_editor.Host Bench.host() {
+    return MED_editor.Host(keys: MED_host.KeyCalls(buffers, MED_ext.no_feed(), MED_editor.no_front_end()));
+}
+
 pub void Bench.type_keys(List<int> keys) {
-    MED_ex.feed_keys(editor, editor.links(), keys);
+    MED_ex.feed_keys(editor, host(), keys);
 }
 
 /// Expand `body` at the cursor, as another plugin does through the service.
 pub bool Bench.did_expand(str body) {
-    MED_ext.Ctx context = MED_ext.context(api, editor, editor.buffer.path, host: buffers);
+    MED_ext.Ctx context = MED_ext.context(api, editor, editor.buffer.path, host: buffers, engine: host());
     context.buffer_id = editor.number;
     MED_buffer.Pos place = editor.cursor();
-    bool did_run = MED_vim.did_in_insert(editor, editor.links(), (MED_editor.Editor subject) => MED_service.did_expand_snippet(context, body, place, place));
+    bool did_run = MED_vim.did_in_insert(editor, host(), (MED_editor.Editor subject) => MED_service.did_expand_snippet(context, body, place, place));
     context.close_edits();
     return did_run;
 }
@@ -50,6 +55,5 @@ pub Bench open(str text, str path, List<MEDX_snippets_body.Entry> entries) {
     api.finish_install();
     api.activate_eager();
     editor.plugin_keys = api.keys;
-    editor.key_host = MED_host.KeyCalls(buffers, MED_ext.no_feed());
     return Bench(editor, api, buffers, plugin);
 }

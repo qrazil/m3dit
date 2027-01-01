@@ -285,7 +285,7 @@ the buffer is closed (section 0.17; kept handles were allowed until 0.16). When 
 | `Buf.buffer_id()`, `Buf.is_open()`, `Buf.name()`, `Buf.filetype()` | which buffer it is | mock_collab, treesitter, lsp |
 | `Buf.line_count()`, `Buf.line(row)`, `Buf.lines(first, stop)`, `Buf.text()` | reading; `text()` has no line end after the last line | mock_collab, treesitter |
 | `Buf.cursor()`, `Buf.change_count()` | the buffer's cursor; a number that differs after every change | smooth |
-| `Buf.can_edit()`, `Buf.did_replace(from, stop, text)`, `Buf.did_set_lines(first, stop, lines)` | editing: all that one handler does to a buffer is one undo step there | lsp (format on save) |
+| `Buf.can_edit()`, since 0.17.0 `Ctx.did_replace_in(buffer, from, stop, text)`, `Ctx.did_set_lines(buffer, first, stop, lines)` | editing: all that one handler does to a buffer is one undo step there | lsp (format on save) |
 | `Buf.data(key)`, `Buf.set_data(key, value)` | the plugin's own notes on a buffer, gone with it | autopairs |
 
 `Ctx` hands the handles out; `MED_ext_buf.handle`, `handle_on`, `transact`, `Edits.did_open` and `Edits.did_close` are the
@@ -768,6 +768,7 @@ plugin keeps must therefore not hold the registry, a buffer or the app. Those ar
 | a reply or a job that captures `buffer` | capture its number |
 | `client.request(method, parameters, reply)`, `client.cancel(id)` | `client.request(context, method, parameters, reply)`, `client.cancel(context, id)`. A `MED_rpc.Client` may be kept: the registry has the replies, as long as the program runs. `client.is_waiting(id)` says whether an answer is still to come |
 | a kept `SourceSpec`, to set its `is_on` | `context.set_source_on(name, is_on)` |
+| `buffer.did_replace(from, stop, text)`, `buffer.did_set_lines(first, stop, lines)` | `context.did_replace_in(buffer, from, stop, text)`, `context.did_set_lines(buffer, first, stop, lines)`: an edit may reach the plugin that follows the user through the text, and the `Ctx` knows the way there |
 | a kept function that captures the object it is kept in | give the function, or the object, to the call that needs it |
 
 New with it, for a protocol that is not `MED_rpc`: `Ctx.proc_expect(process, id, run)` has `run` called for answer `id` of a program, `Ctx.proc_answer(process, id)` says that the answer is there (who waits goes
@@ -779,7 +780,8 @@ For a host or a test:
 |---|---|
 | `Registry.feed`, `Registry.edits.host` | `MED_ext.context(registry, editor, file, host: buffers, feed: answers)`; both may be left out (`MED_ext_buf.no_host()`, `MED_ext.no_feed()`). With an App: `app.context_for(editor, file)` |
 | `Registry.set_off(owner, is_off)` | `Registry.set_off(owner, is_off, host)`: the marks on the buffers of `host` go |
-| `editor.key_host = buffers` | `MED_host.KeyCalls(buffers, feed)` |
+| `editor.key_host = buffers`, `editor.front = app` | a `MED_editor.Host(keys:, front:)`, given to each call that needs it: `MED_ex.feed(editor, host, key)`, `editor.change(host, from, stop, text)`, `editor.did_undo(host)`. `MED_editor.no_host()` where neither plugins nor a front end take part, `app.host()` with an App, `MED_editor.Host(keys: MED_host.KeyCalls(buffers, feed, MED_editor.no_front_end()))` for plugins without one. Make it for the call and do not keep it |
+| a `Ctx` of a test whose plugin edits or runs commands | `MED_ext.context(..., engine: host)`; left out, it is `MED_editor.no_host()` |
 | `context.notice`, `context.has_pick` and the other fields the app reads afterwards | `context.asked.notice`, `context.asked.has_pick` ... (`MED_ext.Asked`) |
 
 ## 1. What an extension is

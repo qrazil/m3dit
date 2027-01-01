@@ -48,10 +48,10 @@ MED_ext_buf.TextEdit cut(int row, int col, int stop_row, int stop_col) {
 Result<bool, str> edit_first(MED_ext.Ctx context) {
     match (context.buffer_of(1)) {
         case Some(MED_ext_buf.Buf first): {
-            first.did_set_lines(1, 2, ["TWO", "and a half"]);
-            first.did_set_lines(-1, 0, ["never"]);
-            first.did_set_lines(first.line_count(), -1, ["last"]);
-            first.did_set_lines(0, 1, []);
+            context.did_set_lines(first, 1, 2, ["TWO", "and a half"]);
+            context.did_set_lines(first, -1, 0, ["never"]);
+            context.did_set_lines(first, first.line_count(), -1, ["last"]);
+            context.did_set_lines(first, 0, 1, []);
             first.set_data("seen", "yes");
             return done();
         }
@@ -171,7 +171,7 @@ match (MED_app.open("")) {
         press(app, "u");
         check.eq_str("u undoes the user's text only", lines_of(app, 0), "top|one+|two|three");
         press(app, "\x12");
-        app.editor.did_redo(app.editor.links());
+        app.editor.did_redo(app.host());
         check.eq_str("and redo brings it back", lines_of(app, 0), "top|one+mine|two|three");
         // while the user types
         app.saved_current = app.editor.current;
@@ -191,7 +191,7 @@ match (MED_app.open("")) {
         check.ok("the file has another text now", app.is_modified());
         // a listing is not to be edited, a closed buffer is nobody
         press(app, ":b2\r:bd! 1\r");
-        check.ok("closed", !first.is_open() && first.line_count() == 0 && !first.did_set_lines(0, 0, ["x"]));
+        check.ok("closed", !first.is_open() && first.line_count() == 0 && !app.context_for(app.editor, "").did_set_lines(first, 0, 0, ["x"]));
         check.ok("the other lives", second.is_open());
     }
     case Err(str message): {
@@ -201,7 +201,7 @@ match (MED_app.open("")) {
 // without a front end the handler's own buffer still has a handle
 MED_editor.Editor single = MED_editor.new("a\nb\n");
 MED_ext.Ctx alone = MED_ext.context(MED_ext.Registry(), single, "");
-check.ok("edit", alone.buffer().did_set_lines(1, 2, ["c", "d"]));
+check.ok("edit", alone.did_set_lines(alone.buffer(), 1, 2, ["c", "d"]));
 alone.close_edits();
 check.eq_str("done", alone.text(), "a\nc\nd");
 check.eq_int("one step", single.nodes.size(), 2);
