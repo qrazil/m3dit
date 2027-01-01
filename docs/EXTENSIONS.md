@@ -774,6 +774,7 @@ For a host or a test:
 | `Registry.feed`, `Registry.edits.host` | `MED_ext.context(registry, editor, file, host: buffers, feed: answers)`; both may be left out (`MED_ext_buf.no_host()`, `MED_ext.no_feed()`). With an App: `app.context_for(editor, file)` |
 | `Registry.set_off(owner, is_off)` | `Registry.set_off(owner, is_off, host)`: the marks on the buffers of `host` go |
 | `editor.key_host = buffers` | `MED_host.KeyCalls(buffers, feed)` |
+| `context.notice`, `context.has_pick` and the other fields the app reads afterwards | `context.asked.notice`, `context.asked.has_pick` ... (`MED_ext.Asked`) |
 
 ## 1. What an extension is
 

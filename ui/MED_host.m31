@@ -184,8 +184,16 @@ pub type Buffers {
     List<int> remote_ids = [];
     /// The plugins, for the operators, text objects and hooks the engine calls while it handles a key.
     pub MED_ext.Registry ext = MED_ext.Registry();
-    /// The contexts of those calls; `watch` hands them to the App.
-    List<MED_ext.Ctx> key_contexts = [];
+    /// What the plugins asked for in those calls; `watch` hands it to the App.
+    List<KeyAsked> key_asked = [];
+}
+
+// Where the plugins' wishes go in a call of the engine for buffer `id`.
+MED_ext.Asked Buffers.asked_for(int id) {
+    if (key_asked.size() == 0 || key_asked[key_asked.size() - 1].buffer_id != id) {
+        key_asked.push(KeyAsked(id, MED_ext.Asked()));
+    }
+    return key_asked[key_asked.size() - 1].asked;
 }
 
 int Buffers.index_of(int id) {
@@ -276,8 +284,13 @@ pub void Buffers.look(int id, MED_editor.Editor editor) {
  * TextChanged for each changed stretch of any buffer. Changes the handlers make are not reported back to them. Gives the
  * contexts of the handlers that ran: the App carries out what they asked for. */
 pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, MED_ext.StatusFeed feed, int id, MED_editor.Editor editor, str path) {
-    List<MED_ext.Ctx> ran = key_contexts;
-    key_contexts = [];
+    List<MED_ext.Ctx> ran = [];
+    for (KeyAsked one in key_asked) {
+        MED_ext.Ctx context = MED_ext.context(ext, editor_of(one.buffer_id).or(editor), path, host: this, feed: feed, asked: one.asked);
+        context.buffer_id = one.buffer_id;
+        ran.push(context);
+    }
+    key_asked = [];
     int position = index_of(id);
     if (position >= 0) {
         // the App keeps the active buffer's file name itself (`:file NAME`)
@@ -350,6 +363,12 @@ pub MED_complete.Wanted Buffers.wanted(MED_ext.Registry ext, MED_ext.StatusFeed 
     return ext.complete(typed.command, context, typed.argument);
 }
 
+/// What plugins asked for while the engine handled a key in buffer `buffer_id`.
+type KeyAsked {
+    int buffer_id;
+    MED_ext.Asked asked;
+}
+
 /** The calls of the engine while it handles a key (MED_editor's KeyHost): a plugin's operator, text object, Insert hook, fold or
  * indent provider, and the plugin that follows the user through a text. */
 pub type KeyCalls {
@@ -359,9 +378,8 @@ pub type KeyCalls {
 
 // The context of a call from the engine; what the plugin asks for in it is carried out after the key (`watch`).
 MED_ext.Ctx KeyCalls.key_context(MED_editor.Editor editor) {
-    MED_ext.Ctx context = MED_ext.context(buffers.ext, editor, buffers.name_of(editor.number), host: buffers, feed: feed);
+    MED_ext.Ctx context = MED_ext.context(buffers.ext, editor, buffers.name_of(editor.number), host: buffers, feed: feed, asked: buffers.asked_for(editor.number));
     context.buffer_id = editor.number;
-    buffers.key_contexts.push(context);
     return context;
 }
 

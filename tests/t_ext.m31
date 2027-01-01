@@ -96,7 +96,7 @@ check.eq_int("first ran", first.runs, 1);
 check.eq_str("info reaches the handler", second.last_file, "/tmp/x.txt");
 check.eq_int("an event nobody listens to", api.fire(MED_ext.Event.Shutdown, main_context, MED_ext.Info()), 0);
 check.ok("command runs", api.did_run_command("Hello", main_context, "world", false));
-check.eq_str("command saw arguments", main_context.notice, "hello world");
+check.eq_str("command saw arguments", main_context.asked.notice, "hello world");
 check.ok("unknown command", !api.did_run_command("Nope", main_context, "", false));
 // consumption: Ok(false) stops later handlers
 MED_ext.Registry stop = MED_ext.Registry();

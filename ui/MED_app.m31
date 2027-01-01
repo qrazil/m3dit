@@ -7234,65 +7234,65 @@ void App.ext_finish(MED_ext.Ctx context) {
     if (ext.answers.size() > 0 || ext.updates.size() > 0) {
         source_take();
     }
-    if (context.notice.size() > 0) {
-        notice = context.notice;
+    if (context.asked.notice.size() > 0) {
+        notice = context.asked.notice;
     }
     str problem = ext_problem_text();
     if (problem.size() > 0) {
         notice = problem;
         write_problem = problem;
     }
-    if (context.note_texts.size() > 0) {
-        List<str> texts = context.note_texts;
-        List<int> levels = context.note_levels;
-        context.note_texts = [];
-        context.note_levels = [];
+    if (context.asked.note_texts.size() > 0) {
+        List<str> texts = context.asked.note_texts;
+        List<int> levels = context.asked.note_levels;
+        context.asked.note_texts = [];
+        context.asked.note_levels = [];
         for (int index in 0 .. texts.size()) {
             notify_user(levels[index], texts[index], true);
         }
     }
-    if (context.pane_ops.size() > 0) {
-        List<MED_ext.PaneOp> pane_changes = context.pane_ops;
-        context.pane_ops = [];
+    if (context.asked.pane_ops.size() > 0) {
+        List<MED_ext.PaneOp> pane_changes = context.asked.pane_ops;
+        context.asked.pane_ops = [];
         for (MED_ext.PaneOp one in pane_changes) {
             apply_pane_op(one);
         }
     }
-    if (context.directory_ops.size() > 0) {
-        List<MED_ext.DirectoryOp> openings = context.directory_ops;
-        context.directory_ops = [];
+    if (context.asked.directory_ops.size() > 0) {
+        List<MED_ext.DirectoryOp> openings = context.asked.directory_ops;
+        context.asked.directory_ops = [];
         for (MED_ext.DirectoryOp one in openings) {
             if (one.how == 0 || did_split(one.how == 2)) {
                 open_listing(one.directory, one.focus);
             }
         }
     }
-    if (context.has_panel_focus) {
-        context.has_panel_focus = false;
+    if (context.asked.has_panel_focus) {
+        context.asked.has_panel_focus = false;
         ext.is_panel_focused = ext.is_panel_live();
     }
-    if (context.has_panel_blur) {
-        context.has_panel_blur = false;
+    if (context.asked.has_panel_blur) {
+        context.asked.has_panel_blur = false;
         ext.is_panel_focused = false;
     }
-    if (context.has_overlay) {
-        context.has_overlay = false;
-        overlay = context.overlay_lines;
+    if (context.asked.has_overlay) {
+        context.asked.has_overlay = false;
+        overlay = context.asked.overlay_lines;
     }
-    if (context.has_scratch) {
-        context.has_scratch = false;
-        open_scratch(context.scratch_title, context.scratch_lines);
+    if (context.asked.has_scratch) {
+        context.asked.has_scratch = false;
+        open_scratch(context.asked.scratch_title, context.asked.scratch_lines);
     }
-    if (context.list_ops.size() > 0) {
-        List<MED_ext.ListOp> operations = context.list_ops;
-        context.list_ops = [];
+    if (context.asked.list_ops.size() > 0) {
+        List<MED_ext.ListOp> operations = context.asked.list_ops;
+        context.asked.list_ops = [];
         for (MED_ext.ListOp one in operations) {
             apply_list_op(one);
         }
     }
-    if (context.picker_rows.size() > 0) {
-        List<MED_ext.PickerRows> arrived = context.picker_rows;
-        context.picker_rows = [];
+    if (context.asked.picker_rows.size() > 0) {
+        List<MED_ext.PickerRows> arrived = context.asked.picker_rows;
+        context.asked.picker_rows = [];
         for (MED_ext.PickerRows one in arrived) {
             take_picker_rows(one);
         }
@@ -7300,17 +7300,17 @@ void App.ext_finish(MED_ext.Ctx context) {
             update_preview();
         }
     }
-    if (context.has_pick_list) {
-        context.has_pick_list = false;
+    if (context.asked.has_pick_list) {
+        context.asked.has_pick_list = false;
         close_source();
         List<MED_picker.Entry> listed = [];
-        for (MED_ext.PickEntry one in context.pick_list_entries) {
+        for (MED_ext.PickEntry one in context.asked.pick_list_entries) {
             listed.push(entry_from(one));
         }
-        picker = MED_picker.make(MED_picker.KIND_LIST, context.pick_list_title);
+        picker = MED_picker.make(MED_picker.KIND_LIST, context.asked.pick_list_title);
         picker.set_entries(listed);
-        if (context.pick_list_query.size() > 0) {
-            picker.query = context.pick_list_query;
+        if (context.asked.pick_list_query.size() > 0) {
+            picker.query = context.asked.pick_list_query;
             picker.refilter();
             if (picker.shown.size() == 0) {
                 // nothing is like it: all of them
@@ -7318,9 +7318,9 @@ void App.ext_finish(MED_ext.Ctx context) {
                 picker.refilter();
             }
         }
-        if (context.pick_list_line >= 0) {
+        if (context.asked.pick_list_line >= 0) {
             for (int rank in 0 .. picker.shown.size()) {
-                if (picker.entries[picker.shown[rank]].line == context.pick_list_line) {
+                if (picker.entries[picker.shown[rank]].line == context.asked.pick_list_line) {
                     picker.selected = rank;
                 }
             }
@@ -7329,25 +7329,25 @@ void App.ext_finish(MED_ext.Ctx context) {
         picker.is_deferred = true;
         update_preview();
     }
-    if (context.has_jump) {
-        context.has_jump = false;
-        jump_to(context.jump_file, context.jump_position.row, context.jump_position.col);
+    if (context.asked.has_jump) {
+        context.asked.has_jump = false;
+        jump_to(context.asked.jump_file, context.asked.jump_position.row, context.asked.jump_position.col);
     }
-    if (context.picker_name.size() > 0) {
-        str wanted = context.picker_name;
-        context.picker_name = "";
-        open_picker(wanted, context.picker_argument);
+    if (context.asked.picker_name.size() > 0) {
+        str wanted = context.asked.picker_name;
+        context.asked.picker_name = "";
+        open_picker(wanted, context.asked.picker_argument);
     }
-    if (context.has_pick) {
-        context.has_pick = false;
+    if (context.asked.has_pick) {
+        context.asked.has_pick = false;
         overlay = [];
         is_leader = false;
         preview_path = "";
         is_grep_due = false;
         end_theme_picker(true);
         close_source();
-        picker = MED_picker.make(MED_picker.KIND_LIST, context.pick_title);
-        picker.set_entries(context.pick_entries);
+        picker = MED_picker.make(MED_picker.KIND_LIST, context.asked.pick_title);
+        picker.set_entries(context.asked.pick_entries);
         picker.is_deferred = true;
         has_picker = true;
         update_preview();
@@ -7684,7 +7684,7 @@ bool App.did_tick_ext(int elapsed_ms) {
         if (ext.has_handler(MED_ext.Event.Tick)) {
             int text_tick = editor.buffer.tick;
             ext.fire(MED_ext.Event.Tick, context, MED_ext.Info(file: path, buffer_id: current_id, elapsed_ms: waited));
-            if (ext.is_screen_dirty || text_tick != editor.buffer.tick || context.notice.size() > 0 || context.has_pick || context.note_texts.size() > 0 || context.picker_name.size() > 0) {
+            if (ext.is_screen_dirty || text_tick != editor.buffer.tick || context.asked.notice.size() > 0 || context.asked.has_pick || context.asked.note_texts.size() > 0 || context.asked.picker_name.size() > 0) {
                 is_changed = true;
             }
             ext.is_screen_dirty = false;
@@ -7705,9 +7705,9 @@ bool App.did_tick_procs() {
     if (!ext.did_poll_procs(context)) {
         return false;
     }
-    bool is_changed = ext.is_screen_dirty || context.notice.size() > 0 || context.has_pick || context.has_pick_list || context.picker_rows.size() > 0 || context.note_texts.size() > 0 || context.picker_name.size() > 0 || ext.problems.size() > 0;
+    bool is_changed = ext.is_screen_dirty || context.asked.notice.size() > 0 || context.asked.has_pick || context.asked.has_pick_list || context.asked.picker_rows.size() > 0 || context.asked.note_texts.size() > 0 || context.asked.picker_name.size() > 0 || ext.problems.size() > 0;
     // an answer may put text on the screen, edit the buffer, move the cursor or begin a command line
-    is_changed = is_changed || context.has_overlay || context.has_scratch || context.has_jump || context.edits > 0 || editor.mode != mode || editor.cursor().cmp(cursor) != 0;
+    is_changed = is_changed || context.asked.has_overlay || context.asked.has_scratch || context.asked.has_jump || context.edits > 0 || editor.mode != mode || editor.cursor().cmp(cursor) != 0;
     ext.is_screen_dirty = false;
     ext_finish(context);
     ext_watch();

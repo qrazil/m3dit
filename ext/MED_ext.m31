@@ -4053,16 +4053,9 @@ pub bool is_valid_plugin_name(str name) {
 
 // ------------------------------------------------------------------ the context
 
-/** What a handler may do. One per dispatch; it lives only while handlers run. A plugin never keeps one, nor anything made from it that
- * reaches the editor (`MED_ext_buf.Buf`, `MED_ext_vt.Layer`): it would hold what holds the plugin. */
-pub type Ctx {
-    /// The editor's internals, for the calls below; not API.
-    MED_editor.Editor editor;
-    pub Registry registry;
-    pub str file = "";
-    /// The buffers of the session and what the App answers (0.17.0); nothing of either in a test without an App.
-    MED_ext_buf.Host host = MED_ext_buf.no_host();
-    StatusFeed feed = no_feed();
+/** What handlers asked the App for, which carries it out when they are done. It holds nothing but that, so it may wait until the key
+ * that brought the handlers here is done. */
+pub type Asked {
     /// What `say` collected: the App shows it.
     pub str notice = "";
     /// `pick` was called: the App opens the finder list.
@@ -4077,18 +4070,6 @@ pub type Ctx {
     pub str picker_argument = "";
     /// What `picker_add` collected (0.15.0), in order.
     pub List<PickerRows> picker_rows = [];
-    /// How many edits the handlers made (the dispatcher closes the undo block when there were any).
-    pub int edits = 0;
-    /// The extension whose handler is running (jobs started now belong to it).
-    pub int owner = 0;
-    /// The buffer number (`:ls`) the handler runs for; 0 when there is none.
-    pub int buffer_id = 0;
-    /// How the job ended whose handler runs (`job_exit_code`).
-    pub int job_code = -1;
-    /// The first and last row of the range given with the command (`command_rows`); empty when none was.
-    pub List<int> range_rows = [];
-    /// The count typed before the mapped keys that brought the handler here (`count`).
-    pub int typed_count = 0;
     /// `show_text` was called (0.5.0): the App shows the lines over the windows until a key is typed.
     pub bool has_overlay = false;
     pub List<str> overlay_lines = [];
@@ -4116,6 +4097,31 @@ pub type Ctx {
     pub MED_buffer.Pos jump_position = MED_buffer.Pos(0, 0);
     /// What is typed in the finder of `pick_list` already (0.15.1).
     pub str pick_list_query = "";
+}
+
+/** What a handler may do. One per dispatch; it lives only while handlers run. A plugin never keeps one, nor anything made from it that
+ * reaches the editor (`MED_ext_buf.Buf`, `MED_ext_vt.Layer`): it would hold what holds the plugin. */
+pub type Ctx {
+    /// The editor's internals, for the calls below; not API.
+    MED_editor.Editor editor;
+    pub Registry registry;
+    pub str file = "";
+    /// The buffers of the session and what the App answers (0.17.0); nothing of either in a test without an App.
+    MED_ext_buf.Host host = MED_ext_buf.no_host();
+    StatusFeed feed = no_feed();
+    pub Asked asked = Asked();
+    /// How many edits the handlers made (the dispatcher closes the undo block when there were any).
+    pub int edits = 0;
+    /// The extension whose handler is running (jobs started now belong to it).
+    pub int owner = 0;
+    /// The buffer number (`:ls`) the handler runs for; 0 when there is none.
+    pub int buffer_id = 0;
+    /// How the job ended whose handler runs (`job_exit_code`).
+    pub int job_code = -1;
+    /// The first and last row of the range given with the command (`command_rows`); empty when none was.
+    pub List<int> range_rows = [];
+    /// The count typed before the mapped keys that brought the handler here (`count`).
+    pub int typed_count = 0;
 }
 
 pub int Ctx.line_count() {
@@ -4600,8 +4606,8 @@ pub void Ctx.open_file(str absolute) {
 /** Tell the user something: a `Message` event to the notification plugin, else the message line. `level` is 0 (info),
  * 1 (warning) or 2 (error). */
 pub void Ctx.notify(int level, str text) {
-    note_texts.push(text);
-    note_levels.push(level);
+    asked.note_texts.push(text);
+    asked.note_levels.push(level);
 }
 
 /// Open the finder list on plain text lines (nothing happens when an entry is accepted).
@@ -4657,14 +4663,14 @@ pub bool Ctx.has_state() {
 
 /// Show `text` in the message line.
 pub void Ctx.say(str text) {
-    notice = text;
+    asked.notice = text;
 }
 
 /// Open the finder on `entries` (the same list widget as `:Files`; an entry with a path opens that file at line, column).
 pub void Ctx.pick(str title, List<MED_picker.Entry> entries) {
-    has_pick = true;
-    pick_title = title;
-    pick_entries = entries;
+    asked.has_pick = true;
+    asked.pick_title = title;
+    asked.pick_entries = entries;
 }
 
 /// The branch, hunk counts, diagnostics and language server activity of the active buffer.
@@ -4698,8 +4704,8 @@ pub void Ctx.show_key_help() {
 /** Open a finder list by name: one of the core's (`list`, `marks`, `options` ...) or one a plugin fills (`did_picker`: `files`,
  * `grep` ...); `argument` is the text typed after the command. It opens when the current command returns. */
 pub void Ctx.open_picker(str name, str argument) {
-    picker_name = name;
-    picker_argument = argument;
+    asked.picker_name = name;
+    asked.picker_argument = argument;
 }
 
 /// Whether a plugin that is on fills the finder list `name` (0.15.0).
@@ -4710,7 +4716,7 @@ pub bool Ctx.has_picker(str name) {
 /** Add rows to the open finder list, for the question `query` its source was asked (0.15.0); `is_done`: these are the last. Rows for a
  * list that was closed or asked something else since are dropped. */
 pub void Ctx.picker_add(PickerQuery query, List<PickEntry> entries, bool is_done) {
-    picker_rows.push(PickerRows(query.serial, entries, is_done));
+    asked.picker_rows.push(PickerRows(query.serial, entries, is_done));
 }
 
 /** Open the finder list on files: entry `i` shows `labels[i]` and opens `files[i]` (absolute paths) where it was last
@@ -4843,38 +4849,38 @@ pub bool Ctx.has_signs() {
 
 /// Show `lines` over the windows until a key is typed (0.5.0): a hunk preview, a blame line list.
 pub void Ctx.show_text(List<str> lines) {
-    has_overlay = true;
-    overlay_lines = lines;
+    asked.has_overlay = true;
+    asked.overlay_lines = lines;
 }
 
 /// Open a new unnamed buffer holding `lines`, shown as unmodified, with `title` in the message line (0.5.0).
 pub void Ctx.open_scratch(str title, List<str> lines) {
-    has_scratch = true;
-    scratch_title = title;
-    scratch_lines = lines;
+    asked.has_scratch = true;
+    asked.scratch_title = title;
+    asked.scratch_lines = lines;
 }
 
 /** Open the finder on `entries` (0.5.0); `selected_line` (0-based, -1 for none) picks the entry whose line it is as the
  * start. An entry with a `detail` is previewed by the provider given to `did_preview`; its `action` runs on Enter. */
 pub void Ctx.pick_list(str title, List<PickEntry> entries, int selected_line) {
-    has_pick_list = true;
-    pick_list_title = title;
-    pick_list_entries = entries;
-    pick_list_line = selected_line;
-    pick_list_query = "";
+    asked.has_pick_list = true;
+    asked.pick_list_title = title;
+    asked.pick_list_entries = entries;
+    asked.pick_list_line = selected_line;
+    asked.pick_list_query = "";
 }
 
 /// `pick_list` with `query` typed already (0.15.1); every entry is listed when none is like it.
 pub void Ctx.pick_list_for(str title, List<PickEntry> entries, str query) {
     pick_list(title, entries, -1);
-    pick_list_query = query;
+    asked.pick_list_query = query;
 }
 
 /// Go to `position` in the file `absolute`, opened in the active window when it is not there (0.15.1).
 pub void Ctx.jump_to(str absolute, MED_buffer.Pos position) {
-    has_jump = true;
-    jump_file = openable(absolute);
-    jump_position = position;
+    asked.has_jump = true;
+    asked.jump_file = openable(absolute);
+    asked.jump_position = position;
 }
 
 /** The buffer of the file `absolute`, read into a buffer that no window shows when there is none (0.15.1): to change a file the user has
@@ -4885,22 +4891,22 @@ pub Option<MED_ext_buf.Buf> Ctx.load_buffer(str absolute) {
 
 /// Give the generic list `name` (empty: the default one, the one `:cnext` and `]l` walk) new rows, none of them current (0.7.0).
 pub void Ctx.list_set(str name, List<PickEntry> entries) {
-    list_ops.push(ListOp("set", name: name, entries: entries));
+    asked.list_ops.push(ListOp("set", name: name, entries: entries));
 }
 
 /// Add rows to the end of the generic list `name` (0.7.0).
 pub void Ctx.list_add(str name, List<PickEntry> entries) {
-    list_ops.push(ListOp("add", name: name, entries: entries));
+    asked.list_ops.push(ListOp("add", name: name, entries: entries));
 }
 
 /// Empty the generic list `name` (0.7.0).
 pub void Ctx.list_clear(str name) {
-    list_ops.push(ListOp("clear", name: name));
+    asked.list_ops.push(ListOp("clear", name: name));
 }
 
 /// Open the generic list `name` in the finder, with its preview (0.7.0).
 pub void Ctx.list_open(str name) {
-    list_ops.push(ListOp("open", name: name));
+    asked.list_ops.push(ListOp("open", name: name));
 }
 
 /// The environment variable `name` of the editor ("" when it is not set) (0.8.0).
@@ -4917,7 +4923,7 @@ pub int Ctx.pty_open(List<str> argv, int rows, int columns) {
             return registry.ptys.items.size() - 1;
         }
         case Err(proc.Error error): {
-            notice = "terminal: " + error.to_str();
+            asked.notice = "terminal: " + error.to_str();
             return -1;
         }
     }
@@ -4933,7 +4939,7 @@ pub int Ctx.pty_open_in(List<str> argv, int rows, int columns, str directory) {
             return registry.ptys.items.size() - 1;
         }
         case Err(proc.Error error): {
-            notice = "terminal: " + error.to_str();
+            asked.notice = "terminal: " + error.to_str();
             return -1;
         }
     }
@@ -5109,22 +5115,22 @@ pub void Ctx.float_title(str id, str title) {
 
 /// Open a new buffer for pane `pane`, titled `title`, in the current window (0.8.0).
 pub void Ctx.pane_open(str pane, str title) {
-    pane_ops.push(PaneOp("open", pane, title: title));
+    asked.pane_ops.push(PaneOp("open", pane, title: title));
 }
 
 /** Like `pane_open`, in a new window: `how` 1 below, 2 beside the current one (0 is the current window) (0.10.0). */
 pub void Ctx.pane_open_in(str pane, str title, int how) {
-    pane_ops.push(PaneOp("open", pane, title: title, row: how));
+    asked.pane_ops.push(PaneOp("open", pane, title: title, row: how));
 }
 
 /// Replace the text of pane `pane` and put the cursor at `row`, `column` (0-based; column in characters) (0.8.0).
 pub void Ctx.pane_set(str pane, List<str> lines, int row, int column) {
-    pane_ops.push(PaneOp("set", pane, lines: lines, row: row, column: column));
+    asked.pane_ops.push(PaneOp("set", pane, lines: lines, row: row, column: column));
 }
 
 /// Tell the status line whether keys go to the program of pane `pane` (it shows TERMINAL) (0.8.0).
 pub void Ctx.pane_input(str pane, bool is_on) {
-    pane_ops.push(PaneOp("input", pane, is_on: is_on));
+    asked.pane_ops.push(PaneOp("input", pane, is_on: is_on));
 }
 
 /// Ask for app-rate ticks while a pane has a program running (0.8.0).
@@ -5194,12 +5200,12 @@ pub str Ctx.working_directory() {
 
 /// Give the keys to the docked panel (0.6.0).
 pub void Ctx.focus_panel() {
-    has_panel_focus = true;
+    asked.has_panel_focus = true;
 }
 
 /// Hand the keys back to the editor windows (0.6.0).
 pub void Ctx.blur_panel() {
-    has_panel_blur = true;
+    asked.has_panel_blur = true;
 }
 
 /// Whether the docked panel has the keys (0.6.0).
@@ -5229,7 +5235,7 @@ pub void Ctx.open_path(str path, int how) {
 /** Show `directory` as a buffer (0.15.0): here (`how` 0), in a window below (1) or beside (2), with the cursor on the entry `focus`
  * ("" for none). In the buffer of a directory with `how` 0 it takes that one's place, so the same directory again reads it anew. */
 pub void Ctx.open_directory(str directory, str focus, int how) {
-    directory_ops.push(DirectoryOp(directory, focus, how));
+    asked.directory_ops.push(DirectoryOp(directory, focus, how));
 }
 
 /// The buffer of `from` is now the file `to` (the file was renamed on disk) (0.6.0); when it is a folder, so are the buffers of the files below it.
@@ -5286,8 +5292,8 @@ pub str scheme_of(str name) {
 }
 
 /// A new context for `editor` and `file`; the App gives its buffers and its answers, a test may leave them out.
-pub Ctx context(Registry registry, MED_editor.Editor editor, str file, MED_ext_buf.Host host = MED_ext_buf.no_host(), StatusFeed feed = no_feed()) {
-    return Ctx(editor, registry, file: file, host: host, feed: feed);
+pub Ctx context(Registry registry, MED_editor.Editor editor, str file, MED_ext_buf.Host host = MED_ext_buf.no_host(), StatusFeed feed = no_feed(), Asked asked = Asked()) {
+    return Ctx(editor, registry, file: file, host: host, feed: feed, asked: asked);
 }
 
 /// A finder entry for a place in a file (`line` and `column` 0-based).
