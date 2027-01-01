@@ -29,8 +29,8 @@ str expanded(str body) {
 
 MEDX_snippets_body.Transform parse_transform(str source) {
     // "/regex/format/options" as it follows `${1` in a snippet
-    List<MEDX_snippets_body.Node> nodes = MEDX_snippets_body.parse("${1" + source + "}");
-    return nodes[0].transform;
+    MEDX_snippets_body.Parsed parsed = MEDX_snippets_body.parse("${1" + source + "}");
+    return parsed.nodes[parsed.outer[0]].transform;
 }
 
 MED_check.Check check = MED_check.Check();

@@ -14,7 +14,7 @@
  *
  * API */
 // ---
-/*   MEDX_snippets_body.parse(body)                       List<Node>
+/*   MEDX_snippets_body.parse(body)                       Parsed: the nodes
  *   MEDX_snippets_body.expand(body, context)             Built: text, stops
  *   MEDX_snippets_body.Session                           tabstops that follow edits (gravity as nvim's extmarks)
  *   MEDX_snippets_body.Session.adjust(from, to, text)    keep every range in step with a splice
@@ -56,9 +56,16 @@ pub type Node {
     pub str text = "";
     pub int index = 0;
     pub str name = "";
-    pub List<Node> children = [];
+    /// The nodes inside it, by their places in `Parsed.nodes`.
+    pub List<int> children = [];
     pub List<str> choices = [];
     pub Transform transform = Transform();
+}
+
+/// A snippet body: every node there is, and the places in `nodes` of those that are not inside another.
+pub type Parsed {
+    pub List<Node> nodes = [];
+    pub List<int> outer = [];
 }
 
 // The offset after the character that starts at `start`: a copy byte by byte must not cut one in half.
@@ -76,6 +83,13 @@ type Parser {
     str text = "";
     int position = 0;
     bool is_ok = true;
+    List<Node> nodes = [];
+}
+
+// Keep `node`; its place.
+int Parser.add(Node node) {
+    nodes.push(node);
+    return nodes.size() - 1;
 }
 
 int Parser.peek(int ahead) {
@@ -133,9 +147,9 @@ str Parser.take_text(List<int> stops, List<int> extra) {
     return out;
 }
 
-// Nodes up to an unescaped `}` (not consumed), or the end of the text when `is_top`.
-List<Node> Parser.take_sequence(bool is_top) {
-    List<Node> nodes = [];
+// The places of the nodes up to an unescaped `}` (not consumed), or the end of the text when `is_top`.
+List<int> Parser.take_sequence(bool is_top) {
+    List<int> places = [];
     List<int> stops = [36];
     if (!is_top) {
         stops = [36, 125];
@@ -150,12 +164,12 @@ List<Node> Parser.take_sequence(bool is_top) {
             Option<Node> found = take_dollar();
             match (found) {
                 case Some(Node node): {
-                    nodes.push(node);
+                    places.push(add(node));
                 }
                 case None: {
                     // a `$` that starts nothing is text
                     position = saved + 1;
-                    nodes.push(text_node("$"));
+                    places.push(add(text_node("$")));
                 }
             }
             continue;
@@ -167,9 +181,9 @@ List<Node> Parser.take_sequence(bool is_top) {
             piece = text.substr(position, end);
             position = end;
         }
-        nodes.push(text_node(piece));
+        places.push(add(text_node(piece)));
     }
-    return nodes;
+    return places;
 }
 
 // At a `$`: a tabstop, placeholder, choice or variable; None leaves the cursor anywhere.
@@ -432,10 +446,11 @@ Format text_format(str value) {
 }
 
 /// The nodes of a snippet body.
-pub List<Node> parse(str body) {
+pub Parsed parse(str body) {
     Parser parser = Parser();
     parser.text = body;
-    return parser.take_sequence(true);
+    List<int> outer = parser.take_sequence(true);
+    return Parsed(nodes: parser.nodes, outer: outer);
 }
 
 // ------------------------------------------------------------------------------------------------ transforms
@@ -961,6 +976,7 @@ Option<str> variable_value(str name, Context context) {
 }
 
 type Expander {
+    List<Node> nodes = [];
     Context context = Context();
     str out = "";
     List<Stop> stops = [];
@@ -986,9 +1002,10 @@ void Expander.append(str value) {
 }
 
 // What a list of nodes comes to as plain text (nested stops give their defaults), without recording anything.
-str Expander.plain_of(List<Node> nodes) {
+str Expander.plain_of(List<int> places) {
     str text = "";
-    for (Node node in nodes) {
+    for (int place in places) {
+        Node node = nodes[place];
         if (node.kind == NODE_TEXT) {
             text = text + node.text;
         } else if (node.kind == NODE_TABSTOP) {
@@ -1019,8 +1036,9 @@ str Expander.plain_of(List<Node> nodes) {
 }
 
 // First pass: the default text of every index (the first placeholder with that index, else the first choice).
-void Expander.collect_defaults(List<Node> nodes) {
-    for (Node node in nodes) {
+void Expander.collect_defaults(List<int> places) {
+    for (int place in places) {
+        Node node = nodes[place];
         if (node.kind == NODE_PLACEHOLDER) {
             if (!defaults.get(node.index).is_some()) {
                 defaults.set(node.index, "");
@@ -1057,8 +1075,9 @@ int Expander.largest_index() {
     return largest;
 }
 
-void Expander.emit(List<Node> nodes) {
-    for (Node node in nodes) {
+void Expander.emit(List<int> places) {
+    for (int place in places) {
+        Node node = nodes[place];
         if (node.kind == NODE_TEXT) {
             append(node.text);
         } else if (node.kind == NODE_TABSTOP) {
@@ -1101,11 +1120,11 @@ void Expander.emit(List<Node> nodes) {
 
 /// Expand a snippet body.
 pub Built expand(str body, Context context) {
-    List<Node> nodes = parse(body);
-    Expander expander = Expander();
+    Parsed parsed = parse(body);
+    Expander expander = Expander(nodes: parsed.nodes);
     expander.context = context;
-    expander.collect_defaults(nodes);
-    expander.emit(nodes);
+    expander.collect_defaults(parsed.outer);
+    expander.emit(parsed.outer);
     bool has_final = false;
     for (Stop stop in expander.stops) {
         if (stop.index == 0) {
