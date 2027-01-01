@@ -163,7 +163,7 @@ Edits arrive that the user did not make. They must not move his cursor off its t
 
 ```m31
 MED_ext_buf.TransactionOpts opts = MED_ext_buf.TransactionOpts(is_remote: true);
-int count = context.transaction(shared[0], edits, opts)?;
+int count = context.transaction(buffer, edits, opts)?;
 ```
 
 * `TextChanged` tells the rows that changed and `origin`, who changed them: your plugin's name for an edit you
