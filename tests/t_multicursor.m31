@@ -145,7 +145,7 @@ void compare(MED_check.Check check, Dice dice, List<str> commands) {
             check.eq_int(name + " undo steps", many.nodes.size() - 1, steps);
         }
         for (int turn in 0 .. steps) {
-            many.did_undo();
+            many.did_undo(many.links());
         }
         check.eq_str(name + " undone", many.buffer.dump(), sheet.text);
     }

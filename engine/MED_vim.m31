@@ -1366,7 +1366,7 @@ MED_buffer.Pos exclusive_end(MED_editor.Editor editor, Oap oap) {
 // A no-op edit so the undo block exists (Vim's u_save_cursor on an empty region).
 void touch(MED_editor.Editor editor) {
     MED_buffer.Pos position = MED_buffer.Pos(editor.row, editor.col);
-    editor.change(position, position, "");
+    editor.change(editor.links(), position, position, "");
 }
 
 // The '[ and '] marks.
@@ -1416,17 +1416,17 @@ void delete_lines(MED_editor.Editor editor, int first, int last) {
     int count = editor.buffer.line_count();
     if (first == 0 && last == count - 1) {
         editor.is_adjust_off = true;
-        editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
+        editor.change(editor.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
         editor.is_adjust_off = false;
         editor.adjust_last_lines(0, count);
         editor.buffer.is_empty = true;
     } else if (last == count - 1) {
         editor.is_adjust_off = true;
-        editor.change(MED_buffer.Pos(first - 1, editor.buffer.line_size(first - 1)), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
+        editor.change(editor.links(), MED_buffer.Pos(first - 1, editor.buffer.line_size(first - 1)), MED_buffer.Pos(last, editor.buffer.line_size(last)), "");
         editor.is_adjust_off = false;
         editor.adjust_last_lines(first, last - first + 1);
     } else {
-        editor.change(MED_buffer.Pos(first, 0), MED_buffer.Pos(last + 1, 0), "");
+        editor.change(editor.links(), MED_buffer.Pos(first, 0), MED_buffer.Pos(last + 1, 0), "");
     }
     // deleting lines forgets the line "U" would restore
     editor.uline_row = -1;
@@ -1506,7 +1506,7 @@ bool did_op_delete(MED_editor.Editor editor, Oap oap) {
                 keep = MED_text.first_nonblank(line);
                 editor.did_ai = true;
             }
-            editor.change(MED_buffer.Pos(oap.start.row, keep), MED_buffer.Pos(oap.start.row, line.size()), "");
+            editor.change(editor.links(), MED_buffer.Pos(oap.start.row, keep), MED_buffer.Pos(oap.start.row, line.size()), "");
             editor.row = oap.start.row;
             editor.col = keep;
             if (oap.end.row > oap.start.row) {
@@ -1532,7 +1532,7 @@ bool did_op_delete(MED_editor.Editor editor, Oap oap) {
             // the marks on the last line go with the rest of it
             editor.join_marks(position.row - 1, [oap.start.col], [0]);
         }
-        editor.change(oap.start, position, "");
+        editor.change(editor.links(), oap.start, position, "");
         if (position.row > oap.start.row) {
             // a character-wise delete over lines ends in a join of two lines
             editor.override_change(MED_buffer.Pos(oap.start.row + 1, 0));
@@ -1616,7 +1616,7 @@ void op_shift(MED_editor.Editor editor, Oap oap) {
         int width = shifted_width(editor, indent_width(editor, line), oap.operator == "<", oap.amount, editor.is_shiftround);
         str replaced = with_indent(editor, line, width);
         if (replaced != line) {
-            editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
+            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
         }
     }
     editor.is_uline_off = is_saved_off;
@@ -1702,7 +1702,7 @@ bool did_indent_opened(MED_editor.Editor editor) {
             str line = editor.buffer.line(editor.row);
             str fresh = make_indent(editor, width);
             if (line.substr(0, editor.col) != fresh) {
-                editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
+                editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
                 editor.col = fresh.size();
             }
             return true;
@@ -1732,7 +1732,7 @@ void op_reindent(MED_editor.Editor editor, Oap oap) {
             }
         }
         if (replaced != line) {
-            editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
+            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
         }
     }
     editor.reindent_rows = [];
@@ -2078,7 +2078,7 @@ void op_format(MED_editor.Editor editor, Oap oap, bool is_keep_cursor) {
         }
     }
     if (!is_same) {
-        editor.change(MED_buffer.Pos(first, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), out.join("\n"));
+        editor.change(editor.links(), MED_buffer.Pos(first, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), out.join("\n"));
     }
     if (dot_spot.row >= 0) {
         editor.override_change(dot_spot);
@@ -2221,7 +2221,7 @@ void op_case(MED_editor.Editor editor, Oap oap) {
     str text = editor.buffer.text(from, position);
     str mapped = map_case(text, oap.operator);
     if (mapped != text) {
-        editor.change(from, position, mapped);
+        editor.change(editor.links(), from, position, mapped);
     }
     if (oap.is_linewise) {
         int end_length = editor.buffer.line_size(oap.end.row);
@@ -2283,7 +2283,7 @@ pub bool did_do_join(MED_editor.Editor editor, int row, int count, bool is_inser
     editor.join_marks(row, mark_shift, mark_removed);
     str first = editor.buffer.line(row);
     int last_row = row + count - 1;
-    editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(last_row, editor.buffer.line_size(last_row)), acc);
+    editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(last_row, editor.buffer.line_size(last_row)), acc);
     int end_col = acc.size();
     if (end_col > 0) {
         end_col = end_col - 1;
@@ -2339,7 +2339,7 @@ bool did_put_block(MED_editor.Editor editor, MED_register.Reg reg, int directory
         int row = row0 + i;
         if (row >= buffer.line_count()) {
             int last_row = buffer.line_count() - 1;
-            editor.change(MED_buffer.Pos(last_row, buffer.line_size(last_row)), MED_buffer.Pos(last_row, buffer.line_size(last_row)), "\n");
+            editor.change(editor.links(), MED_buffer.Pos(last_row, buffer.line_size(last_row)), MED_buffer.Pos(last_row, buffer.line_size(last_row)), "\n");
         }
         str old = buffer.line(row);
         int spot = 0;
@@ -2385,7 +2385,7 @@ bool did_put_block(MED_editor.Editor editor, MED_register.Reg reg, int directory
         }
         pieces.push(" ".repeat(endspaces));
         pieces.push(old.substr(textcol + delcount, old.size()));
-        editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, old.size()), pieces.join(""));
+        editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, old.size()), pieces.join(""));
         if (i == 0) {
             cursor_col = cursor_col + startspaces;
         }
@@ -2425,7 +2425,7 @@ void fix_put_indent(MED_editor.Editor editor, int first_row, int last_row, int o
         }
         str fixed = with_indent(editor, line, width);
         if (fixed != line) {
-            editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fixed);
+            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fixed);
         }
     }
 }
@@ -2449,7 +2449,7 @@ bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int 
             if (directory > 0 && spot < current.size()) {
                 spot = MED_text.next_col(current, spot);
             }
-            editor.change(MED_buffer.Pos(editor.row, spot), MED_buffer.Pos(editor.row, spot), "\n");
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, spot), MED_buffer.Pos(editor.row, spot), "\n");
             directory = 1;
         }
         if ((flags & PUT_LINE_FORWARD) != 0) {
@@ -2482,10 +2482,10 @@ bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int 
         str text = parts.join("\n");
         int first_row = 0;
         if (directory > 0) {
-            editor.change(MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), "\n" + text);
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), MED_buffer.Pos(editor.row, buffer.line_size(editor.row)), "\n" + text);
             first_row = editor.row + 1;
         } else {
-            editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, 0), text + "\n", is_above: true);
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, 0), text + "\n", is_above: true);
             first_row = editor.row;
         }
         int total = reg.lines.size() * amount;
@@ -2531,7 +2531,7 @@ bool did_put_reg(MED_editor.Editor editor, MED_register.Reg reg0, int dir0, int 
     }
     str text = parts.join("");
     MED_buffer.Pos start = MED_buffer.Pos(editor.row, spot);
-    editor.change(start, start, text);
+    editor.change(editor.links(), start, start, text);
     MED_buffer.Pos end = MED_buffer.advance(start, text);
     if (text.size() > 0) {
         if (end.col == 0 && end.row > start.row) {
@@ -2989,7 +2989,7 @@ bool did_toggle_comment(MED_editor.Editor editor, int first, int last) {
             made = indent + left + line.substr(indent.size(), line.size()) + right;
         }
         if (made != line) {
-            editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), made);
+            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), made);
             is_changed = true;
         }
     }
@@ -3591,7 +3591,7 @@ void ins_auto_wrap(MED_editor.Editor editor, int code_point) {
                 end_found = end_found + 1;
             }
         }
-        editor.change(MED_buffer.Pos(editor.row, found), MED_buffer.Pos(editor.row, end_found), "\n" + indent);
+        editor.change(editor.links(), MED_buffer.Pos(editor.row, found), MED_buffer.Pos(editor.row, end_found), "\n" + indent);
         editor.row = editor.row + 1;
         editor.col = indent.size() + MED_num.larger(cursor - end_found, 0);
     }
@@ -3610,7 +3610,7 @@ void si_before_char(MED_editor.Editor editor, int code_point) {
             str rest = line.substr(editor.col, line.size());
             int cursor_at = editor.col;
             str fresh = make_indent(editor, width - step);
-            editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, cursor_at), fresh);
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, cursor_at), fresh);
             editor.col = fresh.size();
         }
     } else if (code_point == 125 && is_at_indent && editor.can_si) {
@@ -3632,7 +3632,7 @@ void si_before_char(MED_editor.Editor editor, int code_point) {
                 }
             }
             str fresh = make_indent(editor, width);
-            editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
             editor.col = fresh.size();
         } else {
             // no `{` to line up with: one level back
@@ -3641,13 +3641,13 @@ void si_before_char(MED_editor.Editor editor, int code_point) {
                 width = 0;
             }
             str fresh = make_indent(editor, width);
-            editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), fresh);
             editor.col = fresh.size();
         }
     } else if (code_point == 35 && is_at_indent && editor.can_si) {
         // a `#` goes to column 0 and the next line comes back to this indent
         editor.si_hash_indent = indent_width(editor, line);
-        editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), "");
+        editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, editor.col), "");
         editor.col = 0;
     }
 }
@@ -3670,12 +3670,12 @@ void ins_char(MED_editor.Editor editor, int code_point) {
     if (editor.mode == MED_editor.REPLACE && editor.col < line.size()) {
         int next = MED_text.next_col(line, editor.col);
         editor.replaced.push(line.substr(editor.col, next));
-        editor.change(position, MED_buffer.Pos(editor.row, next), text);
+        editor.change(editor.links(), position, MED_buffer.Pos(editor.row, next), text);
     } else {
         if (editor.mode == MED_editor.REPLACE) {
             editor.replaced.push("");
         }
-        editor.change(position, position, text);
+        editor.change(editor.links(), position, position, text);
     }
     editor.col = editor.col + text.size();
     editor.did_ai = false;
@@ -3713,7 +3713,7 @@ void ins_cr(MED_editor.Editor editor) {
             }
         }
     }
-    editor.change(MED_buffer.Pos(editor.row, cut), MED_buffer.Pos(editor.row, skip), "\n" + indent);
+    editor.change(editor.links(), MED_buffer.Pos(editor.row, cut), MED_buffer.Pos(editor.row, skip), "\n" + indent);
     editor.row = editor.row + 1;
     editor.col = indent.size();
     editor.did_ai = did_indent_opened(editor) || editor.is_autoindent || is_smartindent(editor);
@@ -3759,7 +3759,7 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
     }
     if (editor.col == 0) {
         int size = editor.buffer.line_size(editor.row - 1);
-        editor.change(MED_buffer.Pos(editor.row - 1, size), MED_buffer.Pos(editor.row, 0), "");
+        editor.change(editor.links(), MED_buffer.Pos(editor.row - 1, size), MED_buffer.Pos(editor.row, 0), "");
         if (editor.ins_start.row == editor.row) {
             editor.ins_start = MED_buffer.Pos(editor.row - 1, size + editor.ins_start.col);
         }
@@ -3797,17 +3797,17 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
             if (is_replace) {
                 if (editor.replaced.size() > 0) {
                     str back = editor.replaced.pop();
-                    editor.change(MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
+                    editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
                 }
             } else {
-                editor.change(MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
+                editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
             }
             editor.col = previous;
             line = editor.buffer.line(editor.row);
             vcol = MED_text.display_col(line, editor.col, editor.tab);
         }
         if (vcol < want && !is_replace) {
-            editor.change(MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, editor.col), " ".repeat(want - vcol));
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, editor.col), " ".repeat(want - vcol));
             editor.col = editor.col + want - vcol;
             vcol = want;
         }
@@ -3816,10 +3816,10 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
             if (is_replace) {
                 if (editor.replaced.size() > 0) {
                     str back = editor.replaced.pop();
-                    editor.change(MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
+                    editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
                 }
             } else {
-                editor.change(MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
+                editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
             }
             editor.col = previous;
         }
@@ -3858,10 +3858,10 @@ bool did_ins_bs(MED_editor.Editor editor, int mode) {
         if (editor.mode == MED_editor.REPLACE) {
             if (editor.replaced.size() > 0) {
                 str back = editor.replaced.pop();
-                editor.change(MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
+                editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), back);
             }
         } else {
-            editor.change(MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, previous), MED_buffer.Pos(editor.row, editor.col), "");
         }
         editor.col = previous;
         if (mode == 0) {
@@ -3885,13 +3885,13 @@ bool did_ins_del(MED_editor.Editor editor) {
     str line = editor.buffer.line(editor.row);
     if (editor.col < line.size()) {
         int next = MED_text.next_col(line, editor.col);
-        editor.change(MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, next), "");
+        editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, next), "");
         return true;
     }
     if (editor.row + 1 >= editor.buffer.line_count()) {
         return false;
     }
-    editor.change(MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row + 1, 0), "");
+    editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row + 1, 0), "");
     return true;
 }
 
@@ -3919,7 +3919,7 @@ void strip_autoindent(MED_editor.Editor editor) {
         if (!is_white_byte(current_col)) {
             break;
         }
-        editor.change(MED_buffer.Pos(row, col), MED_buffer.Pos(row, col + 1), "");
+        editor.change(editor.links(), MED_buffer.Pos(row, col), MED_buffer.Pos(row, col + 1), "");
     }
     line = editor.buffer.line(row);
     if (current_col != 0 && MED_text.next_col(line, col) >= line.size()) {
@@ -4054,7 +4054,7 @@ void ins_shift(MED_editor.Editor editor, int key, int last_key) {
     bool is_clear = key == 4 && (last_key == 48 || last_key == 94) && editor.col > 0;
     if (is_clear) {
         int before = editor.col - 1;
-        editor.change(MED_buffer.Pos(editor.row, before), MED_buffer.Pos(editor.row, editor.col), "");
+        editor.change(editor.links(), MED_buffer.Pos(editor.row, before), MED_buffer.Pos(editor.row, editor.col), "");
         editor.col = before;
         line = editor.buffer.line(editor.row);
     }
@@ -4070,7 +4070,7 @@ void ins_shift(MED_editor.Editor editor, int key, int last_key) {
         new_indent = shifted_width(editor, old_indent, key == 4, 1, true);
     }
     str fresh = make_indent(editor, new_indent);
-    editor.change(MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, first), fresh);
+    editor.change(editor.links(), MED_buffer.Pos(editor.row, 0), MED_buffer.Pos(editor.row, first), fresh);
     int new_first = fresh.size();
     int insstart_less = first - new_first;
     if (offset >= 0) {
@@ -4137,7 +4137,7 @@ void ins_tab(MED_editor.Editor editor) {
     ins_char(editor, 32);
     for (int i in 1 .. count) {
         MED_buffer.Pos here = MED_buffer.Pos(editor.row, editor.col);
-        editor.change(here, here, " ");
+        editor.change(editor.links(), here, here, " ");
         editor.col = editor.col + 1;
         if (is_replace) {
             editor.replaced.push("");
@@ -4164,7 +4164,7 @@ void ins_tab(MED_editor.Editor editor) {
     if (run == line.substr(first, editor.col)) {
         return;
     }
-    editor.change(MED_buffer.Pos(editor.row, first), MED_buffer.Pos(editor.row, editor.col), run);
+    editor.change(editor.links(), MED_buffer.Pos(editor.row, first), MED_buffer.Pos(editor.row, editor.col), run);
     editor.col = first + run.size();
     if (editor.row == editor.ins_start.row && first < editor.ins_start.col) {
         editor.ins_start = MED_buffer.Pos(editor.row, first);
@@ -4469,7 +4469,7 @@ void put_paste(MED_editor.Editor editor, str body) {
     if (editor.mode == MED_editor.REPLACE) {
         until = MED_buffer.Pos(editor.row, replaced_until(editor, body));
     }
-    editor.change(at_cursor, until, body);
+    editor.change(editor.links(), at_cursor, until, body);
     int breaks = 0;
     int last_break = -1;
     for (int index in 0 .. body.size()) {
@@ -4790,7 +4790,7 @@ void cycle_completion(MED_editor.Editor editor, int step) {
     int index = (editor.completion_index + step + count) % count;
     editor.completion_index = index;
     str word = editor.completion_items[index];
-    editor.change(MED_buffer.Pos(editor.row, editor.completion_col), MED_buffer.Pos(editor.row, editor.col), word);
+    editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.completion_col), MED_buffer.Pos(editor.row, editor.col), word);
     editor.col = editor.completion_col + word.size();
     editor.did_ai = false;
 }
@@ -4803,7 +4803,7 @@ void end_completion(MED_editor.Editor editor, bool is_keep) {
     if (!is_keep && editor.completion_index != 0) {
         editor.completion_index = 0;
         str word = editor.completion_items[0];
-        editor.change(MED_buffer.Pos(editor.row, editor.completion_col), MED_buffer.Pos(editor.row, editor.col), word);
+        editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.completion_col), MED_buffer.Pos(editor.row, editor.col), word);
         editor.col = editor.completion_col + word.size();
     }
     editor.is_completing = false;
@@ -4886,7 +4886,7 @@ pub bool did_in_insert(MED_editor.Editor editor, InsertCall call) {
  * text to `.` and to the insert's undo step. */
 pub void put_completion(MED_editor.Editor editor, int start, str text) {
     str typed = editor.buffer.line(editor.row).substr(start, editor.col);
-    editor.change(MED_buffer.Pos(editor.row, start), MED_buffer.Pos(editor.row, editor.col), text);
+    editor.change(editor.links(), MED_buffer.Pos(editor.row, start), MED_buffer.Pos(editor.row, editor.col), text);
     MED_buffer.Pos end = MED_buffer.advance(MED_buffer.Pos(editor.row, start), text);
     editor.row = end.row;
     editor.col = end.col;
@@ -5687,7 +5687,7 @@ bool did_cmd_tilde(MED_editor.Editor editor, int count) {
             shown = MED_text.previous_col(line, shown);
         }
         if (mapped != text) {
-            editor.change(MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), mapped);
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), mapped);
             is_changed = true;
             set_op_marks(editor, MED_buffer.Pos(first_row, first_col), MED_buffer.Pos(editor.row, shown));
         } else if (!is_changed) {
@@ -5729,7 +5729,7 @@ bool did_cmd_replace_char(MED_editor.Editor editor, List<int> keys, int count) {
     editor.regs.set_special(".", str.from_chars([key]));
     if (key == 13 || key == 10) {
         // Vim deletes the characters, then types <CR><Esc> in insert mode.
-        editor.change(MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), "");
+        editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), "");
         List<int> saved_tail = editor.dot_tail;
         start_insert(editor, 114, 1, false);
         ins_cr(editor);
@@ -5742,7 +5742,7 @@ bool did_cmd_replace_char(MED_editor.Editor editor, List<int> keys, int count) {
         code_point = keys[2];
     }
     str one = str.from_chars([code_point]);
-    editor.change(MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), one.repeat(total));
+    editor.change(editor.links(), MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, end), one.repeat(total));
     set_op_marks(editor, MED_buffer.Pos(editor.row, editor.col), MED_buffer.Pos(editor.row, editor.col + one.size() * (total - 1)));
     editor.col = editor.col + one.size() * (total - 1);
     editor.clamp();
@@ -5789,11 +5789,11 @@ void cmd_open(MED_editor.Editor editor, bool is_below, int count) {
     }
     if (is_below) {
         MED_buffer.Pos position = MED_buffer.Pos(editor.row, line.size());
-        editor.change(position, position, "\n" + indent);
+        editor.change(editor.links(), position, position, "\n" + indent);
         editor.row = editor.row + 1;
     } else {
         MED_buffer.Pos position = MED_buffer.Pos(editor.row, 0);
-        editor.change(position, position, indent + "\n", is_above: true);
+        editor.change(editor.links(), position, position, indent + "\n", is_above: true);
     }
     editor.col = indent.size();
     bool did_indent = did_indent_opened(editor);
@@ -5836,9 +5836,9 @@ pub void cmd_undo(MED_editor.Editor editor, int count, bool is_redo) {
     for (int i in 0 .. count1(count)) {
         bool is_ok = false;
         if (is_redo) {
-            is_ok = editor.did_redo();
+            is_ok = editor.did_redo(editor.links());
         } else {
-            is_ok = editor.did_undo();
+            is_ok = editor.did_undo(editor.links());
         }
         if (!is_ok) {
             break;
@@ -5867,7 +5867,7 @@ bool did_cmd_undo_time(MED_editor.Editor editor, int count, bool is_forward) {
     if (target == editor.current) {
         return false;
     }
-    return editor.did_undo_to(target);
+    return editor.did_undo_to(editor.links(), target);
 }
 
 pub void enter_cmdline(MED_editor.Editor editor, int kind, List<int> saved) {
@@ -5980,7 +5980,7 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
             MED_fold.open_at(editor, editor.row);
         }
     } else if (key == 85) {
-        if (!editor.did_undo_line()) {
+        if (!editor.did_undo_line(editor.links())) {
             editor.is_failed = true;
         }
         editor.end_block();
@@ -6074,10 +6074,10 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
         int second = parsed.keys[1];
         if (second == 90 || second == 81) {
             if (second == 81) {
-                is_ok = editor.did_ask("quit! one");
+                is_ok = editor.did_ask(editor.links(), "quit! one");
             } else {
                 // ZZ is :x
-                is_ok = editor.did_ask("update ") && editor.did_ask("quit one");
+                is_ok = editor.did_ask(editor.links(), "update ") && editor.did_ask(editor.links(), "quit one");
             }
         } else {
             is_ok = false;
@@ -6091,18 +6091,18 @@ void run_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> typed)
     } else if (key == 30) {
         // CTRL-^: the alternate buffer, or buffer COUNT: the UI layer switches
         if (count > 0) {
-            is_ok = editor.did_ask("buffer " + count.to_str());
+            is_ok = editor.did_ask(editor.links(), "buffer " + count.to_str());
         } else {
-            is_ok = editor.did_ask("buffer #");
+            is_ok = editor.did_ask(editor.links(), "buffer #");
         }
     } else if (key == 23) {
         is_ok = did_window_key(editor, parsed);
     } else if (key == 29) {
-        is_ok = editor.did_ask("tag-word");
+        is_ok = editor.did_ask(editor.links(), "tag-word");
     } else if (key == 20) {
-        is_ok = editor.did_ask("pop");
+        is_ok = editor.did_ask(editor.links(), "pop");
     } else if (key == 75) {
-        is_ok = editor.did_ask("keywordprg");
+        is_ok = editor.did_ask(editor.links(), "keywordprg");
     } else {
         is_ok = false;
     }
@@ -6130,7 +6130,7 @@ bool did_window_key(MED_editor.Editor editor, MED_parse.Parsed parsed) {
         int inner = str.from_chars(parsed.keys.slice(1, last)).parse_int().or(1);
         count = MED_num.clamp(inner, 1, 9999) * MED_num.clamp(count, 1, 9999);
     }
-    return editor.did_ask("window-key " + parsed.keys[last].to_str() + " " + count.to_str());
+    return editor.did_ask(editor.links(), "window-key " + parsed.keys[last].to_str() + " " + count.to_str());
 }
 
 /* The hunk family `gh{s r S R d D b l}`: the git plugin does the work, through an ex command it owns (`:Hunk toggle`, `reset`,
@@ -6247,7 +6247,7 @@ bool did_run_g(MED_editor.Editor editor, MED_parse.Parsed parsed, List<int> type
         if (count > 0) {
             word = word + " " + count.to_str();
         }
-        return editor.did_ask(word);
+        return editor.did_ask(editor.links(), word);
     }
     str chord = "g" + str.from_chars([second]);
     if (MED_removed.key_hint(chord).size() > 0) {
@@ -7125,7 +7125,7 @@ void block_delete(MED_editor.Editor editor, Oap oap) {
         if (row == oap.start.row) {
             first_col = block_cut_value.from + block_cut_value.pre;
         }
-        editor.change(MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), " ".repeat(block_cut_value.pre + block_cut_value.post));
+        editor.change(editor.links(), MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), " ".repeat(block_cut_value.pre + block_cut_value.post));
     }
     editor.override_change(MED_buffer.Pos(oap.start.row, first_col));
     editor.row = oap.start.row;
@@ -7143,7 +7143,7 @@ void block_case(MED_editor.Editor editor, Oap oap) {
         str text = line.substr(block_cut_value.from, block_cut_value.target_position);
         str mapped = map_case(text, oap.operator);
         if (mapped != text) {
-            editor.change(MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), mapped);
+            editor.change(editor.links(), MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), mapped);
         }
     }
     editor.row = oap.start.row;
@@ -7174,7 +7174,7 @@ void block_replace(MED_editor.Editor editor, Oap oap, int code_point) {
             numc = numc / 2;
         }
         str fresh = " ".repeat(block_cut_value.pre) + character.repeat(numc) + " ".repeat(post);
-        editor.change(MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), fresh);
+        editor.change(editor.links(), MED_buffer.Pos(row, block_cut_value.from), MED_buffer.Pos(row, block_cut_value.target_position), fresh);
     }
     editor.row = oap.start.row;
     editor.col = oap.start.col;
@@ -7233,7 +7233,7 @@ void block_shift_line(MED_editor.Editor editor, Oap oap, int row, bool is_left) 
             }
         }
         str fresh = line.substr(0, back) + "\t".repeat(tabs) + " ".repeat(spaces) + line.substr(offset, line.size());
-        editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fresh);
+        editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fresh);
         return;
     }
     int walker = from;
@@ -7262,7 +7262,7 @@ void block_shift_line(MED_editor.Editor editor, Oap oap, int row, bool is_left) 
     int fill = dest - verb_width;
     str fresh = line.substr(0, verb_end) + " ".repeat(fill) + line.substr(walker, line.size());
     if (fresh != line) {
-        editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fresh);
+        editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), fresh);
     }
 }
 
@@ -7276,7 +7276,7 @@ void block_shift(MED_editor.Editor editor, Oap oap) {
 }
 
 void touch_at(MED_editor.Editor editor, MED_buffer.Pos position) {
-    editor.change(position, position, "");
+    editor.change(editor.links(), position, position, "");
 }
 
 // Vim's op_replace for a charwise or linewise Visual area.
@@ -7308,7 +7308,7 @@ void visual_replace(MED_editor.Editor editor, Oap oap, int code_point) {
             spot = MED_text.next_col(line, spot);
             count = count + 1;
         }
-        editor.change(MED_buffer.Pos(row, first_char), MED_buffer.Pos(row, spot), one.repeat(count));
+        editor.change(editor.links(), MED_buffer.Pos(row, first_char), MED_buffer.Pos(row, spot), one.repeat(count));
     }
     editor.row = oap.start.row;
     editor.col = oap.start.col;
@@ -7355,7 +7355,7 @@ bool did_cmd_addsub(MED_editor.Editor editor, bool is_sub, int count) {
         return false;
     }
     editor.is_hexupper = nr_result.is_hexupper;
-    editor.change(MED_buffer.Pos(editor.row, nr_result.from), MED_buffer.Pos(editor.row, nr_result.target_position), nr_result.text);
+    editor.change(editor.links(), MED_buffer.Pos(editor.row, nr_result.from), MED_buffer.Pos(editor.row, nr_result.target_position), nr_result.text);
     editor.col = nr_result.endcol;
     editor.marks.set("[", MED_buffer.Pos(editor.row, nr_result.startcol));
     editor.marks.set("]", MED_buffer.Pos(editor.row, nr_result.endcol));
@@ -7421,7 +7421,7 @@ bool did_visual_addsub(MED_editor.Editor editor, Oap oap, bool is_sub, bool is_p
         MED_nrfmt.NrResult nr_result = MED_nrfmt.addsub(line, col, length, is_sub, amount, true, mode, editor.is_hexupper);
         if (nr_result.is_changed) {
             editor.is_hexupper = nr_result.is_hexupper;
-            editor.change(MED_buffer.Pos(row, nr_result.from), MED_buffer.Pos(row, nr_result.target_position), nr_result.text);
+            editor.change(editor.links(), MED_buffer.Pos(row, nr_result.from), MED_buffer.Pos(row, nr_result.target_position), nr_result.text);
             if (changes == 0) {
                 first = MED_buffer.Pos(row, nr_result.startcol);
             }
@@ -7654,7 +7654,7 @@ void block_insert(MED_editor.Editor editor, int top, int bottom, int left_vcol, 
             post = " ".repeat(ts_value - spaces);
             rest = rest.substr(1, rest.size());
         }
-        editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, old.size()), old.substr(0, offset) + " ".repeat(spaces) + text + post + rest);
+        editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, old.size()), old.substr(0, offset) + " ".repeat(spaces) + text + post + rest);
     }
     if (bottom > top) {
         // changed_lines(start + 1, 0, end + 1)
@@ -7696,7 +7696,7 @@ void block_insert_begin(MED_editor.Editor editor, Oap oap, int count) {
         }
         editor.col = col;
         if (block_prep_value.is_short && !oap.is_eol) {
-            editor.change(MED_buffer.Pos(editor.row, col), MED_buffer.Pos(editor.row, col), " ".repeat(block_prep_value.endspaces));
+            editor.change(editor.links(), MED_buffer.Pos(editor.row, col), MED_buffer.Pos(editor.row, col), " ".repeat(block_prep_value.endspaces));
             editor.col = col + block_prep_value.endspaces;
             editor.blk_tail = block_prep_value.textlen + block_prep_value.endspaces;
         }
@@ -7768,7 +7768,7 @@ void block_insert_end(MED_editor.Editor editor) {
                 BlockPrep block_prep_value = block_prep(editor, "c", editor.blk_sv, editor.blk_ev, row, true);
                 if (!block_prep_value.is_short) {
                     str old = editor.buffer.line(row);
-                    editor.change(MED_buffer.Pos(row, block_prep_value.textcol), MED_buffer.Pos(row, block_prep_value.textcol), text);
+                    editor.change(editor.links(), MED_buffer.Pos(row, block_prep_value.textcol), MED_buffer.Pos(row, block_prep_value.textcol), text);
                 }
             }
             editor.clamp();
@@ -8056,7 +8056,7 @@ void visual_put(MED_editor.Editor editor, MED_parse.Parsed parsed, bool is_keep,
     }
     int last = editor.buffer.line_count() - 1;
     if (is_empty && last > 0 && editor.buffer.line(last) == "") {
-        editor.change(MED_buffer.Pos(last - 1, editor.buffer.line_size(last - 1)), MED_buffer.Pos(last, 0), "");
+        editor.change(editor.links(), MED_buffer.Pos(last - 1, editor.buffer.line_size(last - 1)), MED_buffer.Pos(last, 0), "");
         last = last - 1;
         if (editor.row > last) {
             editor.row = last;
@@ -8807,7 +8807,7 @@ pub void ex_shift(MED_editor.Editor editor, int first, int last, bool is_left, i
         }
         str replaced = with_indent(editor, line, width);
         if (replaced != line) {
-            editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
+            editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, line.size()), replaced);
             col = MED_text.first_nonblank(replaced);
         }
     }

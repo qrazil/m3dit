@@ -57,7 +57,7 @@ check.eq_int("folds", editor.folds.size(), 2);
 check.ok("closed to start with", editor.folds[0].is_closed);
 editor.folds[0].is_closed = false;
 editor.folds[0].is_level = false;
-editor.change(MED_buffer.Pos(6, 0), MED_buffer.Pos(6, 1), "");
+editor.change(editor.links(), MED_buffer.Pos(6, 0), MED_buffer.Pos(6, 1), "");
 MED_autofold.sync(editor);
 check.ok("the marker went: the fold runs to the end", editor.folds[0].end == 7);
 check.ok("and is still open", !editor.folds[0].is_closed);

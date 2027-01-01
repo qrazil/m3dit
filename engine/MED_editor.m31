@@ -189,6 +189,18 @@ pub interface FrontEnd {
     Editor active(Editor editor);
 }
 
+/** What the engine runs in, for the time of one call: the plugins behind the keys, and the front end. Every function that may reach one
+ * of them takes it. No editor, buffer or registry keeps it: the front end has the editors, so they would hold each other. */
+pub type Host {
+    pub KeyHost keys = no_key_host();
+    pub FrontEnd front = no_front_end();
+}
+
+/// Nothing around the engine: no plugin answers, and the requests stay in `Editor.requests`.
+pub Host no_host() {
+    return Host();
+}
+
 /// The autocommands that are running, one inside the other.
 pub type Nesting {
     pub int depth = 0;
@@ -700,8 +712,13 @@ pub type Editor {
     bool is_line_delete = false;
 }
 
+/// The two fields as one, for a caller that is not given the host yet.
+pub Host Editor.links() {
+    return Host(keys: key_host, front: front);
+}
+
 /// Have the front end carry out `request` now. False when that failed.
-pub bool Editor.did_ask(str request) {
+pub bool Editor.did_ask(Host host, str request) {
     if (ask_hold > 0) {
         str mark = "";
         if (nesting.depth > 0) {
@@ -713,15 +730,15 @@ pub bool Editor.did_ask(str request) {
         requests.push(mark + request);
         return true;
     }
-    return front.did_carry_out(this, request);
+    return host.front.did_carry_out(this, request);
 }
 
 /// The editor that goes on with the work of this one: another when it lost the keys since `departures` was `count`.
-pub Editor Editor.since(int count) {
+pub Editor Editor.since(Host host, int count) {
     if (departures == count) {
         return this;
     }
-    return front.active(this);
+    return host.front.active(this);
 }
 
 /// The effective 'shiftwidth': 0 stands for 'tabstop'.
@@ -842,7 +859,7 @@ pub void Editor.override_change(MED_buffer.Pos place) {
 /** The single entry point for changing text. The first change of a block
  * remembers the cursor, which is what undo restores. `is_above`: `replacement` is whole lines put in above the line at
  * `from`, which goes down with its marks; without it the line stays and what follows it goes down (a line below it, a break). */
-pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, str replacement, bool is_above = false) {
+pub MED_buffer.Edit Editor.change(Host host, MED_buffer.Pos from, MED_buffer.Pos position, str replacement, bool is_above = false) {
     if (!is_block_open) {
         is_block_open = true;
         is_new_change = true;
@@ -870,7 +887,7 @@ pub MED_buffer.Edit Editor.change(MED_buffer.Pos from, MED_buffer.Pos position, 
         adjust_lines(from, position, replacement, is_above);
     }
     if (follower >= 0) {
-        key_host.note_change(this, from, position, replacement);
+        host.keys.note_change(this, from, position, replacement);
     }
     return edit;
 }
@@ -1075,7 +1092,7 @@ pub void Editor.adjust_lines(MED_buffer.Pos from, MED_buffer.Pos position, str r
 }
 
 /// `U`: swap the saved line with the current text of that line.
-pub bool Editor.did_undo_line() {
+pub bool Editor.did_undo_line(Host host) {
     if (uline_row < 0 || uline_row >= buffer.line_count()) {
         return false;
     }
@@ -1084,7 +1101,7 @@ pub bool Editor.did_undo_line() {
     str saved_text = uline_text;
     int saved_col = uline_col;
     is_uline_off = true;
-    change(MED_buffer.Pos(spot, 0), MED_buffer.Pos(spot, old.size()), saved_text);
+    change(host, MED_buffer.Pos(spot, 0), MED_buffer.Pos(spot, old.size()), saved_text);
     is_uline_off = false;
     uline_text = old;
     if (row == spot) {
@@ -1407,21 +1424,21 @@ void Editor.swap_named(Node node, Map<str, MED_buffer.Pos> before, VisualArea ar
 }
 
 // Undo and redo take the text away from under the plugin that follows it.
-void Editor.end_follow() {
+void Editor.end_follow(Host host) {
     if (follower >= 0) {
-        key_host.end_follow(this);
+        host.keys.end_follow(this);
         follower = -1;
     }
 }
 
 /// Undo one block. False when already at the oldest change.
-pub bool Editor.did_undo() {
+pub bool Editor.did_undo(Host host) {
     if (cursor_round != NO_ROUND) {
         // a macro at several cursors: undo is not one cursor's
         return false;
     }
     close_block();
-    end_follow();
+    end_follow(host);
     if (current == 0) {
         return false;
     }
@@ -1443,12 +1460,12 @@ pub bool Editor.did_undo() {
 }
 
 /// Redo along the branch last undone. False when there is nothing to redo.
-pub bool Editor.did_redo() {
+pub bool Editor.did_redo(Host host) {
     if (cursor_round != NO_ROUND) {
         return false;
     }
     close_block();
-    end_follow();
+    end_follow(host);
     int child = nodes[current].redo_child;
     if (child < 0) {
         return false;
@@ -1469,7 +1486,7 @@ pub bool Editor.did_redo() {
 
 /** Go to the text state after change `target` (0: the original text), through
  * the undo and redo steps between here and there (`:undo N`, `g-`, `g+`). */
-pub bool Editor.did_undo_to(int target) {
+pub bool Editor.did_undo_to(Host host, int target) {
     close_block();
     if (target < 0 || target >= nodes.size()) {
         return false;
@@ -1490,7 +1507,7 @@ pub bool Editor.did_undo_to(int target) {
             }
         }
         if (spot < 0) {
-            if (!did_undo()) {
+            if (!did_undo(host)) {
                 return false;
             }
         }
@@ -1498,7 +1515,7 @@ pub bool Editor.did_undo_to(int target) {
     int key = spot - 1;
     while (key >= 0) {
         nodes[current].redo_child = chain[key];
-        if (!did_redo()) {
+        if (!did_redo(host)) {
             return false;
         }
         key = key - 1;

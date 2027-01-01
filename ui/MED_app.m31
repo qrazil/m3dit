@@ -1142,7 +1142,7 @@ void App.recover(bool is_forced) {
     MED_buffer.Buffer fresh = MED_buffer.load(saved);
     int last = editor.buffer.line_count() - 1;
     editor.open_block();
-    editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), fresh.lines.join("\n"));
+    editor.change(editor.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(last, editor.buffer.line_size(last)), fresh.lines.join("\n"));
     editor.end_block();
     editor.buffer.is_eol = fresh.is_eol;
     editor.row = 0;
@@ -8433,7 +8433,7 @@ void take_text(MED_editor.Editor into, MED_buffer.Buffer fresh) {
     int col = into.col;
     into.is_adjust_off = true;
     into.is_change_unnoted = true;
-    into.change(MED_buffer.Pos(first, 0), MED_buffer.Pos(old_end - 1, old.line_size(old_end - 1)), fresh.lines.slice(first, new_end).join("\n"));
+    into.change(into.links(), MED_buffer.Pos(first, 0), MED_buffer.Pos(old_end - 1, old.line_size(old_end - 1)), fresh.lines.slice(first, new_end).join("\n"));
     into.is_change_unnoted = false;
     into.is_adjust_off = false;
     into.close_block();

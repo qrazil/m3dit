@@ -63,7 +63,7 @@ pub void feed_keys(MED_editor.Editor first, List<int> keys) {
         int stay = editor.departures;
         feed(editor, key);
         // a key may lead to another buffer: the next ones go there
-        editor = editor.since(stay);
+        editor = editor.since(editor.links(), stay);
     }
 }
 
@@ -90,7 +90,7 @@ MED_editor.Editor follow(MED_editor.Editor editor, int stay) {
     if (editor.departures == stay) {
         return editor;
     }
-    MED_editor.Editor next = editor.since(stay);
+    MED_editor.Editor next = editor.since(editor.links(), stay);
     List<str> lines = editor.ex_queue;
     List<MED_editor.Resume> frames = editor.resume;
     editor.ex_queue = [];
@@ -151,7 +151,7 @@ pub void pump(MED_editor.Editor first, bool is_flush) {
         int stay = editor.departures;
         if (key == MED_key.CMD && origin != TYPED) {
             run_cmd_key(editor);
-            editor = editor.since(stay);
+            editor = editor.since(editor.links(), stay);
             continue;
         }
         editor.ta_keys.remove_at(0);
@@ -176,7 +176,7 @@ pub void pump(MED_editor.Editor first, bool is_flush) {
             editor.block_hold = editor.block_hold - 1;
         }
         editor.is_map_key = false;
-        editor = editor.since(stay);
+        editor = editor.since(editor.links(), stay);
         bool is_bad = editor.is_failed;
         editor.is_failed = was_failed || is_bad;
         if (is_bad) {
@@ -917,7 +917,7 @@ Step refused() {
 
 /// A command that the front end carries out.
 Step ask(MED_editor.Editor editor, str request) {
-    if (editor.did_ask(request)) {
+    if (editor.did_ask(editor.links(), request)) {
         return done();
     }
     return refused();
@@ -1443,7 +1443,7 @@ bool did_run_commands(MED_editor.Editor first, str line) {
     while (true) {
         int stay = editor.departures;
         Step step = run_one(editor, text);
-        editor = editor.since(stay);
+        editor = editor.since(editor.links(), stay);
         if (!step.is_ok) {
             return false;
         }
@@ -2073,13 +2073,13 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
             // `:x! file`: the text need not be in the buffer's own file, once it is written to that one
             quit = "quit one written";
         }
-        if (!editor.did_ask(write_request(editor, request, cmd))) {
+        if (!editor.did_ask(editor.links(), write_request(editor, request, cmd))) {
             return refused();
         }
         return ask(editor, quit);
     }
     if (name == "wqall" || name == "xall") {
-        if (!editor.did_ask(wall_request(cmd))) {
+        if (!editor.did_ask(editor.links(), wall_request(cmd))) {
             return refused();
         }
         return ask(editor, "quit");
@@ -2181,13 +2181,13 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
 void insert_rows(MED_editor.Editor editor, int after, List<str> lines) {
     str body = lines.join("\n");
     if (after < 0) {
-        editor.change(MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), body + "\n", is_above: true);
+        editor.change(editor.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), body + "\n", is_above: true);
     } else if (after >= editor.buffer.line_count() - 1) {
         int result = editor.buffer.line_count() - 1;
         int count = editor.buffer.line_size(result);
-        editor.change(MED_buffer.Pos(result, count), MED_buffer.Pos(result, count), "\n" + body);
+        editor.change(editor.links(), MED_buffer.Pos(result, count), MED_buffer.Pos(result, count), "\n" + body);
     } else {
-        editor.change(MED_buffer.Pos(after + 1, 0), MED_buffer.Pos(after + 1, 0), body + "\n", is_above: true);
+        editor.change(editor.links(), MED_buffer.Pos(after + 1, 0), MED_buffer.Pos(after + 1, 0), body + "\n", is_above: true);
     }
 }
 
@@ -2195,11 +2195,11 @@ void insert_rows(MED_editor.Editor editor, int after, List<str> lines) {
 void delete_rows(MED_editor.Editor editor, int left, int right) {
     if (right >= editor.buffer.line_count() - 1) {
         editor.is_adjust_off = true;
-        editor.change(MED_buffer.Pos(left - 1, editor.buffer.line_size(left - 1)), MED_buffer.Pos(right, editor.buffer.line_size(right)), "");
+        editor.change(editor.links(), MED_buffer.Pos(left - 1, editor.buffer.line_size(left - 1)), MED_buffer.Pos(right, editor.buffer.line_size(right)), "");
         editor.is_adjust_off = false;
         editor.adjust_last_lines(left, right - left + 1);
     } else {
-        editor.change(MED_buffer.Pos(left, 0), MED_buffer.Pos(right + 1, 0), "");
+        editor.change(editor.links(), MED_buffer.Pos(left, 0), MED_buffer.Pos(right + 1, 0), "");
     }
 }
 
@@ -2848,7 +2848,7 @@ Step cmd_undo_to(MED_editor.Editor editor, Cmd cmd) {
     }
     editor.close_block();
     int count = digits_value(cmd.arg, 0, cmd.arg.size());
-    if (count >= editor.nodes.size() || !editor.did_undo_to(count)) {
+    if (count >= editor.nodes.size() || !editor.did_undo_to(editor.links(), count)) {
         return fail(editor, "E830: Undo number " + count.to_str() + " not found");
     }
     return done();
@@ -2905,7 +2905,7 @@ Step cmd_earlier(MED_editor.Editor editor, Cmd cmd) {
         }
     }
     target = MED_num.clamp(target, 0, editor.nodes.size() - 1);
-    if (target != editor.current && !editor.did_undo_to(target)) {
+    if (target != editor.current && !editor.did_undo_to(editor.links(), target)) {
         return fail(editor, "");
     }
     return done();
@@ -2950,7 +2950,7 @@ Step cmd_at(MED_editor.Editor first, Cmd cmd) {
     for (str line in text.split("\n")) {
         int stay = editor.departures;
         bool is_ok = did_run_line(editor, line);
-        editor = editor.since(stay);
+        editor = editor.since(editor.links(), stay);
         if (!is_ok) {
             return fail(editor, editor.message);
         }
@@ -3939,7 +3939,7 @@ bool has_flag(str flags, str flag) {
 
 // Replace line `row` (0-based) of the buffer with `text`.
 void replace_row(MED_editor.Editor editor, int row, str text) {
-    editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, editor.buffer.line_size(row)), text);
+    editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, editor.buffer.line_size(row)), text);
 }
 
 /* As `replace_row`, for a `text` that begins with the first `kept` bytes of the line: undo keeps only the rest. A `:s` that joins
@@ -3948,14 +3948,14 @@ void replace_rest(MED_editor.Editor editor, int row, int kept, str text) {
     editor.note_change(MED_buffer.Pos(row, 0));
     bool is_saved = editor.is_change_unnoted;
     editor.is_change_unnoted = true;
-    editor.change(MED_buffer.Pos(row, kept), MED_buffer.Pos(row, editor.buffer.line_size(row)), text.substr(kept, text.size()));
+    editor.change(editor.links(), MED_buffer.Pos(row, kept), MED_buffer.Pos(row, editor.buffer.line_size(row)), text.substr(kept, text.size()));
     editor.is_change_unnoted = is_saved;
 }
 
 // Insert a line above row `row` (0-based); marks below it move, those on `row` stay (Vim's ml_append + mark_adjust).
 void append_above(MED_editor.Editor editor, int row, str text) {
     editor.is_adjust_off = true;
-    editor.change(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, 0), text + "\n");
+    editor.change(editor.links(), MED_buffer.Pos(row, 0), MED_buffer.Pos(row, 0), text + "\n");
     editor.is_adjust_off = false;
     editor.mark_adjust(row + 1, 0, 1);
 }
@@ -5013,7 +5013,7 @@ Step cmd_sort(MED_editor.Editor editor, Cmd cmd) {
      * noted (`.` and the change list stay) */
     editor.is_change_unnoted = is_same_order;
     editor.is_adjust_off = true;
-    editor.change(MED_buffer.Pos(left, 0), MED_buffer.Pos(right, editor.buffer.line_size(right)), out.join("\n"));
+    editor.change(editor.links(), MED_buffer.Pos(left, 0), MED_buffer.Pos(right, editor.buffer.line_size(right)), out.join("\n"));
     editor.is_adjust_off = false;
     editor.is_change_unnoted = false;
     if (deleted > 0) {
@@ -5078,8 +5078,8 @@ Step cmd_bang(MED_editor.Editor editor, Cmd cmd) {
         }
         // the command may have changed the file of the buffer (a formatter): that is seen now, before the next edit
         int stay = editor.departures;
-        editor.did_ask("checktime quiet");
-        editor.since(stay).message = shown;
+        editor.did_ask(editor.links(), "checktime quiet");
+        editor.since(editor.links(), stay).message = shown;
         return done();
     }
     int first = cmd.line1 - 1;

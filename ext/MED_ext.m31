@@ -4258,7 +4258,7 @@ pub bool Ctx.did_replace(MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
         return false;
     }
     registry.edits.did_open(editor);
-    editor.change(from, stop, text, is_above: MED_editor.is_lines_above(from, stop, text));
+    editor.change(editor.links(), from, stop, text, is_above: MED_editor.is_lines_above(from, stop, text));
     edits = edits + 1;
     return true;
 }

@@ -134,7 +134,7 @@ edits.fire(MED_ext.Event.BufferWritePre, edit_context, MED_ext.Info());
 check.eq_str("trimmed", text.buffer.dump(), "abc\ndef\n");
 check.ok("block closed after the handler", !text.is_block_open);
 check.eq_int("one undo node for both lines", text.nodes.size(), 2);
-check.ok("undo restores both", text.did_undo() && text.buffer.dump() == "abc  \ndef  \n");
+check.ok("undo restores both", text.did_undo(text.links()) && text.buffer.dump() == "abc  \ndef  \n");
 check.ok("out of range edit refused", !edit_context.did_replace(MED_buffer.Pos(5, 0), MED_buffer.Pos(5, 0), "x"));
 check.ok("reversed range refused", !edit_context.did_replace(MED_buffer.Pos(1, 2), MED_buffer.Pos(0, 0), "x"));
 text.open_block();

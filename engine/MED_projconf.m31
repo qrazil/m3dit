@@ -225,7 +225,7 @@ pub void trim_trailing(MED_editor.Editor editor) {
             keep = keep - 1;
         }
         if (keep < line.size()) {
-            editor.change(MED_buffer.Pos(row, keep), MED_buffer.Pos(row, line.size()), "");
+            editor.change(editor.links(), MED_buffer.Pos(row, keep), MED_buffer.Pos(row, line.size()), "");
         }
     }
     editor.end_block();
