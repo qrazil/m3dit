@@ -497,7 +497,6 @@ pub type Editor {
     pub List<MED_option.Spec> plugin_options = [];
     /// The operators, text objects and Insert-mode hooks of plugins (`Host.keys` runs them), and the operator that waits for its input.
     pub MED_plugkeys.Table plugin_keys = MED_plugkeys.Table();
-    pub KeyHost key_host = no_key_host();
     pub MED_plugkeys.Wait op_wait = MED_plugkeys.Wait();
     /// The plugin that follows the user through this text key by key (its position in `plugin_keys.followers`), or -1.
     pub int follower = -1;
@@ -678,7 +677,6 @@ pub type Editor {
     pub int ex_depth = 0;
     /// The flags of the last `:s`, for `:&&`.
     pub str sub_flags = "";
-    pub FrontEnd front = no_front_end();
     /// What the front end has to do later: "write", "write NAME", "edit NAME", ... (`did_ask`).
     pub List<str> requests = [];
     /// While above 0 (an autocommand, a plugin's handler, several cursors) `did_ask` leaves its request in `requests`.
@@ -711,11 +709,6 @@ pub type Editor {
     /** Whole lines are being deleted (the Visual marks then stay on the line
      * that took their place). */
     bool is_line_delete = false;
-}
-
-/// The two fields as one, for a caller that is not given the host yet.
-pub Host Editor.links() {
-    return Host(keys: key_host, front: front);
 }
 
 /// Have the front end carry out `request` now. False when that failed.

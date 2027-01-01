@@ -75,8 +75,6 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.user_defs = from.user_defs;
     into.plugin_options = from.plugin_options;
     into.plugin_keys = from.plugin_keys;
-    into.key_host = from.key_host;
-    into.front = from.front;
     into.message_logged = from.message_logged;
     into.notice_logged = from.notice_logged;
     into.search_pattern = from.search_pattern;
