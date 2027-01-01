@@ -1,11 +1,10 @@
 /* The `miller` plugin: folders as columns (`<Space>E`, `:Miller`), the job of mini.files. One float holds three columns: the folder
  * above, this folder, and what the selected entry holds (a folder's entries or a file's first lines); a narrow screen leaves the
- * first one out. The views and the split are the UI kit's (`MED_ui.ListView`, `Canvas.part`, `MED_ui.divide`), the icons
- * come from the service `icon` when a plugin provides it. The model is MEDX_miller_columns. */
+ * first one out. The views and the split are the UI kit's (`MED_ui.ListView`, `Canvas.part`, `MED_ui.divide`), the model
+ * with its icons is MEDX_miller_columns. */
 
 import engine.MED_key;
 import ext.MED_ext;
-import ext.MED_service;
 import ext.MED_ui;
 import fs;
 import io;
@@ -22,29 +21,8 @@ type State {
     bool is_by_time = false;
 }
 
-/// The icons, asked for with the context of the handler that is running.
-type Icons {
-    MED_ext.Ctx context;
-}
-
-void Icons.run(MED_ui.Row row, MEDX_miller_columns.Entry entry) {
-    str kind = "file";
-    if (entry.is_directory) {
-        kind = "directory";
-    }
-    match (MED_service.icon(context, entry.name, kind)) {
-        case Some(MED_service.Icon icon): {
-            row.icon = icon.text;
-            row.icon_scope = icon.scope;
-        }
-        case None: {
-        }
-    }
-}
-
 type Browser {
     State state;
-    Icons icons;
     MEDX_miller_columns.Columns columns;
     /// Where it opened, for <BS>.
     str start;
@@ -86,7 +64,7 @@ void Browser.show_title(MED_ext.Ctx context) {
 
 /// Show another folder; one that cannot be read is named and nothing moves.
 void Browser.go_to(MED_ext.Ctx context, str directory, str focus) {
-    if (!columns.did_enter(directory, focus)) {
+    if (!columns.did_enter(context, directory, focus)) {
         context.say("Cannot read " + directory);
     }
 }
@@ -112,7 +90,7 @@ void Browser.go_in(MED_ext.Ctx context, bool is_last) {
 
 /// Read the disk again and say `note`.
 void Browser.reload(MED_ext.Ctx context, str note) {
-    if (columns.did_reload()) {
+    if (columns.did_reload(context)) {
         context.say(note);
     } else {
         context.say("Cannot read " + columns.directory);
@@ -123,7 +101,7 @@ void Browser.reload(MED_ext.Ctx context, str note) {
 void Browser.did_g_key(MED_ext.Ctx context, int key) {
     if (key == 103) {
         columns.here.selected = 0;
-        columns.show_selected();
+        columns.show_selected(context);
     } else if (key == 115) {
         state.is_by_time = !state.is_by_time;
         columns.is_by_time = state.is_by_time;
@@ -143,7 +121,6 @@ void Browser.did_g_key(MED_ext.Ctx context, int key) {
 }
 
 bool Browser.did_key(MED_ext.Ctx context, int key) {
-    icons.context = context;
     if (is_pending_g) {
         is_pending_g = false;
         did_g_key(context, key);
@@ -157,7 +134,7 @@ bool Browser.did_key(MED_ext.Ctx context, int key) {
     } else if (key == 76 || key == MED_key.CARRIAGE_RETURN || key == 10) {
         go_in(context, true);
     } else if (key == 104 || key == 72 || key == MED_key.LEFT) {
-        columns.did_go_out();
+        columns.did_go_out(context);
     } else if (key == MED_key.BACKSPACE || key == 8) {
         go_to(context, start, start_focus);
     } else if (key == 64) {
@@ -168,7 +145,7 @@ bool Browser.did_key(MED_ext.Ctx context, int key) {
         int before = columns.here.selected;
         columns.here.did_key(key);
         if (columns.here.selected != before) {
-            columns.show_selected();
+            columns.show_selected(context);
         }
     }
     show_title(context);
@@ -219,13 +196,12 @@ Result<bool, str> open(State state, MED_ext.Ctx context, str argument) {
         state.is_hidden_shown = true;
     }
     str start = absolute(directory);
-    Icons icons = Icons(context);
-    MEDX_miller_columns.Columns columns = MEDX_miller_columns.Columns(icons, is_hidden_shown: state.is_hidden_shown, is_by_time: state.is_by_time);
-    if (start.size() == 0 || !columns.did_enter(start, focus)) {
+    MEDX_miller_columns.Columns columns = MEDX_miller_columns.Columns(is_hidden_shown: state.is_hidden_shown, is_by_time: state.is_by_time);
+    if (start.size() == 0 || !columns.did_enter(context, start, focus)) {
         context.say("Miller: cannot read " + directory);
         return Result<bool, str>.Ok(true);
     }
-    Browser browser = Browser(state, icons, columns, start, focus);
+    Browser browser = Browser(state, columns, start, focus);
     context.float_open(MED_ext.FloatSpec(FLOAT, title: start, width: 90, height: 70, is_relative: true), browser);
     browser.show_title(context);
     return Result<bool, str>.Ok(true);

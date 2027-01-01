@@ -1,13 +1,15 @@
 /* The model of the miller columns: the folder in the middle, the one above it, and what the selected entry holds. It reads the
  * disk when the place or the selection changes, never while drawing.
  *
- *   Columns.did_enter(directory, focus)   show `directory` with the cursor on the entry `focus`
- *   Columns.did_reload()                  read the disk again (also after a change of `is_by_time` or `is_hidden_shown`)
- *   Columns.did_go_out()                  the folder above, the cursor on the folder left
- *   Columns.show_selected()               read what the selected entry holds, after the cursor moved
+ *   Columns.did_enter(context, directory, focus)   show `directory` with the cursor on the entry `focus`
+ *   Columns.did_reload(context)                    read the disk again (also after a change of `is_by_time` or `is_hidden_shown`)
+ *   Columns.did_go_out(context)                    the folder above, the cursor on the folder left
+ *   Columns.show_selected(context)                 read what the selected entry holds, after the cursor moved
  *
- * Every path is absolute. */
+ * Every path is absolute; the context is for the icons, which the service `icon` gives when a plugin provides it. */
 
+import ext.MED_ext;
+import ext.MED_service;
 import ext.MED_ui;
 import ext.MED_util;
 import fs;
@@ -25,13 +27,7 @@ pub type Entry {
     pub int changed_ns;
 }
 
-/// Gives a row its icon; the plugin asks the service `icon`.
-pub interface Decorate {
-    void run(MED_ui.Row row, Entry entry);
-}
-
 pub type Columns {
-    pub Decorate decorate;
     pub str directory = "/";
     pub bool is_hidden_shown = false;
     /// Newest first, folders and files mixed; else folders first, by name.
@@ -84,7 +80,7 @@ Option<List<Entry>> Columns.read(str directory) {
     return Option<List<Entry>>.Some(folders);
 }
 
-List<MED_ui.Row> Columns.rows_of(List<Entry> list) {
+List<MED_ui.Row> Columns.rows_of(MED_ext.Ctx context, List<Entry> list) {
     List<MED_ui.Row> rows = [];
     for (Entry one in list) {
         MED_ui.Row row = MED_ui.Row(one.name);
@@ -94,7 +90,7 @@ List<MED_ui.Row> Columns.rows_of(List<Entry> list) {
         } else if (one.name.starts_with(".")) {
             row.scope = "ui.tree.hidden";
         }
-        decorate.run(row, one);
+        put_icon(context, row, one);
         rows.push(row);
     }
     return rows;
@@ -113,13 +109,13 @@ pub str Columns.path_of(Entry entry) {
 }
 
 /// Show `target`, the cursor on `focus`, else where it was there before. False when the folder cannot be read; then nothing changed.
-pub bool Columns.did_enter(str target, str focus) {
+pub bool Columns.did_enter(MED_ext.Ctx context, str target, str focus) {
     match (read(target)) {
         case Some(List<Entry> found): {
             keep_place();
             directory = target;
             entries = found;
-            here.rows = rows_of(found);
+            here.rows = rows_of(context, found);
             str wanted = focus;
             if (wanted.size() == 0) {
                 wanted = places.get(target).or("");
@@ -135,10 +131,10 @@ pub bool Columns.did_enter(str target, str focus) {
     above.first = 0;
     if (directory != "/") {
         List<Entry> beside = read(parent_of(directory)).or([]);
-        above.rows = rows_of(beside);
+        above.rows = rows_of(context, beside);
         above.selected = row_of(beside, name_of(directory));
     }
-    show_selected();
+    show_selected(context);
     return true;
 }
 
@@ -153,17 +149,17 @@ void Columns.keep_place() {
 }
 
 /// Read the disk again; the cursor stays on its entry. False when the folder is gone.
-pub bool Columns.did_reload() {
-    return did_enter(directory, "");
+pub bool Columns.did_reload(MED_ext.Ctx context) {
+    return did_enter(context, directory, "");
 }
 
 /// The folder above; the cursor on the one left.
-pub bool Columns.did_go_out() {
-    return directory != "/" && did_enter(parent_of(directory), name_of(directory));
+pub bool Columns.did_go_out(MED_ext.Ctx context) {
+    return directory != "/" && did_enter(context, parent_of(directory), name_of(directory));
 }
 
 /// Fill the last column with what the selected entry holds.
-pub void Columns.show_selected() {
+pub void Columns.show_selected(MED_ext.Ctx context) {
     inside.rows = [];
     inside.first = 0;
     inside.selected = 0;
@@ -173,7 +169,7 @@ pub void Columns.show_selected() {
             if (one.is_directory) {
                 match (read(path)) {
                     case Some(List<Entry> found): {
-                        inside.rows = rows_of(found.slice(0, smaller(found.size(), PREVIEW_ROWS)));
+                        inside.rows = rows_of(context, found.slice(0, smaller(found.size(), PREVIEW_ROWS)));
                         if (found.size() == 0) {
                             inside.rows = note("(empty)");
                         }
@@ -185,6 +181,22 @@ pub void Columns.show_selected() {
             } else {
                 inside.rows = preview(path);
             }
+        }
+        case None: {
+        }
+    }
+}
+
+// The icon of `entry`, when a plugin has icons.
+void put_icon(MED_ext.Ctx context, MED_ui.Row row, Entry entry) {
+    str kind = "file";
+    if (entry.is_directory) {
+        kind = "directory";
+    }
+    match (MED_service.icon(context, entry.name, kind)) {
+        case Some(MED_service.Icon icon): {
+            row.icon = icon.text;
+            row.icon_scope = icon.scope;
         }
         case None: {
         }
