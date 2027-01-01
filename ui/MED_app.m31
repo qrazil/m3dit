@@ -219,7 +219,7 @@ pub type App {
     /** The windows and how they are laid out; `current_win` is the active one,
      * whose cursor and view live in `editor` and `left_column`. */
     pub List<MED_window.Win> wins = [];
-    pub MED_window.Node layout = MED_window.leaf(1);
+    pub MED_window.Tree layout = MED_window.leaf(1);
     pub int current_win = 1;
     pub int previous_win = 0;
     pub int next_win = 2;
@@ -640,13 +640,13 @@ List<MED_session.Entry> App.session_entries() {
 }
 
 /// The layout of the windows as MED_session writes it: `w`, or `v(...)` / `h(...)` of layouts.
-str App.layout_text(MED_window.Node node) {
+str App.layout_text(MED_window.Tree tree, MED_window.Node node) {
     if (MED_window.is_leaf(node)) {
         return "w";
     }
     List<str> kids = [];
-    for (MED_window.Node kid in node.kids) {
-        kids.push(layout_text(kid));
+    for (int place in node.kids) {
+        kids.push(layout_text(tree, tree.at(place)));
     }
     str kind = "h";
     if (node.is_vertical) {
@@ -671,7 +671,7 @@ List<MED_session.Page> App.session_pages() {
     }
     for (MED_window.Page page in pages) {
         MED_session.Page record = MED_session.Page();
-        record.layout = layout_text(page.layout);
+        record.layout = layout_text(page.layout, page.layout.top());
         List<int> order = MED_window.leaves(page.layout);
         for (int position in 0 .. order.size()) {
             if (order[position] == page.current_win) {
@@ -720,7 +720,7 @@ pub void App.apply_session_layout(MED_session.Session session) {
             continue;
         }
         List<MED_window.Win> placed_wins = [];
-        MED_window.Node page_layout = parse_layout(record.layout, record, placed_wins);
+        MED_window.Tree page_layout = parse_layout(record.layout, record, placed_wins);
         int current = record.current;
         if (current < 0 || current >= placed_wins.size()) {
             current = 0;
@@ -743,10 +743,10 @@ pub void App.apply_session_layout(MED_session.Session session) {
 }
 
 // The windows of a layout string: ids from `next_win`, each showing the buffer of the session's window of that leaf.
-MED_window.Node App.parse_layout(str text, MED_session.Page record, List<MED_window.Win> placed_wins) {
+MED_window.Tree App.parse_layout(str text, MED_session.Page record, List<MED_window.Win> placed_wins) {
     List<MED_window.Node> stack = [];
     List<bool> kinds = [];
-    MED_window.Node result = MED_window.leaf(0);
+    MED_window.Tree tree = MED_window.Tree();
     int index = 0;
     while (index < text.size()) {
         int byte = text.byte_at(index);
@@ -761,31 +761,29 @@ MED_window.Node App.parse_layout(str text, MED_session.Page record, List<MED_win
                 }
             }
             placed_wins.push(MED_window.Win(id, buffer_id, row: entry.row, col: entry.col));
-            MED_window.Node node = MED_window.leaf(id);
+            MED_window.Node node = tree.leaf(id);
             if (stack.size() == 0) {
-                result = node;
+                tree.set_top(node);
             } else {
-                stack[stack.size() - 1].kids.push(node);
+                stack[stack.size() - 1].add(node);
             }
             index = index + 1;
         } else if (byte == 118 || byte == 104) {
-            MED_window.Node split_node = MED_window.Node();
-            split_node.is_vertical = byte == 118;
-            stack.push(split_node);
+            stack.push(tree.branch(byte == 118, []));
             index = index + 2;
         } else if (byte == 41) {
             MED_window.Node done_node = stack.pop();
             if (stack.size() == 0) {
-                result = done_node;
+                tree.set_top(done_node);
             } else {
-                stack[stack.size() - 1].kids.push(done_node);
+                stack[stack.size() - 1].add(done_node);
             }
             index = index + 1;
         } else {
             index = index + 1;
         }
     }
-    return result;
+    return tree;
 }
 
 /// Write the session `name` ("" is the one of the current directory).

@@ -37,16 +37,84 @@ pub type Win {
     pub int view_skip = 0;
 }
 
-/** A leaf (`win_id` > 0) or a branch (`kids`). `width` and `height` are the
+/** A leaf (`win_id` > 0) or a branch (`kids`, by their places in `Tree.nodes`). `width` and `height` are the
  * size of the frame: a leaf's include its status line row and, unless it is
  * at the right edge of the screen, the separator column. 0 until placed. */
 pub type Node {
     pub int win_id = 0;
     pub bool is_vertical = false;
-    pub List<Node> kids = [];
+    pub List<int> kids = [];
     pub int width = 0;
     pub int height = 0;
     int tag = 0;
+    /// Its own place in `Tree.nodes`.
+    int place = 0;
+}
+
+/// Make `kid` the last child.
+pub void Node.add(Node kid) {
+    kids.push(kid.place);
+}
+
+/** The layout of a tab page: its nodes, and the place of the one that is the whole screen. What a split or a close leaves over goes
+ * with `packed`, so the list has no more than the tree. */
+pub type Tree {
+    List<Node> nodes = [];
+    int start = 0;
+}
+
+/// The node that is the whole screen.
+pub Node Tree.top() {
+    return nodes[start];
+}
+
+pub void Tree.set_top(Node node) {
+    start = node.place;
+}
+
+/// The node at `position` (one of `Node.kids`).
+pub Node Tree.at(int position) {
+    return nodes[position];
+}
+
+// Keep `node`.
+Node Tree.add(Node node) {
+    node.place = nodes.size();
+    nodes.push(node);
+    return node;
+}
+
+/// A new leaf for window `id`, which is nowhere in the tree yet.
+pub Node Tree.leaf(int id) {
+    return add(Node(win_id: id));
+}
+
+/// A new branch with the children `kids`, which is nowhere in the tree yet.
+pub Node Tree.branch(bool is_vertical, List<Node> kids) {
+    Node node = add(Node(is_vertical: is_vertical));
+    for (Node kid in kids) {
+        node.add(kid);
+    }
+    return node;
+}
+
+// The same tree without the nodes that are not in it any more.
+Tree Tree.packed() {
+    Tree fresh = Tree();
+    fresh.set_top(copied(top(), fresh));
+    return fresh;
+}
+
+Node Tree.copied(Node node, Tree target) {
+    List<Node> kids = [];
+    for (int kid_place in node.kids) {
+        kids.push(copied(at(kid_place), target));
+    }
+    Node copy = target.add(Node(win_id: node.win_id, is_vertical: node.is_vertical, width: node.width, height: node.height));
+    for (Node kid in kids) {
+        copy.add(kid);
+    }
+    return copy;
 }
 
 /** A rectangle of the screen for window `win_id` (0 for a separator). A
@@ -75,8 +143,11 @@ const int WIN_MIN_WIDTH = 1;
 const int WIN_HEIGHT = 1;
 const int WIN_MIN_HEIGHT = 1;
 
-pub Node leaf(int id) {
-    return Node(win_id: id);
+/// The layout with the one window `id`.
+pub Tree leaf(int id) {
+    Tree tree = Tree();
+    tree.leaf(id);
+    return tree;
 }
 
 pub bool is_leaf(Node node) {
@@ -84,27 +155,30 @@ pub bool is_leaf(Node node) {
 }
 
 /// The window ids in reading order (left to right, top to bottom).
-pub List<int> leaves(Node node) {
+pub List<int> leaves(Tree tree) {
     List<int> found = [];
-    if (is_leaf(node)) {
-        found.push(node.win_id);
-        return found;
-    }
-    for (Node kid in node.kids) {
-        for (int id in leaves(kid)) {
-            found.push(id);
-        }
-    }
+    add_leaves(tree, tree.top(), found);
     return found;
 }
 
+void add_leaves(Tree tree, Node node, List<int> found) {
+    if (is_leaf(node)) {
+        found.push(node.win_id);
+    }
+    for (int kid_place in node.kids) {
+        Node kid = tree.at(kid_place);
+        add_leaves(tree, kid, found);
+    }
+}
+
 // Whether the subtree under `node` holds window `id`.
-bool is_holding(Node node, int id) {
+bool is_holding(Tree tree, Node node, int id) {
     if (is_leaf(node)) {
         return node.win_id == id;
     }
-    for (Node kid in node.kids) {
-        if (is_holding(kid, id)) {
+    for (int kid_place in node.kids) {
+        Node kid = tree.at(kid_place);
+        if (is_holding(tree, kid, id)) {
             return true;
         }
     }
@@ -112,11 +186,11 @@ bool is_holding(Node node, int id) {
 }
 
 // The first window of a subtree (nvim's frame2win).
-int first_leaf(Node node) {
+int first_leaf(Tree tree, Node node) {
     if (is_leaf(node)) {
         return node.win_id;
     }
-    return first_leaf(node.kids[0]);
+    return first_leaf(tree, tree.at(node.kids[0]));
 }
 
 // ------------------------------------------------------------------ minimums
@@ -124,7 +198,7 @@ int first_leaf(Node node) {
 /* The least width of a frame; the window `current` counts 'winwidth' (0: none
  * does). `is_edge`: the frame touches the right edge of the screen, so its
  * windows have no separator. */
-int min_width(Node node, int current, bool is_edge) {
+int min_width(Tree tree, Node node, int current, bool is_edge) {
     if (is_leaf(node)) {
         int own = WIN_MIN_WIDTH;
         if (node.win_id == current) {
@@ -139,7 +213,7 @@ int min_width(Node node, int current, bool is_edge) {
     int count = node.kids.size();
     for (int index in 0 .. count) {
         bool is_kid_edge = is_edge && (!node.is_vertical || index == count - 1);
-        int one = min_width(node.kids[index], current, is_kid_edge);
+        int one = min_width(tree, tree.at(node.kids[index]), current, is_kid_edge);
         if (node.is_vertical) {
             total = total + one;
         } else if (one > total) {
@@ -150,7 +224,7 @@ int min_width(Node node, int current, bool is_edge) {
 }
 
 // The least height of a frame (every window has a status line).
-int min_height(Node node, int current) {
+int min_height(Tree tree, Node node, int current) {
     if (is_leaf(node)) {
         int own = WIN_MIN_HEIGHT;
         if (node.win_id == current) {
@@ -159,8 +233,9 @@ int min_height(Node node, int current) {
         return own + 1;
     }
     int total = 0;
-    for (Node kid in node.kids) {
-        int one = min_height(kid, current);
+    for (int kid_place in node.kids) {
+        Node kid = tree.at(kid_place);
+        int one = min_height(tree, kid, current);
         if (!node.is_vertical) {
             total = total + one;
         } else if (one > total) {
@@ -175,15 +250,16 @@ int min_height(Node node, int current) {
 /* nvim's frame_new_height: give the frame `height`; a column of frames
  * changes its bottom frame first (its top one when `is_top_first`), shrinking
  * the frames above when that one is at its least. */
-void new_height(Node node, int height, bool is_top_first) {
+void new_height(Tree tree, Node node, int height, bool is_top_first) {
     int wanted = height;
     if (!is_leaf(node)) {
         if (node.is_vertical) {
             bool is_again = true;
             while (is_again) {
                 is_again = false;
-                for (Node kid in node.kids) {
-                    new_height(kid, wanted, is_top_first);
+                for (int kid_place in node.kids) {
+                    Node kid = tree.at(kid_place);
+                    new_height(tree, kid, wanted, is_top_first);
                     if (kid.height > wanted) {
                         wanted = kid.height;
                         is_again = true;
@@ -202,13 +278,13 @@ void new_height(Node node, int height, bool is_top_first) {
             int extra = wanted - node.height;
             if (extra < 0) {
                 while (spot >= 0 && spot < count) {
-                    Node kid = node.kids[spot];
-                    int least = min_height(kid, 0);
+                    Node kid = tree.at(node.kids[spot]);
+                    int least = min_height(tree, kid, 0);
                     if (kid.height + extra < least) {
                         extra = extra + kid.height - least;
-                        new_height(kid, least, is_top_first);
+                        new_height(tree, kid, least, is_top_first);
                     } else {
-                        new_height(kid, kid.height + extra, is_top_first);
+                        new_height(tree, kid, kid.height + extra, is_top_first);
                         break;
                     }
                     spot = spot + step;
@@ -217,7 +293,7 @@ void new_height(Node node, int height, bool is_top_first) {
                     }
                 }
             } else if (extra > 0) {
-                new_height(node.kids[spot], node.kids[spot].height + extra, is_top_first);
+                new_height(tree, tree.at(node.kids[spot]), tree.at(node.kids[spot]).height + extra, is_top_first);
             }
         }
     }
@@ -226,15 +302,16 @@ void new_height(Node node, int height, bool is_top_first) {
 
 /* nvim's frame_new_width (see new_height); the last frame of a row gives up
  * its separator when it is the one at the right edge. */
-void new_width(Node node, int width, bool is_left_first, bool is_edge) {
+void new_width(Tree tree, Node node, int width, bool is_left_first, bool is_edge) {
     int wanted = width;
     if (!is_leaf(node)) {
         if (!node.is_vertical) {
             bool is_again = true;
             while (is_again) {
                 is_again = false;
-                for (Node kid in node.kids) {
-                    new_width(kid, wanted, is_left_first, is_edge);
+                for (int kid_place in node.kids) {
+                    Node kid = tree.at(kid_place);
+                    new_width(tree, kid, wanted, is_left_first, is_edge);
                     if (kid.width > wanted) {
                         wanted = kid.width;
                         is_again = true;
@@ -253,14 +330,14 @@ void new_width(Node node, int width, bool is_left_first, bool is_edge) {
             int extra = wanted - node.width;
             if (extra < 0) {
                 while (spot >= 0 && spot < count) {
-                    Node kid = node.kids[spot];
+                    Node kid = tree.at(node.kids[spot]);
                     bool is_kid_edge = is_edge && spot == count - 1;
-                    int least = min_width(kid, 0, is_kid_edge);
+                    int least = min_width(tree, kid, 0, is_kid_edge);
                     if (kid.width + extra < least) {
                         extra = extra + kid.width - least;
-                        new_width(kid, least, is_left_first, is_kid_edge);
+                        new_width(tree, kid, least, is_left_first, is_kid_edge);
                     } else {
-                        new_width(kid, kid.width + extra, is_left_first, is_kid_edge);
+                        new_width(tree, kid, kid.width + extra, is_left_first, is_kid_edge);
                         break;
                     }
                     spot = spot + step;
@@ -269,7 +346,7 @@ void new_width(Node node, int width, bool is_left_first, bool is_edge) {
                     }
                 }
             } else if (extra > 0) {
-                new_width(node.kids[spot], node.kids[spot].width + extra, is_left_first, is_edge && spot == count - 1);
+                new_width(tree, tree.at(node.kids[spot]), tree.at(node.kids[spot]).width + extra, is_left_first, is_edge && spot == count - 1);
             }
         }
     }
@@ -281,7 +358,7 @@ void new_width(Node node, int width, bool is_left_first, bool is_edge) {
  * `current_id` is sized first and at least 'winwidth' wide; `is_current`
  * (only the frame that was split or closed) skips the frames whose size does
  * not change. */
-void equal_into(Node node, int current_id, bool is_current, bool is_top, str direction, int width, int height, bool is_edge) {
+void equal_into(Tree tree, Node node, int current_id, bool is_current, bool is_top, str direction, int width, int height, bool is_edge) {
     if (is_leaf(node)) {
         node.width = width;
         node.height = height;
@@ -290,19 +367,19 @@ void equal_into(Node node, int current_id, bool is_current, bool is_top, str dir
     node.width = width;
     node.height = height;
     int count = node.kids.size();
-    bool has_current = is_holding(node, current_id);
+    bool has_current = is_holding(tree, node, current_id);
     int total_count = 0;
     int room = 0;
     int current_size = 0;
     int extra_separator = 0;
     if (node.is_vertical) {
         if (direction != "v") {
-            int least = min_width(node, 0, is_edge);
+            int least = min_width(tree, node, 0, is_edge);
             if (is_edge) {
                 extra_separator = 1;
             }
             total_count = (least + extra_separator) / (WIN_MIN_WIDTH + 1);
-            int with_current = min_width(node, current_id, is_edge);
+            int with_current = min_width(tree, node, current_id, is_edge);
             room = width - with_current;
             if (room < 0) {
                 current_size = WIN_WIDTH + room;
@@ -321,7 +398,7 @@ void equal_into(Node node, int current_id, bool is_current, bool is_top, str dir
         }
         int left = width;
         for (int index in 0 .. count) {
-            Node kid = node.kids[index];
+            Node kid = tree.at(node.kids[index]);
             bool is_kid_edge = is_edge && index == count - 1;
             int wincount = 1;
             int new_size = 0;
@@ -330,10 +407,10 @@ void equal_into(Node node, int current_id, bool is_current, bool is_top, str dir
             } else if (direction == "v") {
                 new_size = kid.width;
             } else {
-                int least = min_width(kid, 0, is_kid_edge);
+                int least = min_width(tree, kid, 0, is_kid_edge);
                 wincount = least / (WIN_MIN_WIDTH + 1);
-                int with_current = min_width(kid, current_id, is_kid_edge);
-                bool is_here = has_current && is_holding(kid, current_id);
+                int with_current = min_width(tree, kid, current_id, is_kid_edge);
+                bool is_here = has_current && is_holding(tree, kid, current_id);
                 if (is_here) {
                     wincount = wincount - 1;
                 }
@@ -351,17 +428,17 @@ void equal_into(Node node, int current_id, bool is_current, bool is_top, str dir
                 }
                 new_size = new_size + least;
             }
-            if (!is_current || direction != "v" || !is_top || new_size != kid.width || is_holding(kid, current_id)) {
-                equal_into(kid, current_id, is_current, false, direction, new_size, height, is_kid_edge);
+            if (!is_current || direction != "v" || !is_top || new_size != kid.width || is_holding(tree, kid, current_id)) {
+                equal_into(tree, kid, current_id, is_current, false, direction, new_size, height, is_kid_edge);
             }
             left = left - new_size;
             total_count = total_count - wincount;
         }
     } else {
         if (direction != "h") {
-            int least = min_height(node, 0);
+            int least = min_height(tree, node, 0);
             total_count = least / (WIN_MIN_HEIGHT + 1);
-            int with_current = min_height(node, current_id);
+            int with_current = min_height(tree, node, current_id);
             room = height - with_current;
             if (room < 0) {
                 current_size = WIN_HEIGHT + room;
@@ -380,7 +457,7 @@ void equal_into(Node node, int current_id, bool is_current, bool is_top, str dir
         }
         int left = height;
         for (int index in 0 .. count) {
-            Node kid = node.kids[index];
+            Node kid = tree.at(node.kids[index]);
             int wincount = 1;
             int new_size = 0;
             if (index == count - 1) {
@@ -388,10 +465,10 @@ void equal_into(Node node, int current_id, bool is_current, bool is_top, str dir
             } else if (direction == "h") {
                 new_size = kid.height;
             } else {
-                int least = min_height(kid, 0);
+                int least = min_height(tree, kid, 0);
                 wincount = least / (WIN_MIN_HEIGHT + 1);
-                int with_current = min_height(kid, current_id);
-                bool is_here = has_current && is_holding(kid, current_id);
+                int with_current = min_height(tree, kid, current_id);
+                bool is_here = has_current && is_holding(tree, kid, current_id);
                 if (is_here) {
                     wincount = wincount - 1;
                 }
@@ -409,8 +486,8 @@ void equal_into(Node node, int current_id, bool is_current, bool is_top, str dir
                 }
                 new_size = new_size + least;
             }
-            if (!is_current || direction != "h" || !is_top || new_size != kid.height || is_holding(kid, current_id)) {
-                equal_into(kid, current_id, is_current, false, direction, width, new_size, is_edge);
+            if (!is_current || direction != "h" || !is_top || new_size != kid.height || is_holding(tree, kid, current_id)) {
+                equal_into(tree, kid, current_id, is_current, false, direction, width, new_size, is_edge);
             }
             left = left - new_size;
             total_count = total_count - wincount;
@@ -419,17 +496,18 @@ void equal_into(Node node, int current_id, bool is_current, bool is_top, str dir
 }
 
 // nvim's win_equal on the whole tree.
-void equal_tree(Node root, int current_id, bool is_current, str direction) {
+void equal_tree(Tree tree, Node root, int current_id, bool is_current, str direction) {
     if (root.width <= 0 || root.height <= 0) {
         return;
     }
-    equal_into(root, current_id, is_current, true, direction, root.width, root.height, true);
+    equal_into(tree, root, current_id, is_current, true, direction, root.width, root.height, true);
 }
 
 /** `CTRL-W =`: every window shares the space equally again; `current_id`, the
  * active window, gets the odd cells. */
-pub void equalize(Node root, int current_id) {
-    equal_tree(root, current_id, false, "b");
+pub void equalize(Tree tree, int current_id) {
+    Node root = tree.top();
+    equal_tree(tree, root, current_id, false, "b");
 }
 
 // ------------------------------------------------------------------ geometry
@@ -439,28 +517,29 @@ pub void equalize(Node root, int current_id) {
  * tree has are kept; a tree that is new takes the area, and one whose area
  * changed (the terminal was resized) shrinks its last frames first and gives
  * extra room to the last one, as nvim does. */
-pub Layout place(Node root, int x, int y, int width, int height) {
+pub Layout place(Tree tree, int x, int y, int width, int height) {
+    Node root = tree.top();
     if (root.width == 0 || root.height == 0) {
         if (is_leaf(root)) {
             root.width = width;
             root.height = height;
         } else {
-            equal_into(root, 0, false, true, "b", width, height, true);
+            equal_into(tree, root, 0, false, true, "b", width, height, true);
         }
     } else {
         if (root.height != height) {
-            new_height(root, height, false);
+            new_height(tree, root, height, false);
         }
         if (root.width != width) {
-            new_width(root, width, false, true);
+            new_width(tree, root, width, false, true);
         }
     }
     Layout out = Layout();
-    place_into(root, x, y, true, out);
+    place_into(tree, root, x, y, true, out);
     return out;
 }
 
-void place_into(Node node, int x, int y, bool is_edge, Layout out) {
+void place_into(Tree tree, Node node, int x, int y, bool is_edge, Layout out) {
     if (is_leaf(node)) {
         int shown = node.width;
         if (!is_edge) {
@@ -474,12 +553,12 @@ void place_into(Node node, int x, int y, bool is_edge, Layout out) {
     int used_y = 0;
     int count = node.kids.size();
     for (int index in 0 .. count) {
-        Node kid = node.kids[index];
+        Node kid = tree.at(node.kids[index]);
         if (node.is_vertical) {
-            place_into(kid, x + used_x, y, is_edge && index == count - 1, out);
+            place_into(tree, kid, x + used_x, y, is_edge && index == count - 1, out);
             used_x = used_x + kid.width;
         } else {
-            place_into(kid, x, y + used_y, is_edge, out);
+            place_into(tree, kid, x, y + used_y, is_edge, out);
             used_y = used_y + kid.height;
         }
     }
@@ -509,7 +588,7 @@ pub int window_at(Layout layout, int x, int y) {
 
 /* The nodes from `node` down to window `id` (empty when there is none) and,
  * for each but the first, its index in its parent. */
-bool did_find_chain(Node node, int id, List<Node> nodes, List<int> indexes) {
+bool did_find_chain(Tree tree, Node node, int id, List<Node> nodes, List<int> indexes) {
     nodes.push(node);
     if (is_leaf(node)) {
         if (node.win_id == id) {
@@ -520,7 +599,7 @@ bool did_find_chain(Node node, int id, List<Node> nodes, List<int> indexes) {
     }
     for (int index in 0 .. node.kids.size()) {
         indexes.push(index);
-        if (did_find_chain(node.kids[index], id, nodes, indexes)) {
+        if (did_find_chain(tree, tree.at(node.kids[index]), id, nodes, indexes)) {
             return true;
         }
         indexes.pop();
@@ -544,10 +623,11 @@ bool is_chain_edge(List<Node> nodes, List<int> indexes, int depth) {
 
 /** Whether window `target` can be split (nvim's E36 test): its frame, and the
  * frames beside it up the tree, must keep their least sizes. */
-pub bool can_split(Node root, int target, bool is_vertical) {
+pub bool can_split(Tree tree, int target, bool is_vertical) {
+    Node root = tree.top();
     List<Node> nodes = [];
     List<int> indexes = [];
-    if (!did_find_chain(root, target, nodes, indexes)) {
+    if (!did_find_chain(tree, root, target, nodes, indexes)) {
         return false;
     }
     int depth = nodes.size() - 1;
@@ -555,26 +635,26 @@ pub bool can_split(Node root, int target, bool is_vertical) {
         return true;
     }
     if (is_vertical) {
-        int minimum = min_width(nodes[depth], 0, is_chain_edge(nodes, indexes, depth));
+        int minimum = min_width(tree, nodes[depth], 0, is_chain_edge(nodes, indexes, depth));
         for (int step in 0 .. depth) {
             Node parent = nodes[step];
             if (parent.is_vertical) {
                 for (int index in 0 .. parent.kids.size()) {
                     if (index != indexes[step]) {
-                        minimum = minimum + min_width(parent.kids[index], 0, is_chain_edge(nodes, indexes, step) && index == parent.kids.size() - 1);
+                        minimum = minimum + min_width(tree, tree.at(parent.kids[index]), 0, is_chain_edge(nodes, indexes, step) && index == parent.kids.size() - 1);
                     }
                 }
             }
         }
         return root.width >= WIN_MIN_WIDTH + 1 + minimum;
     }
-    int minimum = min_height(nodes[depth], 0);
+    int minimum = min_height(tree, nodes[depth], 0);
     for (int step in 0 .. depth) {
         Node parent = nodes[step];
         if (!parent.is_vertical) {
             for (int index in 0 .. parent.kids.size()) {
                 if (index != indexes[step]) {
-                    minimum = minimum + min_height(parent.kids[index], 0);
+                    minimum = minimum + min_height(tree, tree.at(parent.kids[index]), 0);
                 }
             }
         }
@@ -584,12 +664,13 @@ pub bool can_split(Node root, int target, bool is_vertical) {
 
 /** Split the window `target`: the new window `new_id` goes before it (left or
  * above) or, when `is_after`, after it, and becomes the one the space is
- * shared for. Returns the new root. */
-pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_after) {
+ * shared for. Returns the new tree. */
+pub Tree split(Tree tree, int target, int new_id, bool is_vertical, bool is_after) {
+    Node root = tree.top();
     List<Node> nodes = [];
     List<int> indexes = [];
-    if (!did_find_chain(root, target, nodes, indexes)) {
-        return root;
+    if (!did_find_chain(tree, root, target, nodes, indexes)) {
+        return tree;
     }
     int depth = nodes.size() - 1;
     Node old = nodes[depth];
@@ -599,7 +680,7 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
      * fit, or one of the other windows of the branch is bigger than a half */
     bool is_equal = false;
     // the new window's frame and what is left of the old one
-    Node fresh = leaf(new_id);
+    Node fresh = tree.leaf(new_id);
     if (is_sized) {
         if (is_vertical) {
             int old_separator = 1;
@@ -607,13 +688,13 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
                 old_separator = 0;
             }
             int new_size = (old.width - old_separator) / 2;
-            int minimum = min_width(old, 0, is_edge);
+            int minimum = min_width(tree, old, 0, is_edge);
             for (int step in 0 .. depth) {
                 Node parent = nodes[step];
                 if (parent.is_vertical) {
                     for (int index in 0 .. parent.kids.size()) {
                         if (index != indexes[step]) {
-                            minimum = minimum + min_width(parent.kids[index], 0, is_chain_edge(nodes, indexes, step) && index == parent.kids.size() - 1);
+                            minimum = minimum + min_width(tree, tree.at(parent.kids[index]), 0, is_chain_edge(nodes, indexes, step) && index == parent.kids.size() - 1);
                         }
                     }
                 }
@@ -632,7 +713,7 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
             if (!is_equal && depth > 0) {
                 Node beside = nodes[depth - 1];
                 for (int index in 0 .. beside.kids.size()) {
-                    Node other = beside.kids[index];
+                    Node other = tree.at(beside.kids[index]);
                     if (index == indexes[depth - 1] || !is_leaf(other)) {
                         continue;
                     }
@@ -654,13 +735,13 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
             old.width = old.width - taken;
         } else {
             int new_size = (old.height - 1) / 2;
-            int minimum = min_height(old, 0);
+            int minimum = min_height(tree, old, 0);
             for (int step in 0 .. depth) {
                 Node parent = nodes[step];
                 if (!parent.is_vertical) {
                     for (int index in 0 .. parent.kids.size()) {
                         if (index != indexes[step]) {
-                            minimum = minimum + min_height(parent.kids[index], 0);
+                            minimum = minimum + min_height(tree, tree.at(parent.kids[index]), 0);
                         }
                     }
                 }
@@ -679,7 +760,7 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
             if (!is_equal && depth > 0) {
                 Node beside = nodes[depth - 1];
                 for (int index in 0 .. beside.kids.size()) {
-                    Node other = beside.kids[index];
+                    Node other = tree.at(beside.kids[index]);
                     if (index == indexes[depth - 1] || !is_leaf(other)) {
                         continue;
                     }
@@ -696,10 +777,10 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
     }
     Node result = root;
     if (depth == 0) {
-        Node wrapped = leaf(old.win_id);
+        Node wrapped = tree.leaf(old.win_id);
         wrapped.width = old.width;
         wrapped.height = old.height;
-        Node branch = Node(is_vertical: is_vertical, kids: pair(wrapped, fresh, is_after));
+        Node branch = tree.branch(is_vertical, pair(wrapped, fresh, is_after));
         branch.width = root.width;
         branch.height = root.height;
         if (is_sized) {
@@ -718,12 +799,12 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
             if (is_after) {
                 spot = position + 1;
             }
-            parent.kids.insert(spot, fresh);
+            parent.kids.insert(spot, fresh.place);
         } else {
-            Node wrapped = leaf(old.win_id);
+            Node wrapped = tree.leaf(old.win_id);
             wrapped.width = old.width;
             wrapped.height = old.height;
-            Node branch = Node(is_vertical: is_vertical, kids: pair(wrapped, fresh, is_after));
+            Node branch = tree.branch(is_vertical, pair(wrapped, fresh, is_after));
             if (is_sized) {
                 if (is_vertical) {
                     branch.width = wrapped.width + fresh.width;
@@ -733,7 +814,7 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
                     branch.height = wrapped.height + fresh.height;
                 }
             }
-            parent.kids[position] = branch;
+            parent.kids[position] = branch.place;
         }
     }
     if (is_sized && is_equal) {
@@ -741,9 +822,10 @@ pub Node split(Node root, int target, int new_id, bool is_vertical, bool is_afte
         if (is_vertical) {
             direction = "h";
         }
-        equal_tree(result, new_id, true, direction);
+        equal_tree(tree, result, new_id, true, direction);
     }
-    return result;
+    tree.set_top(result);
+    return tree.packed();
 }
 
 List<Node> pair(Node old, Node added, bool is_after) {
@@ -757,43 +839,44 @@ List<Node> pair(Node old, Node added, bool is_after) {
 
 /** The window that takes over when `id` closes (nvim: the first window of the
  * frame before it, or after it for the first frame); 0 for the only window. */
-pub int successor(Node root, int id) {
+pub int successor(Tree tree, int id) {
+    Node root = tree.top();
     List<Node> nodes = [];
     List<int> indexes = [];
-    if (!did_find_chain(root, id, nodes, indexes) || nodes.size() < 2) {
+    if (!did_find_chain(tree, root, id, nodes, indexes) || nodes.size() < 2) {
         return 0;
     }
     Node parent = nodes[nodes.size() - 2];
     int position = indexes[indexes.size() - 1];
     if (position == 0) {
-        return first_leaf(parent.kids[1]);
+        return first_leaf(tree, tree.at(parent.kids[1]));
     }
-    return first_leaf(parent.kids[position - 1]);
+    return first_leaf(tree, tree.at(parent.kids[position - 1]));
 }
 
 /* Take window `id` out of the tree, handing its space to the neighbour.
  * Returns the direction the space went ("v" for a column, "h" for a row) and
  * leaves the branch it left in `left_branch` (tagged) for the caller. */
-str remove_window(Node root, int id) {
+str remove_window(Tree tree, Node root, int id) {
     List<Node> nodes = [];
     List<int> indexes = [];
-    if (!did_find_chain(root, id, nodes, indexes) || nodes.size() < 2) {
+    if (!did_find_chain(tree, root, id, nodes, indexes) || nodes.size() < 2) {
         return "";
     }
     Node parent = nodes[nodes.size() - 2];
     int position = indexes[indexes.size() - 1];
-    Node closing = parent.kids[position];
+    Node closing = tree.at(parent.kids[position]);
     int alt = position - 1;
     bool is_next = false;
     if (position == 0) {
         alt = 1;
         is_next = true;
     }
-    Node target = parent.kids[alt];
+    Node target = tree.at(parent.kids[alt]);
     if (parent.is_vertical) {
-        new_width(target, target.width + closing.width, is_next, false);
+        new_width(tree, target, target.width + closing.width, is_next, false);
     } else {
-        new_height(target, target.height + closing.height, is_next);
+        new_height(tree, target, target.height + closing.height, is_next);
     }
     parent.kids.remove_at(position);
     parent.tag = -1;
@@ -805,58 +888,65 @@ str remove_window(Node root, int id) {
 
 /** Remove window `id`; its space goes to its neighbour and the windows are
  * shared out again around `focus`, the window that becomes the active one.
- * Returns the new root (the same root when `id` is the only window). */
-pub Node without(Node root, int id, int focus) {
+ * Returns the new tree (the same one when `id` is the only window). */
+pub Tree without(Tree tree, int id, int focus) {
+    Node root = tree.top();
     if (is_leaf(root)) {
-        return root;
+        return tree;
     }
-    str direction = remove_window(root, id);
+    str direction = remove_window(tree, root, id);
     if (direction == "") {
-        return root;
+        return tree;
     }
-    Node result = normalized(root);
+    Node result = normalized(tree, root);
     /* only the frame that lost the window is shared out again when the new
      * active window is directly in it */
     bool is_current = false;
     List<Node> nodes = [];
     List<int> indexes = [];
-    if (did_find_chain(result, focus, nodes, indexes) && nodes.size() >= 2) {
+    if (did_find_chain(tree, result, focus, nodes, indexes) && nodes.size() >= 2) {
         is_current = nodes[nodes.size() - 2].tag == -1;
     }
-    clear_tags(result);
-    equal_tree(result, focus, is_current, direction);
-    return result;
+    clear_tags(tree, result);
+    equal_tree(tree, result, focus, is_current, direction);
+    tree.set_top(result);
+    return tree.packed();
 }
 
-void clear_tags(Node node) {
+void clear_tags(Tree tree, Node node) {
     node.tag = 0;
-    for (Node kid in node.kids) {
-        clear_tags(kid);
+    for (int kid_place in node.kids) {
+        Node kid = tree.at(kid_place);
+        clear_tags(tree, kid);
     }
 }
 
 /// `:only`: the one window `id` is left with the whole area.
-pub Node only(Node root, int id) {
-    Node one = leaf(id);
+pub Tree only(Tree tree, int id) {
+    Node root = tree.top();
+    Tree alone = leaf(id);
+    Node one = alone.top();
     one.width = root.width;
     one.height = root.height;
-    return one;
+    return alone;
 }
 
 /** Branches with one child collapse into it; a branch inside a branch of the
  * same direction is merged into it; empty branches vanish. */
-Node normalized(Node node) {
+Node normalized(Tree tree, Node node) {
     if (is_leaf(node)) {
         return node;
     }
     List<Node> kept = [];
-    for (Node kid in node.kids) {
-        Node flat = normalized(kid);
+    for (int kid_place in node.kids) {
+        Node kid = tree.at(kid_place);
+        Node flat = normalized(tree, kid);
         if (is_leaf(flat)) {
             kept.push(flat);
         } else if (flat.kids.size() > 0) {
             if (flat.is_vertical == node.is_vertical) {
-                for (Node inner in flat.kids) {
+                for (int inner_place in flat.kids) {
+                    Node inner = tree.at(inner_place);
                     kept.push(inner);
                 }
             } else {
@@ -864,7 +954,10 @@ Node normalized(Node node) {
             }
         }
     }
-    node.kids = kept;
+    node.kids = [];
+    for (Node kid in kept) {
+        node.add(kid);
+    }
     if (kept.size() == 1) {
         Node only_kid = kept[0];
         only_kid.width = node.width;
@@ -884,7 +977,7 @@ Node normalized(Node node) {
  * end and are stored back here whenever it leaves the page). */
 pub type Page {
     pub List<Win> wins = [];
-    pub Node layout = Node();
+    pub Tree layout = leaf(0);
     pub int current_win = 1;
     pub int previous_win = 0;
 }
@@ -945,7 +1038,7 @@ pub int neighbor(Layout layout, int active, int direction, int ref_x, int ref_y)
 
 /* nvim's frame_setheight: give the frame at `depth` of the chain `height`
  * rows, taking them from the frames after it and then before it. */
-void set_frame_height(Node root, List<Node> nodes, List<int> indexes, int depth, int height) {
+void set_frame_height(Tree tree, Node root, List<Node> nodes, List<int> indexes, int depth, int height) {
     Node current = nodes[depth];
     int wanted = height;
     if (depth == 0) {
@@ -953,26 +1046,26 @@ void set_frame_height(Node root, List<Node> nodes, List<int> indexes, int depth,
             wanted = root.height;
         }
         if (wanted > 0) {
-            new_height(current, wanted, false);
+            new_height(tree, current, wanted, false);
         }
         return;
     }
     Node parent = nodes[depth - 1];
     int position = indexes[depth - 1];
     if (parent.is_vertical) {
-        int least = min_height(parent, 0);
+        int least = min_height(tree, parent, 0);
         if (wanted < least) {
             wanted = least;
         }
-        set_frame_height(root, nodes, indexes, depth - 1, wanted);
+        set_frame_height(tree, root, nodes, indexes, depth - 1, wanted);
         return;
     }
     for (int run in 1 .. 3) {
         int room = 0;
         for (int index in 0 .. parent.kids.size()) {
-            room = room + parent.kids[index].height;
+            room = room + tree.at(parent.kids[index]).height;
             if (index != position) {
-                room = room - min_height(parent.kids[index], 0);
+                room = room - min_height(tree, tree.at(parent.kids[index]), 0);
             }
         }
         if (wanted <= room) {
@@ -982,10 +1075,10 @@ void set_frame_height(Node root, List<Node> nodes, List<int> indexes, int depth,
             wanted = room;
             break;
         }
-        set_frame_height(root, nodes, indexes, depth - 1, wanted + min_height(parent, 0) - WIN_MIN_HEIGHT - 1);
+        set_frame_height(tree, root, nodes, indexes, depth - 1, wanted + min_height(tree, parent, 0) - WIN_MIN_HEIGHT - 1);
     }
     int take = wanted - current.height;
-    new_height(current, wanted, false);
+    new_height(tree, current, wanted, false);
     for (int run in 0 .. 2) {
         int spot = position + 1;
         int step = 1;
@@ -994,13 +1087,13 @@ void set_frame_height(Node root, List<Node> nodes, List<int> indexes, int depth,
             step = -1;
         }
         while (spot >= 0 && spot < parent.kids.size() && take != 0) {
-            Node kid = parent.kids[spot];
-            int least = min_height(kid, 0);
+            Node kid = tree.at(parent.kids[spot]);
+            int least = min_height(tree, kid, 0);
             if (kid.height - take < least) {
                 take = take - (kid.height - least);
-                new_height(kid, least, false);
+                new_height(tree, kid, least, false);
             } else {
-                new_height(kid, kid.height - take, false);
+                new_height(tree, kid, kid.height - take, false);
                 take = 0;
             }
             spot = spot + step;
@@ -1010,7 +1103,7 @@ void set_frame_height(Node root, List<Node> nodes, List<int> indexes, int depth,
 
 /* nvim's frame_setwidth (the same with columns; a window cannot change the
  * width of the whole screen). */
-void set_frame_width(Node root, List<Node> nodes, List<int> indexes, int depth, int width) {
+void set_frame_width(Tree tree, Node root, List<Node> nodes, List<int> indexes, int depth, int width) {
     if (depth == 0) {
         return;
     }
@@ -1020,20 +1113,20 @@ void set_frame_width(Node root, List<Node> nodes, List<int> indexes, int depth, 
     int wanted = width;
     bool is_parent_edge = is_chain_edge(nodes, indexes, depth - 1);
     if (!parent.is_vertical) {
-        int least = min_width(parent, 0, is_parent_edge);
+        int least = min_width(tree, parent, 0, is_parent_edge);
         if (wanted < least) {
             wanted = least;
         }
-        set_frame_width(root, nodes, indexes, depth - 1, wanted);
+        set_frame_width(tree, root, nodes, indexes, depth - 1, wanted);
         return;
     }
     int count = parent.kids.size();
     for (int run in 1 .. 3) {
         int room = 0;
         for (int index in 0 .. count) {
-            room = room + parent.kids[index].width;
+            room = room + tree.at(parent.kids[index]).width;
             if (index != position) {
-                room = room - min_width(parent.kids[index], 0, is_parent_edge && index == count - 1);
+                room = room - min_width(tree, tree.at(parent.kids[index]), 0, is_parent_edge && index == count - 1);
             }
         }
         if (wanted <= room) {
@@ -1043,10 +1136,10 @@ void set_frame_width(Node root, List<Node> nodes, List<int> indexes, int depth, 
             wanted = room;
             break;
         }
-        set_frame_width(root, nodes, indexes, depth - 1, wanted + min_width(parent, 0, is_parent_edge) - WIN_MIN_WIDTH - 1);
+        set_frame_width(tree, root, nodes, indexes, depth - 1, wanted + min_width(tree, parent, 0, is_parent_edge) - WIN_MIN_WIDTH - 1);
     }
     int take = wanted - current.width;
-    new_width(current, wanted, false, is_parent_edge && position == count - 1);
+    new_width(tree, current, wanted, false, is_parent_edge && position == count - 1);
     for (int run in 0 .. 2) {
         int spot = position + 1;
         int step = 1;
@@ -1055,14 +1148,14 @@ void set_frame_width(Node root, List<Node> nodes, List<int> indexes, int depth, 
             step = -1;
         }
         while (spot >= 0 && spot < count && take != 0) {
-            Node kid = parent.kids[spot];
+            Node kid = tree.at(parent.kids[spot]);
             bool is_kid_edge = is_parent_edge && spot == count - 1;
-            int least = min_width(kid, 0, is_kid_edge);
+            int least = min_width(tree, kid, 0, is_kid_edge);
             if (kid.width - take < least) {
                 take = take - (kid.width - least);
-                new_width(kid, least, false, is_kid_edge);
+                new_width(tree, kid, least, false, is_kid_edge);
             } else {
-                new_width(kid, kid.width - take, false, is_kid_edge);
+                new_width(tree, kid, kid.width - take, false, is_kid_edge);
                 take = 0;
             }
             spot = spot + step;
@@ -1073,10 +1166,11 @@ void set_frame_width(Node root, List<Node> nodes, List<int> indexes, int depth, 
 /** Give window `id` the height (or, `is_vertical`, the width) `size` cells of
  * text, as far as the other windows allow (`:did_resize`, CTRL-W _ | + - < >).
  * False when there is no such window. */
-pub bool did_resize(Node root, int id, int size, bool is_vertical) {
+pub bool did_resize(Tree tree, int id, int size, bool is_vertical) {
+    Node root = tree.top();
     List<Node> nodes = [];
     List<int> indexes = [];
-    if (!did_find_chain(root, id, nodes, indexes)) {
+    if (!did_find_chain(tree, root, id, nodes, indexes)) {
         return false;
     }
     int depth = nodes.size() - 1;
@@ -1089,28 +1183,30 @@ pub bool did_resize(Node root, int id, int size, bool is_vertical) {
         if (is_chain_edge(nodes, indexes, depth)) {
             separator = 0;
         }
-        set_frame_width(root, nodes, indexes, depth, wanted + separator);
+        set_frame_width(tree, root, nodes, indexes, depth, wanted + separator);
     } else {
-        set_frame_height(root, nodes, indexes, depth, wanted + 1);
+        set_frame_height(tree, root, nodes, indexes, depth, wanted + 1);
     }
     return true;
 }
 
 /// The text height (rows without the status line) of window `id`, 0 if none.
-pub int text_height(Node root, int id) {
+pub int text_height(Tree tree, int id) {
+    Node root = tree.top();
     List<Node> nodes = [];
     List<int> indexes = [];
-    if (!did_find_chain(root, id, nodes, indexes)) {
+    if (!did_find_chain(tree, root, id, nodes, indexes)) {
         return 0;
     }
     return nodes[nodes.size() - 1].height - 1;
 }
 
 /// The text width (columns without the separator) of window `id`, 0 if none.
-pub int text_width(Node root, int id) {
+pub int text_width(Tree tree, int id) {
+    Node root = tree.top();
     List<Node> nodes = [];
     List<int> indexes = [];
-    if (!did_find_chain(root, id, nodes, indexes)) {
+    if (!did_find_chain(tree, root, id, nodes, indexes)) {
         return 0;
     }
     int depth = nodes.size() - 1;
@@ -1124,13 +1220,14 @@ pub int text_width(Node root, int id) {
 // ------------------------------------------------------------------ moving
 
 /// The branch whose kid is window `id` (a leaf), or an empty branch.
-Node parent_of(Node node, int id) {
-    for (Node kid in node.kids) {
+Node parent_of(Tree tree, Node node, int id) {
+    for (int kid_place in node.kids) {
+        Node kid = tree.at(kid_place);
         if (is_leaf(kid) && kid.win_id == id) {
             return node;
         }
         if (!is_leaf(kid)) {
-            Node found = parent_of(kid, id);
+            Node found = parent_of(tree, kid, id);
             if (found.kids.size() > 0) {
                 return found;
             }
@@ -1143,17 +1240,17 @@ Node parent_of(Node node, int id) {
  * that was at `from[position]`. Each window keeps its size; in a row the text
  * width travels and the separator column stays at the position (the last
  * window of a row at the screen edge has none). */
-void reorder(Node root, int id, Node parent, List<int> from) {
+void reorder(Tree tree, Node root, int id, Node parent, List<int> from) {
     int count = parent.kids.size();
     List<Node> turned = [];
     for (int position in 0 .. count) {
-        turned.push(parent.kids[from[position]]);
+        turned.push(tree.at(parent.kids[from[position]]));
     }
     if (parent.is_vertical) {
         List<Node> nodes = [];
         List<int> indexes = [];
         bool is_edge = false;
-        if (did_find_chain(root, id, nodes, indexes)) {
+        if (did_find_chain(tree, root, id, nodes, indexes)) {
             is_edge = is_chain_edge(nodes, indexes, nodes.size() - 2);
         }
         List<int> text = [];
@@ -1162,7 +1259,7 @@ void reorder(Node root, int id, Node parent, List<int> from) {
             if (is_edge && position == count - 1) {
                 separator = 0;
             }
-            text.push(parent.kids[position].width - separator);
+            text.push(tree.at(parent.kids[position]).width - separator);
         }
         for (int position in 0 .. count) {
             int separator = 1;
@@ -1172,20 +1269,24 @@ void reorder(Node root, int id, Node parent, List<int> from) {
             turned[position].width = text[from[position]] + separator;
         }
     }
-    parent.kids = turned;
+    parent.kids = [];
+    for (Node kid in turned) {
+        parent.add(kid);
+    }
 }
 
 /** `CTRL-W x`: swap window `id` with the next one in its branch (the previous
  * one when it is the last); each keeps its size. Returns the id of the other
  * window, or 0. */
-pub int exchange(Node root, int id) {
-    Node parent = parent_of(root, id);
+pub int exchange(Tree tree, int id) {
+    Node root = tree.top();
+    Node parent = parent_of(tree, root, id);
     if (parent.kids.size() < 2) {
         return 0;
     }
     int position = 0;
     for (int index in 0 .. parent.kids.size()) {
-        if (is_leaf(parent.kids[index]) && parent.kids[index].win_id == id) {
+        if (is_leaf(tree.at(parent.kids[index])) && tree.at(parent.kids[index]).win_id == id) {
             position = index;
         }
     }
@@ -1193,7 +1294,7 @@ pub int exchange(Node root, int id) {
     if (other >= parent.kids.size()) {
         other = position - 1;
     }
-    Node partner = parent.kids[other];
+    Node partner = tree.at(parent.kids[other]);
     if (!is_leaf(partner)) {
         return 0;
     }
@@ -1203,19 +1304,21 @@ pub int exchange(Node root, int id) {
     }
     from[position] = other;
     from[other] = position;
-    reorder(root, id, parent, from);
+    reorder(tree, root, id, parent, from);
     return partner.win_id;
 }
 
 /** `CTRL-W r` (`is_down`) and `CTRL-W R`: rotate the windows of the branch
  * that holds `id`; each keeps its own size. False when a kid is not a plain
  * window. */
-pub bool did_rotate(Node root, int id, bool is_down) {
-    Node parent = parent_of(root, id);
+pub bool did_rotate(Tree tree, int id, bool is_down) {
+    Node root = tree.top();
+    Node parent = parent_of(tree, root, id);
     if (parent.kids.size() < 2) {
         return false;
     }
-    for (Node kid in parent.kids) {
+    for (int kid_place in parent.kids) {
+        Node kid = tree.at(kid_place);
         if (!is_leaf(kid)) {
             return false;
         }
@@ -1229,24 +1332,26 @@ pub bool did_rotate(Node root, int id, bool is_down) {
             from.push((position + 1) % count);
         }
     }
-    reorder(root, id, parent, from);
+    reorder(tree, root, id, parent, from);
     return true;
 }
 
 /** `CTRL-W H J K L`: window `id` becomes a full height / width window at an
- * edge (nvim's win_totop). Returns the new root. */
-pub Node moved_to_edge(Node root, int id, int direction) {
+ * edge (nvim's win_totop). Returns the new tree. */
+pub Tree moved_to_edge(Tree tree, int id, int direction) {
+    Node root = tree.top();
     if (is_leaf(root)) {
-        return root;
+        return tree;
     }
     bool is_vertical = direction == GO_LEFT || direction == GO_RIGHT;
     bool is_first = direction == GO_LEFT || direction == GO_UP;
-    int height_before = text_height(root, id);
-    str removed = remove_window(root, id);
-    Node rest = normalized(root);
-    clear_tags(rest);
-    Node fresh = leaf(id);
-    List<int> order = leaves(rest);
+    int height_before = text_height(tree, id);
+    str removed = remove_window(tree, root, id);
+    Node rest = normalized(tree, root);
+    clear_tags(tree, rest);
+    Node fresh = tree.leaf(id);
+    tree.set_top(rest);
+    List<int> order = leaves(tree);
     int beside = order[order.size() - 1];
     if (is_first) {
         beside = order[0];
@@ -1257,8 +1362,8 @@ pub Node moved_to_edge(Node root, int id, int direction) {
         int new_size = 1;
         int taken = 1;
         if (is_sized) {
-            new_size = text_width(rest, beside) / 2;
-            int minimum = min_width(rest, 0, true);
+            new_size = text_width(tree, beside) / 2;
+            int minimum = min_width(tree, rest, 0, true);
             if (new_size > rest.width - minimum - 1) {
                 new_size = rest.width - minimum - 1;
             }
@@ -1273,30 +1378,30 @@ pub Node moved_to_edge(Node root, int id, int direction) {
             fresh.height = rest.height;
         }
         if (rest.is_vertical) {
-            Node side = rest.kids[rest.kids.size() - 1];
+            Node side = tree.at(rest.kids[rest.kids.size() - 1]);
             int spot = rest.kids.size();
             if (is_first) {
-                side = rest.kids[0];
+                side = tree.at(rest.kids[0]);
                 spot = 0;
             }
             if (is_sized) {
-                new_width(side, side.width - taken, is_first, false);
+                new_width(tree, side, side.width - taken, is_first, false);
             }
-            rest.kids.insert(spot, fresh);
+            rest.kids.insert(spot, fresh.place);
         } else {
             int whole = rest.width;
             if (is_sized) {
-                new_width(rest, rest.width - taken, is_first, is_first);
+                new_width(tree, rest, rest.width - taken, is_first, is_first);
             }
-            result = Node(is_vertical: true, kids: pair(rest, fresh, !is_first));
+            result = tree.branch(true, pair(rest, fresh, !is_first));
             result.width = whole;
             result.height = rest.height;
         }
     } else {
         int new_size = 1;
         if (is_sized) {
-            new_size = (text_height(rest, beside)) / 2;
-            int minimum = min_height(rest, 0);
+            new_size = (text_height(tree, beside)) / 2;
+            int minimum = min_height(tree, rest, 0);
             if (new_size > rest.height - minimum - 1) {
                 new_size = rest.height - minimum - 1;
             }
@@ -1307,22 +1412,22 @@ pub Node moved_to_edge(Node root, int id, int direction) {
             fresh.width = rest.width;
         }
         if (!rest.is_vertical && !is_leaf(rest)) {
-            Node side = rest.kids[rest.kids.size() - 1];
+            Node side = tree.at(rest.kids[rest.kids.size() - 1]);
             int spot = rest.kids.size();
             if (is_first) {
-                side = rest.kids[0];
+                side = tree.at(rest.kids[0]);
                 spot = 0;
             }
             if (is_sized) {
-                new_height(side, side.height - fresh.height, is_first);
+                new_height(tree, side, side.height - fresh.height, is_first);
             }
-            rest.kids.insert(spot, fresh);
+            rest.kids.insert(spot, fresh.place);
         } else {
             int whole = rest.height;
             if (is_sized) {
-                new_height(rest, rest.height - fresh.height, is_first);
+                new_height(tree, rest, rest.height - fresh.height, is_first);
             }
-            result = Node(is_vertical: false, kids: pair(rest, fresh, !is_first));
+            result = tree.branch(false, pair(rest, fresh, !is_first));
             result.width = rest.width;
             result.height = whole;
         }
@@ -1339,13 +1444,15 @@ pub Node moved_to_edge(Node root, int id, int direction) {
                 direction_char = "b";
             }
         }
-        equal_tree(result, id, true, direction_char);
+        equal_tree(tree, result, id, true, direction_char);
         if (!is_vertical) {
-            did_resize(result, id, height_before, false);
-            equal_tree(result, id, true, "v");
+            tree.set_top(result);
+            did_resize(tree, id, height_before, false);
+            equal_tree(tree, result, id, true, "v");
         }
     }
-    return result;
+    tree.set_top(result);
+    return tree.packed();
 }
 
 /** The tab page whose label the column `x` of the tab line falls on, or -1. The labels are drawn as ` label ` one
