@@ -30,13 +30,12 @@ type Lsp {
 
 Result<bool, str> Lsp.activate(MED_ext.Registry api) {
     MEDX_lsp_client.State state = MEDX_lsp_client.State();
-    state.installer.changed = (MED_ext.Ctx context, str directory) => servers_changed(state, context, directory);
     MEDX_lsp_complete.register(api, state);
     api.did_hook(MED_ext.Event.Tick, (MED_ext.Ctx context, MED_ext.Info info) => state.ticked(context, info));
     api.did_hook(MED_ext.Event.TextChanged, (MED_ext.Ctx context, MED_ext.Info info) => state.changed(context, info));
     api.did_hook(MED_ext.Event.BufferWritePost, (MED_ext.Ctx context, MED_ext.Info info) => state.saved(context, info));
     api.did_hook(MED_ext.Event.BufferClose, (MED_ext.Ctx context, MED_ext.Info info) => state.closed(context, info));
-    api.did_hook(MED_ext.Event.Shutdown, (MED_ext.Ctx context, MED_ext.Info info) => shut_down(state));
+    api.did_hook(MED_ext.Event.Shutdown, (MED_ext.Ctx context, MED_ext.Info info) => shut_down(state, context));
     Result<int, str> hooked = api.hook_with(MED_ext.Event.BufferWritePre, (MED_ext.Ctx context, MED_ext.Info info) => MEDX_lsp_format.before_write(state, context, info), MED_ext.HookOpts(timeout_ms: MEDX_lsp_format.LIMIT_MS));
     api.did_command("Lsp", "", (MED_ext.Ctx context, str arguments, bool is_bang) => lsp_command(state, context, arguments));
     api.did_command("Symbols", "", (MED_ext.Ctx context, str arguments, bool is_bang) => MEDX_lsp_symbols.run(context));
@@ -51,9 +50,9 @@ Result<bool, str> Lsp.activate(MED_ext.Registry api) {
     return MEDX_lsp_client.done();
 }
 
-Result<bool, str> shut_down(MEDX_lsp_client.State state) {
+Result<bool, str> shut_down(MEDX_lsp_client.State state, MED_ext.Ctx context) {
     for (MEDX_lsp_server.Server one in state.servers) {
-        one.stop();
+        one.stop(context);
     }
     return MEDX_lsp_client.done();
 }
@@ -107,7 +106,7 @@ void servers_changed(MEDX_lsp_client.State state, MED_ext.Ctx context, str direc
     List<MEDX_lsp_server.Server> kept = [];
     for (MEDX_lsp_server.Server one in state.servers) {
         if (one.name.starts_with(directory + "/")) {
-            one.stop();
+            one.stop(context);
         } else if (!one.is_dead) {
             kept.push(one);
         }
@@ -128,7 +127,7 @@ Result<bool, str> install(MEDX_lsp_client.State state, MED_ext.Ctx context, str 
 }
 
 void take_server(MEDX_lsp_client.State state, MED_ext.Ctx context, str name) {
-    str problem = state.installer.install(context, name);
+    str problem = state.installer.install(context, name, (MED_ext.Ctx later, str directory) => servers_changed(state, later, directory));
     if (problem.size() > 0) {
         context.say("LspInstall: " + problem);
     }
@@ -140,7 +139,7 @@ Result<bool, str> install_info(MEDX_lsp_client.State state, MED_ext.Ctx context)
 }
 
 Result<bool, str> uninstall(MEDX_lsp_client.State state, MED_ext.Ctx context, str name) {
-    str problem = state.installer.uninstall(context, name);
+    str problem = state.installer.uninstall(context, name, (MED_ext.Ctx later, str directory) => servers_changed(state, later, directory));
     if (problem.size() > 0) {
         context.say("LspUninstall: " + problem);
     } else {

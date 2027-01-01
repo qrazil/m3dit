@@ -37,7 +37,7 @@ pub type Server {
     int synced = -1;
     // ids of `workspace/didChangeWatchedFiles` registrations
     pub List<str> watchers = [];
-    // purpose -> the request under way for it
+    // purpose -> the last request for it
     Map<str, int> flights = {};
 }
 
@@ -77,39 +77,27 @@ pub void Server.respond(MED_rpc.Message asked, json.Value result) {
 
 /** Ask for `purpose` ("hover"): a request under way for the same is overtaken, and the server told (`$/cancelRequest`). `reply` gets the
  * answer unless it is overtaken itself. */
-pub void Server.ask(str purpose, str method, json.Value parameters, MED_rpc.ReplyFn reply) {
+pub void Server.ask(MED_ext.Ctx context, str purpose, str method, json.Value parameters, MED_rpc.ReplyFn reply) {
     if (!is_live()) {
         return;
     }
-    cancel(purpose);
-    int id = clients[0].request(method, parameters, (MED_ext.Ctx context, MED_rpc.Message message) => answered(purpose, reply, context, message));
-    if (id > 0) {
-        flights.set(purpose, id);
-    }
+    cancel(context, purpose);
+    flights.set(purpose, clients[0].request(context, method, parameters, reply));
 }
 
-Result<bool, str> Server.answered(str purpose, MED_rpc.ReplyFn reply, MED_ext.Ctx context, MED_rpc.Message message) {
-    flights.remove(purpose);
-    return reply.run(context, message);
-}
-
+/// Whether the answer for `purpose` is still to come.
 pub bool Server.is_asked(str purpose) {
-    return flights.contains(purpose);
+    return clients.size() > 0 && clients[0].is_waiting(flights.get(purpose).or(0));
 }
 
 /// Nobody waits for the answer for `purpose` any more.
-pub void Server.cancel(str purpose) {
-    match (flights.get(purpose)) {
-        case Some(int id): {
-            flights.remove(purpose);
-            if (is_live()) {
-                clients[0].cancel(id);
-                notify("$/cancelRequest", MED_rpc.object(["id"], [MED_rpc.number(id)]));
-            }
-        }
-        case None: {
-        }
+pub void Server.cancel(MED_ext.Ctx context, str purpose) {
+    if (is_live() && is_asked(purpose)) {
+        int id = flights.get(purpose).or(0);
+        clients[0].cancel(context, id);
+        notify("$/cancelRequest", MED_rpc.object(["id"], [MED_rpc.number(id)]));
     }
+    flights.remove(purpose);
 }
 
 /// Ask and wait; None when no good answer came in `timeout_ms`.
@@ -130,9 +118,9 @@ pub Option<json.Value> Server.await(MED_ext.Ctx context, str method, json.Value 
 }
 
 /// Say goodbye and end the program.
-pub void Server.stop() {
+pub void Server.stop(MED_ext.Ctx context) {
     if (is_live()) {
-        clients[0].request("shutdown", json.Value.Null, (MED_ext.Ctx context, MED_rpc.Message message) => Result<bool, str>.Ok(true));
+        clients[0].request(context, "shutdown", json.Value.Null, (MED_ext.Ctx later, MED_rpc.Message message) => Result<bool, str>.Ok(true));
         notify("exit", json.Value.Null);
         clients[0].stop(GRACE_MS);
     }

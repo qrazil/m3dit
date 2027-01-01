@@ -5,10 +5,10 @@
  * API */
 // ---
 /*   MED_rpc.start(context, spec, run)     start the server; what it sends that answers no request goes to `run`
- *     client.request(method, parameters, reply)      ask; `reply` gets the answer, or an error when the server ends first
+ *     client.request(context, method, parameters, reply)   ask; `reply` gets the answer, or an error when the server ends first
  *     client.await(context, method, parameters, ms)  ask and wait (in a write hook); None when the time ran out
  *     client.notify(method, parameters)   client.respond(message, result)   client.refuse(message, code, text)
- *     client.cancel(id)   client.stop(grace_ms)   client.process
+ *     client.is_waiting(id)   client.cancel(context, id)   client.stop(grace_ms)   client.process
  *   MED_rpc.Message                       one message, decoded
  *   MED_rpc.Codec                         how a dialect writes and reads the messages
  *   MED_rpc.frame(body)  MED_rpc.Reader   the framing alone
@@ -353,26 +353,22 @@ pub type ClientSpec {
     pub Codec codec = json_rpc();
 }
 
-type Waiting {
-    int id;
-    ReplyFn run;
-}
-
-/// A server and the conversation with it.
+/** A server and the conversation with it. A plugin may keep it: the functions that take the messages are not in here, the registry has
+ * them as long as the program runs. */
 pub type Client {
     pub MED_ext_proc.Process process;
     Codec codec;
-    MessageFn run;
     Reader reader = Reader();
     int serial = 0;
-    List<Waiting> waiting = [];
+    /// The answers that are to come: each is filled in when it is there.
+    List<Message> waiting = [];
     /// Messages read and not handed out yet.
     List<Message> backlog = [];
 }
 
-Result<bool, str> Client.happened(MED_ext.Ctx context, MED_ext_proc.ProcEvent event) {
+Result<bool, str> Client.happened(MED_ext.Ctx context, MessageFn run, MED_ext_proc.ProcEvent event) {
     take(event);
-    return deliver(context);
+    return deliver(context, run);
 }
 
 // Turn what happened to the program into messages.
@@ -387,6 +383,9 @@ void Client.take(MED_ext_proc.ProcEvent event) {
                 match (json.parse(body)) {
                     case Ok(json.Value value): {
                         Message message = codec.decode(value);
+                        if (message.kind == "response") {
+                            message = filled(message);
+                        }
                         if (message.kind.size() > 0) {
                             backlog.push(message);
                         }
@@ -409,25 +408,51 @@ void Client.take(MED_ext_proc.ProcEvent event) {
     }
 }
 
+// The answer somebody waits for, with what `message` says; `message` itself when nobody does.
+Message Client.filled(Message message) {
+    for (int index in 0 .. waiting.size()) {
+        Message one = waiting[index];
+        if (one.id == message.id) {
+            one.body = message.body;
+            one.is_error = message.is_error;
+            one.error_text = message.error_text;
+            one.error_code = message.error_code;
+            return one;
+        }
+    }
+    return message;
+}
+
+// Whether answer `id` is read and not handed out yet.
+bool Client.is_read(int id) {
+    for (Message one in backlog) {
+        if (one.kind == "response" && one.id == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // No request will be answered any more.
 void Client.give_up(str reason) {
-    for (Waiting one in waiting) {
-        backlog.push(Message("response", id: one.id, is_error: true, error_text: reason));
+    for (int index in 0 .. waiting.size()) {
+        Message one = waiting[index];
+        if (!is_read(one.id)) {
+            one.is_error = true;
+            one.error_text = reason;
+            backlog.push(one);
+        }
     }
 }
 
-Result<bool, str> Client.deliver(MED_ext.Ctx context) {
+Result<bool, str> Client.deliver(MED_ext.Ctx context, MessageFn run) {
     Result<bool, str> outcome = Result<bool, str>.Ok(true);
     while (backlog.size() > 0) {
         Message message = backlog.remove_at(0);
         Result<bool, str> answer = Result<bool, str>.Ok(true);
         if (message.kind == "response") {
-            for (int position in 0 .. waiting.size()) {
-                if (waiting[position].id == message.id) {
-                    Waiting asked = waiting.remove_at(position);
-                    answer = asked.run.run(context, message);
-                    break;
-                }
+            if (did_forget(message.id)) {
+                answer = context.proc_answer(process, message.id);
             }
         } else {
             answer = run.run(context, this, message);
@@ -448,24 +473,44 @@ int Client.next_serial() {
     return serial;
 }
 
+// Whether answer `id` was waited for; it is not any more.
+bool Client.did_forget(int id) {
+    for (int position in 0 .. waiting.size()) {
+        if (waiting[position].id == id) {
+            waiting.remove_at(position);
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Ask the server. The number of the request, for `cancel`; 0 when the server does not run (`reply` is not called then).
-pub int Client.request(str method, json.Value parameters, ReplyFn reply) {
+pub int Client.request(MED_ext.Ctx context, str method, json.Value parameters, ReplyFn reply) {
     int id = next_serial();
     if (!did_send(codec.request(id, method, parameters))) {
         return 0;
     }
-    waiting.push(Waiting(id, reply));
+    Message answer = Message("response", id: id);
+    waiting.push(answer);
+    context.proc_expect(process, id, (MED_ext.Ctx later) => reply.run(later, answer));
     return id;
 }
 
 /// Forget request `id`: its `reply` is not called. (Whether to tell the server is the protocol's business.)
-pub void Client.cancel(int id) {
-    for (int position in 0 .. waiting.size()) {
-        if (waiting[position].id == id) {
-            waiting.remove_at(position);
-            return;
+pub void Client.cancel(MED_ext.Ctx context, int id) {
+    if (did_forget(id)) {
+        context.proc_forget(process, id);
+    }
+}
+
+/// Whether the answer to request `id` is still to come.
+pub bool Client.is_waiting(int id) {
+    for (Message one in waiting) {
+        if (one.id == id) {
+            return true;
         }
     }
+    return false;
 }
 
 /** Ask the server and wait for the answer: for a write hook, which has to have it. At most `timeout_ms`, and never longer than the
@@ -519,7 +564,7 @@ pub void Client.stop(int grace_ms) {
 
 /// Start a server. Messages go to `run`, the first of them "started".
 pub Client start(MED_ext.Ctx context, ClientSpec spec, MessageFn run) {
-    Client client = Client(MED_ext_proc.Process(spec.process), spec.codec, run);
-    context.proc_start(client.process, (MED_ext.Ctx later, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event) => client.happened(later, event));
+    Client client = Client(MED_ext_proc.Process(spec.process), spec.codec);
+    context.proc_start(client.process, (MED_ext.Ctx later, MED_ext_proc.Process process, MED_ext_proc.ProcEvent event) => client.happened(later, run, event));
     return client;
 }

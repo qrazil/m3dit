@@ -135,7 +135,7 @@ Result<bool, str> Debugger.heard(MED_ext.Ctx context, MED_rpc.Client client, MED
         ask(context, "configurationDone", nothing());
     } else if (message.method == "stopped") {
         str reason = MED_rpc.text_of(MED_rpc.member(message.body, "reason"));
-        client.request("stackTrace", MED_rpc.object(["threadId"], [MED_rpc.number(1)]), (MED_ext.Ctx later, MED_rpc.Message answer) => stopped(later, reason, answer));
+        client.request(context, "stackTrace", MED_rpc.object(["threadId"], [MED_rpc.number(1)]), (MED_ext.Ctx later, MED_rpc.Message answer) => stopped(later, reason, answer));
     } else if (message.method == "terminated") {
         ended(context);
         context.say("the program ended");
@@ -145,7 +145,7 @@ Result<bool, str> Debugger.heard(MED_ext.Ctx context, MED_rpc.Client client, MED
 
 /// A request whose answer matters only when it is an error.
 void Debugger.ask(MED_ext.Ctx context, str command, json.Value arguments) {
-    clients[0].request(command, arguments, (MED_ext.Ctx later, MED_rpc.Message answer) => complain(later, command, answer));
+    clients[0].request(context, command, arguments, (MED_ext.Ctx later, MED_rpc.Message answer) => complain(later, command, answer));
 }
 
 /// The stack is known: mark the line, list the frames.

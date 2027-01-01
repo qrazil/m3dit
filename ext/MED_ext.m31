@@ -754,7 +754,7 @@ pub type SourceSpec {
     pub bool is_auto = false;
     /// Ask only when the typing has rested this long (0.15.1): for a source that asks a program. CTRL-Space does not wait.
     pub int debounce_ms = 0;
-    /// The plugin may turn it off while it has nothing to offer in the active buffer (0.15.1): the keys are then the editor's.
+    /// Off while it has nothing to offer in the active buffer (0.15.1): the keys are then the editor's. `Ctx.set_source_on` changes it.
     pub bool is_on = true;
     pub AcceptFn accept = plain_accept();
     pub SelectedFn selected = plain_selected();
@@ -860,6 +860,16 @@ pub interface PollFn {
     bool is_waiting(Ctx context);
 }
 
+/// Goes on when the answer of a program is there (0.17.0, `Ctx.proc_expect`).
+pub interface AnswerFn {
+    Result<bool, str> run(Ctx context);
+}
+
+type AnswerEntry {
+    int id;
+    AnswerFn run;
+}
+
 type PollEntry {
     int owner;
     PollFn run;
@@ -869,6 +879,8 @@ type ProcEntry {
     int owner;
     MED_ext_proc.Process process;
     ProcFn run;
+    /// Who waits for which answer of the program.
+    List<AnswerEntry> waiting = [];
 }
 
 /// What `context.run` answers: `code` is -1 when the program could not start or timed out.
@@ -3575,6 +3587,22 @@ pub bool Registry.did_poll_procs(Ctx context) {
     return did_run;
 }
 
+// Who waits for answer `id` of program `number`, and waits no longer.
+Option<AnswerFn> Registry.take_answer(int number, int id) {
+    for (int index in 0 .. procs.size()) {
+        ProcEntry entry = procs[index];
+        if (entry.process.number != number) {
+            continue;
+        }
+        for (int position in 0 .. entry.waiting.size()) {
+            if (entry.waiting[position].id == id) {
+                return Option<AnswerFn>.Some(entry.waiting.remove_at(position).run);
+            }
+        }
+    }
+    return Option<AnswerFn>.None;
+}
+
 // A plugin that is switched off keeps no program.
 void Registry.drop_procs(int owner) {
     List<ProcEntry> still = [];
@@ -4787,11 +4815,49 @@ pub void Ctx.proc_start(MED_ext_proc.Process process, ProcFn run) {
     registry.procs = others;
 }
 
+/** Have `run` go on with answer `id` of `process`, when `proc_answer` says it is there (0.17.0). The registry keeps it, and it goes with
+ * the program, so what a plugin keeps of a conversation (MED_rpc.Client) holds none of the plugin's functions. */
+pub void Ctx.proc_expect(MED_ext_proc.Process process, int id, AnswerFn run) {
+    for (int index in 0 .. registry.procs.size()) {
+        ProcEntry entry = registry.procs[index];
+        if (entry.process.number == process.number) {
+            entry.waiting.push(AnswerEntry(id, run));
+        }
+    }
+}
+
+/// Nobody waits for answer `id` of `process` any more (0.17.0).
+pub void Ctx.proc_forget(MED_ext_proc.Process process, int id) {
+    registry.take_answer(process.number, id);
+}
+
+/// Answer `id` of `process` is there: who waits for it goes on, once (0.17.0). Ok(true) when nobody does.
+pub Result<bool, str> Ctx.proc_answer(MED_ext_proc.Process process, int id) {
+    match (registry.take_answer(process.number, id)) {
+        case Some(AnswerFn run): {
+            return run.run(this);
+        }
+        case None: {
+            return Result<bool, str>.Ok(true);
+        }
+    }
+}
+
 /** Wait for `process` to write something, at most `timeout_ms` (as `time_for` allows) (0.14.0): its events, which the handler of
  * `proc_spawn` then does not get. For write hooks and buffer sources; the editor stands still meanwhile. */
 pub List<MED_ext_proc.ProcEvent> Ctx.proc_wait(MED_ext_proc.Process process, int timeout_ms) {
     process.collect(time_for(timeout_ms), registry.abs_root);
     return process.take_events();
+}
+
+/// Turn this plugin's completion source `name` on or off (0.17.0, `SourceSpec.is_on`).
+pub void Ctx.set_source_on(str name, bool is_on) {
+    for (int index in 0 .. registry.sources.size()) {
+        SourceEntry one = registry.sources[index];
+        if (one.owner == owner && one.spec.name == name) {
+            one.spec.is_on = is_on;
+        }
+    }
 }
 
 /// Ask the plugin that provides `id` (0.14.0). None when there is none, or when it has no answer.

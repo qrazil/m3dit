@@ -9,7 +9,7 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 ## Unreleased
 
 - **The extension API is 0.17.0** (docs/EXTENSIONS.md section 0.17), so a plugin has to be built again. A plugin no longer keeps a buffer handle (`Buf`), a `Layer` or a `Ctx` from one call to
-  the next: it keeps the number of the buffer and asks `Ctx.buffer_of`. This ends most of the reference loops inside m3 that 1.0.0 waits for. Nothing changes for users.
+  the next: it keeps the number of the buffer and asks `Ctx.buffer_of`. `MED_rpc.Client.request` and `cancel` take the `Ctx`. This ends most of the reference loops inside m3 that 1.0.0 waits for. Nothing changes for users.
 
 ## 0.33.0
 

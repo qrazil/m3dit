@@ -31,11 +31,7 @@ type Offer {
 
 pub void register(MED_ext.Registry api, MEDX_lsp_client.State state) {
     Offer offer = Offer();
-    MED_ext.SourceSpec spec = state.source;
-    spec.triggers = PUNCTUATION;
-    spec.is_auto = true;
-    spec.is_on = false;
-    spec.debounce_ms = DEBOUNCE_MS;
+    MED_ext.SourceSpec spec = MED_ext.SourceSpec(MEDX_lsp_client.SOURCE, triggers: PUNCTUATION, is_auto: true, is_on: false, debounce_ms: DEBOUNCE_MS);
     spec.accept = (MED_ext.Ctx context, MED_ext_complete.Item item, int start) => did_take(state, offer, context, item, start);
     spec.selected = (MED_ext.Ctx context, MED_ext_complete.Item item) => resolve(state, offer, context, item);
     api.did_completion_source(spec, (MED_ext.Ctx context, MED_ext_complete.Query query) => ask(state, offer, context, query));
@@ -97,7 +93,7 @@ void request(MEDX_lsp_client.State state, Offer offer, MED_ext.Ctx context, MEDX
     }
     offer.is_incomplete = false;
     state.sync(context, true);
-    server.ask("popup", "textDocument/completion", parameters_of(state, context, kind, query.trigger), (MED_ext.Ctx later, MED_rpc.Message message) => answered(offer, server, later, query, message));
+    server.ask(context, "popup", "textDocument/completion", parameters_of(state, context, kind, query.trigger), (MED_ext.Ctx later, MED_rpc.Message message) => answered(offer, server, later, query, message));
 }
 
 Result<bool, str> answered(Offer offer, MEDX_lsp_server.Server server, MED_ext.Ctx context, MED_ext_complete.Query query, MED_rpc.Message message) {
@@ -183,8 +179,8 @@ pub MED_ext_complete.Item item_of(json.Value one, str commit, int index) {
 Result<bool, str> mode_changed(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_ext.Info info) {
     if (info.mode_before == MED_ext.MODE_INSERT) {
         for (MEDX_lsp_server.Server one in state.servers) {
-            one.cancel("popup");
-            one.cancel("resolve");
+            one.cancel(context, "popup");
+            one.cancel(context, "resolve");
         }
     }
     return MEDX_lsp_client.done();
@@ -200,7 +196,7 @@ void resolve(MEDX_lsp_client.State state, Offer offer, MED_ext.Ctx context, MED_
         case Some(MEDX_lsp_server.Server server): {
             if (server.can_resolve()) {
                 List<json.Value> asked = offer.raw;
-                server.ask("resolve", "completionItem/resolve", offer.raw[index], (MED_ext.Ctx later, MED_rpc.Message message) => resolved(offer, asked, later, item, index, message));
+                server.ask(context, "resolve", "completionItem/resolve", offer.raw[index], (MED_ext.Ctx later, MED_rpc.Message message) => resolved(offer, asked, later, item, index, message));
             }
         }
         case None: {
@@ -342,7 +338,7 @@ void open_finder(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_serv
     state.completion_row = cursor.row;
     state.completion_start = start;
     state.sync(context, true);
-    server.ask("complete", "textDocument/completion", parameters_of(state, context, 1, ""), (MED_ext.Ctx later, MED_rpc.Message message) => show_finder(state, later, message));
+    server.ask(context, "complete", "textDocument/completion", parameters_of(state, context, 1, ""), (MED_ext.Ctx later, MED_rpc.Message message) => show_finder(state, later, message));
 }
 
 bool is_word_byte(int byte) {

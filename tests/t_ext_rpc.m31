@@ -206,17 +206,17 @@ if (has_python) {
     bench.run_until(log, 1, 1000);
     check.eq_str("the first message is its start", log.text(), "started  null");
     log.lines = [];
-    client.request("echo", MED_rpc.text("h\u{e9}"), to_log(log));
-    client.request("split", MED_rpc.number(2), to_log(log));
+    client.request(bench.context, "echo", MED_rpc.text("h\u{e9}"), to_log(log));
+    client.request(bench.context, "split", MED_rpc.number(2), to_log(log));
     bench.run_until(log, 2, 5000);
     check.eq_str("answers, one of them in pieces", log.text(), "reply \"h\u{e9}\"|reply 2");
     log.lines = [];
-    client.request("burst", MED_rpc.number(9), to_log(log));
+    client.request(bench.context, "burst", MED_rpc.number(9), to_log(log));
     bench.run_until(log, 4, 5000);
     check.eq_str("notifications around an answer keep their order", log.text(), "notification note 1|notification note 2|reply 9|notification note 3");
     log.lines = [];
-    client.request("noise", MED_rpc.number(4), to_log(log));
-    client.request("fail", json.Value.Null, to_log(log));
+    client.request(bench.context, "noise", MED_rpc.number(4), to_log(log));
+    client.request(bench.context, "fail", json.Value.Null, to_log(log));
     bench.run_until(log, 2, 5000);
     check.eq_str("noise around it, and an error", log.text(), "reply 4|error -32000 no luck");
     check.ok("the end of the log is kept", client.process.log().ends_with("the end\n") && client.process.log().size() <= 4000);
@@ -225,8 +225,10 @@ if (has_python) {
     bench.run_until(log, 2, 5000);
     check.ok("its request is answered under its own id", log.lines.size() == 2 && log.lines[0] == "request workspace/question {\"n\":7}" && log.lines[1].contains("\"from-server\"") && log.lines[1].contains("\"yes\""));
     log.lines = [];
-    int unwanted = client.request("echo", MED_rpc.number(1), to_log(log));
-    client.cancel(unwanted);
+    int unwanted = client.request(bench.context, "echo", MED_rpc.number(1), to_log(log));
+    check.ok("its answer is waited for", client.is_waiting(unwanted));
+    client.cancel(bench.context, unwanted);
+    check.ok("not when it is cancelled", !client.is_waiting(unwanted));
     Option<MED_rpc.Message> waited = client.await(bench.context, "burst", MED_rpc.number(5), 900);
     check.ok("await has the answer", waited.is_some() && MED_rpc.int_of(waited.or(MED_rpc.Message("")).body, 0) == 5);
     check.eq_int("the rest waits for the tick", log.lines.size(), 0);
@@ -236,27 +238,30 @@ if (has_python) {
     check.ok("await gives up", client.await(bench.context, "slow", MED_rpc.object(["ms"], [MED_rpc.number(400)]), 100).is_none() && timer.monotonic_ns() - began < 300000000);
     // a crash, a restart, and the end of it
     log.lines = [];
-    client.request("crash", json.Value.Null, to_log(log));
-    client.request("echo", MED_rpc.number(1), to_log(log));
+    client.request(bench.context, "crash", json.Value.Null, to_log(log));
+    client.request(bench.context, "echo", MED_rpc.number(1), to_log(log));
     bench.run_until(log, 4, 5000);
     check.eq_str("a crash answers what was asked, then it runs again", log.text(), "error 0 the server ended|error 0 the server ended|exited:3|started  null");
     log.lines = [];
-    client.request("echo", MED_rpc.number(8), to_log(log));
+    client.request(bench.context, "echo", MED_rpc.number(8), to_log(log));
     bench.run_until(log, 1, 5000);
     check.eq_str("the new one answers", log.text(), "reply 8");
     log.lines = [];
-    client.request("crash", json.Value.Null, to_log(log));
+    client.request(bench.context, "crash", json.Value.Null, to_log(log));
     bench.run_until(log, 3, 1200);
     check.eq_str("no second restart", log.text(), "error 0 the server ended|exited:3");
-    check.ok("a request to nobody", client.request("echo", json.Value.Null, to_log(log)) == 0 && !bench.api.has_procs());
+    check.ok("a request to nobody", client.request(bench.context, "echo", json.Value.Null, to_log(log)) == 0 && !bench.api.has_procs());
     check.eq_str("two starts", read_text(starts), "start\nstart\n");
     // switched off: the program goes, and no handler runs
     log.lines = [];
     MED_rpc.Client last = MED_rpc.start(bench.context, MED_rpc.ClientSpec(server), (MED_ext.Ctx context, MED_rpc.Client one, MED_rpc.Message message) => note_message(log, one, message));
     bench.run_until(log, 1, 1000);
+    log.lines = [];
+    last.request(bench.context, "echo", MED_rpc.number(1), to_log(log));
     bench.api.set_off(0, true, MED_ext_buf.no_host());
     check.ok("switching the plugin off ends its programs", !last.process.is_running() && !bench.api.has_procs());
     bench.api.set_off(0, false, MED_ext_buf.no_host());
+    check.eq_str("and nobody hears of its answers", log.text(), "");
 } else {
     print("skip JSON-RPC: python3 or the fixture is not there");
 }

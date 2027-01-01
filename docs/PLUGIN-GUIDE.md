@@ -121,7 +121,7 @@ clients = [MED_rpc.start(context, spec, (MED_ext.Ctx later, MED_rpc.Client clien
 
 * The default codec is JSON-RPC as language servers speak it. The Debug Adapter Protocol has the same frames with other messages in them, so `mock_dap` brings a `Codec` of
   three functions; that is all a dialect takes.
-* `client.request(method, parameters, answer)` returns at once and calls `answer` with the message. Check `is_error`.
+* `client.request(context, method, parameters, answer)` returns at once and calls `answer` with the message. Check `is_error`.
 * The program will crash one day. `restarts: 1` starts it again once, `started` comes again, and the session begins anew: do your set-up there and nowhere else.
 * An answer may be about something that is over. `mock_dap` compares the client's number before it believes a message.
 * Showing it: a sign for each breakpoint, a layer for the line where the program stopped, a panel for the stack. A layer moves with the text, so there is nothing to correct when

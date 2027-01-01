@@ -138,10 +138,10 @@ void ask(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_server.Serve
     str key = state.doc_here(context).key;
     json.Value spot = position_parameters(state, context);
     if (sub == "hover") {
-        server.ask(sub, "textDocument/hover", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_hover(later, message));
+        server.ask(context, sub, "textDocument/hover", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_hover(later, message));
     } else if (sub == "signature") {
         state.sync(context, true);
-        server.ask(sub, "textDocument/signatureHelp", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_signature(later, message));
+        server.ask(context, sub, "textDocument/signatureHelp", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_signature(later, message));
     } else if (sub == "tokens") {
         describe_token(state, context);
     } else if (sub == "hints") {
@@ -153,20 +153,20 @@ void ask(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_server.Serve
             context.say("LSP: inlay hints off");
         }
     } else if (sub == "definition") {
-        server.ask(sub, "textDocument/definition", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_places(state, later, false, message));
+        server.ask(context, sub, "textDocument/definition", spot, (MED_ext.Ctx later, MED_rpc.Message message) => show_places(state, later, false, message));
     } else if (sub == "references") {
         json.Value how = MED_rpc.object(["includeDeclaration"], [MED_rpc.flag(true)]);
-        server.ask(sub, "textDocument/references", with(spot, "context", how), (MED_ext.Ctx later, MED_rpc.Message message) => show_places(state, later, true, message));
+        server.ask(context, sub, "textDocument/references", with(spot, "context", how), (MED_ext.Ctx later, MED_rpc.Message message) => show_places(state, later, true, message));
     } else if (sub == "rename") {
         if (arg.size() == 0) {
             context.begin_command("Lsp rename ");
             return;
         }
         state.sync(context, true);
-        server.ask(sub, "textDocument/rename", with(spot, "newName", MED_rpc.text(arg)), (MED_ext.Ctx later, MED_rpc.Message message) => renamed(state, later, message));
+        server.ask(context, sub, "textDocument/rename", with(spot, "newName", MED_rpc.text(arg)), (MED_ext.Ctx later, MED_rpc.Message message) => renamed(state, later, message));
     } else if (sub == "format") {
         state.sync(context, true);
-        server.ask(sub, "textDocument/formatting", MEDX_lsp_format.format_parameters(context, server, key), (MED_ext.Ctx later, MED_rpc.Message message) => formatted(state, later, key, message));
+        server.ask(context, sub, "textDocument/formatting", MEDX_lsp_format.format_parameters(context, server, key), (MED_ext.Ctx later, MED_rpc.Message message) => formatted(state, later, key, message));
     } else if (sub == "action") {
         ask_actions(state, context, server, key);
     } else if (sub == "apply") {
@@ -355,7 +355,7 @@ void ask_actions(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_serv
     }
     json.Value spot = MED_rpc.member(position_parameters(state, context), "position");
     json.Value range = MED_rpc.object(["start", "end"], [spot, spot]);
-    server.ask("action", "textDocument/codeAction", MED_rpc.object(["textDocument", "range", "context"], [MEDX_lsp_server.identifier_of(key), range, MED_rpc.object(["diagnostics"], [MED_rpc.array(here)])]), (MED_ext.Ctx later, MED_rpc.Message message) => show_actions(state, later, message));
+    server.ask(context, "action", "textDocument/codeAction", MED_rpc.object(["textDocument", "range", "context"], [MEDX_lsp_server.identifier_of(key), range, MED_rpc.object(["diagnostics"], [MED_rpc.array(here)])]), (MED_ext.Ctx later, MED_rpc.Message message) => show_actions(state, later, message));
 }
 
 Result<bool, str> show_actions(MEDX_lsp_client.State state, MED_ext.Ctx context, MED_rpc.Message message) {
@@ -383,7 +383,7 @@ Result<bool, str> show_actions(MEDX_lsp_client.State state, MED_ext.Ctx context,
 void run_code_action(MEDX_lsp_client.State state, MED_ext.Ctx context, MEDX_lsp_server.Server server, json.Value item) {
     bool is_lazy = MED_rpc.is_null(MED_rpc.member(item, "edit")) && MED_rpc.is_null(MED_rpc.member(item, "command"));
     if (is_lazy && !MED_rpc.is_null(MED_rpc.member(item, "data"))) {
-        server.ask("resolved_action", "codeAction/resolve", item, (MED_ext.Ctx later, MED_rpc.Message message) => action_resolved(state, later, message));
+        server.ask(context, "resolved_action", "codeAction/resolve", item, (MED_ext.Ctx later, MED_rpc.Message message) => action_resolved(state, later, message));
         return;
     }
     finish_action(state, context, item);
@@ -420,7 +420,7 @@ pub void run_action_command(MEDX_lsp_client.State state, MED_ext.Ctx context, js
     match (state.server_here(context)) {
         case Some(MEDX_lsp_server.Server server): {
             state.sync(context, true);
-            server.ask("command", "workspace/executeCommand", MED_rpc.object(["command", "arguments"], [MED_rpc.member(spec, "command"), arguments]), (MED_ext.Ctx later, MED_rpc.Message message) => command_ended(later, message));
+            server.ask(context, "command", "workspace/executeCommand", MED_rpc.object(["command", "arguments"], [MED_rpc.member(spec, "command"), arguments]), (MED_ext.Ctx later, MED_rpc.Message message) => command_ended(later, message));
         }
         case None: {
         }

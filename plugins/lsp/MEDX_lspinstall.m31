@@ -37,20 +37,9 @@ pub interface ChangeFn {
     void run(MED_ext.Ctx context, str directory);
 }
 
-type Nobody {
-}
-
-void Nobody.run(MED_ext.Ctx context, str directory) {
-}
-
-ChangeFn nobody() {
-    return Nobody();
-}
-
 pub type Installer {
     /// The server being installed ("" for none).
     pub str busy = "";
-    pub ChangeFn changed = nobody();
     // the registry read last, and what `lsp_registry` was then
     List<Entry> entries = [];
     str read_from = "?";
@@ -121,8 +110,8 @@ pub List<str> Installer.info_lines(MED_ext.Ctx context) {
     return lines;
 }
 
-/// `:LspInstall NAME`. "" or why it cannot begin.
-pub str Installer.install(MED_ext.Ctx context, str name) {
+/// `:LspInstall NAME`, then tell `changed`. "" or why it cannot begin.
+pub str Installer.install(MED_ext.Ctx context, str name, ChangeFn changed) {
     if (busy.size() > 0) {
         return "already installing " + busy;
     }
@@ -138,7 +127,7 @@ pub str Installer.install(MED_ext.Ctx context, str name) {
                 return "could not make " + work;
             }
             busy = name;
-            Job job = Job(this, entry, base, work);
+            Job job = Job(this, entry, base, work, changed);
             context.say("LspInstall: " + name + " ...");
             str kind = entry.text("kind");
             if (kind == "npm") {
@@ -164,8 +153,8 @@ pub str Installer.install(MED_ext.Ctx context, str name) {
     }
 }
 
-/// `:LspUninstall NAME`. "" or why not.
-pub str Installer.uninstall(MED_ext.Ctx context, str name) {
+/// Tell `changed`, then `:LspUninstall NAME`. "" or why not.
+pub str Installer.uninstall(MED_ext.Ctx context, str name, ChangeFn changed) {
     str base = data_directory(context);
     // the name becomes a path: only one that is in the registry
     if (find(context, name).is_none() || !fs.is_directory(base + "/" + name)) {
@@ -302,6 +291,7 @@ type Job {
     str base;
     /// Where the server is put together, on the file system it ends up on.
     str work;
+    ChangeFn changed;
 }
 
 void Job.give_up(MED_ext.Ctx context, str reason) {
@@ -390,7 +380,7 @@ void Job.unpacked(MED_ext.Ctx context, int code, str output) {
     }
     remove(work, base);
     installer.busy = "";
-    installer.changed.run(context, target);
+    changed.run(context, target);
     context.notify(0, "LspInstall: " + entry.name + " " + entry.text("version") + " is installed");
 }
 

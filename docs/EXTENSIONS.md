@@ -519,7 +519,7 @@ waits in the pipe. The screen is drawn again only when a handler changed somethi
 | addition | what it is | used by |
 |---|---|---|
 | `MED_rpc.start(ctx, ClientSpec(process, codec), run)` | a server on its standard streams. `run` is `(Ctx, Client, Message)` for what the server sends unasked: `kind` is `"notification"`, `"request"`, or `"started"` (say hello, also after a restart), `"exited"`, `"failed"` | lsp, `mock_dap` |
-| `Client.request(method, parameters, reply)`, `Client.cancel(id)` | ask; `reply` is `(Ctx, Message)` and comes once, with `is_error` when the server refuses or ends. The answer of `request` is the number for `cancel`; 0: the server does not run, and `reply` is not called. `cancel`: it does not come (telling the server is the plugin's: `$/cancelRequest`) | lsp |
+| `Client.request(ctx, method, parameters, reply)`, `Client.cancel(ctx, id)` (`ctx` since 0.17.0) | ask; `reply` is `(Ctx, Message)` and comes once, with `is_error` when the server refuses or ends. The answer of `request` is the number for `cancel`; 0: the server does not run, and `reply` is not called. `cancel`: it does not come (telling the server is the plugin's: `$/cancelRequest`) | lsp |
 | `Client.await(ctx, method, parameters, ms)` | ask and wait, for format-on-save in `BufferWritePre`; None when the time ran out. Other messages wait for the next tick | lsp |
 | `Client.notify(method, parameters)`, `respond(message, result)`, `refuse(message, code, text)`, `stop(grace_ms)` | the rest of the conversation; `Client.process` is the `Process` | lsp |
 | `Codec`, `json_rpc()` | how messages are written and read. The default is JSON-RPC 2.0; `mock_dap` has the Debug Adapter Protocol in 40 lines | `mock_dap` |
@@ -648,7 +648,7 @@ Additive. The first user is the plugin `lsp`.
 | addition | what it is | used by |
 |---|---|---|
 | `SourceSpec.debounce_ms` | ask the completion source only when the typing has rested this long; CTRL-Space does not wait | lsp |
-| `SourceSpec.is_on` | the plugin sets it false while the source has nothing to offer in the active buffer: the keys are then the editor's | lsp |
+| `SourceSpec.is_on`, since 0.17.0 `Ctx.set_source_on(name, is_on)` | the plugin turns it off while the source has nothing to offer in the active buffer: the keys are then the editor's | lsp |
 | `Item.is_preselect` | selected from the start while nothing is typed | lsp |
 | `Sign.priority`, `Sign.is_bold` | several plugins may give one buffer signs; of those of a row the highest is drawn | lsp (diagnostics over git's) |
 | `Ctx.set_buffer_signs(buffer, signs, is_reserved)` | `set_signs` for a buffer that is not the active one | lsp |
@@ -766,6 +766,12 @@ plugin keeps must therefore not hold the registry, a buffer or the app. Those ar
 | a field `MED_ext_buf.Buf` | `int buffer_id`, and `context.buffer_of(buffer_id)` where you need it: None when the buffer is closed. Numbers are never used again |
 | a field `MED_ext_vt.Layer` | the number and the layer's name: `context.layer(buffer, name)` is the same layer every time |
 | a reply or a job that captures `buffer` | capture its number |
+| `client.request(method, parameters, reply)`, `client.cancel(id)` | `client.request(context, method, parameters, reply)`, `client.cancel(context, id)`. A `MED_rpc.Client` may be kept: the registry has the replies, as long as the program runs. `client.is_waiting(id)` says whether an answer is still to come |
+| a kept `SourceSpec`, to set its `is_on` | `context.set_source_on(name, is_on)` |
+| a kept function that captures the object it is kept in | give the function, or the object, to the call that needs it |
+
+New with it, for a protocol that is not `MED_rpc`: `Ctx.proc_expect(process, id, run)` has `run` called for answer `id` of a program, `Ctx.proc_answer(process, id)` says that the answer is there (who waits goes
+on, once) and `Ctx.proc_forget(process, id)` that nobody waits any more. What waits goes when the program is over or the plugin is switched off.
 
 For a host or a test:
 
