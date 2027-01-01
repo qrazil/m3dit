@@ -348,18 +348,25 @@ const int NODE_ARRAY = 1;
 const int NODE_TABLE = 2;
 
 /** A value of the file: a string (`text`), an array (`items`) or an inline
- * table (`keys[i]` is `items[i]`'s key). */
+ * table (`keys[i]` is `items[i]`'s key). `items` are places in `Layer.nodes`. */
 type Node {
     int kind = 0;
     str text = "";
-    List<Node> items = [];
+    List<int> items = [];
     List<str> keys = [];
 }
 
-/// A cursor over one logical line.
+/// A cursor over one logical line. The values it reads go to `nodes`, which is the layer's.
 type Reader {
     str text;
+    List<Node> nodes;
     int position = 0;
+}
+
+// Keep `node`; its place.
+Result<int, str> Reader.add(Node node) {
+    nodes.push(node);
+    return Result<int, str>.Ok(nodes.size() - 1);
 }
 
 bool Reader.is_done() {
@@ -430,16 +437,16 @@ Result<str, str> Reader.read_key() {
     return Result<str, str>.Ok(text.substr(start, position));
 }
 
-/// A value: a string, an array, an inline table, or a bare word (a number).
-Result<Node, str> Reader.read_value() {
+/// A value: a string, an array, an inline table, or a bare word (a number). Its place in `nodes`.
+Result<int, str> Reader.read_value() {
     skip_blank();
     if (is_done()) {
-        return Result<Node, str>.Err("missing value");
+        return Result<int, str>.Err("missing value");
     }
     int byte = text.byte_at(position);
     if (byte == 34 || byte == 39) {
         str value = read_string()?;
-        return Result<Node, str>.Ok(Node(kind: NODE_STRING, text: value));
+        return add(Node(kind: NODE_STRING, text: value));
     }
     if (byte == 91) {
         position = position + 1;
@@ -447,22 +454,22 @@ Result<Node, str> Reader.read_value() {
         while (true) {
             skip_blank();
             if (is_done()) {
-                return Result<Node, str>.Err("unterminated array");
+                return Result<int, str>.Err("unterminated array");
             }
             if (text.byte_at(position) == 93) {
                 position = position + 1;
-                return Result<Node, str>.Ok(array);
+                return add(array);
             }
-            Node item = read_value()?;
+            int item = read_value()?;
             array.items.push(item);
             skip_blank();
             if (is_done()) {
-                return Result<Node, str>.Err("unterminated array");
+                return Result<int, str>.Err("unterminated array");
             }
             if (text.byte_at(position) == 44) {
                 position = position + 1;
             } else if (text.byte_at(position) != 93) {
-                return Result<Node, str>.Err("expected , or ] in an array");
+                return Result<int, str>.Err("expected , or ] in an array");
             }
         }
     }
@@ -472,29 +479,29 @@ Result<Node, str> Reader.read_value() {
         while (true) {
             skip_blank();
             if (is_done()) {
-                return Result<Node, str>.Err("unterminated inline table");
+                return Result<int, str>.Err("unterminated inline table");
             }
             if (text.byte_at(position) == 125) {
                 position = position + 1;
-                return Result<Node, str>.Ok(table);
+                return add(table);
             }
             str key = read_key()?;
             skip_blank();
             if (is_done() || text.byte_at(position) != 61) {
-                return Result<Node, str>.Err("expected = after \"" + key + "\"");
+                return Result<int, str>.Err("expected = after \"" + key + "\"");
             }
             position = position + 1;
-            Node item = read_value()?;
+            int item = read_value()?;
             table.keys.push(key);
             table.items.push(item);
             skip_blank();
             if (is_done()) {
-                return Result<Node, str>.Err("unterminated inline table");
+                return Result<int, str>.Err("unterminated inline table");
             }
             if (text.byte_at(position) == 44) {
                 position = position + 1;
             } else if (text.byte_at(position) != 125) {
-                return Result<Node, str>.Err("expected , or } in an inline table");
+                return Result<int, str>.Err("expected , or } in an inline table");
             }
         }
     }
@@ -503,9 +510,9 @@ Result<Node, str> Reader.read_value() {
         position = position + 1;
     }
     if (position == start) {
-        return Result<Node, str>.Err("unexpected \"" + text.substr(position, MED_text.char_end(text, position)) + "\"");
+        return Result<int, str>.Err("unexpected \"" + text.substr(position, MED_text.char_end(text, position)) + "\"");
     }
-    return Result<Node, str>.Ok(Node(kind: NODE_STRING, text: text.substr(start, position)));
+    return add(Node(kind: NODE_STRING, text: text.substr(start, position)));
 }
 
 bool is_blank_byte(int byte) {
@@ -574,7 +581,9 @@ pub type Layer {
      * are left out, as Helix leaves them out, and reported. */
     pub List<str> warnings = [];
     List<str> scopes = [];
+    /// Every value read, and for each of `scopes` the place of its value.
     List<Node> nodes = [];
+    List<int> values = [];
     List<int> lines = [];
 }
 
@@ -592,7 +601,7 @@ pub void Layer.resolve(Map<str, str> inherited) {
     entries = {};
     warnings = [];
     for (int position in 0 .. scopes.size()) {
-        match (style_of(nodes[position], palette_all)) {
+        match (style_of(nodes, nodes[values[position]], palette_all)) {
             case Ok(TUI_style.Style style): {
                 entries.set(scopes[position], style);
             }
@@ -605,7 +614,7 @@ pub void Layer.resolve(Map<str, str> inherited) {
 
 /** The style a value stands for: a bare colour is a foreground; a table has
  * `fg`, `bg`, `underline` and `modifiers`. */
-Result<TUI_style.Style, str> style_of(Node node, Map<str, str> palette) {
+Result<TUI_style.Style, str> style_of(List<Node> nodes, Node node, Map<str, str> palette) {
     if (node.kind == NODE_STRING) {
         TUI_style.Colour colour = resolve_colour(node.text, palette, 0)?;
         return Result<TUI_style.Style, str>.Ok(TUI_style.Style(foreground: colour));
@@ -616,7 +625,7 @@ Result<TUI_style.Style, str> style_of(Node node, Map<str, str> palette) {
     TUI_style.Style style = TUI_style.Style();
     for (int index in 0 .. node.keys.size()) {
         str key = node.keys[index];
-        Node value = node.items[index];
+        Node value = nodes[node.items[index]];
         if (key == "fg" || key == "bg") {
             if (value.kind != NODE_STRING) {
                 return Result<TUI_style.Style, str>.Err(key + " is a colour");
@@ -631,8 +640,8 @@ Result<TUI_style.Style, str> style_of(Node node, Map<str, str> palette) {
             if (value.kind != NODE_ARRAY) {
                 return Result<TUI_style.Style, str>.Err("modifiers is a list of names");
             }
-            for (Node one in value.items) {
-                int bit = modifier_bit(one.text)?;
+            for (int place in value.items) {
+                int bit = modifier_bit(nodes[place].text)?;
                 style = style.with_attrs(bit);
             }
         } else if (key == "underline") {
@@ -640,7 +649,7 @@ Result<TUI_style.Style, str> style_of(Node node, Map<str, str> palette) {
                 return Result<TUI_style.Style, str>.Err("underline is a { color = .., style = .. } table");
             }
             for (int field in 0 .. value.keys.size()) {
-                check_underline(value.keys[field], value.items[field], palette)?;
+                check_underline(value.keys[field], nodes[value.items[field]], palette)?;
             }
             style = style.with_attrs(TUI_style.UNDERLINE);
         } else if (key.starts_with("underline.")) {
@@ -733,7 +742,7 @@ pub Result<Layer, str> parse_layer(str name, str text) {
             line = line + " " + strip_comment(lines[index]).trim();
             index = index + 1;
         }
-        Reader reader = Reader(line);
+        Reader reader = Reader(line, layer.nodes);
         match (read_entry(reader, is_palette, layer, number)) {
             case Ok(bool did_read): {
             }
@@ -760,19 +769,21 @@ Result<bool, str> read_entry(Reader reader, bool is_palette, Layer layer, int nu
         return Result<bool, str>.Err("expected = after \"" + key + "\"");
     }
     reader.position = reader.position + 1;
-    Node value = reader.read_value()?;
+    int place = reader.read_value()?;
     if (fields.size() > 0) {
         if (is_palette || key == "inherits" || fields.size() > 1) {
             return Result<bool, str>.Err("unsupported dotted key after \"" + key + "\"");
         }
         int found = layer.scopes.index_of(key).or(-1);
-        if (found >= 0 && layer.nodes[found].kind == NODE_TABLE) {
-            layer.nodes[found].keys.push(fields[0]);
-            layer.nodes[found].items.push(value);
+        if (found >= 0 && layer.nodes[layer.values[found]].kind == NODE_TABLE) {
+            Node table = layer.nodes[layer.values[found]];
+            table.keys.push(fields[0]);
+            table.items.push(place);
             return Result<bool, str>.Ok(true);
         }
-        value = Node(kind: NODE_TABLE, keys: [fields[0]], items: [value]);
+        place = reader.add(Node(kind: NODE_TABLE, keys: [fields[0]], items: [place]))?;
     }
+    Node value = layer.nodes[place];
     reader.skip_blank();
     if (!reader.is_done()) {
         return Result<bool, str>.Err("unexpected text after the value of \"" + key + "\"");
@@ -794,7 +805,7 @@ Result<bool, str> read_entry(Reader reader, bool is_palette, Layer layer, int nu
         layer.transparent = value.text;
     } else {
         layer.scopes.push(key);
-        layer.nodes.push(value);
+        layer.values.push(place);
         layer.lines.push(number);
     }
     return Result<bool, str>.Ok(true);
