@@ -150,23 +150,23 @@ str run_case(MED_host.Buffers host, str line) {
     editor.col = col;
     editor.clamp();
     editor.want_from_cursor();
-    MED_view.update(editor);
-    MED_ex.feed_keys(editor, keys);
-    MED_ex.flush_maps(editor);
+    MED_view.update(editor, editor.links());
+    MED_ex.feed_keys(editor, editor.links(), keys);
+    MED_ex.flush_maps(editor, editor.links());
     int escapes = 0;
     while ((editor.mode == MED_editor.INSERT || editor.mode == MED_editor.REPLACE) && escapes < 3) {
         // typeahead that ran out is an Esc for every prompt still open (<C-r>, <C-v> ...)
-        MED_ex.feed(editor, 27);
+        MED_ex.feed(editor, editor.links(), 27);
         escapes = escapes + 1;
     }
     if (editor.mode == MED_editor.CMDLINE) {
-        MED_ex.feed(editor, 27);
+        MED_ex.feed(editor, editor.links(), 27);
     }
     int prompts = 0;
     while (editor.sub_run.is_active && prompts < 1000) {
         /* a prompt still waiting when the keys end gets the Esc nvim's feedkeys() supplies
          * (and so does each one a `:g` raises after it) */
-        MED_ex.feed(editor, 27);
+        MED_ex.feed(editor, editor.links(), 27);
         prompts = prompts + 1;
     }
     editor.end_block();

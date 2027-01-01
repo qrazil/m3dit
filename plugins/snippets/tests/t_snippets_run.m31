@@ -76,19 +76,19 @@ str run_case(str line) {
     editor.col = col;
     editor.clamp();
     editor.want_from_cursor();
-    MED_view.update(editor);
+    MED_view.update(editor, editor.links());
     List<int> run = [];
     for (int key in keys) {
         if (key == EXPAND_KEY) {
-            MED_ex.feed_keys(editor, run);
+            MED_ex.feed_keys(editor, editor.links(), run);
             run = [];
             bench.did_expand(body);
         } else {
             run.push(key);
         }
     }
-    MED_ex.feed_keys(editor, run);
-    MED_ex.flush_maps(editor);
+    MED_ex.feed_keys(editor, editor.links(), run);
+    MED_ex.flush_maps(editor, editor.links());
     List<str> out = [fields[0], hex_of(editor.buffer.lines.join("\n")), editor.row.to_str(), editor.col.to_str(), mode_char(editor)];
     if (editor.mode == MED_editor.VISUAL) {
         out.push(editor.vrow.to_str());

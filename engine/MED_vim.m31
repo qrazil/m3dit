@@ -6347,7 +6347,7 @@ pub void feed(MED_editor.Editor editor, MED_editor.Host host, int key) {
             editor.clamp();
         }
     }
-    MED_view.update(editor);
+    MED_view.update(editor, host);
 }
 
 /// One key for one of several cursors (engine/MED_cursors.m31), without what `feed` does for the window.

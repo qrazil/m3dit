@@ -547,7 +547,7 @@ void App.activate(int id) {
 /// Run the project settings of `slot` on its editor.
 void App.run_local(MED_host.Slot slot) {
     for (str line in slot.local_lines) {
-        if (!MED_ex.did_run_line(slot.editor, line)) {
+        if (!MED_ex.did_run_line(slot.editor, slot.editor.links(), line)) {
             slot.editor.message = "";
         }
     }
@@ -1907,7 +1907,7 @@ void App.set_compiled_plugin_off(int owner, bool is_off) {
         lines = ext.unmap_lines_of(owner);
     }
     for (str line in lines) {
-        MED_ex.did_run_line(editor, line);
+        MED_ex.did_run_line(editor, editor.links(), line);
     }
     editor.message = "";
     MED_ext.Ctx context = context_for(editor, path);
@@ -3000,9 +3000,9 @@ void App.load_startup_directories() {
 
 /// Open the command line with `text` typed already.
 void App.begin_command(str text) {
-    MED_ex.feed(editor, 58);
+    MED_ex.feed(editor, editor.links(), 58);
     for (int code_point in text.chars()) {
-        MED_ex.feed(editor, code_point);
+        MED_ex.feed(editor, editor.links(), code_point);
     }
 }
 
@@ -3287,20 +3287,20 @@ bool App.should_quit_after_action(str action) {
         return false;
     }
     if (action.starts_with("keys:")) {
-        MED_ex.feed_keys(editor, MED_key.parse(action.substr(5, action.size())));
+        MED_ex.feed_keys(editor, editor.links(), MED_key.parse(action.substr(5, action.size())));
         return did_finish();
     }
     if (action.starts_with("ex:")) {
         if (editor.mode == MED_editor.INSERT) {
             // a row of a finder that was opened while typing: Insert mode goes on
-            MED_ex.did_run_line(editor, action.substr(3, action.size()));
+            MED_ex.did_run_line(editor, editor.links(), action.substr(3, action.size()));
             return did_finish();
         }
-        MED_ex.feed(editor, 58);
+        MED_ex.feed(editor, editor.links(), 58);
         for (int code_point in action.substr(3, action.size()).chars()) {
-            MED_ex.feed(editor, code_point);
+            MED_ex.feed(editor, editor.links(), code_point);
         }
-        MED_ex.feed(editor, MED_key.CARRIAGE_RETURN);
+        MED_ex.feed(editor, editor.links(), MED_key.CARRIAGE_RETURN);
         return did_finish();
     }
     return false;
@@ -3515,9 +3515,9 @@ bool App.should_quit_after_leader(int key) {
         cancel_leader();
         if (row.action == "usermap") {
             // the engine resolves its own mapping
-            MED_ex.feed(editor, MED_key.SPACE);
+            MED_ex.feed(editor, editor.links(), MED_key.SPACE);
             for (int code in typed.chars()) {
-                MED_ex.feed(editor, code);
+                MED_ex.feed(editor, editor.links(), code);
             }
             return did_finish();
         }
@@ -3818,7 +3818,7 @@ TUI_app.Action App.tick_rest(int elapsed_ms) {
         map_ms = map_ms + elapsed_ms;
         if (map_ms >= editor.opts.get("timeoutlen").or("").parse_int().or(MAP_TIMEOUT_MS)) {
             map_ms = 0;
-            MED_ex.flush_maps(editor);
+            MED_ex.flush_maps(editor, editor.links());
             return finish_event();
         }
     }
@@ -3863,7 +3863,7 @@ bool App.should_quit_after(int key) {
     }
     if (editor.op_wait.is_active) {
         // a plugin's operator waits for its own keys: none of them means anything else
-        MED_ex.feed(editor, key);
+        MED_ex.feed(editor, editor.links(), key);
         return did_finish();
     }
     if (has_panel_focus() && editor.mode == MED_editor.NORMAL && editor.pending.size() == 0 && editor.ta_keys.size() == 0 && key != MED_key.SPACE && key != 58 && key != 23) {
@@ -3891,11 +3891,11 @@ bool App.should_quit_after(int key) {
     int sent = key;
     if (editor.mode == MED_editor.INSERT && key == 107 && last_key == 106 && !editor.maps.has_prefix("i", 106) && !editor.local_maps.has_prefix("i", 106) && editor.is_option_on("jk_escape", true)) {
         // jk: take back the j and leave Insert mode
-        MED_ex.feed(editor, MED_key.BACKSPACE);
+        MED_ex.feed(editor, editor.links(), MED_key.BACKSPACE);
         sent = MED_key.ESC;
     } else if (editor.mode == MED_editor.CMDLINE && editor.cmd_type == 58 && editor.cmdline.size() == 0 && key == MED_key.CARRIAGE_RETURN && ext.has_picker("commands")) {
         // Enter on an empty `:` opens the palette
-        MED_ex.feed(editor, MED_key.ESC);
+        MED_ex.feed(editor, editor.links(), MED_key.ESC);
         open_picker("commands", "");
         last_key = 0;
         return false;
@@ -3913,7 +3913,7 @@ bool App.should_quit_after(int key) {
         }
     }
     bool was_insert = editor.mode == MED_editor.INSERT;
-    MED_ex.feed(editor, sent);
+    MED_ex.feed(editor, editor.links(), sent);
     pum_typed(sent, was_insert);
     if (is_in_listing()) {
         keep_listing_read_only();
@@ -4230,10 +4230,10 @@ void App.turn_wheel(bool is_upward) {
         }
     }
     if (editor.pending.size() > 0) {
-        MED_ex.feed(editor, MED_key.ESC);
+        MED_ex.feed(editor, editor.links(), MED_key.ESC);
     }
     for (int step in 0 .. editor.option_number("wheellines", WHEEL_LINES)) {
-        MED_ex.feed(editor, key);
+        MED_ex.feed(editor, editor.links(), key);
     }
 }
 
@@ -4310,7 +4310,7 @@ pub TUI_app.Action App.handle_mouse(TUI_mouse.Routed routed) {
                 drag_x = gesture.x;
                 drag_y = gesture.y;
                 if (editor.mode == MED_editor.VISUAL) {
-                    MED_ex.feed(editor, MED_key.ESC);
+                    MED_ex.feed(editor, editor.links(), MED_key.ESC);
                 }
                 int hit = MED_window.window_at(layout_in(screen_rect()), gesture.x, gesture.y);
                 if (hit > 0 && hit != current_win) {
@@ -4326,7 +4326,7 @@ pub TUI_app.Action App.handle_mouse(TUI_mouse.Routed routed) {
                 drag_x = gesture.x;
                 drag_y = gesture.y;
                 if (editor.mode == MED_editor.NORMAL) {
-                    MED_ex.feed(editor, VKIND_CHAR);
+                    MED_ex.feed(editor, editor.links(), VKIND_CHAR);
                 }
                 if (did_place_cursor(gesture.x, gesture.y)) {
                     return TUI_app.Action.Redraw;
@@ -4417,13 +4417,13 @@ bool App.did_scrollbar(TUI_mouse.Gesture gesture) {
         }
         int target = MED_pace.line_at(y_cell, rows, editor.buffer.line_count());
         editor.view_height = current_text_rows();
-        MED_ex.feed(editor, MED_key.ESC);
+        MED_ex.feed(editor, editor.links(), MED_key.ESC);
         for (int digit in (target + 1).to_str().chars()) {
-            MED_ex.feed(editor, digit);
+            MED_ex.feed(editor, editor.links(), digit);
         }
-        MED_ex.feed(editor, 71);
-        MED_ex.feed(editor, 122);
-        MED_ex.feed(editor, 122);
+        MED_ex.feed(editor, editor.links(), 71);
+        MED_ex.feed(editor, editor.links(), 122);
+        MED_ex.feed(editor, editor.links(), 122);
         return true;
     }
     return false;
@@ -4464,9 +4464,9 @@ bool App.did_autoscroll(int elapsed_ms) {
     int steps = 1 + edge_total_ms / 800;
     for (int step in 0 .. steps) {
         if (direction > 0) {
-            MED_ex.feed(editor, 5);
+            MED_ex.feed(editor, editor.links(), 5);
         } else {
-            MED_ex.feed(editor, 25);
+            MED_ex.feed(editor, editor.links(), 25);
         }
     }
     int edge_y = here.y;
@@ -5080,7 +5080,7 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
         }
     }
     if (is_active || !win.is_placed) {
-        MED_view.update(subject);
+        MED_view.update(subject, subject.links());
     }
     // motion: while an animating plugin scrolls, draw from a top line part-way to the engine's
     int motion_top = subject.view_top;
@@ -5655,7 +5655,7 @@ pub str App.run_script(str text, str label) {
             continue;
         }
         editor.message = "";
-        if (!MED_ex.did_run_line(editor, line)) {
+        if (!MED_ex.did_run_line(editor, editor.links(), line)) {
             str problem = editor.message;
             if (problem.size() == 0) {
                 // the front end says there why it could not do it
@@ -5679,7 +5679,7 @@ void App.fire_autocmd(str event, str subject) {
     if (editor.autocmds.size() == 0) {
         return;
     }
-    MED_ex.fire_event(editor, event, subject);
+    MED_ex.fire_event(editor, editor.links(), event, subject);
 }
 
 /// A buffer was loaded: BufNewFile (the file does not exist yet) or BufReadPost, then FileType.
@@ -5688,13 +5688,13 @@ void App.fire_autocmd_opened(MED_host.Slot slot) {
         return;
     }
     if (slot.stamp.size() == 0) {
-        MED_ex.fire_event(slot.editor, "BufNewFile", slot.path);
+        MED_ex.fire_event(slot.editor, slot.editor.links(), "BufNewFile", slot.path);
     } else {
-        MED_ex.fire_event(slot.editor, "BufReadPost", slot.path);
+        MED_ex.fire_event(slot.editor, slot.editor.links(), "BufReadPost", slot.path);
     }
     str kind = MED_hl.file_language(slot.editor.buffer, slot.path);
     if (kind.size() > 0) {
-        MED_ex.fire_event(slot.editor, "FileType", kind);
+        MED_ex.fire_event(slot.editor, slot.editor.links(), "FileType", kind);
     }
 }
 
@@ -6217,7 +6217,7 @@ void App.run_do(str name, str line) {
         notice = "";
         editor.message = "";
         tell_engine();
-        bool did_run = MED_ex.did_run_line(editor, command);
+        bool did_run = MED_ex.did_run_line(editor, editor.links(), command);
         // one undo step for each round, also when the line stands behind others
         editor.close_block();
         run_requests();
@@ -6317,7 +6317,7 @@ void App.run_vimgrep(str arg, bool is_forced) {
 /// The ex lines of `-c`, `+CMD` and `-t` (and `:recover` for `-r`), run once the files are read; `-e` then starts Ex mode.
 pub void App.run_startup(List<str> lines) {
     for (str line in lines) {
-        bool did_run = MED_ex.did_run_line(editor, line);
+        bool did_run = MED_ex.did_run_line(editor, editor.links(), line);
         editor.end_block();
         run_requests();
         if (!did_run) {
@@ -6339,7 +6339,7 @@ void App.run_keywordprg() {
         return;
     }
     if (program.starts_with(":")) {
-        MED_ex.did_run_line(editor, program.substr(1, program.size()) + " " + word);
+        MED_ex.did_run_line(editor, editor.links(), program.substr(1, program.size()) + " " + word);
         run_requests();
         return;
     }
@@ -7177,18 +7177,18 @@ str App.profile_script() {
  * plugin maps and lines come in. A map of the user's own keymap file stays where it is (put `Profile NAME` first in the file). */
 pub void App.use_profile(str name) {
     for (str line in MED_profile.undo_lines_of(profile)) {
-        MED_ex.did_run_line(editor, line);
+        MED_ex.did_run_line(editor, editor.links(), line);
     }
     if (!ext.is_empty()) {
         for (str line in ext.unmap_lines()) {
-            MED_ex.did_run_line(editor, line);
+            MED_ex.did_run_line(editor, editor.links(), line);
         }
     }
     profile = name;
     ext.profile = name;
     if (!ext.is_empty()) {
         for (str line in ext.map_lines()) {
-            MED_ex.did_run_line(editor, line);
+            MED_ex.did_run_line(editor, editor.links(), line);
         }
     }
     str failure = run_script(profile_script(), "profile " + name);
@@ -7491,10 +7491,10 @@ str App.write_hooked(MED_host.Slot slot, str name, List<int> rows, bool is_force
     if (slot.is_listing || slot.editor.autocmds.size() == 0) {
         return write_hooked_inner(slot, target, rows);
     }
-    MED_ex.fire_event(slot.editor, "BufWritePre", file);
+    MED_ex.fire_event(slot.editor, slot.editor.links(), "BufWritePre", file);
     str result = write_hooked_inner(slot, target, rows);
     if (!result.starts_with("E")) {
-        MED_ex.fire_event(slot.editor, "BufWritePost", file);
+        MED_ex.fire_event(slot.editor, slot.editor.links(), "BufWritePost", file);
     }
     return result;
 }
@@ -7562,7 +7562,7 @@ pub void App.ext_install() {
     editor.plugin_keys = ext.keys;
     editor.key_host = calls;
     for (str line in ext.map_lines()) {
-        MED_ex.did_run_line(editor, line);
+        MED_ex.did_run_line(editor, editor.links(), line);
     }
     run_script(profile_script(), "profile " + profile);
     editor.message = "";

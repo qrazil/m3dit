@@ -18,7 +18,7 @@ pub type Bench {
 }
 
 pub void Bench.type_keys(List<int> keys) {
-    MED_ex.feed_keys(editor, keys);
+    MED_ex.feed_keys(editor, editor.links(), keys);
 }
 
 /// Expand `body` at the cursor, as another plugin does through the service.

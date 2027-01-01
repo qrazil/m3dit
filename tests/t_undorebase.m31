@@ -116,11 +116,11 @@ editor.did_undo(editor.links());
 check.eq_str("one undo", text_of(editor), "one\n0\ntwo");
 // the last Visual area goes down with its lines, once, and so does the one that undo brings back
 editor = MED_editor.new("one\ntwo\nthree\nfour\n");
-MED_ex.feed_keys(editor, MED_key.parse("jVj<Esc>Gx"));
+MED_ex.feed_keys(editor, editor.links(), MED_key.parse("jVj<Esc>Gx"));
 MED_undorebase.apply(editor, editor.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "0\n");
-MED_ex.feed_keys(editor, MED_key.parse("gvrx<Esc>"));
+MED_ex.feed_keys(editor, editor.links(), MED_key.parse("gvrx<Esc>"));
 check.eq_str("gv after a line from outside", text_of(editor), "0\none\nxxx\nxxxxx\nour");
-MED_ex.feed_keys(editor, MED_key.parse("uugvry"));
+MED_ex.feed_keys(editor, editor.links(), MED_key.parse("uugvry"));
 check.eq_str("and after undo", text_of(editor), "0\none\nyyy\nyyyyy\nfour");
 // random sessions: steps of the user, undo and redo, and changes from outside in every state
 int broken = 0;
