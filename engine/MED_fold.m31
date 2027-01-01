@@ -54,8 +54,8 @@ bool is_inside(MED_editor.Editor editor, int outer, int inner) {
 }
 
 /// A new fold over rows `first` ..= `last`; it starts out closed.
-pub void create(MED_editor.Editor editor, int first, int last) {
-    if (MED_autofold.method_of(editor) != "manual") {
+pub void create(MED_editor.Editor editor, MED_editor.Host host, int first, int last) {
+    if (MED_autofold.method_of(editor, host) != "manual") {
         editor.message = "E350: Cannot create fold with current 'foldmethod'";
         editor.is_failed = true;
         return;
@@ -134,8 +134,8 @@ bool did_set_manual(MED_editor.Editor editor, int row, bool is_opening, bool is_
 }
 
 // Delete the fold at `row`: the closed one that is shown, else the innermost.
-bool did_delete_at(MED_editor.Editor editor, int row, bool is_recursive) {
-    if (MED_autofold.method_of(editor) != "manual") {
+bool did_delete_at(MED_editor.Editor editor, MED_editor.Host host, int row, bool is_recursive) {
+    if (MED_autofold.method_of(editor, host) != "manual") {
         editor.message = "E351: Cannot delete fold with current 'foldmethod'";
         editor.is_failed = true;
         return true;
@@ -234,7 +234,7 @@ void set_level(MED_editor.Editor editor, int level, bool is_forced) {
 }
 
 /// The z commands that work on folds. False when `key` is not one of them.
-pub bool did_z_command(MED_editor.Editor editor, int key, int count) {
+pub bool did_z_command(MED_editor.Editor editor, MED_editor.Host host, int key, int count) {
     int row = editor.row;
     int total = count;
     if (total < 1) {
@@ -293,19 +293,19 @@ pub bool did_z_command(MED_editor.Editor editor, int key, int count) {
         set_level(editor, level, false);
     } else if (key == 120) {
         editor.is_fold_off = false;
-        MED_autofold.sync(editor);
+        MED_autofold.sync(editor, host);
         MED_autofold.new_level(editor);
         open_at(editor, row);
     } else if (key == 88) {
         editor.is_fold_off = false;
-        MED_autofold.sync(editor);
+        MED_autofold.sync(editor, host);
         MED_autofold.new_level(editor);
     } else if (key == 100) {
-        is_found = did_delete_at(editor, row, false);
+        is_found = did_delete_at(editor, host, row, false);
     } else if (key == 68) {
-        is_found = did_delete_at(editor, row, true);
+        is_found = did_delete_at(editor, host, row, true);
     } else if (key == 69) {
-        if (MED_autofold.method_of(editor) != "manual") {
+        if (MED_autofold.method_of(editor, host) != "manual") {
             editor.message = "E352: Cannot erase folds with current 'foldmethod'";
             editor.is_failed = true;
             return true;

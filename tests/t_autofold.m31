@@ -18,7 +18,7 @@ str view_of(List<str> lines) {
     List<str> parts = [];
     for (int level in 0 .. 7) {
         editor.opts.set("foldlevel", level.to_str());
-        MED_autofold.sync(editor);
+        MED_autofold.sync(editor, editor.links());
         int row = 0;
         while (row < editor.buffer.line_count()) {
             int last = editor.fold_end_of(row);
@@ -52,13 +52,13 @@ MED_editor.Editor editor = MED_editor.new("");
 editor.opts.set("foldmethod", "marker");
 editor.buffer.lines = ["{{{1 one", "x", "{{{2 two", "y", "}}}2", "z", "}}}1", "w"];
 editor.init_marks();
-MED_autofold.sync(editor);
+MED_autofold.sync(editor, editor.links());
 check.eq_int("folds", editor.folds.size(), 2);
 check.ok("closed to start with", editor.folds[0].is_closed);
 editor.folds[0].is_closed = false;
 editor.folds[0].is_level = false;
 editor.change(editor.links(), MED_buffer.Pos(6, 0), MED_buffer.Pos(6, 1), "");
-MED_autofold.sync(editor);
+MED_autofold.sync(editor, editor.links());
 check.ok("the marker went: the fold runs to the end", editor.folds[0].end == 7);
 check.ok("and is still open", !editor.folds[0].is_closed);
 // characters of more than one byte around the markers (a trap in 0.32.3)

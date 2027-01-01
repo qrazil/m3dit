@@ -264,7 +264,7 @@ interface Work {
 
 /* `work` at every cursor, the lowest in the text first and the primary last, as one undo step. */
 void run_round(MED_editor.Editor editor, Work work, Work last) {
-    MED_autofold.sync(editor);
+    MED_autofold.sync(editor, editor.links());
     MED_sel.Cursor home = MED_sel.Cursor();
     save(editor, home);
     MED_buffer.Pos before = editor.cursor();

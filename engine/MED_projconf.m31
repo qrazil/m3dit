@@ -217,7 +217,7 @@ str read_text(str file) {
 }
 
 /// Strip trailing blanks from every line (one undo block; the cursor stays where it is, clamped).
-pub void trim_trailing(MED_editor.Editor editor) {
+pub void trim_trailing(MED_editor.Editor editor, MED_editor.Host host) {
     for (int row in 0 .. editor.buffer.line_count()) {
         str line = editor.buffer.line(row);
         int keep = line.size();
@@ -225,7 +225,7 @@ pub void trim_trailing(MED_editor.Editor editor) {
             keep = keep - 1;
         }
         if (keep < line.size()) {
-            editor.change(editor.links(), MED_buffer.Pos(row, keep), MED_buffer.Pos(row, line.size()), "");
+            editor.change(host, MED_buffer.Pos(row, keep), MED_buffer.Pos(row, line.size()), "");
         }
     }
     editor.end_block();

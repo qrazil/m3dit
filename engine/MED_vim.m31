@@ -3055,7 +3055,7 @@ bool did_run_op(MED_editor.Editor editor, Oap oap) {
         op_format(editor, oap, operator == "gw");
         editor.want_from_cursor();
     } else if (operator == "zf") {
-        MED_fold.create(editor, oap.start.row, oap.end.row);
+        MED_fold.create(editor, editor.links(), oap.start.row, oap.end.row);
         editor.row = oap.start.row;
         editor.col = oap.start.col;
         editor.clamp();
@@ -5901,14 +5901,14 @@ bool did_view_cmd(MED_editor.Editor editor, MED_parse.Parsed parsed) {
             if (total > 1 && editor.row >= last_row) {
                 return false;
             }
-            MED_fold.create(editor, editor.row, MED_num.smaller(editor.row + total - 1, last_row));
+            MED_fold.create(editor, editor.links(), editor.row, MED_num.smaller(editor.row + total - 1, last_row));
             if (total == 1) {
                 editor.col = MED_num.smaller(editor.col, first_nonblank_fix(editor.buffer.line(editor.row)));
             }
             editor.want_from_cursor();
             return true;
         }
-        if (MED_fold.did_z_command(editor, parsed.keys[1], count)) {
+        if (MED_fold.did_z_command(editor, editor.links(), parsed.keys[1], count)) {
             return true;
         }
         return MED_view.did_z_command(editor, parsed.keys[1], count);
@@ -6330,7 +6330,7 @@ pub str map_mode(MED_editor.Editor editor) {
 
 /// Process one key in whatever mode `editor` is in.
 pub void feed(MED_editor.Editor editor, int key) {
-    MED_autofold.sync(editor);
+    MED_autofold.sync(editor, editor.links());
     editor.is_restart_skip = false;
     int tick_before = editor.buffer.tick;
     int lines_before = editor.buffer.line_count();

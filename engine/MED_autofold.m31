@@ -32,12 +32,12 @@ import engine.MED_text;
 
 /** The method in force: "manual", "indent", "marker", or "expr" when a plugin gives the buffer's folds (`expr` without one,
  * and the others, are stored but behave as manual). */
-pub str method_of(MED_editor.Editor editor) {
+pub str method_of(MED_editor.Editor editor, MED_editor.Host host) {
     str name = editor.opts.get("foldmethod").or("manual");
     if (name == "indent" || name == "marker") {
         return name;
     }
-    if (name == "expr" && editor.plugin_keys.has_folds && editor.key_host.has_folds(editor)) {
+    if (name == "expr" && editor.plugin_keys.has_folds && host.keys.has_folds(editor)) {
         return name;
     }
     return "manual";
@@ -421,12 +421,12 @@ str signature(MED_editor.Editor editor, str method) {
 }
 
 /// Bring the fold list in line with the text and the options.
-pub void sync(MED_editor.Editor editor) {
+pub void sync(MED_editor.Editor editor, MED_editor.Host host) {
     bool is_enabled = editor.is_option_on("foldenable", true);
     if (is_enabled == editor.is_fold_off) {
         editor.is_fold_off = !is_enabled;
     }
-    str method = method_of(editor);
+    str method = method_of(editor, host);
     if (method == "manual") {
         if (editor.fold_method != "manual") {
             // back to manual: the computed folds go
@@ -452,7 +452,7 @@ pub void sync(MED_editor.Editor editor) {
     if (method == "indent") {
         fresh = indent_folds(editor);
     } else if (method == "expr") {
-        match (editor.key_host.folds_of(editor)) {
+        match (host.keys.folds_of(editor)) {
             case Some(List<MED_editor.Fold> given): {
                 fresh = sorted(given);
             }

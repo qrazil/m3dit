@@ -7416,7 +7416,7 @@ str App.store_slot(MED_host.Slot slot, str target, List<int> rows) {
         return write_slot(slot, target, rows);
     }
     if (slot.editor.is_option_on("trimtrailing", false)) {
-        MED_projconf.trim_trailing(slot.editor);
+        MED_projconf.trim_trailing(slot.editor, slot.editor.links());
     }
     MED_buffer.Buffer buffer = slot.editor.buffer;
     str text = text_to_write(buffer, rows);
@@ -8224,7 +8224,7 @@ str write_slot(MED_host.Slot slot, str target, List<int> rows) {
         return "E32: No file name";
     }
     if (slot.editor.is_option_on("trimtrailing", false)) {
-        MED_projconf.trim_trailing(slot.editor);
+        MED_projconf.trim_trailing(slot.editor, slot.editor.links());
     }
     str text = text_to_write(slot.editor.buffer, rows);
     match (write_text(slot.editor.buffer, name, text)) {

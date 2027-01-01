@@ -521,12 +521,12 @@ Result<int, str> apply_remote(Buf buffer, MED_editor.Editor editor, List<TextEdi
             break;
         }
         back.push(TextEdit(one.from, MED_buffer.advance(one.from, one.text), editor.buffer.text(one.from, one.stop)));
-        MED_undorebase.apply(editor, one.from, one.stop, one.text);
+        MED_undorebase.apply(editor, editor.links(), one.from, one.stop, one.text);
     }
     if (why.size() > 0) {
         int index = back.size() - 1;
         while (index >= 0) {
-            MED_undorebase.apply(editor, back[index].from, back[index].stop, back[index].text);
+            MED_undorebase.apply(editor, editor.links(), back[index].from, back[index].stop, back[index].text);
             index = index - 1;
         }
         editor.buffer.origin = origin;

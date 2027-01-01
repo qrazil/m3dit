@@ -389,7 +389,7 @@ pub bool is_busy(MED_editor.Editor editor) {
 }
 
 /// Replace the text from `from` to `stop` with `text`, as a change that is not the user's.
-pub void apply(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+pub void apply(MED_editor.Editor editor, MED_editor.Host host, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
     str removed = editor.buffer.text(from, stop);
     if (removed == text) {
         return;
@@ -399,7 +399,7 @@ pub void apply(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos sto
     editor.adjust_lines(from, stop, text, MED_editor.is_lines_above(from, stop, text));
     editor.follow_cursors(from, removed, text);
     if (editor.follower >= 0) {
-        editor.key_host.note_change(editor, from, stop, text);
+        host.keys.note_change(editor, from, stop, text);
     }
     if (editor.nodes.size() > 1 || editor.is_block_open) {
         rebase_tree(editor, outside);

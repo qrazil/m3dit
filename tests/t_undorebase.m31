@@ -74,7 +74,7 @@ MED_editor.Editor editor = MED_editor.new("one\ntwo\nthree\n");
 editor.row = 1;
 editor.change(editor.links(), MED_buffer.Pos(1, 3), MED_buffer.Pos(1, 3), "XY");
 editor.end_block();
-MED_undorebase.apply(editor, MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "0\n");
+MED_undorebase.apply(editor, editor.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "0\n");
 check.eq_str("applied", text_of(editor), "0\none\ntwoXY\nthree");
 check.eq_int("the cursor goes down with its line", editor.row, 2);
 check.eq_int("no undo step was added", editor.nodes.size(), 2);
@@ -87,14 +87,14 @@ check.eq_str("it is back in its line", text_of(editor), "0\none\ntwoXY\nthree");
 editor = MED_editor.new("ab\n");
 editor.change(editor.links(), MED_buffer.Pos(0, 1), MED_buffer.Pos(0, 1), "WXYZ");
 editor.end_block();
-MED_undorebase.apply(editor, MED_buffer.Pos(0, 3), MED_buffer.Pos(0, 3), "1\n2");
+MED_undorebase.apply(editor, editor.links(), MED_buffer.Pos(0, 3), MED_buffer.Pos(0, 3), "1\n2");
 check.eq_str("inside the typed text", text_of(editor), "aWX1\n2YZb");
 editor.did_undo(editor.links());
 check.eq_str("the outside text stays", text_of(editor), "a1\n2b");
 editor.did_redo(editor.links());
 check.eq_str("and the typed text returns around it", text_of(editor), "aWX1\n2YZb");
 // text deleted from outside is not deleted twice
-MED_undorebase.apply(editor, MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 2), "");
+MED_undorebase.apply(editor, editor.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 2), "");
 check.eq_str("deleted from outside", text_of(editor), "X1\n2YZb");
 editor.did_undo(editor.links());
 check.eq_str("the rest of the typed text went", text_of(editor), "1\n2b");
@@ -105,7 +105,7 @@ editor.row = 1;
 editor.col = 1;
 editor.change(editor.links(), MED_buffer.Pos(1, 1), MED_buffer.Pos(1, 1), "A");
 editor.col = 2;
-MED_undorebase.apply(editor, MED_buffer.Pos(0, 3), MED_buffer.Pos(0, 3), "\n0");
+MED_undorebase.apply(editor, editor.links(), MED_buffer.Pos(0, 3), MED_buffer.Pos(0, 3), "\n0");
 check.eq_int("the insert goes on in its row", editor.row, 2);
 check.eq_int("and column", editor.col, 2);
 editor.change(editor.links(), MED_buffer.Pos(2, 2), MED_buffer.Pos(2, 2), "B");
@@ -117,7 +117,7 @@ check.eq_str("one undo", text_of(editor), "one\n0\ntwo");
 // the last Visual area goes down with its lines, once, and so does the one that undo brings back
 editor = MED_editor.new("one\ntwo\nthree\nfour\n");
 MED_ex.feed_keys(editor, MED_key.parse("jVj<Esc>Gx"));
-MED_undorebase.apply(editor, MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "0\n");
+MED_undorebase.apply(editor, editor.links(), MED_buffer.Pos(0, 0), MED_buffer.Pos(0, 0), "0\n");
 MED_ex.feed_keys(editor, MED_key.parse("gvrx<Esc>"));
 check.eq_str("gv after a line from outside", text_of(editor), "0\none\nxxx\nxxxxx\nour");
 MED_ex.feed_keys(editor, MED_key.parse("uugvry"));
@@ -141,7 +141,7 @@ for (int seed in 1 .. 400) {
             one.did_redo(one.links());
         } else {
             Change outside = random_change(one, dice, ["1", "23", "\n", "4\n5", "6\n"]);
-            MED_undorebase.apply(one, outside.from, outside.stop, outside.text);
+            MED_undorebase.apply(one, one.links(), outside.from, outside.stop, outside.text);
         }
     }
     int node = one.current;

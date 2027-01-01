@@ -1940,7 +1940,7 @@ Step exec_cmd(MED_editor.Editor editor, Cmd cmd) {
         return done();
     }
     if (name == "fold") {
-        MED_fold.create(editor, cmd.line1 - 1, cmd.line2 - 1);
+        MED_fold.create(editor, editor.links(), cmd.line1 - 1, cmd.line2 - 1);
         return done();
     }
     if (name == "foldopen" || name == "foldclose") {

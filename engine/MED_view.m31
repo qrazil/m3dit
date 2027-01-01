@@ -404,7 +404,7 @@ pub void horizontal(MED_editor.Editor editor) {
 /** Vim's update_topline: scroll just enough to show the cursor line, or
  * centre it when it is far away. */
 pub void update(MED_editor.Editor editor) {
-    MED_autofold.sync(editor);
+    MED_autofold.sync(editor, editor.links());
     if (editor.folds.size() > 0 && !editor.is_fold_off) {
         /* the cursor is on the first line of a closed fold as far as the window
          * is concerned, and the window starts at one */
