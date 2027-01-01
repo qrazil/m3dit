@@ -4,6 +4,7 @@
 import encoding.json;
 import engine.MED_buffer;
 import ext.MED_ext;
+import ext.MED_ext_buf;
 import ext.MED_ext_proc;
 import ext.MED_rpc;
 import ext.MED_service;
@@ -253,9 +254,9 @@ if (has_python) {
     log.lines = [];
     MED_rpc.Client last = MED_rpc.start(bench.context, MED_rpc.ClientSpec(server), (MED_ext.Ctx context, MED_rpc.Client one, MED_rpc.Message message) => note_message(log, one, message));
     bench.run_until(log, 1, 1000);
-    bench.api.set_off(0, true);
+    bench.api.set_off(0, true, MED_ext_buf.no_host());
     check.ok("switching the plugin off ends its programs", !last.process.is_running() && !bench.api.has_procs());
-    bench.api.set_off(0, false);
+    bench.api.set_off(0, false, MED_ext_buf.no_host());
 } else {
     print("skip JSON-RPC: python3 or the fixture is not there");
 }
@@ -332,7 +333,7 @@ check.ok("vcs", repository.branch == "/a/b" && repository.has_hunks && repositor
 List<MED_service.Hunk> hunks = MED_service.hunks(asking, 5);
 check.ok("hunks", hunks.size() == 2 && hunks[0].row == 5 && hunks[0].count == 2 && hunks[1].count == 0);
 check.ok("snippet", MED_service.did_expand_snippet(asking, "f(${1:x})", MED_buffer.Pos(0, 2), MED_buffer.Pos(0, 4)) && asked.text() == "f(${1:x})@2-4");
-bench.api.set_off(1, true);
+bench.api.set_off(1, true, MED_ext_buf.no_host());
 check.ok("a provider that is off is absent", MED_service.icon(asking, "a.py", "file").is_none() && !asking.has_service(MED_service.VCS));
 
 // ------------------------------------------------------------------ write hooks and buffer sources, in the App
@@ -416,7 +417,7 @@ check.ok("a hook that hangs is cut off", took >= 450 && took <= 700);
 check.eq_str("the file is written", read_text(file), "one!\n");
 check.ok("and the plugin named", app.notice.contains("written") && app.notice.contains("Slow: took longer than 500 ms"));
 check.eq_str("the time a hook has", waits.lines[1], "0");
-app.ext.set_off(1, true);
+app.ext.set_off(1, true, MED_ext_buf.no_host());
 press(app, ":e mem://host/a.txt\r");
 check.eq_str("a buffer from a source", app.editor.buffer.lines.join("|"), "alpha|beta");
 check.ok("its message", app.notice == "\"mem://host/a.txt\" 2L, 11B");

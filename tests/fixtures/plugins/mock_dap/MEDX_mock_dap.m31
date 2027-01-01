@@ -61,8 +61,8 @@ MED_rpc.Message DapCodec.decode(json.Value value) {
 type Debugger {
     /// The rows with a breakpoint, 0-based, in order.
     List<int> rows = [];
-    /// The buffer that is debugged and the adapter: none or one of each.
-    List<MED_ext_buf.Buf> buffers = [];
+    /// The number of the buffer that is debugged (0: none), and the adapter: none or one.
+    int buffer_id = 0;
     List<MED_rpc.Client> clients = [];
     str path = "";
     /// The frames for the panel.
@@ -107,7 +107,7 @@ Result<bool, str> Debugger.start(MED_ext.Ctx context, bool is_bang) {
     if (argv.size() == 0) {
         return Result<bool, str>.Err("set mock_dap_command first");
     }
-    buffers = [context.buffer()];
+    buffer_id = context.buffer_id;
     path = context.absolute_path();
     MED_rpc.ClientSpec spec = MED_rpc.ClientSpec(MED_ext_proc.ProcSpec("adapter", argv, restarts: 1), codec: DapCodec());
     clients = [MED_rpc.start(context, spec, (MED_ext.Ctx later, MED_rpc.Client client, MED_rpc.Message message) => heard(later, client, message))];
@@ -150,7 +150,7 @@ void Debugger.ask(MED_ext.Ctx context, str command, json.Value arguments) {
 
 /// The stack is known: mark the line, list the frames.
 Result<bool, str> Debugger.stopped(MED_ext.Ctx context, str reason, MED_rpc.Message answer) {
-    if (answer.is_error || buffers.size() == 0) {
+    if (answer.is_error) {
         return done();
     }
     frames = [];
@@ -162,17 +162,27 @@ Result<bool, str> Debugger.stopped(MED_ext.Ctx context, str reason, MED_rpc.Mess
         }
         frames.push(MED_rpc.text_of(MED_rpc.member(frame, "name")) + ":" + line.to_str());
     }
-    MED_ext_vt.Layer layer = context.layer(buffers[0], "stopped");
-    layer.set_highlights([MED_ext_vt.Highlight(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, 0), "ui.selection", is_line: true)]);
-    layer.set_texts([MED_ext_vt.VirtualText(row, 0, [MED_ext_vt.Chunk("<- " + reason, scope: "warning")])]);
+    match (context.buffer_of(buffer_id)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            MED_ext_vt.Layer layer = context.layer(buffer, "stopped");
+            layer.set_highlights([MED_ext_vt.Highlight(MED_buffer.Pos(row, 0), MED_buffer.Pos(row, 0), "ui.selection", is_line: true)]);
+            layer.set_texts([MED_ext_vt.VirtualText(row, 0, [MED_ext_vt.Chunk("<- " + reason, scope: "warning")])]);
+        }
+        case None: {
+        }
+    }
     return done();
 }
 
 /// Nothing is stopped any more.
 void Debugger.ended(MED_ext.Ctx context) {
     frames = [];
-    if (buffers.size() > 0) {
-        context.layer(buffers[0], "stopped").clear();
+    match (context.buffer_of(buffer_id)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            context.layer(buffer, "stopped").clear();
+        }
+        case None: {
+        }
     }
 }
 

@@ -18,7 +18,7 @@ what "in-built" means: the core is the pure editor only, and everything else mov
 current features shipped as bundled plugins enabled by default**. Section 8 turns that into checks.
 
 All of that is in 0.33.0, which is **not** 1.0 and not a release candidate. Owner's decision of 2026-12-30: m3 has reference loops (`App` holds the `Editor`, `Editor.front` holds the
-`App`, and the plugin registry is a third), and 1.0.0 ships only after they are fixed. The fix needs m31 phase 2 and may change the plugin API, so the API is 0.16.0 and frozen only
+`App`, and the plugin registry is a third), and 1.0.0 ships only after they are fixed. The fix needs m31 phase 2 and may change the plugin API, so the API is 0.17.0 and frozen only
 with 1.0.0 (section 8 row 22).
 
 ## 2. The laws in force

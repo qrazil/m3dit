@@ -7,6 +7,7 @@ import tests.MED_check;
 import ui.MED_app;
 import engine.MED_editor;
 import ext.MED_ext;
+import ext.MED_ext_buf;
 import ext.MED_ext_enabled;
 import term;
 
@@ -347,15 +348,15 @@ switch_fake.has_hook = true;
 switch_fake.hook_event = MED_ext.Event.Tick;
 switched.did_plugin(spec("switch"), switch_fake);
 switched.finish_install();
-switched.set_off(0, true);
+switched.set_off(0, true, MED_ext_buf.no_host());
 switched.activate_eager();
 check.eq_str("off before it ever ran", switched.state_text(0), "off");
 check.eq_str("nothing activated", switch_log.order.join(","), "");
-switched.set_off(0, false);
+switched.set_off(0, false, MED_ext_buf.no_host());
 check.eq_str("enabling activates an eager plugin", switch_log.order.join(","), "switch");
 MED_ext.Ctx switch_context = MED_ext.context(switched, editor, "");
 check.eq_int("its handler runs", switched.fire(MED_ext.Event.Tick, switch_context, MED_ext.Info()), 1);
-switched.set_off(0, true);
+switched.set_off(0, true, MED_ext_buf.no_host());
 check.eq_int("not while it is off", switched.fire(MED_ext.Event.Tick, switch_context, MED_ext.Info()), 0);
 // groups
 MED_ext.Registry groups = MED_ext.Registry();
@@ -392,7 +393,7 @@ match (MED_app.open("")) {
         opt_spec.options.push(MED_ext.new_option("peer_quiet", "bool", "true", "say nothing"));
         app.ext.did_plugin(opt_spec, fake(Log(), "peer"));
         app.ext_install();
-        MED_ext.Ctx context = MED_ext.context(app.ext, app.editor, "");
+        MED_ext.Ctx context = app.context_for(app.editor, "");
         check.eq_int("the default", context.option_number("peer_port"), 8080);
         check.ok("a bool that is on by default", context.is_option_on("peer_quiet"));
         type_text(app, ":set peer_port?\r");

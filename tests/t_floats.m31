@@ -6,6 +6,7 @@ import term;
 import tui.core.TUI_buffer;
 import ui.MED_app;
 import ext.MED_ext;
+import ext.MED_ext_buf;
 import ext.MED_ui;
 import engine.MED_editor;
 
@@ -123,7 +124,7 @@ match (MED_app.open("")) {
         type_text(app, "\x1b");
         check.ok("Escape closes it", !screen_text(app).contains("low"));
         check.eq_int("and tells its content", seen.closes, 1);
-        MED_ext.Ctx held = MED_ext.context(app.ext, app.editor, "");
+        MED_ext.Ctx held = app.context_for(app.editor, "");
         app.ext.did_run_command("Flip", held, "", false);
         check.ok("the toggle opens the float", screen_text(app).contains("toggled") && held.is_float_focused("flip"));
         held.float_blur("flip");
@@ -138,7 +139,7 @@ match (MED_app.open("")) {
         app.ext.did_run_command("Mine", held, "two", false);
         check.ok("an id that is open again is replaced", screen_text(app).contains("two") && !screen_text(app).contains("one"));
         check.eq_int("and the old content was told", seen.closes, 3);
-        app.ext.set_off(app.ext.floats[app.ext.float_index("mine")].owner, true);
+        app.ext.set_off(app.ext.floats[app.ext.float_index("mine")].owner, true, MED_ext_buf.no_host());
         check.ok("switching the plugin off hides its floats", !screen_text(app).contains("two"));
     }
     case Err(str message): {

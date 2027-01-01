@@ -74,7 +74,7 @@ pub type VirtualLine {
     pub str fill = "";
 }
 
-/// One plugin's marks of one name in one buffer. It may be kept between handlers.
+/// One plugin's marks of one name in one buffer. Like the `Buf` it is made from it is not to be kept: `Ctx.layer` finds the same marks again.
 pub type Layer {
     MED_ext_buf.Buf buffer;
     str name;

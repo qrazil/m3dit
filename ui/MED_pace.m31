@@ -89,14 +89,14 @@ void Pace.follow(MED_ext.Registry ext) {
  * when the animating plugin wants another top line, set it (and the cursor row,
  * kept inside 'scrolloff'). True when it did; the caller puts the engine's values
  * back after drawing the text (`subject.view_top`, `row`, `col`). */
-pub bool Pace.did_shift(MED_ext.Registry ext, MED_editor.Editor subject, str file, int buffer_id, int key, int rows) {
+pub bool Pace.did_shift(MED_ext.Ctx context, MED_editor.Editor subject, int buffer_id, int key, int rows) {
+    MED_ext.Registry ext = context.registry;
     shown_top = -1;
     view = Option<MED_ext_frame.View>.None;
     bool is_free = can_move(subject);
     if (!ext.is_animator_live()) {
         return false;
     }
-    MED_ext.Ctx context = MED_ext.context(ext, subject, file);
     context.owner = ext.animator_owner_index();
     context.buffer_id = buffer_id;
     MED_ext_frame.View seen = MED_ext_frame.view_of(subject, key, rows, is_free);

@@ -198,7 +198,7 @@ Result<bool, str> Fixture.activate(MED_ext.Registry api) {
 }
 
 MED_ext.Ctx context_of(MED_app.App app, int owner) {
-    MED_ext.Ctx context = MED_ext.context(app.ext, app.editor, app.path);
+    MED_ext.Ctx context = app.context_for(app.editor, app.path);
     context.buffer_id = app.current_id;
     context.owner = owner;
     return context;

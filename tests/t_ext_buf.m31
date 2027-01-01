@@ -13,7 +13,7 @@ import ext.MED_ext_buf;
 type Script {
     pub MED_ext.CommandFn run;
     pub str answer = "";
-    pub List<MED_ext_buf.Buf> kept = [];
+    pub List<int> kept = [];
 }
 
 Result<bool, str> done() {
@@ -62,7 +62,10 @@ Result<bool, str> edit_first(MED_ext.Ctx context) {
 }
 
 Result<bool, str> keep(Script script, MED_ext.Ctx context) {
-    script.kept = context.buffers();
+    script.kept = [];
+    for (MED_ext_buf.Buf one in context.buffers()) {
+        script.kept.push(one.buffer_id());
+    }
     return done();
 }
 
@@ -117,13 +120,14 @@ match (MED_app.open("")) {
         script.run = (MED_ext.Ctx context, str arguments, bool is_bang) => keep(script, context);
         press(app, ":Do\r");
         check.eq_int("both buffers have a handle", script.kept.size(), 2);
-        MED_ext_buf.Buf first = script.kept[0];
-        MED_ext_buf.Buf second = script.kept[1];
+        List<MED_ext_buf.Buf> handles = app.context_for(app.editor, app.path).buffers();
+        MED_ext_buf.Buf first = handles[0];
+        MED_ext_buf.Buf second = handles[1];
         check.eq_str("lines", first.lines(1, -1).join("|"), "two|three");
         check.eq_str("lines beyond the end", first.lines(2, 9).join("|"), "three");
         check.eq_str("a line outside", first.line(7), "");
         check.eq_str("notes are kept with the buffer", first.data("seen") + second.data("seen"), "yes");
-        check.eq_int("number", second.buffer_id(), 2);
+        check.eq_int("number", second.buffer_id(), script.kept[1]);
         // a local transaction: one step, the cursor stays on its text
         press(app, "gg0jl");
         check.eq_str("the cursor before", place(app), "1:1");

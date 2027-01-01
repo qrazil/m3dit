@@ -25,7 +25,7 @@ look; and give a default key or option a better default, with a line in the CHAN
 
 ## The extension API
 
-`MED_ext.API_VERSION` has its own number, `major.minor.patch`. It is 0.16.0 now, where every minor may break a plugin (docs/EXTENSIONS.md section 3). It begins 1.x together with m3 and then
+`MED_ext.API_VERSION` has its own number, `major.minor.patch`. It is 0.17.0 now, where every minor may break a plugin (docs/EXTENSIONS.md section 3). It begins 1.x together with m3 and then
 moves on its own; from then on:
 
 * **A plugin written for API `1.M` runs on every m3 with API `1.N`, `M <= N`.** It says so with `Spec.api_major` and `Spec.api_minor`; m3 refuses it otherwise, with a message, and

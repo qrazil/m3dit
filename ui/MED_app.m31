@@ -1439,7 +1439,7 @@ void App.run_request(str request) {
         return;
     }
     if (!ext.is_empty() && ext.has_command(name)) {
-        MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        MED_ext.Ctx context = context_for(editor, path);
         context.buffer_id = current_id;
         context.range_rows = ranged.rows;
         context.typed_count = editor.mapped_count;
@@ -1903,7 +1903,7 @@ void App.set_compiled_plugin_off(int owner, bool is_off) {
         notice = "plugin " + ext.owner_name(owner) + " is " + ext.state_text(owner);
         return;
     }
-    ext.set_off(owner, is_off);
+    ext.set_off(owner, is_off, buffers);
     List<str> lines = ext.map_lines_of(owner);
     if (is_off) {
         lines = ext.unmap_lines_of(owner);
@@ -1912,7 +1912,7 @@ void App.set_compiled_plugin_off(int owner, bool is_off) {
         MED_ex.did_run_line(editor, line);
     }
     editor.message = "";
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     ext_finish(context);
 }
@@ -2915,7 +2915,7 @@ void App.open_listing(str directory, str focus) {
 
 /// A context for the plugin that shows directories.
 MED_ext.Ctx App.directory_context(str directory) {
-    MED_ext.Ctx context = MED_ext.context(ext, editor, directory);
+    MED_ext.Ctx context = context_for(editor, directory);
     context.buffer_id = current_id;
     context.owner = ext.directory_owner_index();
     return context;
@@ -3035,7 +3035,7 @@ MED_ext.Ctx App.panel_context() {
     if (is_in_listing()) {
         file = "";
     }
-    MED_ext.Ctx context = MED_ext.context(ext, editor, file);
+    MED_ext.Ctx context = context_for(editor, file);
     context.buffer_id = current_id;
     context.owner = ext.panel_owner_index();
     return context;
@@ -3251,7 +3251,7 @@ void App.update_preview() {
                 if (preview_path != "commit:" + entry.detail) {
                     preview_lines = [];
                     if (ext.has_preview("commit")) {
-                        MED_ext.Ctx pcontext = MED_ext.context(ext, editor, path);
+                        MED_ext.Ctx pcontext = context_for(editor, path);
                         pcontext.buffer_id = current_id;
                         preview_lines = preview_ready(ext.preview_lines("commit", pcontext, entry.detail));
                     }
@@ -3625,7 +3625,7 @@ pub TUI_app.Action App.tick(int elapsed_ms) {
  * the language server is busy with. */
 MED_ext.Status App.status_now() {
     MED_ext.Status out = MED_ext.Status();
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     match (MED_service.vcs(context, MED_service.of_buffer(current_id))) {
         case Some(MED_service.Vcs summary): {
@@ -3654,7 +3654,7 @@ MED_ext.Status App.status_now() {
  * line (when `is_fallback`). `level` is 0 (info), 1 (warning) or 2 (error). */
 pub void App.notify_user(int level, str text, bool is_fallback) {
     if (ext.has_handler(MED_ext.Event.Message)) {
-        MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        MED_ext.Ctx context = context_for(editor, path);
         context.buffer_id = current_id;
         int ran = ext.fire(MED_ext.Event.Message, context, MED_ext.Info(file: path, buffer_id: current_id, text: text, level: level));
         if (ran > 0) {
@@ -3722,7 +3722,7 @@ bool App.did_tell_pending(int elapsed_ms) {
         ext.close_key_help();
     }
     if (ext.has_handler(MED_ext.Event.PendingKeys)) {
-        MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        MED_ext.Ctx context = context_for(editor, path);
         context.buffer_id = current_id;
         ext.fire(MED_ext.Event.PendingKeys, context, MED_ext.Info(file: path, buffer_id: current_id, elapsed_ms: pending_ms, keys: typed, is_leader: is_leader, is_help_shown: is_help_shown));
         ext_finish(context);
@@ -3857,7 +3857,7 @@ bool App.should_quit_after(int key) {
         return false;
     }
     if (ext.is_capturing()) {
-        MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        MED_ext.Ctx context = context_for(editor, path);
         context.buffer_id = current_id;
         ext.feed_capture(context, key);
         ext_finish(context);
@@ -4080,7 +4080,7 @@ pub TUI_app.Action App.handle(term.Event event) {
         for (str one in ext_commands) {
             editor.extra_commands.push(one);
         }
-        editor.wanted = buffers.wanted(ext, editor, path, keys, current_id);
+        editor.wanted = buffers.wanted(ext, StatusReader(this), editor, path, keys, current_id);
     }
     if (is_paste_in_insert(event)) {
         // typed literally: no autoindent, auto-pairs, mappings or jk, and one undo step
@@ -5088,7 +5088,7 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
     int motion_top = subject.view_top;
     int motion_row = subject.row;
     int motion_col = subject.col;
-    bool is_motion = is_active && pace.did_shift(ext, subject, file, win.buffer_id, current_win * 100003 + current_id, rows);
+    bool is_motion = is_active && pace.did_shift(context_for(subject, file), subject, win.buffer_id, current_win * 100003 + current_id, rows);
     bool is_wrap = subject.is_option_on("wrap", true);
     int cursor_spot = MED_text.display_col(subject.buffer.line(subject.row), subject.col, subject.tab);
     if (is_wrap && subject.is_wrap_special()) {
@@ -5098,7 +5098,7 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
     MED_render.Dress bare = MED_render.Dress();
     List<MED_ext.Ctx> dress_contexts = [];
     if (is_dressed) {
-        dress_contexts.push(MED_ext.context(ext, subject, file));
+        dress_contexts.push(context_for(subject, file));
         dress_contexts[0].buffer_id = win.buffer_id;
     }
     left = subject.view_left;
@@ -5375,7 +5375,7 @@ void App.bind_windows(MED_window.Layout placed) {
         }
         windows.push(one);
     }
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     for (MED_ext.Window one in ext.placed_windows(context, windows)) {
         int position = win_index(one.id);
@@ -5817,7 +5817,7 @@ void App.close_source() {
 }
 
 MED_ext.Ctx App.picker_context() {
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     return context;
 }
@@ -6596,7 +6596,7 @@ bool App.is_pane_input() {
 
 /// The context a pane handler runs with.
 MED_ext.Ctx App.pane_context() {
-    MED_ext.Ctx context = MED_ext.context(ext, editor, "");
+    MED_ext.Ctx context = context_for(editor, "");
     context.buffer_id = current_id;
     context.owner = ext.pane_owner_index();
     ext.pane_rows = current_text_rows();
@@ -6729,7 +6729,7 @@ void App.draw_floats(TUI_buffer.Buffer buffer, TUI_geometry.Rect area, bool is_a
 
 /// The context a float's handlers run with (the plugin that opened it).
 MED_ext.Ctx App.float_context(int owner) {
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     context.owner = owner;
     ext.pane_rows = current_text_rows();
@@ -6860,7 +6860,7 @@ void App.pum_tick(int elapsed_ms) {
             pum_resolve_wait = -1;
             int spot = pum.selected_at();
             if (spot >= 0 && pum.is_open) {
-                MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+                MED_ext.Ctx context = context_for(editor, path);
                 context.buffer_id = current_id;
                 ext.note_selected(pum.all[spot].source, context, pum.all[spot].given);
                 ext_finish(context);
@@ -7049,7 +7049,7 @@ void App.source_ask(str trigger, bool is_manual, List<int> again) {
         start = start - 1;
     }
     MED_ext_complete.Query query = MED_ext_complete.Query(editor.row, editor.col, start, line_text.substr(start, editor.col), trigger: trigger, is_manual: is_manual, serial: ext.completion_serial);
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     ext.ask_sources(buffers.filetype_of(current_id), context, query, again);
     ext_finish(context);
@@ -7126,7 +7126,7 @@ void App.source_take() {
 void App.source_accept(MED_pum.Item item) {
     int start = pum.anchor;
     pum_close();
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     if (!MED_vim.did_in_insert(editor, (MED_editor.Editor subject) => ext.did_accept(item.source, context, item.given, start))) {
         str text = item.given.text;
@@ -7211,6 +7211,11 @@ str App.ext_problem_text() {
         return "";
     }
     return taken.join(" | ");
+}
+
+/// The context of one dispatch to the plugins, for the buffer of `subject` and the file `file`.
+pub MED_ext.Ctx App.context_for(MED_editor.Editor subject, str file) {
+    return MED_ext.context(ext, subject, file, host: buffers, feed: StatusReader(this));
 }
 
 /// What handlers that just ran asked for: a message, the finder, their problems.
@@ -7354,7 +7359,7 @@ void App.ext_fire_slot(MED_ext.Event event, MED_host.Slot slot, str file) {
     if (!ext.has_handler(event)) {
         return;
     }
-    MED_ext.Ctx context = MED_ext.context(ext, slot.editor, file);
+    MED_ext.Ctx context = context_for(slot.editor, file);
     context.buffer_id = slot.id;
     MED_ext.Info info = MED_ext.Info(file: file, buffer_id: slot.id);
     if (MED_ext.event_index(event) == MED_ext.event_index(MED_ext.Event.BufferOpen)) {
@@ -7366,7 +7371,7 @@ void App.ext_fire_slot(MED_ext.Event event, MED_host.Slot slot, str file) {
 
 // The context of a call to a buffer source.
 MED_ext.Ctx App.source_context(str name) {
-    MED_ext.Ctx context = MED_ext.context(ext, editor, name);
+    MED_ext.Ctx context = context_for(editor, name);
     context.buffer_id = current_id;
     return context;
 }
@@ -7525,9 +7530,7 @@ str App.write_hooked_inner(MED_host.Slot slot, str target, List<int> rows) {
 /** Before the keymap file: let the built-in extensions register, then install their commands and key mappings
  * (so the user's keymap file, read next, overrides them). */
 pub void App.ext_install() {
-    ext.feed = StatusReader(this);
     buffers.slots = slots;
-    ext.edits.host = buffers;
     ext.root = root;
     ext.abs_root = absolute_root();
     MED_ext_enabled.install(ext);
@@ -7548,17 +7551,18 @@ pub void App.ext_install() {
         return;
     }
     ext_commands = ext.command_names();
+    MED_host.KeyCalls calls = MED_host.KeyCalls(buffers, StatusReader(this));
     for (int position in 0 .. slots.size()) {
         slots[position].editor.user_commands = ext_commands;
         slots[position].editor.plugin_options = ext.options;
         slots[position].editor.plugin_keys = ext.keys;
-        slots[position].editor.key_host = buffers;
+        slots[position].editor.key_host = calls;
     }
     editor.user_commands = ext_commands;
     editor.plugin_options = ext.options;
     buffers.ext = ext;
     editor.plugin_keys = ext.keys;
-    editor.key_host = buffers;
+    editor.key_host = calls;
     for (str line in ext.map_lines()) {
         MED_ex.did_run_line(editor, line);
     }
@@ -7591,7 +7595,7 @@ pub void App.ext_started() {
         }
     }
     if (ext.has_handler(MED_ext.Event.Ready)) {
-        MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        MED_ext.Ctx context = context_for(editor, path);
         context.buffer_id = current_id;
         ext.fire(MED_ext.Event.Ready, context, MED_ext.Info(file: path, buffer_id: current_id));
         ext_finish(context);
@@ -7643,7 +7647,7 @@ pub void App.ext_stop() {
         return;
     }
     if (ext.has_handler(MED_ext.Event.Shutdown)) {
-        MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+        MED_ext.Ctx context = context_for(editor, path);
         context.buffer_id = current_id;
         ext.fire(MED_ext.Event.Shutdown, context, MED_ext.Info(file: path, buffer_id: current_id));
     }
@@ -7652,7 +7656,7 @@ pub void App.ext_stop() {
 
 /// After an event is handled: ModeChanged, TextChanged and CursorMoved (MED_host.Buffers.watch).
 void App.ext_watch() {
-    for (MED_ext.Ctx context in buffers.watch(ext, current_id, editor, path)) {
+    for (MED_ext.Ctx context in buffers.watch(ext, StatusReader(this), current_id, editor, path)) {
         ext_finish(context);
     }
     if (ext.has_polls()) {
@@ -7671,7 +7675,7 @@ bool App.did_tick_ext(int elapsed_ms) {
     bool is_changed = false;
     // what no key caused is reported before the handlers of this tick change anything
     ext_watch();
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     if (ext.is_tick_wanted()) {
         if (ext.did_poll_jobs(context)) {
@@ -7694,7 +7698,7 @@ bool App.did_tick_ext(int elapsed_ms) {
 /// Hand the plugins what their programs wrote. True when the screen should be redrawn.
 bool App.did_tick_procs() {
     ext_watch();
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
+    MED_ext.Ctx context = context_for(editor, path);
     context.buffer_id = current_id;
     int mode = editor.mode;
     MED_buffer.Pos cursor = editor.cursor();

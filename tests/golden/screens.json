@@ -1756,7 +1756,7 @@
     100,
     true
    ],
-   "raw": "55983833be834f726ffc0bf89f2d8f787517b154",
+   "raw": "0e43b1d9d281091abcb472e2b4367e5304dffdf6",
    "style": "8551a6cb2cd2661932783f61ce503e9d44fe485f",
    "text": [
     "Built-in plugins (:PluginDisable NAME / :PluginEnable NAME):",
@@ -1779,7 +1779,7 @@
     "  on   snippets  Tab expands a prefix of snippets.json and jumps between the tabstops",
     "  on   session  remember the cursor position of each file",
     "  on   lsp  language server client: diagnostics, K, gd, grr, grn, gra, :Lsp (DESIGN.md section 13)",
-    "Compiled plugins (api 0.16.0):",
+    "Compiled plugins (api 0.17.0):",
     "  lazy  notify  toast notifications in the top right corner, and :Notifications history",
     "  active  smooth  scrolling glides, a yank flashes, a popup fades in",
     "  active  treesitter  colours, text objects, folds and indents from a parse of the file",

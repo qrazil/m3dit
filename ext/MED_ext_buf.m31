@@ -4,7 +4,8 @@
  * API */
 // ---
 /*   context.buffer()  context.buffers()  context.buffer_of(id)     where a handle comes from
- *   MED_ext_buf.Buf                       a handle: it stays good between handlers, until the buffer is closed
+ *   MED_ext_buf.Buf                       a handle, for as long as the handler runs; to come back to the buffer keep its
+ *                                         number and ask context.buffer_of(number) again
  *     read     buf.buffer_id() is_open() name() filetype() line_count() line(row) lines(first, stop) text() cursor()
  *              change_count()
  *     edit     buf.can_edit() did_set_lines(first, stop, lines) did_replace(from, stop, text)
@@ -80,13 +81,12 @@ Map<str, str> NoHost.data_of(int id) {
 void NoHost.note_remote(int id) {
 }
 
-Host no_host() {
+pub Host no_host() {
     return NoHost();
 }
 
 /// The edits plugins have under way: which buffers have an undo block that a handler opened.
 pub type Edits {
-    pub Host host = no_host();
     List<MED_editor.Editor> open = [];
     /// A handler changed text since `did_close` last ran.
     bool is_changed = false;
@@ -129,9 +129,10 @@ pub bool Edits.did_close() {
     return did_change;
 }
 
-/// A handle on one buffer.
+/// A handle on one buffer. Not to be kept: it reaches every buffer of the session.
 pub type Buf {
     int number;
+    Host host;
     /// The handler's own editor, for a registry without a front end (a unit test).
     List<MED_editor.Editor> own;
     Edits edits;
@@ -140,14 +141,14 @@ pub type Buf {
 }
 
 Option<MED_editor.Editor> Buf.editor() {
-    match (edits.host.editor_of(number)) {
+    match (host.editor_of(number)) {
         case Some(MED_editor.Editor found): {
             return Option<MED_editor.Editor>.Some(found);
         }
         case None: {
         }
     }
-    if (own.size() > 0 && edits.host.ids().size() == 0) {
+    if (own.size() > 0 && host.ids().size() == 0) {
         return Option<MED_editor.Editor>.Some(own[0]);
     }
     return Option<MED_editor.Editor>.None;
@@ -165,12 +166,12 @@ pub bool Buf.is_open() {
 
 /// The file as the editor spells it ("" for a buffer without one).
 pub str Buf.name() {
-    return edits.host.name_of(number);
+    return host.name_of(number);
 }
 
 /// The language ("python"; "" when unknown).
 pub str Buf.filetype() {
-    return edits.host.filetype_of(number);
+    return host.filetype_of(number);
 }
 
 pub int Buf.line_count() {
@@ -268,7 +269,7 @@ pub int Buf.change_count() {
 
 // Whether the text is the user's (a listing and a pane are not to be edited).
 bool Buf.is_writable() {
-    return edits.host.is_text(number) || (own.size() > 0 && edits.host.ids().size() == 0);
+    return host.is_text(number) || (own.size() > 0 && host.ids().size() == 0);
 }
 
 /// Whether the buffer may be edited now: not while the user is in the middle of a change in it (Insert mode).
@@ -382,12 +383,12 @@ pub void Buf.refresh_folds() {
 
 /// What this plugin noted for this buffer under `key` ("" when nothing).
 pub str Buf.data(str key) {
-    return edits.host.data_of(number).get(owner + ":" + key).or("");
+    return host.data_of(number).get(owner + ":" + key).or("");
 }
 
 /// Note `value` for this buffer under `key`, until the buffer is closed. Every plugin has its own keys.
 pub void Buf.set_data(str key, str value) {
-    edits.host.data_of(number).set(owner + ":" + key, value);
+    host.data_of(number).set(owner + ":" + key, value);
 }
 
 pub enum SelectionKind {
@@ -450,13 +451,13 @@ Selection selection_of(int mode, int vkind, MED_buffer.Pos anchor, MED_buffer.Po
 }
 
 /// The handle of buffer `number` for the plugin `owner` (the context makes it).
-pub Buf handle(Edits edits, int number, str owner) {
-    return Buf(number, [], edits, owner);
+pub Buf handle(Host host, Edits edits, int number, str owner) {
+    return Buf(number, host, [], edits, owner);
 }
 
 /// The handle of the buffer a handler runs for.
-pub Buf handle_on(Edits edits, int number, MED_editor.Editor editor, str owner) {
-    return Buf(number, [editor], edits, owner);
+pub Buf handle_on(Host host, Edits edits, int number, MED_editor.Editor editor, str owner) {
+    return Buf(number, host, [editor], edits, owner);
 }
 
 /** `Ctx.transaction`: apply `changes` in order, each in the coordinates the ones before it left, all of them or none. Gives
@@ -535,7 +536,7 @@ Result<int, str> apply_remote(Buf buffer, MED_editor.Editor editor, List<TextEdi
     editor.want_from_cursor();
     if (changes.size() > 0) {
         buffer.edits.is_changed = true;
-        buffer.edits.host.note_remote(buffer.number);
+        buffer.host.note_remote(buffer.number);
     }
     return Result<int, str>.Ok(changes.size());
 }

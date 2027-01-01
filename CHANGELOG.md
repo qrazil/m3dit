@@ -6,6 +6,11 @@ in the next tag after it. These tags have no section: v0.0.1 to v0.0.3 and v0.1.
 `args` grammar, built against m31 v0.6.0). From 0.32.2 on, every section is tagged only once its
 CI is green, and a version whose CI is red is not tagged: the fix ships as the next patch version.
 
+## Unreleased
+
+- **The extension API is 0.17.0** (docs/EXTENSIONS.md section 0.17), so a plugin has to be built again. A plugin no longer keeps a buffer handle (`Buf`), a `Layer` or a `Ctx` from one call to
+  the next: it keeps the number of the buffer and asks `Ctx.buffer_of`. This ends most of the reference loops inside m3 that 1.0.0 waits for. Nothing changes for users.
+
 ## 0.33.0
 
 The core is a pure nvim-like editor, and everything else is a plugin on a public API. All plugins are built in and switched

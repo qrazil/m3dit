@@ -1,7 +1,7 @@
 # Extending m3
 
-Status: API 0.16.0, not frozen yet: until 1.0.0 a new minor may change or remove a call (section 3). The plugin layer is section 0; sections 0.1 to 0.15 list what each
-version added and which plugin uses it, and section 0.16 what 0.16 removed; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the
+Status: API 0.17.0, not frozen yet: until 1.0.0 a new minor may change or remove a call (section 3). The plugin layer is section 0; sections 0.1 to 0.15 list what each
+version added and which plugin uses it, section 0.16 what 0.16 removed and section 0.17 what a plugin may no longer keep; sections 1 to 14 describe the extension form of 0.1.0, which still works, with the
 event names of 0.2. To write a plugin start with docs/PLUGIN-GUIDE.md. Decision D2 (docs/ROADMAP.md section 4): the extension language is m31 itself, used
 as modules. The external-process JSON-RPC option was declined; there is no interpreter, no second language, no
 `dlopen` and no C shim.
@@ -274,8 +274,9 @@ Additive; `0.10` plugins are refused until rebuilt (`Spec` defaults to `0.11`). 
 `python3 tests/plugins_pty.py --only mock_collab`. In "used by", `mock_collab` uses the call today; a bundled plugin is
 the planned consumer (it moves out of the core in C6 to C9).
 
-**A handle on any buffer** (`ext/MED_ext_buf.m31`). Rows are 0-based, columns are bytes, `stop` is exclusive. A handle may be
-kept between handlers; when its buffer closes, `is_open` is false, reads give nothing and edits are refused.
+**A handle on any buffer** (`ext/MED_ext_buf.m31`). Rows are 0-based, columns are bytes, `stop` is exclusive. A handle is for the
+call it was made in: a plugin that comes back to a buffer keeps its number (`Ctx.buffer_id`, `Buf.buffer_id()`) and asks `Ctx.buffer_of(number)`, which is None once
+the buffer is closed (section 0.17; kept handles were allowed until 0.16). When its buffer closes meanwhile, `is_open` is false, reads give nothing and edits are refused.
 
 | addition | what it is | used by |
 |---|---|---|
@@ -753,6 +754,27 @@ Small calls no section above names:
 | finder lists | `has_preview`, `preview_lines`, `picker_spec`, `did_ask_picker`, `picker_mark`, `close_picker` |
 | time and jobs | `is_tick_wanted`, `did_poll_jobs`, `stop_jobs`, `Ctx.close_edits` |
 
+### 0.17 API 0.17.0: nothing a plugin keeps leads back to the editor
+
+m3 counts references, so two objects that hold each other are never freed, and from 0.17 on m31 refuses a type that can lead back to itself. The registry holds the plugins. What a
+plugin keeps must therefore not hold the registry, a buffer or the app. Those are now reached through `Ctx`, which lives for one call.
+
+**The rule: keep numbers, names and your own data. Never keep a `Ctx`, a `Buf` or a `Layer`, and capture none in a function that runs later.** Each call gives you a fresh `Ctx`.
+
+| you wrote | write instead |
+|---|---|
+| a field `MED_ext_buf.Buf` | `int buffer_id`, and `context.buffer_of(buffer_id)` where you need it: None when the buffer is closed. Numbers are never used again |
+| a field `MED_ext_vt.Layer` | the number and the layer's name: `context.layer(buffer, name)` is the same layer every time |
+| a reply or a job that captures `buffer` | capture its number |
+
+For a host or a test:
+
+| was | is |
+|---|---|
+| `Registry.feed`, `Registry.edits.host` | `MED_ext.context(registry, editor, file, host: buffers, feed: answers)`; both may be left out (`MED_ext_buf.no_host()`, `MED_ext.no_feed()`). With an App: `app.context_for(editor, file)` |
+| `Registry.set_off(owner, is_off)` | `Registry.set_off(owner, is_off, host)`: the marks on the buffers of `host` go |
+| `editor.key_host = buffers` | `MED_host.KeyCalls(buffers, feed)` |
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),
@@ -1001,7 +1023,7 @@ should share the one event dispatch (`MED_ext.Event` is named after Vim's events
 7. **Keeping `ext/MEDX_trim_whitespace`** in the tree. Recommendation: keep it as the documented, tested sample; it is off by default.
 8. **Blocking `context.run` cap** (1000 ms). Recommendation: keep it; lower to 250 ms once the async path is common.
 
-## 15. The slices: API 0.11 to 0.16 and 1.0.0 (plan `core-1.0`, 2026-12-21)
+## 15. The slices: API 0.11 to 0.17 and 1.0.0 (plan `core-1.0`, 2026-12-21)
 
 Under the scope of 2026-12-21 (docs/NORTH-STAR.md section 2) every feature outside the pure core becomes a bundled plugin,
 so the API grows until it carries all of them. The rules for these slices: each is additive (a plugin of the previous minor
@@ -1009,7 +1031,7 @@ is refused until rebuilt, as before, but no call is removed until the last one, 
 it, in its own commits; each addition names the plugin that uses it, here and in the slice's own section when it ships; and
 one mock big plugin in `tests/fixtures/plugins/` proves each slice on the day it lands. The milestone ids are those of the
 plan `core-1.0`. All of them shipped together in 0.33.0; the plan had spread them over the releases 0.33.0 to 0.39.0 (changed by the owner, 2026-12-22). This section is the plan;
-sections 0.9 to 0.16 are the record.
+sections 0.9 to 0.17 are the record.
 
 | slice | release | what it adds | used by | proven by |
 |---|---|---|---|---|
@@ -1019,7 +1041,8 @@ sections 0.9 to 0.16 are the record.
 | 0.14.0 (C14, shipped: section 0.12) | 0.33.0 | a process service (`Ctx.proc_spawn`: async stdio, supervise and restart, exit status); JSON-RPC framing (`MED_rpc`, Content-Length, from the LSP client); HTTP through a curl subprocess; service slots (`Registry.did_service`, `Ctx.service`: provide and consume by id); `BufferWritePre` hooks that may edit, with a 500 ms timeout; buffer sources (`Registry.did_buffer_source`: a scheme with read, write and stat). `Ctx.editor`, `set_git_summary`, `git_summary_of` and `set_hunk_spans` are deprecated | `lsp` (and `:LspInstall`), `treesitter`, `git`, `statusline`, `finder` (rg and grep), `icons` | `mock_dap`, `mock_remote` |
 | 0.15.0 (C23, shipped: section 0.13) | 0.33.0 | read-only selections (`Buf.selections()`, from core multi-cursor) and plugin-owned cursor and selection highlights; the toolkit gaps the ports of docs/TOOLKIT-ADOPTION.md reveal (C26) | `mock_collab` (remote peers' cursors), every bundled plugin on the toolkit | `mock_collab` |
 | 0.16.0 (C27, shipped: section 0.16) | 0.33.0 | the clean-up: the deprecated calls are removed, the consistency audit's renames land, every public function of `ext/MED_ext.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` has a row in this document (`python3 scripts/check_docs.py --api` reports 0); `docs/STABILITY.md` and `docs/PLUGIN-GUIDE.md` (with a chapter on the four mock plugins) | every plugin | `bash scripts/check_1_0.sh` |
-| 1.0.0 | 1.0.0 | the freeze: whatever the fix of the reference loops changes (docs/NORTH-STAR.md section 8 row 22), and then section 3's 1.x rule applies | every plugin | `bash scripts/check_1_0.sh` |
+| 0.17.0 (section 0.17) | after 0.33.0 | no reference loops: nothing a plugin keeps leads back to the editor | `diff`, `lsp`, `miller`, `mock_dap`, `mock_collab` | `m31c -loops m3.m31` |
+| 1.0.0 | 1.0.0 | the freeze: whatever the rest of the fix of the reference loops changes (docs/NORTH-STAR.md section 8 row 22), and then section 3's 1.x rule applies | every plugin | `bash scripts/check_1_0.sh` |
 
 **The inventory.** `python3 scripts/check_docs.py --api` lists every `pub` function and method of `ext/MED_ext.m31`,
 `ext/MED_ext_buf.m31`, `ext/MED_ext_vt.m31`, `ext/MED_ext_frame.m31`, `ext/MED_ext_complete.m31`, `ext/MED_ext_proc.m31`, `ext/MED_rpc.m31`, `ext/MED_service.m31`, `ext/MED_ui.m31` and `ext/MED_util.m31` that this document does not name, and prints the count. It exits 1 when the count is not 0 (1.0 bar row 8) and `tests/test_core.sh` runs it. A function counts as named when its name

@@ -365,7 +365,7 @@ void State.ask_tokens(MED_ext.Ctx context, Doc doc) {
             tokens_wait = 0;
             int count = buffer.change_count();
             List<str> lines = buffer.lines(0, -1);
-            server.ask("tokens", "textDocument/semanticTokens/full", MEDX_lsp_server.document_of(doc.key), (MED_ext.Ctx later, MED_rpc.Message message) => show_tokens(later, server, doc, buffer, count, lines, message));
+            server.ask("tokens", "textDocument/semanticTokens/full", MEDX_lsp_server.document_of(doc.key), (MED_ext.Ctx later, MED_rpc.Message message) => show_tokens(later, server, doc, count, lines, message));
         }
         case None: {
         }
@@ -391,6 +391,7 @@ void State.ask_hints(MED_ext.Ctx context, Doc doc) {
         return;
     }
     MED_ext_buf.Buf buffer = context.buffer();
+    int number = context.buffer_id;
     List<int> shown = context.shown_rows();
     if (doc.hints_of == buffer.change_count() && doc.hints_top == shown[0]) {
         return;
@@ -408,14 +409,14 @@ void State.ask_hints(MED_ext.Ctx context, Doc doc) {
             }
             json.Value range = MED_rpc.object(["start", "end"], [MEDX_lsp_proto.position_value(shown[0], 0), MEDX_lsp_proto.position_value(last, 0)]);
             State state = this;
-            server.ask("hints", "textDocument/inlayHint", MED_rpc.object(["textDocument", "range"], [MEDX_lsp_server.identifier_of(doc.key), range]), (MED_ext.Ctx later, MED_rpc.Message message) => state.show_hints(later, buffer, message));
+            server.ask("hints", "textDocument/inlayHint", MED_rpc.object(["textDocument", "range"], [MEDX_lsp_server.identifier_of(doc.key), range]), (MED_ext.Ctx later, MED_rpc.Message message) => state.show_hints(later, number, message));
         }
         case None: {
         }
     }
 }
 
-Result<bool, str> State.show_hints(MED_ext.Ctx context, MED_ext_buf.Buf buffer, MED_rpc.Message message) {
+Result<bool, str> State.show_hints(MED_ext.Ctx context, int number, MED_rpc.Message message) {
     if (message.is_error || !is_hints_on) {
         return done();
     }
@@ -431,7 +432,13 @@ Result<bool, str> State.show_hints(MED_ext.Ctx context, MED_ext_buf.Buf buffer, 
     for (int row in by_row.keys()) {
         texts.push(MED_ext_vt.VirtualText(row, 0, [MED_ext_vt.Chunk(by_row.get(row).or("").trim(), scope: "ui.virtual.inlay-hint")]));
     }
-    context.layer(buffer, "hints").set_texts(texts);
+    match (context.buffer_of(number)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            context.layer(buffer, "hints").set_texts(texts);
+        }
+        case None: {
+        }
+    }
     return done();
 }
 
@@ -825,16 +832,28 @@ pub List<MED_ext.Sign> signs_of(List<MEDX_lsp_proto.Diagnostic> found) {
 
 // ------------------------------------------------------------------ semantic tokens and inlay hints
 
-Result<bool, str> show_tokens(MED_ext.Ctx context, MEDX_lsp_server.Server server, Doc doc, MED_ext_buf.Buf buffer, int count, List<str> lines, MED_rpc.Message message) {
-    // an outdated request is no news, and tokens of an older text would stand in the wrong place
-    if (message.is_error || MED_rpc.is_null(message.body) || buffer.change_count() != count) {
+Result<bool, str> show_tokens(MED_ext.Ctx context, MEDX_lsp_server.Server server, Doc doc, int count, List<str> lines, MED_rpc.Message message) {
+    if (message.is_error || MED_rpc.is_null(message.body)) {
         return done();
     }
+    match (context.buffer_of(doc.id)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            // tokens of an older text would stand in the wrong place
+            if (buffer.change_count() == count) {
+                take_tokens(context, server, doc, buffer, lines, message);
+            }
+        }
+        case None: {
+        }
+    }
+    return done();
+}
+
+void take_tokens(MED_ext.Ctx context, MEDX_lsp_server.Server server, Doc doc, MED_ext_buf.Buf buffer, List<str> lines, MED_rpc.Message message) {
     json.Value provider = MED_rpc.member(server.capabilities, "semanticTokensProvider");
     doc.tokens = MEDX_lsp_semtok.decode(MEDX_lsp_proto.ints_of(MED_rpc.member(message.body, "data")), MEDX_lsp_proto.legend_of(provider, "tokenTypes"), MEDX_lsp_proto.legend_of(provider, "tokenModifiers"), lines);
-    doc.tokens_of = count;
+    doc.tokens_of = buffer.change_count();
     context.layer(buffer, "tokens").set_highlights(MEDX_lsp_semtok.highlights_of(doc.tokens));
-    return done();
 }
 
 // ------------------------------------------------------------------ what the servers send

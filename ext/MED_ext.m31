@@ -49,7 +49,7 @@
  *   modify   context.did_replace(from, stop, text) did_set_line(row, text) set_cursor(pos)
  *            did_set_register(name, text) did_run_ex(line); these use the same `editor.change` the editor's own
  *            commands use, and everything one handler changed is one undo step
- *   buffers  context.buffer() buffers() buffer_of(id) (ext/MED_ext_buf.m31: a handle on any buffer) and
+ *   buffers  context.buffer() buffers() buffer_of(id) (ext/MED_ext_buf.m31: a handle on any buffer, for this call only) and
  *            context.transaction(buffer, edits, options)
  *   marks    context.layer(buffer, name) (ext/MED_ext_vt.m31: highlights, virtual text, virtual lines)
  *   keys     context.did_type(keys) capture_keys(capture) release_keys() set_labels(labels) set_key_menu(title, items)
@@ -105,8 +105,8 @@ import ui.MED_theme;
  * 0.M runs on a host 0.M only. From 1.0 only a new major may, a minor adds: one written for 1.M runs on every host 1.N with M <= N. A patch
  * changes nothing a plugin sees. */
 pub const int API_MAJOR = 0;
-pub const int API_MINOR = 16;
-pub const str API_VERSION = "0.16.0";
+pub const int API_MINOR = 17;
+pub const str API_VERSION = "0.17.0";
 /// `Ctx.mode()` of Normal mode (0.5.0).
 pub const int MODE_NORMAL = 0;
 pub const int MODE_INSERT = 1;
@@ -386,7 +386,8 @@ int NoFeed.load_buffer(str absolute) {
 void NoFeed.rename_buffer(str from, str target) {
 }
 
-StatusFeed no_feed() {
+/// A feed that knows nothing, for a test without an App.
+pub StatusFeed no_feed() {
     return NoFeed();
 }
 
@@ -1389,7 +1390,7 @@ pub type Spec {
     pub str name;
     pub str summary = "";
     pub int api_major = 0;
-    pub int api_minor = 16;
+    pub int api_minor = 17;
     /// Not registered unless every one of these is built in and on.
     pub List<str> requires = [];
     /// Soft: activated first when present.
@@ -1642,8 +1643,7 @@ pub type Registry {
     pub List<MED_option.Spec> options = [];
     List<JobEntry> job_handlers = [];
     List<DecorEntry> decorators = [];
-    pub StatusFeed feed = no_feed();
-    /// The buffers of the session and the edits handlers have under way (0.11.0).
+    /// The edits handlers have under way (0.11.0).
     pub MED_ext_buf.Edits edits = MED_ext_buf.Edits();
     /// The buffer line a plugin gave (`did_bar`): shown with `bar_min` listed buffers or more.
     pub BarFn bar = no_bar();
@@ -2197,8 +2197,8 @@ void Registry.wake(Event event, Info info) {
 }
 
 /** Switch a plugin off or on at run time (`:PluginDisable`, `:PluginEnable`): its hooks, commands and segments are
- * inactive while it is off. Enabling a plugin that never activated and has no triggers activates it now. */
-pub void Registry.set_off(int owner, bool is_off) {
+ * inactive while it is off, and what it shows on the buffers of `host` goes. Enabling a plugin that never activated and has no triggers activates it now. */
+pub void Registry.set_off(int owner, bool is_off, MED_ext_buf.Host host) {
     if (owner < 0 || owner >= extensions.size()) {
         return;
     }
@@ -2218,7 +2218,7 @@ pub void Registry.set_off(int owner, bool is_off) {
             }
             sign_sets.set(number, kept);
         }
-        drop_layers(owner);
+        drop_layers(owner, host);
         drop_procs(owner);
         is_screen_dirty = true;
     }
@@ -2477,9 +2477,9 @@ pub List<Span> Registry.decorate(str line, MED_editor.Editor editor) {
 }
 
 // What the plugin shows on the texts goes away with it.
-void Registry.drop_layers(int owner) {
-    for (int id in edits.host.ids()) {
-        match (edits.host.editor_of(id)) {
+void Registry.drop_layers(int owner, MED_ext_buf.Host host) {
+    for (int id in host.ids()) {
+        match (host.editor_of(id)) {
             case Some(MED_editor.Editor found): {
                 found.buffer.decor.forget(extensions[owner].name, "");
             }
@@ -2959,7 +2959,7 @@ pub bool Registry.did_ask_picker(str name, Ctx context, PickerQuery query) {
     PickerEntry entry = pickers[position];
     context.owner = entry.owner;
     Result<bool, str> answer = entry.run.ask(context, query);
-    did_finish(entry.owner, answer);
+    did_finish(entry.owner, answer, context.host);
     match (answer) {
         case Ok(bool is_open): {
             return is_open;
@@ -3157,7 +3157,7 @@ pub bool Registry.did_run_operator(int position, Ctx context, Operation operatio
     }
     context.owner = entry.owner;
     Result<bool, str> outcome = entry.run.run(context, operation);
-    did_finish(entry.owner, outcome);
+    did_finish(entry.owner, outcome, context.host);
     match (outcome) {
         case Ok(bool did_run): {
             return did_run;
@@ -3290,7 +3290,7 @@ pub bool Registry.is_tick_wanted() {
 }
 
 /// Note the outcome of one handler of extension `owner`. True when it asked that no later handler run.
-bool Registry.did_finish(int owner, Result<bool, str> outcome) {
+bool Registry.did_finish(int owner, Result<bool, str> outcome, MED_ext_buf.Host host) {
     match (outcome) {
         case Ok(bool is_more): {
             extensions[owner].failures = 0;
@@ -3304,7 +3304,7 @@ bool Registry.did_finish(int owner, Result<bool, str> outcome) {
             if (broken.failures >= FAILURE_LIMIT) {
                 broken.is_off = true;
                 keys.set_owner(owner, false);
-                drop_layers(owner);
+                drop_layers(owner, host);
                 drop_procs(owner);
                 problem("ext " + broken.name + ": switched off after " + FAILURE_LIMIT.to_str() + " failures in a row");
             }
@@ -3347,7 +3347,7 @@ pub int Registry.fire(Event event, Ctx context, Info info) {
         } else {
             outcome = entry.hook.run(context, info);
         }
-        bool is_stopped = did_finish(entry.owner, outcome);
+        bool is_stopped = did_finish(entry.owner, outcome, context.host);
         context.close_edits();
         if (is_stopped) {
             break;
@@ -3561,7 +3561,7 @@ pub bool Registry.did_poll_procs(Ctx context) {
             }
             did_run = true;
             context.owner = entry.owner;
-            did_finish(entry.owner, entry.run.run(context, entry.process, event));
+            did_finish(entry.owner, entry.run.run(context, entry.process, event), context.host);
             context.close_edits();
         }
     }
@@ -3662,7 +3662,7 @@ pub bool Registry.did_run_command(str name, Ctx context, str arguments, bool is_
         if (!entry.is_range) {
             context.range_rows = [];
         }
-        did_finish(entry.owner, entry.run.run(context, arguments, is_bang));
+        did_finish(entry.owner, entry.run.run(context, arguments, is_bang), context.host);
         context.close_edits();
         return true;
     }
@@ -3807,7 +3807,7 @@ pub bool Registry.did_poll_jobs(Ctx context) {
                 did_run = true;
                 context.owner = entry.owner;
                 context.job_code = job.stream.exit_code;
-                bool is_stopped = did_finish(entry.owner, entry.run.run(context, job.job, job.lines));
+                bool is_stopped = did_finish(entry.owner, entry.run.run(context, job.job, job.lines), context.host);
                 context.close_edits();
                 if (is_stopped) {
                     break;
@@ -4053,12 +4053,16 @@ pub bool is_valid_plugin_name(str name) {
 
 // ------------------------------------------------------------------ the context
 
-/// What a handler may do. One per dispatch; it lives only while handlers run.
+/** What a handler may do. One per dispatch; it lives only while handlers run. A plugin never keeps one, nor anything made from it that
+ * reaches the editor (`MED_ext_buf.Buf`, `MED_ext_vt.Layer`): it would hold what holds the plugin. */
 pub type Ctx {
     /// The editor's internals, for the calls below; not API.
     MED_editor.Editor editor;
     pub Registry registry;
     pub str file = "";
+    /// The buffers of the session and what the App answers (0.17.0); nothing of either in a test without an App.
+    MED_ext_buf.Host host = MED_ext_buf.no_host();
+    StatusFeed feed = no_feed();
     /// What `say` collected: the App shows it.
     pub str notice = "";
     /// `pick` was called: the App opens the finder list.
@@ -4444,23 +4448,23 @@ pub void Ctx.close_edits() {
     }
 }
 
-/// The buffer this handler runs for (0.11.0), as a handle that may be kept.
+/// The buffer this handler runs for (0.11.0). A plugin that wants it later keeps `buffer_id` and asks `buffer_of`.
 pub MED_ext_buf.Buf Ctx.buffer() {
-    return MED_ext_buf.handle_on(registry.edits, buffer_id, editor, registry.owner_name(owner));
+    return MED_ext_buf.handle_on(host, registry.edits, buffer_id, editor, registry.owner_name(owner));
 }
 
 /// Every buffer of the session, in the order of `:ls` (0.11.0).
 pub List<MED_ext_buf.Buf> Ctx.buffers() {
     List<MED_ext_buf.Buf> all = [];
-    for (int id in registry.edits.host.ids()) {
-        all.push(MED_ext_buf.handle(registry.edits, id, registry.owner_name(owner)));
+    for (int id in host.ids()) {
+        all.push(MED_ext_buf.handle(host, registry.edits, id, registry.owner_name(owner)));
     }
     return all;
 }
 
 /// Buffer number `id` (0.11.0); None when there is no such buffer.
 pub Option<MED_ext_buf.Buf> Ctx.buffer_of(int id) {
-    MED_ext_buf.Buf found = MED_ext_buf.handle(registry.edits, id, registry.owner_name(owner));
+    MED_ext_buf.Buf found = MED_ext_buf.handle(host, registry.edits, id, registry.owner_name(owner));
     if (found.is_open()) {
         return Option<MED_ext_buf.Buf>.Some(found);
     }
@@ -4471,9 +4475,9 @@ pub Option<MED_ext_buf.Buf> Ctx.buffer_of(int id) {
  * acts on the buffer itself works there: a finder, a float or a message is asked of the handler's own context. None when the
  * buffer is closed. */
 pub Option<Ctx> Ctx.within(MED_ext_buf.Buf buffer) {
-    match (registry.edits.host.editor_of(buffer.buffer_id())) {
+    match (host.editor_of(buffer.buffer_id())) {
         case Some(MED_editor.Editor found): {
-            return Option<Ctx>.Some(Ctx(found, registry, file: buffer.name(), owner: owner, buffer_id: buffer.buffer_id()));
+            return Option<Ctx>.Some(Ctx(found, registry, file: buffer.name(), host: host, feed: feed, owner: owner, buffer_id: buffer.buffer_id()));
         }
         case None: {
             return Option<Ctx>.None;
@@ -4665,17 +4669,17 @@ pub void Ctx.pick(str title, List<MED_picker.Entry> entries) {
 
 /// The branch, hunk counts, diagnostics and language server activity of the active buffer.
 pub Status Ctx.status() {
-    return registry.feed.status();
+    return feed.status();
 }
 
 /// The buffers of the session in the order of `:ls`, listings and panes too, named as `:ls` names them (0.15.0).
 pub List<BufferInfo> Ctx.buffer_list() {
-    return registry.feed.buffer_list();
+    return feed.buffer_list();
 }
 
 /// The commands that keys and plugins offer, each with its label, its key and the action that runs it (0.15.0): a command palette.
 pub List<PickEntry> Ctx.palette() {
-    return registry.feed.palette();
+    return feed.palette();
 }
 
 /// Whether the program `name` is on the PATH (0.15.0).
@@ -4686,7 +4690,7 @@ pub bool Ctx.has_program(str name) {
 /** Show what can follow the keys now pending (the leader menu, or the prefix help of `g` `z` `[` `]` `<C-w>` and the
  * operators) as a key menu. It goes away when another key is typed. Meant for a `PendingKeys` handler. */
 pub void Ctx.show_key_help() {
-    KeyHelp help = registry.feed.key_help();
+    KeyHelp help = feed.key_help();
     set_key_menu(help.title, help.items);
     registry.is_key_help = help.items.size() > 0;
 }
@@ -4876,7 +4880,7 @@ pub void Ctx.jump_to(str absolute, MED_buffer.Pos position) {
 /** The buffer of the file `absolute`, read into a buffer that no window shows when there is none (0.15.1): to change a file the user has
  * not opened, so that he can look at it, undo it and write it. None when it cannot be read. */
 pub Option<MED_ext_buf.Buf> Ctx.load_buffer(str absolute) {
-    return buffer_of(registry.feed.load_buffer(absolute));
+    return buffer_of(feed.load_buffer(absolute));
 }
 
 /// Give the generic list `name` (empty: the default one, the one `:cnext` and `]l` walk) new rows, none of them current (0.7.0).
@@ -5230,7 +5234,7 @@ pub void Ctx.open_directory(str directory, str focus, int how) {
 
 /// The buffer of `from` is now the file `to` (the file was renamed on disk) (0.6.0); when it is a folder, so are the buffers of the files below it.
 pub void Ctx.rename_buffer(str from, str target) {
-    registry.feed.rename_buffer(from, target);
+    feed.rename_buffer(from, target);
 }
 
 /// How many times the text of this buffer has changed (0.5.0): equal numbers mean equal text.
@@ -5281,10 +5285,9 @@ pub str scheme_of(str name) {
     return name.substr(0, end);
 }
 
-/// A new context for `editor` and `file`.
-pub Ctx context(Registry registry, MED_editor.Editor editor, str file) {
-    MED_editor.Editor target = editor;
-    return Ctx(target, registry, file: file);
+/// A new context for `editor` and `file`; the App gives its buffers and its answers, a test may leave them out.
+pub Ctx context(Registry registry, MED_editor.Editor editor, str file, MED_ext_buf.Host host = MED_ext_buf.no_host(), StatusFeed feed = no_feed()) {
+    return Ctx(editor, registry, file: file, host: host, feed: feed);
 }
 
 /// A finder entry for a place in a file (`line` and `column` 0-based).

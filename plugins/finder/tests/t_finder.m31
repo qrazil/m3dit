@@ -159,7 +159,7 @@ match (MED_app.open_all(["m3.m31", "deps"])) {
         type_text(app, ":Recent\r");
         check.eq_int("Recent lists the files that are there", app.picker.entries.size(), 2);
         type_text(app, "\x1b");
-        MED_ext.Ctx context = MED_ext.context(app.ext, app.editor, app.path);
+        MED_ext.Ctx context = app.context_for(app.editor, app.path);
         context.note_visit(root + "/ui/MED_window.m31");
         context.note_visit(root + "/ui/MED_window.m31");
         context.note_visit(root + "/ui/MED_window.m31");

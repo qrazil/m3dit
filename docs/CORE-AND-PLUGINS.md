@@ -144,7 +144,7 @@ code out of `engine/` and `ui/`; a dash means it is already where it belongs.
 | The theme engine with one default theme, transparency | CORE | done | - |
 | `:Session` (layout), `:Keys`, `:Plugins`, key help (`<Space>?`) | CORE | done | - |
 | Picker primitive (`MED_picker`, `MED_picker_view`, `MED_fuzzy`) and its API (`Ctx.pick_files`, `pick_lines`, `pick_list`) | CORE (UI kit) | done | - |
-| Extension API | CORE | done: 0.16.0; frozen as 1.0.0 with m3 1.0.0, after the reference-loop fix (docs/EXTENSIONS.md section 3, docs/STABILITY.md) | - |
+| Extension API | CORE | done: 0.17.0; frozen as 1.0.0 with m3 1.0.0, after the reference-loop fix (docs/EXTENSIONS.md section 3, docs/STABILITY.md) | - |
 | Plugin manager (`plugins.toml`, `m3.lock`, starters, rebuild, smoke test, atomic swap, `:PluginRollback`, `:PluginUpdate`) | CORE | done (docs/PLUGIN-MANAGER.md) | 0.33.0 (C3, C24) |
 | Multiple cursors | CORE (D1; plugins read selections in API 0.15) | done (`engine/MED_cursors.m31`) | 0.33.0 (C23) |
 | The 13 extra themes | BUNDLED PLUGIN `themes` | done (`plugins/themes`, `Spec.themes`) | - |

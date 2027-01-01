@@ -49,7 +49,8 @@ type Share {
     str partial = "";
     /// What the peers sent and the buffer has not got yet.
     List<str> inbox = [];
-    List<MED_ext_buf.Buf> shared = [];
+    /// The number of the shared buffer, 0 for none.
+    int shared = 0;
     /// The cursors of each peer, by site: four numbers for each cursor.
     Map<str, List<int>> peers = {};
     /// What was last said about the cursors here, and the change count of the text the peers' were drawn on.
@@ -129,10 +130,10 @@ MED_buffer.Pos Share.spot_of(str screen, int from_site, int count) {
 }
 
 /// Tell the peers where the cursors here are, when they moved.
-void Share.tell_cursors(MED_ext.Ctx context) {
+void Share.tell_cursors(MED_ext.Ctx context, MED_ext_buf.Buf buffer) {
     str screen = shown(text());
     str line = "c " + site.to_str();
-    for (MED_ext_buf.Selection one in shared[0].selections()) {
+    for (MED_ext_buf.Selection one in buffer.selections()) {
         line = line + " " + name_at(screen, one.head) + " " + name_at(screen, one.anchor);
     }
     if (line != said) {
@@ -142,7 +143,7 @@ void Share.tell_cursors(MED_ext.Ctx context) {
 }
 
 /// Show the peers' cursors and what they have selected.
-void Share.draw_peers(MED_ext.Ctx context) {
+void Share.draw_peers(MED_ext.Ctx context, MED_ext_buf.Buf buffer) {
     str screen = shown(text());
     List<MED_ext_vt.Caret> carets = [];
     List<MED_ext_vt.Highlight> selected = [];
@@ -161,10 +162,10 @@ void Share.draw_peers(MED_ext.Ctx context) {
             index = index + 4;
         }
     }
-    MED_ext_vt.Layer layer = context.layer(shared[0], "peers");
+    MED_ext_vt.Layer layer = context.layer(buffer, "peers");
     layer.set_cursors(carets);
     layer.set_highlights(selected);
-    drawn_at = shared[0].change_count();
+    drawn_at = buffer.change_count();
 }
 
 /// Put the character `fresh` after the one at `parent` (-1: at the start). Gives its index.
@@ -186,7 +187,7 @@ void Share.begin(MED_ext_buf.Buf buffer) {
     inbox = [];
     partial = "";
     is_ready = false;
-    shared = [buffer];
+    shared = buffer.buffer_id();
     peers = {};
     said = "";
     for (int code in (buffer.text() + "\n").chars()) {
@@ -197,14 +198,25 @@ void Share.begin(MED_ext_buf.Buf buffer) {
 
 /// The user changed rows of the shared buffer: bring the characters up to date and tell the peers.
 Result<bool, str> Share.changed(MED_ext.Ctx context, MED_ext.Info info) {
-    if (shared.size() == 0 || info.buffer_id != shared[0].buffer_id() || info.origin == NAME) {
+    if (info.buffer_id != shared || info.origin == NAME) {
         return Result<bool, str>.Ok(true);
     }
+    match (context.buffer_of(shared)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            return changed_in(buffer, context, info);
+        }
+        case None: {
+            return Result<bool, str>.Ok(true);
+        }
+    }
+}
+
+Result<bool, str> Share.changed_in(MED_ext_buf.Buf buffer, MED_ext.Ctx context, MED_ext.Info info) {
     str before = text();
     int from = line_start(before, info.start_row);
     int stop = line_start(before, info.old_end);
     str fresh = "";
-    for (str line in shared[0].lines(info.start_row, info.new_end)) {
+    for (str line in buffer.lines(info.start_row, info.new_end)) {
         fresh = fresh + line + "\n";
     }
     if (from == before.size() && from > 0 && !before.ends_with("\n") && fresh.size() > 0) {
@@ -247,7 +259,7 @@ Result<bool, str> Share.changed(MED_ext.Ctx context, MED_ext.Info info) {
         parent = insert(parent, fresh_mark);
     }
     context.pty_write(pty, message.to_bytes());
-    if (shown(text()) != shared[0].text()) {
+    if (shown(text()) != buffer.text()) {
         return Result<bool, str>.Err("the shared text and the buffer differ");
     }
     return Result<bool, str>.Ok(true);
@@ -300,9 +312,20 @@ List<MED_ext_buf.TextEdit> Share.receive(str line) {
 
 /// Read the relay and apply what the peers did, as one transaction that is not the user's.
 Result<bool, str> Share.tick(MED_ext.Ctx context) {
-    if (pty < 0 || shared.size() == 0) {
+    if (pty < 0) {
         return Result<bool, str>.Ok(true);
     }
+    match (context.buffer_of(shared)) {
+        case Some(MED_ext_buf.Buf buffer): {
+            return tick_in(buffer, context);
+        }
+        case None: {
+            return Result<bool, str>.Ok(true);
+        }
+    }
+}
+
+Result<bool, str> Share.tick_in(MED_ext_buf.Buf buffer, MED_ext.Ctx context) {
     str got = partial + context.pty_read_up_to(pty, READ_LIMIT).utf8().or("");
     List<str> lines = got.split("\n");
     partial = lines[lines.size() - 1];
@@ -321,17 +344,17 @@ Result<bool, str> Share.tick(MED_ext.Ctx context) {
         return Result<bool, str>.Err("the relay is gone");
     }
     if (inbox.size() == 0) {
-        if (is_ready && shown(text()) == shared[0].text()) {
-            tell_cursors(context);
-            if (peers.size() > 0 && drawn_at != shared[0].change_count()) {
-                draw_peers(context);
+        if (is_ready && shown(text()) == buffer.text()) {
+            tell_cursors(context, buffer);
+            if (peers.size() > 0 && drawn_at != buffer.change_count()) {
+                draw_peers(context, buffer);
             }
         }
         return Result<bool, str>.Ok(true);
     }
     // an empty transaction asks whether the buffer takes changes now (a `:s///c` prompt does not)
     MED_ext_buf.TransactionOpts opts = MED_ext_buf.TransactionOpts(is_remote: true);
-    match (context.transaction(shared[0], [], opts)) {
+    match (context.transaction(buffer, [], opts)) {
         case Ok(int none): {
         }
         case Err(str why): {
@@ -353,11 +376,11 @@ Result<bool, str> Share.tick(MED_ext.Ctx context) {
         }
     }
     inbox = [];
-    int count = context.transaction(shared[0], edits, opts)?;
-    if (shown(text()) != shared[0].text()) {
+    int count = context.transaction(buffer, edits, opts)?;
+    if (shown(text()) != buffer.text()) {
         return Result<bool, str>.Err("the shared text and the buffer differ after " + count.to_str() + " edits");
     }
-    draw_peers(context);
+    draw_peers(context, buffer);
     return Result<bool, str>.Ok(true);
 }
 

@@ -13,12 +13,9 @@
  *     buffers.saved_after(id, node)  the saved undo node of the active buffer after handlers ran
  *     buffers.wanted(ext, ...)       what Tab completes after the plugin command being typed
  *     buffers.look(id, editor)       this is the active buffer's state: not a change to report
- *     buffers.wants(...) did_operate(...) area_of(...) typed_for(...) has_folds(...) folds_of(...) indent_of(...)
- *                                    MED_editor's KeyHost: the engine calls a plugin's operator, text object, Insert hook,
- *                                    fold or indent provider
- *     buffers.taker_of(...) take_key(...) did_follow(...) note_change(...) end_follow(...)
- *                                    and a plugin that follows the user through a text
- *     buffers.watch(ext, ...)        fire ModeChanged, TextChanged and CursorMoved for what happened since */
+ *     buffers.watch(ext, ...)        fire ModeChanged, TextChanged and CursorMoved for what happened since
+ *   MED_host.KeyCalls                MED_editor's KeyHost: the engine calls a plugin's operator, text object, Insert hook,
+ *                                    fold or indent provider, and a plugin that follows the user through a text */
 
 import engine.MED_buffer;
 import engine.MED_complete;
@@ -275,19 +272,104 @@ pub void Buffers.look(int id, MED_editor.Editor editor) {
     seen_col = editor.col;
 }
 
+/** After an event is handled: ModeChanged and CursorMoved for the active buffer, each at most once, and between them
+ * TextChanged for each changed stretch of any buffer. Changes the handlers make are not reported back to them. Gives the
+ * contexts of the handlers that ran: the App carries out what they asked for. */
+pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, MED_ext.StatusFeed feed, int id, MED_editor.Editor editor, str path) {
+    List<MED_ext.Ctx> ran = key_contexts;
+    key_contexts = [];
+    int position = index_of(id);
+    if (position >= 0) {
+        // the App keeps the active buffer's file name itself (`:file NAME`)
+        slots[position].path = path;
+    }
+    // another buffer: its state is the new baseline, not a change
+    bool is_same = id == seen_id;
+    bool is_mode = is_same && editor.mode != seen_mode && ext.has_handler(MED_ext.Event.ModeChanged);
+    bool is_cursor = is_same && (editor.row != seen_row || editor.col != seen_col) && ext.has_handler(MED_ext.Event.CursorMoved);
+    if (!is_mode && !is_cursor) {
+        report_changes(ext, feed, ran);
+        look(id, editor);
+        return ran;
+    }
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path, host: this, feed: feed);
+    context.buffer_id = id;
+    MED_ext.Info info = MED_ext.Info(file: path, buffer_id: id, mode_before: seen_mode, mode_after: editor.mode, row: editor.row, col: editor.col);
+    if (is_mode) {
+        ext.fire(MED_ext.Event.ModeChanged, context, info);
+    }
+    report_changes(ext, feed, ran);
+    if (is_cursor) {
+        ext.fire(MED_ext.Event.CursorMoved, context, info);
+    }
+    ran.push(context);
+    look(id, editor);
+    return ran;
+}
+
+void Buffers.report_changes(MED_ext.Registry ext, MED_ext.StatusFeed feed, List<MED_ext.Ctx> ran) {
+    List<Report> reports = [];
+    for (Slot slot in slots) {
+        if (slot.editor.buffer.changes.size() > 0) {
+            reports.push(Report(slot, slot.editor.buffer.take_changes()));
+        }
+    }
+    if (reports.size() == 0 || !ext.has_handler(MED_ext.Event.TextChanged)) {
+        return;
+    }
+    for (Report report in reports) {
+        Slot slot = report.slot;
+        MED_ext.Ctx context = MED_ext.context(ext, slot.editor, slot.path, host: this, feed: feed);
+        context.buffer_id = slot.id;
+        for (MED_buffer.Change change in report.changes) {
+            MED_ext.Info info = MED_ext.Info(file: slot.path, buffer_id: slot.id, row: slot.editor.row, col: slot.editor.col);
+            info.start_row = change.start_row;
+            info.old_end = change.old_end;
+            info.new_end = change.new_end;
+            info.origin = change.origin;
+            ext.fire(MED_ext.Event.TextChanged, context, info);
+        }
+        ran.push(context);
+    }
+    for (Slot slot in slots) {
+        slot.editor.buffer.take_changes();
+    }
+}
+
+/// What the argument of the plugin command on the command line completes to; asked of the plugin when `keys` is <Tab>.
+pub MED_complete.Wanted Buffers.wanted(MED_ext.Registry ext, MED_ext.StatusFeed feed, MED_editor.Editor editor, str path, List<int> keys, int id) {
+    if (editor.mode != MED_editor.CMDLINE || editor.cmd_type != 58 || keys.size() != 1 || (keys[0] & 255) != 9) {
+        return MED_complete.Wanted();
+    }
+    MED_complete.Typed typed = MED_complete.argument_of(editor.cmdline, editor.cmd_position);
+    if (typed.start < 0) {
+        return MED_complete.Wanted();
+    }
+    MED_ext.Ctx context = MED_ext.context(ext, editor, path, host: this, feed: feed);
+    context.buffer_id = id;
+    return ext.complete(typed.command, context, typed.argument);
+}
+
+/** The calls of the engine while it handles a key (MED_editor's KeyHost): a plugin's operator, text object, Insert hook, fold or
+ * indent provider, and the plugin that follows the user through a text. */
+pub type KeyCalls {
+    pub Buffers buffers;
+    pub MED_ext.StatusFeed feed;
+}
+
 // The context of a call from the engine; what the plugin asks for in it is carried out after the key (`watch`).
-MED_ext.Ctx Buffers.key_context(MED_editor.Editor editor) {
-    MED_ext.Ctx context = MED_ext.context(ext, editor, name_of(editor.number));
+MED_ext.Ctx KeyCalls.key_context(MED_editor.Editor editor) {
+    MED_ext.Ctx context = MED_ext.context(buffers.ext, editor, buffers.name_of(editor.number), host: buffers, feed: feed);
     context.buffer_id = editor.number;
-    key_contexts.push(context);
+    buffers.key_contexts.push(context);
     return context;
 }
 
-pub int Buffers.wants(MED_editor.Editor editor, MED_plugkeys.Call call) {
-    bool is_nested = ext.edits.is_busy();
+pub int KeyCalls.wants(MED_editor.Editor editor, MED_plugkeys.Call call) {
+    bool is_nested = buffers.ext.edits.is_busy();
     MED_ext.Ctx context = key_context(editor);
     MED_ext.Operation operation = operation_of(call);
-    MED_ext.Want want = ext.operator_wants(call.operator, context, operation);
+    MED_ext.Want want = buffers.ext.operator_wants(call.operator, context, operation);
     call.repeat = operation.repeat;
     if (!is_nested) {
         context.close_edits();
@@ -308,11 +390,11 @@ pub int Buffers.wants(MED_editor.Editor editor, MED_plugkeys.Call call) {
     }
 }
 
-pub bool Buffers.did_operate(MED_editor.Editor editor, MED_plugkeys.Call call) {
-    bool is_nested = ext.edits.is_busy();
+pub bool KeyCalls.did_operate(MED_editor.Editor editor, MED_plugkeys.Call call) {
+    bool is_nested = buffers.ext.edits.is_busy();
     MED_ext.Ctx context = key_context(editor);
     MED_ext.Operation operation = operation_of(call);
-    bool did_run = ext.did_run_operator(call.operator, context, operation);
+    bool did_run = buffers.ext.did_run_operator(call.operator, context, operation);
     call.repeat = operation.repeat;
     if (!is_nested) {
         context.close_edits();
@@ -320,9 +402,9 @@ pub bool Buffers.did_operate(MED_editor.Editor editor, MED_plugkeys.Call call) {
     return did_run;
 }
 
-pub Option<MED_plugkeys.Area> Buffers.area_of(MED_editor.Editor editor, int position, MED_plugkeys.Query query) {
+pub Option<MED_plugkeys.Area> KeyCalls.area_of(MED_editor.Editor editor, int position, MED_plugkeys.Query query) {
     MED_ext.ObjectQuery asked = MED_ext.ObjectQuery(query.position, query.is_around, query.count, area_to(query.selected), is_visual: query.is_visual);
-    match (ext.text_object(position, key_context(editor), asked)) {
+    match (buffers.ext.text_object(position, key_context(editor), asked)) {
         case Some(MED_ext.Area area): {
             return Option<MED_plugkeys.Area>.Some(MED_plugkeys.Area(area.from, area.stop, is_linewise: area.is_linewise));
         }
@@ -332,42 +414,42 @@ pub Option<MED_plugkeys.Area> Buffers.area_of(MED_editor.Editor editor, int posi
     }
 }
 
-pub Option<List<int>> Buffers.typed_for(MED_editor.Editor editor, int key) {
-    bool is_nested = ext.edits.is_busy();
+pub Option<List<int>> KeyCalls.typed_for(MED_editor.Editor editor, int key) {
+    bool is_nested = buffers.ext.edits.is_busy();
     MED_ext.Ctx context = key_context(editor);
-    Option<List<int>> answer = ext.typed_for(context, key);
+    Option<List<int>> answer = buffers.ext.typed_for(context, key);
     if (!is_nested) {
         context.close_edits();
     }
     return answer;
 }
 
-pub int Buffers.taker_of(MED_editor.Editor editor, int key) {
-    return ext.taker_of(key_context(editor), key);
+pub int KeyCalls.taker_of(MED_editor.Editor editor, int key) {
+    return buffers.ext.taker_of(key_context(editor), key);
 }
 
-pub void Buffers.take_key(MED_editor.Editor editor, int follower, int key) {
-    ext.take_key(follower, key_context(editor), key);
+pub void KeyCalls.take_key(MED_editor.Editor editor, int follower, int key) {
+    buffers.ext.take_key(follower, key_context(editor), key);
 }
 
-pub bool Buffers.did_follow(MED_editor.Editor editor) {
-    return ext.did_follow(editor.follower, key_context(editor));
+pub bool KeyCalls.did_follow(MED_editor.Editor editor) {
+    return buffers.ext.did_follow(editor.follower, key_context(editor));
 }
 
-pub void Buffers.note_change(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
-    ext.note_change(editor.follower, editor.number, from, stop, text);
+pub void KeyCalls.note_change(MED_editor.Editor editor, MED_buffer.Pos from, MED_buffer.Pos stop, str text) {
+    buffers.ext.note_change(editor.follower, editor.number, from, stop, text);
 }
 
-pub void Buffers.end_follow(MED_editor.Editor editor) {
-    ext.end_follow(editor.follower, editor.number);
+pub void KeyCalls.end_follow(MED_editor.Editor editor) {
+    buffers.ext.end_follow(editor.follower, editor.number);
 }
 
-pub bool Buffers.has_folds(MED_editor.Editor editor) {
-    return ext.has_folds_for(filetype_of(editor.number));
+pub bool KeyCalls.has_folds(MED_editor.Editor editor) {
+    return buffers.ext.has_folds_for(buffers.filetype_of(editor.number));
 }
 
-pub Option<List<MED_editor.Fold>> Buffers.folds_of(MED_editor.Editor editor) {
-    match (ext.folds_for(filetype_of(editor.number), key_context(editor))) {
+pub Option<List<MED_editor.Fold>> KeyCalls.folds_of(MED_editor.Editor editor) {
+    match (buffers.ext.folds_for(buffers.filetype_of(editor.number), key_context(editor))) {
         case Some(List<MED_ext.FoldRange> given): {
             List<MED_editor.Fold> folds = [];
             for (MED_ext.FoldRange one in given) {
@@ -383,86 +465,8 @@ pub Option<List<MED_editor.Fold>> Buffers.folds_of(MED_editor.Editor editor) {
     }
 }
 
-pub Option<int> Buffers.indent_of(MED_editor.Editor editor, int row) {
-    return ext.indent_for(filetype_of(editor.number), key_context(editor), row);
-}
-
-/** After an event is handled: ModeChanged and CursorMoved for the active buffer, each at most once, and between them
- * TextChanged for each changed stretch of any buffer. Changes the handlers make are not reported back to them. Gives the
- * contexts of the handlers that ran: the App carries out what they asked for. */
-pub List<MED_ext.Ctx> Buffers.watch(MED_ext.Registry ext, int id, MED_editor.Editor editor, str path) {
-    List<MED_ext.Ctx> ran = key_contexts;
-    key_contexts = [];
-    int position = index_of(id);
-    if (position >= 0) {
-        // the App keeps the active buffer's file name itself (`:file NAME`)
-        slots[position].path = path;
-    }
-    // another buffer: its state is the new baseline, not a change
-    bool is_same = id == seen_id;
-    bool is_mode = is_same && editor.mode != seen_mode && ext.has_handler(MED_ext.Event.ModeChanged);
-    bool is_cursor = is_same && (editor.row != seen_row || editor.col != seen_col) && ext.has_handler(MED_ext.Event.CursorMoved);
-    if (!is_mode && !is_cursor) {
-        report_changes(ext, ran);
-        look(id, editor);
-        return ran;
-    }
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
-    context.buffer_id = id;
-    MED_ext.Info info = MED_ext.Info(file: path, buffer_id: id, mode_before: seen_mode, mode_after: editor.mode, row: editor.row, col: editor.col);
-    if (is_mode) {
-        ext.fire(MED_ext.Event.ModeChanged, context, info);
-    }
-    report_changes(ext, ran);
-    if (is_cursor) {
-        ext.fire(MED_ext.Event.CursorMoved, context, info);
-    }
-    ran.push(context);
-    look(id, editor);
-    return ran;
-}
-
-void Buffers.report_changes(MED_ext.Registry ext, List<MED_ext.Ctx> ran) {
-    List<Report> reports = [];
-    for (Slot slot in slots) {
-        if (slot.editor.buffer.changes.size() > 0) {
-            reports.push(Report(slot, slot.editor.buffer.take_changes()));
-        }
-    }
-    if (reports.size() == 0 || !ext.has_handler(MED_ext.Event.TextChanged)) {
-        return;
-    }
-    for (Report report in reports) {
-        Slot slot = report.slot;
-        MED_ext.Ctx context = MED_ext.context(ext, slot.editor, slot.path);
-        context.buffer_id = slot.id;
-        for (MED_buffer.Change change in report.changes) {
-            MED_ext.Info info = MED_ext.Info(file: slot.path, buffer_id: slot.id, row: slot.editor.row, col: slot.editor.col);
-            info.start_row = change.start_row;
-            info.old_end = change.old_end;
-            info.new_end = change.new_end;
-            info.origin = change.origin;
-            ext.fire(MED_ext.Event.TextChanged, context, info);
-        }
-        ran.push(context);
-    }
-    for (Slot slot in slots) {
-        slot.editor.buffer.take_changes();
-    }
-}
-
-/// What the argument of the plugin command on the command line completes to; asked of the plugin when `keys` is <Tab>.
-pub MED_complete.Wanted Buffers.wanted(MED_ext.Registry ext, MED_editor.Editor editor, str path, List<int> keys, int id) {
-    if (editor.mode != MED_editor.CMDLINE || editor.cmd_type != 58 || keys.size() != 1 || (keys[0] & 255) != 9) {
-        return MED_complete.Wanted();
-    }
-    MED_complete.Typed typed = MED_complete.argument_of(editor.cmdline, editor.cmd_position);
-    if (typed.start < 0) {
-        return MED_complete.Wanted();
-    }
-    MED_ext.Ctx context = MED_ext.context(ext, editor, path);
-    context.buffer_id = id;
-    return ext.complete(typed.command, context, typed.argument);
+pub Option<int> KeyCalls.indent_of(MED_editor.Editor editor, int row) {
+    return buffers.ext.indent_for(buffers.filetype_of(editor.number), key_context(editor), row);
 }
 
 MED_ext.Area area_to(MED_plugkeys.Area area) {

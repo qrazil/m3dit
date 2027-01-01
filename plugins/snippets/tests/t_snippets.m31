@@ -5,6 +5,7 @@
 
 import engine.MED_editor;
 import engine.MED_key;
+import ext.MED_ext_buf;
 import plugins.snippets.MEDX_snippets_body;
 import plugins.snippets.tests.MED_snipbench;
 import tests.MED_check;
@@ -226,7 +227,7 @@ check.ok("undo ends the session", !sixth.is_active());
 MED_snipbench.Bench seventh = MED_snipbench.open("a", "", []);
 seventh.type_keys([65]);
 seventh.did_expand("(${1:x} ${2:y})");
-seventh.api.set_off(0, true);
+seventh.api.set_off(0, true, MED_ext_buf.no_host());
 seventh.type_keys([122]);
 check.ok("switched off: no session", !seventh.is_active());
 seventh.type_keys([MED_key.TAB]);
