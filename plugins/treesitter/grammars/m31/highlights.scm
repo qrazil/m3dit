@@ -24,7 +24,7 @@
 (primitive_type) @type.builtin
 
 ((type_identifier) @type.builtin
-  (#any-of? @type.builtin "Array" "Chan" "List" "Map" "Option" "Result"))
+  (#any-of? @type.builtin "Arena" "Array" "Chan" "FlatList" "List" "Map" "Option" "OrderedMap" "Result"))
 
 (scoped_type_identifier
   module: (identifier) @module)
@@ -84,7 +84,7 @@
 
 ((call_expression
   function: (identifier) @function.builtin)
-  (#any-of? @function.builtin "clone" "close" "concat" "print" "recv" "send" "trap"))
+  (#any-of? @function.builtin "clone" "close" "concat" "print" "recv" "send" "stack" "trap"))
 
 (named_argument
   name: (identifier) @variable.parameter)

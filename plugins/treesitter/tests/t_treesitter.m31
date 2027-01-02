@@ -2,8 +2,10 @@
  * counts and `.`, `=`, `o`, folds and growing selections. */
 
 import grove.core.GRV_cache;
+import grove.core.GRV_glr;
 import grove.core.GRV_grammar;
 import grove.core.GRV_lang;
+import grove.core.GRV_lexer;
 import grove.core.GRV_lr;
 import plugins.treesitter.MEDX_treesitter_data;
 import plugins.treesitter.MEDX_treesitter_engine;
@@ -87,6 +89,27 @@ for (str name in MEDX_treesitter_data.NAMES) {
     alone.set_text(1, name, 1, "one\n");
     check.ok(name + " parses", alone.did_parse(1, Never()) && alone.is_parsed(1));
 }
+
+// ---- m31 0.17: a const method, a loop over a map, an arena
+const str M31_TEXT = "pub type Box {\n    int size;\n}\n\npub const int Box.double(const Box other) {\n    return size + other.size;\n}\n\nOrderedMap<str, int> ages = {\"ann\": 31};\nfor (str name, int age in ages) {\n    print(name + age.to_str());\n}\nfor (_, int age in ages) {\n    print(age);\n}\nArena arena = Arena();\n";
+
+match (GRV_grammar.load(MEDX_treesitter_data.text_of("m31", "grammar"))) {
+    case Err(str reason): {
+        check.ok("m31: " + reason, false);
+    }
+    case Ok(GRV_grammar.Grammar grammar): {
+        GRV_lang.Lang lang = GRV_lang.build(grammar);
+        GRV_lexer.Lexer lexer = GRV_lexer.make(MEDX_treesitter_pack.unpack(MEDX_treesitter_data.text_of("m31", "table"), lang));
+        check.ok("m31 0.17 parses without an error", !GRV_glr.parse(lexer, M31_TEXT).has_errors());
+        check.ok("a broken text has one", GRV_glr.parse(lexer, "for (str name, in ages) {\n").has_errors());
+    }
+}
+MEDX_treesitter_engine.Engine own = MEDX_treesitter_engine.Engine();
+own.did_load("m31");
+own.set_text(1, "m31", 1, M31_TEXT);
+check.ok("m31 is parsed", own.did_parse(1, Never()));
+check.eq_str("the const method", classes(own, 1, 4, "pub const int Box.double(const Box other) {"), "ddddddddd eeeeeee.llllll.ddddd eee ........");
+check.eq_str("the loop over a map", classes(own, 1, 9, "for (str name, int age in ages) {"), "ddd .eee ..... eee ... dd .......");
 // ---- files and fences
 check.eq_str("sh is bash", MEDX_treesitter_layers.grammar_of("sh", "/a/.bashrc"), "bash");
 check.eq_str("tsx is a language of its own", MEDX_treesitter_layers.grammar_of("typescript", "a.tsx"), "tsx");
