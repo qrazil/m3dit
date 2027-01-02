@@ -518,7 +518,9 @@ pub bytes staged_content(Hunks hunks, int index, bytes index_bytes, List<str> bu
     bool is_bare = is_last_bare(target) && hunks.base_froms[index] + hunks.base_counts[index] == target.size();
     if (is_bare && hunks.base_counts[index] == 0 && hunks.counts[index] > 0) {
         // lines appended after a last line that had no terminator: it needs one now
-        target[target.size() - 1].push(10);
+        bytes last = clone(target[target.size() - 1]);
+        last.push(10);
+        target[target.size() - 1] = last;
     }
     return take_hunk(hunks, index, target, ended_lines(buffer, is_bare));
 }

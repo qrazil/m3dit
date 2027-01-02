@@ -102,7 +102,11 @@ Result<bool, str> answered(Offer offer, MEDX_lsp_server.Server server, MED_ext.C
         return MEDX_lsp_client.done();
     }
     MED_ext_complete.Answer answer = MED_ext_complete.Answer(is_incomplete: MED_rpc.is_true(MED_rpc.member(message.body, "isIncomplete")));
-    offer.raw = rows_of(message.body);
+    // a list of its own: a resolved item, which is part of another message, takes the place of one
+    offer.raw = [];
+    for (json.Value one in rows_of(message.body)) {
+        offer.raw.push(one);
+    }
     offer.resolved = [];
     offer.is_incomplete = answer.is_incomplete;
     str line = context.line(query.row);
