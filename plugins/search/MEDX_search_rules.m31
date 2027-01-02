@@ -84,7 +84,7 @@ pub str wanted_path(str line) {
 pub List<str> lines_of(str text) {
     List<str> lines = text.split("\n");
     if (lines.size() > 1 && lines[lines.size() - 1].size() == 0) {
-        lines = lines.slice(0, lines.size() - 1);
+        lines.pop();
     }
     if (!text.contains("\r\n")) {
         return lines;

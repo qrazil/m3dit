@@ -24,7 +24,7 @@ Result<bool, str> note(Mirror mirror, MED_ext.Ctx context, MED_ext.Info info) {
     mirror.seen.push(info.buffer_id.to_str() + ": " + info.start_row.to_str() + " " + info.old_end.to_str() + " " + info.new_end.to_str() + info.origin);
     str key = info.buffer_id.to_str();
     List<str> old = mirror.copies.get(key).or([""]);
-    List<str> fresh = old.slice(0, info.start_row);
+    List<str> fresh = clone(old.slice(0, info.start_row));
     for (int row in info.start_row .. info.new_end) {
         fresh.push(context.line(row));
     }

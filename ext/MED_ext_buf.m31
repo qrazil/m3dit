@@ -211,7 +211,7 @@ pub List<str> Buf.lines(int first, int stop) {
             if (first < 0 || first >= end) {
                 return [];
             }
-            return found.buffer.lines.slice(first, end);
+            return clone(found.buffer.lines.slice(first, end));
         }
         case None: {
             return [];

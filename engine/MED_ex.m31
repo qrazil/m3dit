@@ -2276,8 +2276,7 @@ Step cmd_copymove(MED_editor.Editor editor, MED_editor.Host host, Cmd cmd) {
     int first_row = first_line - 1;
     int last_row = end_line - 1;
     Map<str, MED_buffer.Pos> saved = {};
-    for (str key_text in editor.marks.keys()) {
-        MED_buffer.Pos position = editor.marks.get(key_text).or(MED_buffer.Pos(0, 0));
+    for (str key_text, MED_buffer.Pos position in editor.marks) {
         saved.set(key_text, MED_buffer.Pos(moved_row(position.row, first_row, last_row, dest), position.col));
     }
     MED_editor.VisualArea area = editor.snapshot_area();
@@ -3399,8 +3398,8 @@ Step cmd_command(MED_editor.Editor editor, Cmd cmd) {
     str rest = cmd.arg.trim();
     if (rest == "") {
         List<str> lines = [];
-        for (str name in editor.user_defs.keys()) {
-            List<str> parts = editor.user_defs.get(name).or("").split(MED_autocmd.SEP);
+        for (str name, str definition in editor.user_defs) {
+            List<str> parts = definition.split(MED_autocmd.SEP);
             if (parts.size() >= 3) {
                 lines.push("    " + name + "  " + parts[0] + "  " + parts.slice(2, parts.size()).join(MED_autocmd.SEP));
             }

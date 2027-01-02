@@ -2221,9 +2221,9 @@ pub void Registry.set_off(int owner, bool is_off, MED_ext_buf.Host host) {
         if (capture_owner == owner) {
             end_capture();
         }
-        for (int number in sign_sets.keys()) {
+        for (int number, List<SignSet> sets in sign_sets) {
             List<SignSet> kept = [];
-            for (SignSet one in sign_sets.get(number).or([])) {
+            for (SignSet one in sets) {
                 if (one.owner != owner) {
                     kept.push(one);
                 }
@@ -3561,7 +3561,7 @@ pub bool Registry.did_poll_procs(Ctx context) {
         did_run = true;
     }
     // a handler may start another program: that one's turn is the next tick
-    List<ProcEntry> polled = procs.slice(0, procs.size());
+    List<ProcEntry> polled = clone(procs);
     for (ProcEntry entry in polled) {
         if (extensions[entry.owner].is_off) {
             continue;
@@ -4695,7 +4695,7 @@ pub bool Ctx.did_set_global_state_lines(str name, List<str> lines) {
 /** Say that the user went to the file `absolute`: the service `file.visited`, which the finder answers to list often and
  * recently used files first. Nothing happens without it. */
 pub void Ctx.note_visit(str absolute) {
-    service("file.visited", json.Value.Str(absolute));
+    service("file.visited", Arena().make(json.Value.Str(absolute)));
 }
 
 /// Whether there is a state directory to keep `state_lines` in.
@@ -5230,7 +5230,7 @@ pub List<int> Ctx.operator_range() {
 
 /// While `=` asks an indent provider: the first and last row it covers; else [] (0.16.0).
 pub List<int> Ctx.reindent_rows() {
-    return editor.reindent_rows.slice(0, editor.reindent_rows.size());
+    return clone(editor.reindent_rows);
 }
 
 /** Whether what an indent provider is asked for belongs to a key the user types in a text and must be answered at once: a new line.

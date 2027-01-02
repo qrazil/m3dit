@@ -1338,7 +1338,7 @@ str json_text(json.Value value) {
                     }
                     case Array(List<json.Value> inner): {
                     }
-                    case Object(Map<str, json.Value> members): {
+                    case Object(OrderedMap<str, json.Value> members): {
                     }
                 }
             }
@@ -1356,7 +1356,7 @@ str json_text(json.Value value) {
         case Float(float real): {
             return "";
         }
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
             return "";
         }
     }
@@ -1384,7 +1384,7 @@ List<str> json_words(json.Value value) {
                     }
                     case Array(List<json.Value> inner): {
                     }
-                    case Object(Map<str, json.Value> members): {
+                    case Object(OrderedMap<str, json.Value> members): {
                     }
                 }
             }
@@ -1397,7 +1397,7 @@ List<str> json_words(json.Value value) {
         }
         case Float(float real): {
         }
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
         }
     }
     return words;
@@ -1410,11 +1410,10 @@ pub List<Entry> parse_user_file(str source) {
     match (json.parse(source)) {
         case Ok(json.Value root): {
             match (root) {
-                case Object(Map<str, json.Value> members): {
-                    for (str name in members.keys()) {
-                        json.Value one = members.get(name).or(json.Value.Null);
+                case Object(OrderedMap<str, json.Value> members): {
+                    for (str name, json.Value one in members) {
                         match (one) {
-                            case Object(Map<str, json.Value> fields): {
+                            case Object(OrderedMap<str, json.Value> fields): {
                                 Entry entry = Entry();
                                 entry.name = name;
                                 entry.prefixes = json_words(fields.get("prefix").or(json.Value.Null));

@@ -676,7 +676,7 @@ pub Option<List<GIT_log.Entry>> log_of(Repo repo, str relative, int first_line, 
     }
     if (first_line <= 0) {
         if (limit >= 0 && history.size() > limit) {
-            return Option<List<GIT_log.Entry>>.Some(history.slice(0, limit));
+            return Option<List<GIT_log.Entry>>.Some(clone(history.slice(0, limit)));
         }
         return Option<List<GIT_log.Entry>>.Some(history);
     }

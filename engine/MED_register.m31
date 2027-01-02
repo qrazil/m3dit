@@ -71,14 +71,8 @@ pub type Registers {
 /// Registers of their own with what these hold (another cursor's). A Reg is never changed in place.
 pub Registers Registers.copy() {
     Registers made = Registers();
-    for (str name in slots.keys()) {
-        match (slots.get(name)) {
-            case Some(Reg reg): {
-                made.slots.set(name, reg);
-            }
-            case None: {
-            }
-        }
+    for (str name, Reg reg in slots) {
+        made.slots.set(name, reg);
     }
     made.previous = previous;
     made.has_clipboard = has_clipboard;

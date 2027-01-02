@@ -280,7 +280,7 @@ void run_round(MED_editor.Editor editor, MED_editor.Host host, Work work, Work l
         one.is_gone = false;
         one.regs.follow_clipboard(home.regs);
     }
-    List<MED_sel.Cursor> parked = turns.slice(0, turns.size());
+    List<MED_sel.Cursor> parked = clone(turns);
     parked.push(home);
     editor.cursors = parked;
     editor.cursor_round = MED_editor.ROUND;
@@ -293,7 +293,7 @@ void run_round(MED_editor.Editor editor, MED_editor.Host host, Work work, Work l
             continue;
         }
         enter(editor, one);
-        editor.pending = home.pending.slice(0, home.pending.size());
+        editor.pending = clone(home.pending);
         work.run(editor);
         leave(editor, one);
     }
@@ -569,7 +569,7 @@ int turn_of(MED_editor.Editor editor, MED_editor.Host host, int key) {
     if (editor.is_select) {
         return PRIMARY;
     }
-    List<int> keys = editor.pending.slice(0, editor.pending.size());
+    List<int> keys = clone(editor.pending);
     int count = keys.size();
     keys.push(key);
     if (key == 61 && count > 0 && keys[count - 1] == 34) {
@@ -671,7 +671,7 @@ void type_elsewhere(MED_editor.Editor editor, MED_editor.Host host, str typed, s
     MED_sel.Cursor home = MED_sel.Cursor();
     save(editor, home);
     List<MED_sel.Cursor> others = editor.cursors;
-    List<MED_sel.Cursor> parked = others.slice(0, others.size());
+    List<MED_sel.Cursor> parked = clone(others);
     parked.push(home);
     editor.cursors = parked;
     for (int turn in 0 .. others.size()) {

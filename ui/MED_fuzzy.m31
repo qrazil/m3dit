@@ -1148,7 +1148,7 @@ pub Query parse(str line) {
         if (from >= stop) {
             continue;
         }
-        term.pattern = chars.slice(from, stop);
+        term.pattern = clone(chars.slice(from, stop));
         term.is_sensitive = has_upper(term.pattern);
         if (!term.is_sensitive) {
             term.pattern = compared(term.pattern, false);
@@ -1178,7 +1178,7 @@ pub List<Ranked> rank(Query query, List<str> candidates, int limit) {
     }
     found.sort();
     if (limit >= 0 && found.size() > limit) {
-        return found.slice(0, limit);
+        return clone(found.slice(0, limit));
     }
     return found;
 }

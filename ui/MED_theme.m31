@@ -592,11 +592,11 @@ pub type Layer {
  * A value that cannot be read becomes a warning, not a failure. */
 pub void Layer.resolve(Map<str, str> inherited) {
     Map<str, str> palette_all = {};
-    for (str key in inherited.keys()) {
-        palette_all.set(key, inherited.get(key).or(""));
+    for (str key, str colour in inherited) {
+        palette_all.set(key, colour);
     }
-    for (str key in palette.keys()) {
-        palette_all.set(key, palette.get(key).or(""));
+    for (str key, str colour in palette) {
+        palette_all.set(key, colour);
     }
     entries = {};
     warnings = [];
@@ -1192,11 +1192,11 @@ Result<Merged, str> merge_chain(str name, str directory, bool is_user_allowed, L
     if (layer.transparent.size() > 0) {
         out.transparent = layer.transparent;
     }
-    for (str scope in layer.entries.keys()) {
-        out.entries.set(scope, layer.entries.get(scope).or(TUI_style.Style()));
+    for (str scope, TUI_style.Style entry in layer.entries) {
+        out.entries.set(scope, entry);
     }
-    for (str colour in layer.palette.keys()) {
-        out.palette.set(colour, layer.palette.get(colour).or(""));
+    for (str colour, str value in layer.palette) {
+        out.palette.set(colour, value);
     }
     for (str warning in layer.warnings) {
         out.warnings.push(warning);

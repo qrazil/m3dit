@@ -11,6 +11,8 @@ CI is green, and a version whose CI is red is not tagged: the fix ships as the n
 - **The extension API is 0.17.0** (docs/EXTENSIONS.md section 0.17), so a plugin has to be built again. A plugin no longer keeps a buffer handle (`Buf`), a `Layer` or a `Ctx` from one call to
   the next: it keeps the number of the buffer and asks `Ctx.buffer_of`. `MED_rpc.Client.request` and `cancel` take the `Ctx`, and
   a buffer is edited through it: `Ctx.did_set_lines` and `Ctx.did_replace_in` instead of `Buf.did_set_lines` and `Buf.did_replace`. This ends the reference loops inside m3 that 1.0.0 waits for. Nothing changes for users.
+- **m3 is built with m31 0.17.** A plugin that uses `List.slice` as a copy, or `Map<str, json.Value>`, needs a small change; docs/EXTENSIONS.md section 0.17 has the table.
+- The tree-sitter grammar for m31 reads the syntax of m31 0.17: `const` methods, loops over a map, and the types `Arena`, `FlatList` and `OrderedMap`.
 
 ## 0.33.0
 

@@ -139,7 +139,7 @@ pub List<int> classes_of(MED_editor.Editor editor, int row, str lang) {
             // `update` stops at the first row that begins as before, and would not see the changes below it
             if (editor.syn.valid > from) {
                 editor.syn.valid = from;
-                editor.syn.starts = editor.syn.starts.slice(0, from + 1);
+                editor.syn.starts = clone(editor.syn.starts.slice(0, from + 1));
             }
             editor.syn.lines = editor.buffer.lines;
             editor.syn.synced = editor.buffer.line_count();

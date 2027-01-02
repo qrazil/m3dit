@@ -255,7 +255,7 @@ Parsed plugin_command(Parsed result, List<int> keys, int index, int count, int p
     result.kind = K_PLUGIN;
     result.plugin = plugin;
     result.count = count;
-    result.keys = keys.slice(index, index + length);
+    result.keys = clone(keys.slice(index, index + length));
     result.body = result.keys;
     result.consumed = index + length;
     return result;
@@ -314,7 +314,7 @@ pub Parsed parse(List<int> keys, bool is_visual, MED_plugkeys.Table table) {
         if (length > 0) {
             result.status = COMPLETE;
             result.count = count;
-            result.keys = keys.slice(index, index + length);
+            result.keys = clone(keys.slice(index, index + length));
             result.consumed = index + length;
             result.body = result.keys;
             if (key == 105 || key == 97) {
@@ -331,7 +331,7 @@ pub Parsed parse(List<int> keys, bool is_visual, MED_plugkeys.Table table) {
         result.status = COMPLETE;
         result.kind = K_CMD;
         result.count = count;
-        result.keys = keys.slice(index, index + clen);
+        result.keys = clone(keys.slice(index, index + clen));
         result.body = result.keys;
         result.consumed = index + clen;
         return result;
@@ -412,7 +412,7 @@ pub Parsed parse(List<int> keys, bool is_visual, MED_plugkeys.Table table) {
             result.is_doubled = true;
             result.status = COMPLETE;
             result.consumed = other_index;
-            result.body = keys.slice(index, index + op_at_value.length);
+            result.body = clone(keys.slice(index, index + op_at_value.length));
             if (result.force != 0) {
                 result.body.push(result.force);
             }
@@ -428,10 +428,10 @@ pub Parsed parse(List<int> keys, bool is_visual, MED_plugkeys.Table table) {
         if (length < 0) {
             return outcome(INVALID);
         }
-        result.keys = keys.slice(other_index, other_index + length);
+        result.keys = clone(keys.slice(other_index, other_index + length));
         result.status = COMPLETE;
         result.consumed = other_index + length;
-        result.body = keys.slice(index, index + op_at_value.length);
+        result.body = clone(keys.slice(index, index + op_at_value.length));
         if (result.force != 0) {
             result.body.push(result.force);
         }
@@ -448,7 +448,7 @@ pub Parsed parse(List<int> keys, bool is_visual, MED_plugkeys.Table table) {
         result.status = COMPLETE;
         result.kind = K_MOTION;
         result.count = count;
-        result.keys = keys.slice(index, index + length);
+        result.keys = clone(keys.slice(index, index + length));
         result.body = result.keys;
         result.consumed = index + length;
         return result;
@@ -460,7 +460,7 @@ pub Parsed parse(List<int> keys, bool is_visual, MED_plugkeys.Table table) {
     result.status = COMPLETE;
     result.kind = K_CMD;
     result.count = count;
-    result.keys = keys.slice(index, index + clen);
+    result.keys = clone(keys.slice(index, index + clen));
     result.body = result.keys;
     result.consumed = index + clen;
     return result;

@@ -69,7 +69,7 @@ bool Answer.did_tick(MED_ext.Ctx context, int elapsed_ms) {
     add(lines, text);
     add(ghost, text);
     if (lines.size() > KEEP) {
-        lines = lines.slice(lines.size() - KEEP, lines.size());
+        lines = clone(lines.slice(lines.size() - KEEP, lines.size()));
     }
     show_ghost(context);
     return true;

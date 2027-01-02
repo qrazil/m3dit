@@ -744,7 +744,7 @@ pub void App.apply_session_layout(MED_session.Session session) {
 
 // The windows of a layout string: ids from `next_win`, each showing the buffer of the session's window of that leaf.
 MED_window.Tree App.parse_layout(str text, MED_session.Page record, List<MED_window.Win> placed_wins) {
-    List<MED_window.Node> stack = [];
+    List<MED_window.Node> open_nodes = [];
     List<bool> kinds = [];
     MED_window.Tree tree = MED_window.Tree();
     int index = 0;
@@ -762,21 +762,21 @@ MED_window.Tree App.parse_layout(str text, MED_session.Page record, List<MED_win
             }
             placed_wins.push(MED_window.Win(id, buffer_id, row: entry.row, col: entry.col));
             MED_window.Node node = tree.leaf(id);
-            if (stack.size() == 0) {
+            if (open_nodes.size() == 0) {
                 tree.set_top(node);
             } else {
-                stack[stack.size() - 1].add(node);
+                open_nodes[open_nodes.size() - 1].add(node);
             }
             index = index + 1;
         } else if (byte == 118 || byte == 104) {
-            stack.push(tree.branch(byte == 118, []));
+            open_nodes.push(tree.branch(byte == 118, []));
             index = index + 2;
         } else if (byte == 41) {
-            MED_window.Node done_node = stack.pop();
-            if (stack.size() == 0) {
+            MED_window.Node done_node = open_nodes.pop();
+            if (open_nodes.size() == 0) {
                 tree.set_top(done_node);
             } else {
-                stack[stack.size() - 1].add(done_node);
+                open_nodes[open_nodes.size() - 1].add(done_node);
             }
             index = index + 1;
         } else {
@@ -2958,7 +2958,7 @@ void App.drop_listing(int id) {
 
 /// A key typed in Normal mode in a listing: true when the plugin did the command it ends.
 bool App.did_directory_key(int key) {
-    List<int> keys = editor.pending.slice(0, editor.pending.size());
+    List<int> keys = clone(editor.pending);
     keys.push(key);
     MED_ext.Ctx context = directory_context(path);
     bool did_take = ext.directory_driver.did_key(context, path, keys);
@@ -5204,11 +5204,11 @@ void App.draw_window(TUI_buffer.Buffer buffer, MED_window.Placed frame, bool is_
                 break_spots.push(part * text_width);
             }
         } else if (is_wrap) {
-            List<int> wanted = breaks.slice(0, breaks.size());
+            List<int> wanted = clone(breaks);
             wanted.push(line.size());
             List<int> found_spots = MED_text.spots_of(line, wanted, subject.tab);
             line_cells = found_spots[found_spots.size() - 1];
-            break_spots = found_spots.slice(0, found_spots.size() - 1);
+            break_spots = clone(found_spots.slice(0, found_spots.size() - 1));
         }
         if (is_wrap && !dress.has_pads && subject.row == row && subject.col >= line.size() && subject.mode != MED_editor.NORMAL && subject.mode != MED_editor.VISUAL) {
             // the cursor after the last character may need a row of its own
@@ -8712,7 +8712,7 @@ List<str> read_preview(str file) {
             }
             List<str> lines = text.split("\n");
             if (lines.size() > PREVIEW_LINES) {
-                lines = lines.slice(0, PREVIEW_LINES);
+                lines = clone(lines.slice(0, PREVIEW_LINES));
             }
             // CRLF files: the carriage return is not part of the line
             for (int spot in 0 .. lines.size()) {

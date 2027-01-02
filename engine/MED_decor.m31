@@ -365,7 +365,7 @@ void shift_spans(Layer layer, Shift change, bool is_same_lines) {
         }
         return;
     }
-    List<Span> fresh = layer.spans.slice(0, first);
+    List<Span> fresh = clone(layer.spans.slice(0, first));
     for (Span span in moved) {
         fresh.push(span);
     }

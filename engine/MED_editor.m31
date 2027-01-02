@@ -1359,11 +1359,11 @@ void Editor.land(Node node, List<Landing> landings, bool is_undoing, int old_lin
 // The lowercase marks, a copy.
 Map<str, MED_buffer.Pos> Editor.snapshot_named() {
     Map<str, MED_buffer.Pos> copy = {};
-    for (str name in marks.keys()) {
+    for (str name, MED_buffer.Pos spot in marks) {
         if (name.size() == 1) {
             int code = name.byte_at(0);
             if (code >= 97 && code <= 122) {
-                copy.set(name, marks.get(name).or(MED_buffer.Pos(-1, 0)));
+                copy.set(name, spot);
             }
         }
     }
@@ -1401,15 +1401,13 @@ void Editor.swap_named(Node node, Map<str, MED_buffer.Pos> before, VisualArea ar
         restore_area(node.area);
         node.area = area;
     }
-    for (str name in node.namedm.keys()) {
-        MED_buffer.Pos saved = node.namedm.get(name).or(MED_buffer.Pos(-1, 0));
+    for (str name, MED_buffer.Pos saved in node.namedm) {
         if (saved.row >= 0) {
             marks.set(name, saved);
         }
     }
     Map<str, MED_buffer.Pos> kept = {};
-    for (str name in before.keys()) {
-        MED_buffer.Pos old = before.get(name).or(MED_buffer.Pos(-1, 0));
+    for (str name, MED_buffer.Pos old in before) {
         if (old.row >= 0) {
             kept.set(name, old);
         }

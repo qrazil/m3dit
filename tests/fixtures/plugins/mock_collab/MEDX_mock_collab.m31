@@ -147,8 +147,7 @@ void Share.draw_peers(MED_ext.Ctx context, MED_ext_buf.Buf buffer) {
     str screen = shown(text());
     List<MED_ext_vt.Caret> carets = [];
     List<MED_ext_vt.Highlight> selected = [];
-    for (str peer in peers.keys()) {
-        List<int> numbers = peers.get(peer).or([]);
+    for (str peer, List<int> numbers in peers) {
         int index = 0;
         while (index + 3 < numbers.size()) {
             MED_buffer.Pos head = spot_of(screen, numbers[index], numbers[index + 1]);
@@ -368,7 +367,7 @@ Result<bool, str> Share.tick_in(MED_ext_buf.Buf buffer, MED_ext.Ctx context) {
             for (str word in line.substr(2, line.size()).split(" ")) {
                 numbers.push(word.parse_int().or(0));
             }
-            peers.set(numbers[0].to_str(), numbers.slice(1, numbers.size()));
+            peers.set(numbers[0].to_str(), clone(numbers.slice(1, numbers.size())));
             continue;
         }
         for (MED_ext_buf.TextEdit edit in receive(line)) {

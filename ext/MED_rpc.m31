@@ -27,34 +27,43 @@ const int BODY_LIMIT = 268435456;
 
 // ------------------------------------------------------------------ JSON values
 
+/* Every value made here is an arena of its own, and `object` and `array` copy their parts into theirs: what a server sent and what
+ * the plugin made go together, whatever document they come from. */
+
 /// An object from parallel lists of keys and values.
 pub json.Value object(List<str> keys, List<json.Value> values) {
-    Map<str, json.Value> members = {};
+    Arena arena = Arena();
+    OrderedMap<str, json.Value> members = arena.make({});
     for (int index in 0 .. keys.size()) {
-        members.set(keys[index], values[index]);
+        members.set(keys[index], arena.make(clone(values[index])));
     }
-    return json.Value.Object(members);
+    return arena.make(json.Value.Object(members));
 }
 
 pub json.Value text(str value) {
-    return json.Value.Str(value);
+    return Arena().make(json.Value.Str(value));
 }
 
 pub json.Value number(int value) {
-    return json.Value.Int(value);
+    return Arena().make(json.Value.Int(value));
 }
 
 pub json.Value flag(bool is_set) {
-    return json.Value.Bool(is_set);
+    return Arena().make(json.Value.Bool(is_set));
 }
 
 pub json.Value array(List<json.Value> items) {
-    return json.Value.Array(items);
+    Arena arena = Arena();
+    List<json.Value> copies = arena.make([]);
+    for (json.Value item in items) {
+        copies.push(arena.make(clone(item)));
+    }
+    return arena.make(json.Value.Array(copies));
 }
 
-Map<str, json.Value> members_of(json.Value value) {
+OrderedMap<str, json.Value> members_of(json.Value value) {
     match (value) {
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
             return members;
         }
         case Array(List<json.Value> items): {
@@ -91,7 +100,7 @@ pub str text_of(json.Value value) {
         }
         case Array(List<json.Value> items): {
         }
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
         }
         case Int(int whole): {
         }
@@ -113,7 +122,7 @@ pub int int_of(json.Value value, int fallback) {
         }
         case Array(List<json.Value> items): {
         }
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
         }
         case Str(str words): {
         }
@@ -133,7 +142,7 @@ pub List<json.Value> items_of(json.Value value) {
         case Array(List<json.Value> items): {
             return items;
         }
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
         }
         case Str(str words): {
         }
@@ -156,7 +165,7 @@ pub bool is_null(json.Value value) {
         }
         case Array(List<json.Value> items): {
         }
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
         }
         case Str(str words): {
         }
@@ -178,7 +187,7 @@ pub bool is_true(json.Value value) {
         }
         case Array(List<json.Value> items): {
         }
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
         }
         case Str(str words): {
         }

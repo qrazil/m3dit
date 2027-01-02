@@ -44,8 +44,8 @@ pub int Store.size(str name) {
 /// The names of the lists that hold rows, in the order they were made.
 pub List<str> Store.names() {
     List<str> out = [];
-    for (str one in bags.keys()) {
-        if (bags.get(one).or(Bag()).rows.size() > 0) {
+    for (str one, Bag bag in bags) {
+        if (bag.rows.size() > 0) {
             out.push(one);
         }
     }

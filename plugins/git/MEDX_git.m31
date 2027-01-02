@@ -89,8 +89,7 @@ Option<FileInfo> known_of(State state, MED_service.Subject subject) {
     if (subject.buffer_id > 0) {
         return state.files.get(subject.buffer_id.to_str());
     }
-    for (str number in state.files.keys()) {
-        FileInfo known = state.files.get(number).or(FileInfo());
+    for (_, FileInfo known in state.files) {
         if (known.path == subject.path && known.path.size() > 0) {
             return Option<FileInfo>.Some(known);
         }

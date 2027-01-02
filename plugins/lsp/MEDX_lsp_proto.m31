@@ -164,7 +164,7 @@ pub List<Diagnostic> diagnostics_of(json.Value parameters) {
         json.Value from_value = MED_rpc.member(range, "start");
         json.Value to_value = MED_rpc.member(range, "end");
         int severity = MED_rpc.int_of(MED_rpc.member(item, "severity"), 1);
-        out.push(Diagnostic(MED_rpc.int_of(MED_rpc.member(from_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(from_value, "character"), 0), MED_rpc.int_of(MED_rpc.member(to_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(to_value, "character"), 0), severity, MED_rpc.text_of(MED_rpc.member(item, "message"))));
+        out.push(Diagnostic(MED_rpc.int_of(MED_rpc.member(from_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(from_value, "character"), 0), MED_rpc.int_of(MED_rpc.member(to_value, "line"), 0), MED_rpc.int_of(MED_rpc.member(to_value, "character"), 0), severity, clone(MED_rpc.text_of(MED_rpc.member(item, "message")))));
     }
     return out;
 }
@@ -456,9 +456,9 @@ pub List<FileEdits> workspace_edits(json.Value edit) {
     List<FileEdits> out = [];
     json.Value changes = MED_rpc.member(edit, "changes");
     match (changes) {
-        case Object(Map<str, json.Value> members): {
-            for (str uri in members.keys()) {
-                out.push(FileEdits(path_of(uri), edits_of(members.get(uri).or(json.Value.Null))));
+        case Object(OrderedMap<str, json.Value> members): {
+            for (str uri, json.Value edits in members) {
+                out.push(FileEdits(path_of(uri), edits_of(edits)));
             }
         }
         case Null: {
@@ -498,7 +498,7 @@ pub List<str> apply_edits(List<str> lines, List<TextEdit> edits) {
         }
         ordered.insert(place, one);
     }
-    List<str> result = lines.slice(0, lines.size());
+    List<str> result = clone(lines);
     if (result.size() == 0) {
         result.push("");
     }
@@ -527,7 +527,7 @@ pub List<str> apply_edits(List<str> lines, List<TextEdit> edits) {
         }
         str replaced = head.substr(0, start_byte) + inserted + tail.substr(end_byte, tail.size());
         List<str> pieces = replaced.split("\n");
-        List<str> next = result.slice(0, first);
+        List<str> next = clone(result.slice(0, first));
         for (str piece in pieces) {
             next.push(piece);
         }
@@ -541,26 +541,26 @@ pub List<str> apply_edits(List<str> lines, List<TextEdit> edits) {
 
 /// The parameters of `initialize` for the project at `root`.
 pub json.Value initialize_parameters(str root) {
-    json.Value yes = json.Value.Bool(true);
+    json.Value yes = MED_rpc.flag(true);
     json.Value synchronization = MED_rpc.object(["didSave", "dynamicRegistration"], [yes, yes]);
-    json.Value markup = MED_rpc.object(["contentFormat", "dynamicRegistration"], [json.Value.Array([MED_rpc.text("markdown"), MED_rpc.text("plaintext")]), yes]);
-    json.Value diagnostics = MED_rpc.object(["relatedInformation", "versionSupport"], [json.Value.Bool(false), yes]);
-    json.Value signature = MED_rpc.object(["signatureInformation", "dynamicRegistration"], [MED_rpc.object(["documentationFormat", "parameterInformation"], [json.Value.Array([MED_rpc.text("plaintext")]), MED_rpc.object(["labelOffsetSupport"], [yes])]), yes]);
-    json.Value completion_item = MED_rpc.object(["snippetSupport", "documentationFormat", "resolveSupport", "insertReplaceSupport", "commitCharactersSupport", "labelDetailsSupport", "preselectSupport"], [yes, json.Value.Array([MED_rpc.text("markdown"), MED_rpc.text("plaintext")]), MED_rpc.object(["properties"], [json.Value.Array([MED_rpc.text("documentation"), MED_rpc.text("detail"), MED_rpc.text("additionalTextEdits")])]), yes, yes, yes, yes]);
+    json.Value markup = MED_rpc.object(["contentFormat", "dynamicRegistration"], [MED_rpc.array([MED_rpc.text("markdown"), MED_rpc.text("plaintext")]), yes]);
+    json.Value diagnostics = MED_rpc.object(["relatedInformation", "versionSupport"], [MED_rpc.flag(false), yes]);
+    json.Value signature = MED_rpc.object(["signatureInformation", "dynamicRegistration"], [MED_rpc.object(["documentationFormat", "parameterInformation"], [MED_rpc.array([MED_rpc.text("plaintext")]), MED_rpc.object(["labelOffsetSupport"], [yes])]), yes]);
+    json.Value completion_item = MED_rpc.object(["snippetSupport", "documentationFormat", "resolveSupport", "insertReplaceSupport", "commitCharactersSupport", "labelDetailsSupport", "preselectSupport"], [yes, MED_rpc.array([MED_rpc.text("markdown"), MED_rpc.text("plaintext")]), MED_rpc.object(["properties"], [MED_rpc.array([MED_rpc.text("documentation"), MED_rpc.text("detail"), MED_rpc.text("additionalTextEdits")])]), yes, yes, yes, yes]);
     json.Value completion = MED_rpc.object(["contextSupport", "completionItem", "dynamicRegistration"], [yes, completion_item, yes]);
     json.Value plain = MED_rpc.object(["dynamicRegistration"], [yes]);
-    json.Value definition = MED_rpc.object(["linkSupport", "dynamicRegistration"], [json.Value.Bool(false), yes]);
-    json.Value rename = MED_rpc.object(["prepareSupport", "dynamicRegistration"], [json.Value.Bool(false), yes]);
-    json.Value action = MED_rpc.object(["isPreferredSupport", "dataSupport", "resolveSupport", "dynamicRegistration"], [json.Value.Bool(false), yes, MED_rpc.object(["properties"], [json.Value.Array([MED_rpc.text("edit")])]), yes]);
+    json.Value definition = MED_rpc.object(["linkSupport", "dynamicRegistration"], [MED_rpc.flag(false), yes]);
+    json.Value rename = MED_rpc.object(["prepareSupport", "dynamicRegistration"], [MED_rpc.flag(false), yes]);
+    json.Value action = MED_rpc.object(["isPreferredSupport", "dataSupport", "resolveSupport", "dynamicRegistration"], [MED_rpc.flag(false), yes, MED_rpc.object(["properties"], [MED_rpc.array([MED_rpc.text("edit")])]), yes]);
     json.Value document_capabilities = MED_rpc.object(["completion", "synchronization", "hover", "signatureHelp", "inlayHint", "definition", "references", "rename", "codeAction", "formatting", "semanticTokens", "publishDiagnostics"], [completion, synchronization, markup, signature, plain, definition, plain, rename, action, plain, semantic_tokens_capability(), diagnostics]);
     /* workspaceFolders is deliberately not declared: pyright then never starts
      * analysing (the root is passed as rootUri and as one workspace folder) */
-    json.Value workspace_capabilities = MED_rpc.object(["applyEdit", "workspaceEdit", "didChangeWatchedFiles"], [json.Value.Bool(true), MED_rpc.object(["documentChanges", "resourceOperations", "failureHandling"], [json.Value.Bool(true), json.Value.Array([MED_rpc.text("create"), MED_rpc.text("rename"), MED_rpc.text("delete")]), MED_rpc.text("abort")]), plain]);
-    json.Value window_capabilities = MED_rpc.object(["workDoneProgress"], [json.Value.Bool(true)]);
-    json.Value general = MED_rpc.object(["positionEncodings"], [json.Value.Array([MED_rpc.text("utf-16")])]);
+    json.Value workspace_capabilities = MED_rpc.object(["applyEdit", "workspaceEdit", "didChangeWatchedFiles"], [MED_rpc.flag(true), MED_rpc.object(["documentChanges", "resourceOperations", "failureHandling"], [MED_rpc.flag(true), MED_rpc.array([MED_rpc.text("create"), MED_rpc.text("rename"), MED_rpc.text("delete")]), MED_rpc.text("abort")]), plain]);
+    json.Value window_capabilities = MED_rpc.object(["workDoneProgress"], [MED_rpc.flag(true)]);
+    json.Value general = MED_rpc.object(["positionEncodings"], [MED_rpc.array([MED_rpc.text("utf-16")])]);
     json.Value capabilities = MED_rpc.object(["textDocument", "workspace", "window", "general"], [document_capabilities, workspace_capabilities, window_capabilities, general]);
     json.Value folder = MED_rpc.object(["uri", "name"], [MED_rpc.text(uri_of(root)), MED_rpc.text(base_name(root))]);
-    json.Value parameters = MED_rpc.object(["processId", "rootUri", "rootPath", "capabilities", "clientInfo", "workspaceFolders", "trace"], [json.Value.Null, MED_rpc.text(uri_of(root)), MED_rpc.text(root), capabilities, MED_rpc.object(["name", "version"], [MED_rpc.text("m3"), MED_rpc.text("0.1.0")]), json.Value.Array([folder]), MED_rpc.text("off")]);
+    json.Value parameters = MED_rpc.object(["processId", "rootUri", "rootPath", "capabilities", "clientInfo", "workspaceFolders", "trace"], [json.Value.Null, MED_rpc.text(uri_of(root)), MED_rpc.text(root), capabilities, MED_rpc.object(["name", "version"], [MED_rpc.text("m3"), MED_rpc.text("0.1.0")]), MED_rpc.array([folder]), MED_rpc.text("off")]);
     return parameters;
 }
 
@@ -575,9 +575,9 @@ json.Value semantic_tokens_capability() {
     for (str one in MEDX_lsp_semtok.STANDARD_MODIFIERS) {
         modifiers.push(MED_rpc.text(one));
     }
-    json.Value yes = json.Value.Bool(true);
-    json.Value off = json.Value.Bool(false);
-    return MED_rpc.object(["dynamicRegistration", "requests", "tokenTypes", "tokenModifiers", "formats", "overlappingTokenSupport", "multilineTokenSupport"], [yes, MED_rpc.object(["range", "full"], [off, yes]), json.Value.Array(types), json.Value.Array(modifiers), json.Value.Array([MED_rpc.text("relative")]), off, off]);
+    json.Value yes = MED_rpc.flag(true);
+    json.Value off = MED_rpc.flag(false);
+    return MED_rpc.object(["dynamicRegistration", "requests", "tokenTypes", "tokenModifiers", "formats", "overlappingTokenSupport", "multilineTokenSupport"], [yes, MED_rpc.object(["range", "full"], [off, yes]), MED_rpc.array(types), MED_rpc.array(modifiers), MED_rpc.array([MED_rpc.text("relative")]), off, off]);
 }
 
 /// The legend names of a `semanticTokensProvider` (`tokenTypes` or `tokenModifiers`).

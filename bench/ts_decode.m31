@@ -20,7 +20,7 @@ str ms_since(int began) {
 List<str> names = os.arguments();
 names.remove_at(0);
 if (names.size() == 0) {
-    names = MEDX_treesitter_data.NAMES.slice(0, MEDX_treesitter_data.NAMES.size);
+    names = clone(MEDX_treesitter_data.NAMES);
 }
 for (str name in names) {
     int began = timer.monotonic_ns();

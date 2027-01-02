@@ -274,8 +274,8 @@ Rebased rebase_back(List<MED_buffer.Edit> edits, List<Step> outside) {
 
 Map<str, MED_buffer.Pos> shifted_marks(Map<str, MED_buffer.Pos> marks, List<Step> outside) {
     Map<str, MED_buffer.Pos> moved = {};
-    for (str name in marks.keys()) {
-        MED_buffer.Pos spot = marks.get(name).or(MED_buffer.Pos(-1, 0));
+    for (str name, MED_buffer.Pos place in marks) {
+        MED_buffer.Pos spot = place;
         if (spot.row >= 0) {
             spot = shifted(spot, outside);
         }

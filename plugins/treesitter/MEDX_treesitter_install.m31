@@ -133,7 +133,7 @@ pub Result<bool, str> Installer.start(MED_ext.Ctx context, List<str> asked, str 
     is_busy = true;
     names = asked;
     wanted = files;
-    to_build = asked.slice(0, asked.size());
+    to_build = clone(asked);
     context.say("treesitter: fetching " + asked.join(" "));
     next(context, report);
     return Result<bool, str>.Ok(true);

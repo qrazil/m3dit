@@ -91,7 +91,7 @@ pub Session decode(str text) {
 
 /// How many windows a layout string names (`w` is one), -1 when it is not a layout.
 pub int layout_windows(str text) {
-    List<int> stack = [];
+    List<int> open_totals = [];
     int total = 0;
     int index = 0;
     bool is_expect = true;
@@ -103,7 +103,7 @@ pub int layout_windows(str text) {
                 index = index + 1;
                 is_expect = false;
             } else if ((byte == 118 || byte == 104) && index + 1 < text.size() && text.byte_at(index + 1) == 40) {
-                stack.push(total);
+                open_totals.push(total);
                 total = 0;
                 index = index + 2;
             } else {
@@ -113,16 +113,16 @@ pub int layout_windows(str text) {
             index = index + 1;
             is_expect = true;
         } else if (byte == 41) {
-            if (stack.size() == 0) {
+            if (open_totals.size() == 0) {
                 return -1;
             }
-            total = stack.pop() + total;
+            total = open_totals.pop() + total;
             index = index + 1;
         } else {
             return -1;
         }
     }
-    if (stack.size() != 0 || is_expect || total == 0) {
+    if (open_totals.size() != 0 || is_expect || total == 0) {
         return -1;
     }
     return total;

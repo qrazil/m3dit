@@ -97,11 +97,11 @@ str Pair.taken(int side, str where, bool is_put, MEDX_diff_lines.Settings settin
     if (is_put) {
         target = 1 - side;
     }
-    List<str> lines = texts[target].slice(0, texts[target].size());
+    List<str> lines = clone(texts[target]);
     List<MEDX_diff_lines.Replacement> wanted = MEDX_diff_lines.moved(aligned.blocks, MEDX_diff_lines.Request(own: side, first: first, last: last, size: larger(texts[side].size(), 1), is_put: is_put, has_range: ends.size() == 2, is_matched: settings.linematch > 0));
     for (int index in 0 .. wanted.size()) {
         MEDX_diff_lines.Replacement one = wanted[wanted.size() - 1 - index];
-        List<str> made = lines.slice(0, one.first);
+        List<str> made = clone(lines.slice(0, one.first));
         for (str line in texts[1 - target].slice(one.from, one.from_stop)) {
             made.push(line);
         }

@@ -95,14 +95,8 @@ void Search.find_combined(GRV_layer.Layer outer, GRV_tree.Tree tree, GRV_query.Q
         combined.set(one.pattern, piece);
         add_content(outer, tree, one, properties.contains("injection.include-children"), piece);
     }
-    for (int pattern in combined.keys()) {
-        match (combined.get(pattern)) {
-            case Some(Piece piece): {
-                take(piece, outer.depth + 1);
-            }
-            case None: {
-            }
-        }
+    for (_, Piece piece in combined) {
+        take(piece, outer.depth + 1);
     }
 }
 
@@ -121,7 +115,7 @@ pub void Search.keep_outside(int from, int stop) {
 
 /// The layers found and those not looked for yet.
 pub List<GRV_layer.Layer> Search.all() {
-    List<GRV_layer.Layer> both = layers.slice(0, layers.size());
+    List<GRV_layer.Layer> both = clone(layers);
     for (int index in 0 .. known.size()) {
         if (index >= is_taken.size() || !is_taken[index]) {
             both.push(known[index]);

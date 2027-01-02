@@ -233,7 +233,7 @@ pub Edit Buffer.splice(Pos from, Pos position, str replacement) {
     }
     if (pieces.size() > count + 64) {
         // many lines: the ones after them move once, not once for each
-        List<str> after = lines.slice(from.row + count, lines.size());
+        List<str> after = clone(lines.slice(from.row + count, lines.size()));
         while (lines.size() > from.row + count) {
             lines.pop();
         }

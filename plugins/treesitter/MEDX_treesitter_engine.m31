@@ -146,15 +146,9 @@ pub str Engine.problem_of(str name) {
 pub void Engine.unload(str name) {
     languages.remove(name);
     problems.remove(name);
-    for (int id in docs.keys()) {
-        match (docs.get(id)) {
-            case Some(Doc doc): {
-                if (doc.language == name) {
-                    docs.remove(id);
-                }
-            }
-            case None: {
-            }
+    for (int id, Doc doc in docs) {
+        if (doc.language == name) {
+            docs.remove(id);
         }
     }
 }
@@ -276,16 +270,10 @@ pub bool Engine.has_language(str name) {
 /// Forget the grammars that no buffer, and nothing in one, is written in.
 pub void Engine.drop_unused() {
     Map<str, bool> used = {};
-    for (int id in docs.keys()) {
-        match (docs.get(id)) {
-            case Some(Doc doc): {
-                used.set(doc.language, true);
-                for (GRV_layer.Layer layer in doc.layers) {
-                    used.set(layer.language, true);
-                }
-            }
-            case None: {
-            }
+    for (_, Doc doc in docs) {
+        used.set(doc.language, true);
+        for (GRV_layer.Layer layer in doc.layers) {
+            used.set(layer.language, true);
         }
     }
     for (str name in languages.keys()) {
@@ -334,7 +322,7 @@ pub void Engine.set_text(int id, str language, int tick, str text, int serial = 
             int bottom = doc.row_at(old_size - tail) + 1;
             int stop = start_of(doc.starts, bottom, old_size);
             GRV_edit.apply(tree, start, stop, stop + size - old_size);
-            List<int> starts = doc.starts.slice(0, top + 1);
+            List<int> starts = clone(doc.starts.slice(0, top + 1));
             add_starts(starts, text, start, stop + size - old_size);
             for (int row in bottom + 1 .. doc.starts.size()) {
                 starts.push(doc.starts[row] + size - old_size);

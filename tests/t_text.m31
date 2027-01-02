@@ -96,7 +96,7 @@ str first_error() {
             if (code_point > 13312 && turn != code_point % BEFORE.size() && !(code_point > 126976 && code_point < 129792)) {
                 continue;
             }
-            List<int> chars = BEFORE[turn].slice(0, BEFORE[turn].size());
+            List<int> chars = clone(BEFORE[turn]);
             chars.push(code_point);
             chars.push(233);
             str wrong = near_error(str.from_chars(chars));

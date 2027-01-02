@@ -3943,7 +3943,7 @@ void finish_insert(MED_editor.Editor editor, MED_editor.Host host) {
     editor.is_ins_arrow = false;
     editor.ins_count = 1;
     str typed_text = editor.ins_text;
-    List<int> typed_pastes = editor.ins_pastes.slice(0, editor.ins_pastes.size());
+    List<int> typed_pastes = clone(editor.ins_pastes);
     if (count > 1 && !editor.is_failed) {
         List<int> typed = editor.ins_keys;
         int replays = count - 1;
@@ -3994,7 +3994,7 @@ void finish_insert(MED_editor.Editor editor, MED_editor.Host host) {
         editor.regs.last_pastes = typed_pastes;
     }
     if (!editor.is_in_dot && !is_untouched && !is_arrow_only) {
-        List<int> tail = editor.ins_keys.slice(0, editor.ins_keys.size());
+        List<int> tail = clone(editor.ins_keys);
         tail.push(27);
         editor.dot_tail = tail;
     }
@@ -4202,7 +4202,7 @@ void ins_move(MED_editor.Editor editor, MED_editor.Host host, int key) {
          * and, with the command, what `.` repeats */
         editor.regs.set_special(".", editor.ins_text);
         editor.regs.last_pastes = editor.ins_pastes;
-        List<int> typed_so_far = editor.ins_keys.slice(0, editor.ins_keys.size());
+        List<int> typed_so_far = clone(editor.ins_keys);
         typed_so_far.push(27);
         editor.dot_tail = typed_so_far;
     }
@@ -5390,7 +5390,7 @@ void record_dot(MED_editor.Editor editor, MED_parse.Parsed parsed) {
         // `d/foo<CR>`: the pattern was typed on the command line, repeat it
         int last = editor.dot_body[editor.dot_body.size() - 1];
         if (last == 47 || last == 63) {
-            List<int> body = editor.dot_body.slice(0, editor.dot_body.size());
+            List<int> body = clone(editor.dot_body);
             for (int code_point in editor.search_typed.chars()) {
                 body.push(code_point);
             }
@@ -5431,7 +5431,7 @@ pub bool did_replay(MED_editor.Editor editor, MED_editor.Host host, List<int> ke
             break;
         }
         if (editor.ex_queue.size() > 0 || editor.nested_macro.size() > 0 || editor.departures != stay) {
-            editor.park = keys.slice(spot, keys.size());
+            editor.park = clone(keys.slice(spot, keys.size()));
             editor.is_park_set = true;
             break;
         }

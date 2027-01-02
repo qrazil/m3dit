@@ -288,7 +288,7 @@ List<MED_ui.Row> preview(str path) {
     match (MED_util.searchable(path)) {
         case Some(str text): {
             List<str> lines = text.split("\n");
-            lines = lines.slice(0, smaller(lines.size(), PREVIEW_ROWS));
+            lines = clone(lines.slice(0, smaller(lines.size(), PREVIEW_ROWS)));
             for (int index in 0 .. lines.size()) {
                 lines[index] = lines[index].split("\r").join("").split("\t").join("    ");
             }

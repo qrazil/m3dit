@@ -256,7 +256,7 @@ void Screen.run_csi(int final_byte) {
             if (stop > cells.size()) {
                 stop = cells.size();
             }
-            List<int> joined = cells.slice(0, col);
+            List<int> joined = clone(cells.slice(0, col));
             for (int index in stop .. cells.size()) {
                 joined.push(cells[index]);
             }
@@ -334,7 +334,7 @@ pub void Screen.feed_bytes(bytes data) {
                         back = back - 1;
                     }
                     if (input[back] >= 192 && back + sequence_length(input[back]) > total) {
-                        held = input.substr(back, total);
+                        held = clone(input.substr(back, total));
                         stop = back;
                         characters = characters - 1;
                         // the held bytes are the end of this call: without this the loop would find them again forever

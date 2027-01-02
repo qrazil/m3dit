@@ -120,12 +120,12 @@ pub void share_state(MED_editor.Editor from, MED_editor.Editor into) {
     into.softtabstop = from.softtabstop;
     into.is_smarttab = from.is_smarttab;
     into.is_shiftround = from.is_shiftround;
-    for (str name in from.opts.keys()) {
+    for (str name, str value in from.opts) {
         if (name == "syntax" || name == "filetype") {
             // they belong to the buffer
             continue;
         }
-        into.opts.set(name, from.opts.get(name).or(""));
+        into.opts.set(name, value);
     }
     into.scroll_opt = from.scroll_opt;
     into.view_height = from.view_height;

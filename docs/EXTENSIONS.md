@@ -784,6 +784,15 @@ For a host or a test:
 | a `Ctx` of a test whose plugin edits or runs commands | `MED_ext.context(..., engine: host)`; left out, it is `MED_editor.no_host()` |
 | `context.notice`, `context.has_pick` and the other fields the app reads afterwards | `context.asked.notice`, `context.asked.has_pick` ... (`MED_ext.Asked`) |
 
+m3 is built with m31 0.17, which changes three things a plugin may run into:
+
+| you wrote | write instead |
+|---|---|
+| `xs.slice(a, b)`, `data.substr(a, n)`, `data.trim()` or `data.split(...)` (bytes), to keep or to change the result | `clone(xs.slice(a, b))` and so on. The result is now a read-only part of `xs`: it follows a change of `xs`, and the list may not shrink while the part is in use. To read it at once, leave it |
+| `Map<str, json.Value>` for the members of a JSON object | `OrderedMap<str, json.Value>`: the members keep the order of the text |
+| a JSON value built with `json.Value.Object(...)` and the like, or a value of your own set into a parsed document | `MED_rpc.object`, `array`, `text`, `number` and `flag`: they copy their parts, so that values of different documents go together. Set directly into a parsed document, a value made outside of it stops the program |
+| a string of a parsed document, to keep | `clone` of it: it keeps the whole document in memory otherwise |
+
 ## 1. What an extension is
 
 An extension is **an m31 module that is compiled into the m3 binary**. m31 compiles ahead of time to C (`m31c`),

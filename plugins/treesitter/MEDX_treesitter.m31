@@ -137,14 +137,8 @@ void Treesitter.note(MED_ext.Ctx context, MED_ext_buf.Buf buffer) {
 /// Called for every tick while something is to be done: true for "again".
 bool Treesitter.did_poll(MED_ext.Ctx context) {
     // a tick: the command that waited is done
-    for (int id in tracks.keys()) {
-        match (tracks.get(id)) {
-            case Some(Track track): {
-                track.waited_ns = 0;
-            }
-            case None: {
-            }
-        }
+    for (_, Track track in tracks) {
+        track.waited_ns = 0;
     }
     collect(context);
     bool is_installing = false;
@@ -341,7 +335,7 @@ void Treesitter.order(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track) 
     }
     track.is_asked = true;
     track.sent_tick = tick;
-    worker.orders.push(MEDX_treesitter_work.Order(track.id, clone(track.language), tick, has_text, text, rows.slice(known, rows.size()), is_folding, context.option_number("treesitter_maxline")));
+    worker.orders.push(MEDX_treesitter_work.Order(track.id, clone(track.language), tick, has_text, text, clone(rows.slice(known, rows.size())), is_folding, context.option_number("treesitter_maxline")));
 }
 
 bool Treesitter.is_too_large(MED_ext.Ctx context, MED_ext_buf.Buf buffer, Track track, int tick) {
@@ -764,7 +758,7 @@ void Treesitter.find_languages(MED_ext.Ctx context) {
     if (context.environment("M3_NO_TREESITTER") != "") {
         return;
     }
-    languages = MEDX_treesitter_data.NAMES.slice(0, MEDX_treesitter_data.NAMES.size);
+    languages = clone(MEDX_treesitter_data.NAMES);
     for (str name in MEDX_treesitter_install.installed(directory)) {
         languages.push(name);
     }
@@ -820,7 +814,7 @@ Result<bool, str> Treesitter.activate(MED_ext.Registry api) {
     api.did_text_object(MED_ext.TextObjectSpec("f", desc_inner: "the body of a function", desc_around: "a function"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => object(context, query, "function"));
     api.did_text_object(MED_ext.TextObjectSpec("c", desc_inner: "the body of a class or struct", desc_around: "a class or struct"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => object(context, query, "class"));
     api.did_text_object(MED_ext.TextObjectSpec("n", desc_inner: "Visual: back to the smaller syntax node", desc_around: "the syntax node around the selection"), (MED_ext.Ctx context, MED_ext.ObjectQuery query) => node(context, query));
-    List<str> names = MEDX_treesitter_data.NAMES.slice(0, MEDX_treesitter_data.NAMES.size);
+    List<str> names = clone(MEDX_treesitter_data.NAMES);
     for (str name in MEDX_treesitter_install.catalogue_names()) {
         names.push(name);
     }

@@ -414,7 +414,7 @@ check.ok("user themes are listed", everything.contains("mine") && everything.con
 check.ok("with the others", everything.contains("default") && everything.contains("night"));
 check.ok("a user theme named like a plugin's is listed once", everything.index_of("fjord").is_some() && everything.size() == 3 + 9);
 check.ok("other files are not", !everything.contains("notes") && !everything.contains("notes.txt") && !everything.contains(".hidden"));
-List<str> sorted_names = everything.slice(0, everything.size());
+List<str> sorted_names = clone(everything);
 sorted_names.sort();
 check.ok("sorted", sorted_names.join(",") == everything.join(","));
 check.eq_int("no directory is just the others", MED_theme.available("", shelf: shelf).size(), 3);

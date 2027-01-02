@@ -509,11 +509,11 @@ bool is_nearer(MEDX_lsp_proto.Diagnostic one, MEDX_lsp_proto.Diagnostic other, b
 void list_diagnostics(MEDX_lsp_client.State state, MED_ext.Ctx context, bool is_buffer_only) {
     List<MED_ext.PickEntry> entries = [];
     str here = state.doc_here(context).key;
-    for (str file in state.diagnostics.keys()) {
+    for (str file, List<MEDX_lsp_proto.Diagnostic> found in state.diagnostics) {
         if (is_buffer_only && file != here) {
             continue;
         }
-        for (MEDX_lsp_proto.Diagnostic one in state.diagnostics.get(file).or([])) {
+        for (MEDX_lsp_proto.Diagnostic one in found) {
             entries.push(MED_ext.PickEntry(context.relative_path(file) + ":" + (one.row + 1).to_str() + ": " + severity_name(one.severity) + ": " + one.message, path: context.openable(file), line: one.row, column: one.col));
         }
     }

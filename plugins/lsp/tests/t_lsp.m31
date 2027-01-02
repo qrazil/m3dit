@@ -106,9 +106,9 @@ bool is_equivalent(List<str> before, List<str> after) {
     json.Value start = MED_rpc.member(range, "start");
     json.Value finish = MED_rpc.member(range, "end");
     MEDX_lsp_proto.TextEdit edit = MEDX_lsp_proto.TextEdit(MED_rpc.int_of(MED_rpc.member(start, "line"), 0), MED_rpc.int_of(MED_rpc.member(start, "character"), 0), MED_rpc.int_of(MED_rpc.member(finish, "line"), 0), MED_rpc.int_of(MED_rpc.member(finish, "character"), 0), MED_rpc.text_of(MED_rpc.member(event, "text")));
-    List<str> padded_before = before.slice(0, before.size());
+    List<str> padded_before = clone(before);
     padded_before.push("");
-    List<str> padded_after = after.slice(0, after.size());
+    List<str> padded_after = clone(after);
     padded_after.push("");
     return MEDX_lsp_proto.apply_edits(padded_before, [edit]).join("\n") == padded_after.join("\n");
 }
@@ -145,7 +145,7 @@ for (int round in 0 .. 400) {
         seed = (seed * 1103515245 + 12345) % 2147483648;
         old_doc.push(alphabet[(seed / 65536) % alphabet.size()]);
     }
-    List<str> new_doc = old_doc.slice(0, old_doc.size());
+    List<str> new_doc = clone(old_doc);
     seed = (seed * 1103515245 + 12345) % 2147483648;
     int edit_count = 1 + (seed / 65536) % 3;
     for (int one in 0 .. edit_count) {

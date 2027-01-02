@@ -79,7 +79,7 @@ List<str> read_preview(str file) {
             }
             List<str> lines = text.split("\n");
             if (lines.size() > PREVIEW_LINES) {
-                lines = lines.slice(0, PREVIEW_LINES);
+                lines = clone(lines.slice(0, PREVIEW_LINES));
             }
             for (int spot in 0 .. lines.size()) {
                 if (lines[spot].ends_with("\r")) {
@@ -179,7 +179,7 @@ List<MEDX_explorer_tree.Entry> shown_entries(State state) {
     if (stop > tree.entries.size()) {
         stop = tree.entries.size();
     }
-    return tree.entries.slice(tree.top, stop);
+    return clone(tree.entries.slice(tree.top, stop));
 }
 
 /// Get the icons of the rows in sight: `Panel.draw` has no `Ctx`. True when one is new or they changed.
@@ -235,8 +235,8 @@ bool is_same(Map<str, str> one, Map<str, str> other) {
     if (one.size() != other.size()) {
         return false;
     }
-    for (str name in one.keys()) {
-        if (one.get(name).or("") != other.get(name).or("")) {
+    for (str name, str value in one) {
+        if (value != other.get(name).or("")) {
             return false;
         }
     }

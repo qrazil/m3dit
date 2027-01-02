@@ -73,7 +73,7 @@ pub int Ignore.size() {
 /// Keep only the first `count` rules.
 pub void Ignore.truncate(int count) {
     if (count < rules.size()) {
-        rules = rules.slice(0, count);
+        rules = clone(rules.slice(0, count));
     }
 }
 

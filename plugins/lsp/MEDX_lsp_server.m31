@@ -32,7 +32,7 @@ pub type Server {
     Map<str, List<str>> snapshots = {};
     // `client/registerCapability` ids -> the capability key they set (and what it was before)
     Map<str, str> registered = {};
-    Map<str, json.Value> replaced = {};
+    OrderedMap<str, json.Value> replaced = {};
     // a dynamically registered `textDocument/didChange` sync kind (-1: none registered)
     int synced = -1;
     // ids of `workspace/didChangeWatchedFiles` registrations
@@ -60,7 +60,7 @@ pub List<str> Server.last_words(int count) {
     if (first < 0) {
         first = 0;
     }
-    return lines.slice(first, lines.size());
+    return clone(lines.slice(first, lines.size()));
 }
 
 pub void Server.notify(str method, json.Value parameters) {
@@ -159,9 +159,9 @@ pub void Server.note_progress(json.Value body) {
         tokens.remove(token);
         titles.remove(token);
         progress = "";
-        for (str other in tokens.keys()) {
-            if (tokens.get(other).or("").size() > 0) {
-                progress = tokens.get(other).or("");
+        for (_, str said in tokens) {
+            if (said.size() > 0) {
+                progress = said;
             }
         }
         return;
@@ -212,7 +212,7 @@ pub bool Server.can_do(str feature) {
         case Array(List<json.Value> items): {
             return true;
         }
-        case Object(Map<str, json.Value> members): {
+        case Object(OrderedMap<str, json.Value> members): {
             return true;
         }
     }
@@ -238,7 +238,7 @@ pub int Server.sync_kind() {
 /// `textDocument/didOpen` for `key` (a path) with the buffer `lines`; the text becomes the base of later changes.
 pub void Server.did_open(str key, str language, List<str> lines) {
     versions.set(key, 1);
-    snapshots.set(key, lines.slice(0, lines.size()));
+    snapshots.set(key, clone(lines));
     notify("textDocument/didOpen", MED_rpc.object(["textDocument"], [MED_rpc.object(["uri", "languageId", "version", "text"], [MED_rpc.text(MEDX_lsp_proto.uri_of(key)), MED_rpc.text(language), MED_rpc.number(1), MED_rpc.text(lines.join("\n") + "\n")])]));
 }
 
@@ -258,17 +258,17 @@ pub void Server.did_change(str key, List<str> lines) {
     }
     int version = versions.get(key).or(1) + 1;
     versions.set(key, version);
-    snapshots.set(key, lines.slice(0, lines.size()));
-    notify("textDocument/didChange", MED_rpc.object(["textDocument", "contentChanges"], [MED_rpc.object(["uri", "version"], [MED_rpc.text(MEDX_lsp_proto.uri_of(key)), MED_rpc.number(version)]), json.Value.Array([event])]));
+    snapshots.set(key, clone(lines));
+    notify("textDocument/didChange", MED_rpc.object(["textDocument", "contentChanges"], [MED_rpc.object(["uri", "version"], [MED_rpc.text(MEDX_lsp_proto.uri_of(key)), MED_rpc.number(version)]), MED_rpc.array([event])]));
 }
 
 // `capabilities` with `key` set to `value` (or removed when `value` is None-like: the Null value).
 void Server.set_capability(str key, json.Value value) {
-    Map<str, json.Value> copy = {};
+    OrderedMap<str, json.Value> copy = {};
     match (capabilities) {
-        case Object(Map<str, json.Value> members): {
-            for (str member_name in members.keys()) {
-                copy.set(member_name, members.get(member_name).or(json.Value.Null));
+        case Object(OrderedMap<str, json.Value> members): {
+            for (str member_name, json.Value member in members) {
+                copy.set(member_name, member);
             }
         }
         case Null: {
@@ -289,7 +289,7 @@ void Server.set_capability(str key, json.Value value) {
     } else {
         copy.set(key, value);
     }
-    capabilities = json.Value.Object(copy);
+    capabilities = MED_rpc.object(copy.keys(), copy.values());
 }
 
 /** `client/registerCapability`: every registration of a method that is a capability sets it (so `can_do` and the
@@ -315,7 +315,7 @@ pub void Server.register(json.Value parameters) {
             continue;
         }
         if (MED_rpc.is_null(options)) {
-            options = json.Value.Bool(true);
+            options = MED_rpc.flag(true);
         }
         replaced.set(id, MED_rpc.member(capabilities, key));
         registered.set(id, key);
@@ -359,7 +359,7 @@ pub void Server.report_files(List<str> paths, List<int> kinds) {
     for (int index in 0 .. paths.size()) {
         changes.push(MED_rpc.object(["uri", "type"], [MED_rpc.text(MEDX_lsp_proto.uri_of(paths[index])), MED_rpc.number(kinds[index])]));
     }
-    notify("workspace/didChangeWatchedFiles", MED_rpc.object(["changes"], [json.Value.Array(changes)]));
+    notify("workspace/didChangeWatchedFiles", MED_rpc.object(["changes"], [MED_rpc.array(changes)]));
 }
 
 /// The characters after which the server wants completion requested (its `completionProvider`).

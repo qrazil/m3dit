@@ -201,8 +201,7 @@ pub bool State.did_start(MED_ext.Ctx context, str language) {
 
 // The documents of `language` are unknown to its server.
 void State.forget_language(str language) {
-    for (int id in docs.keys()) {
-        Doc doc = docs.get(id).or(Doc(id));
+    for (_, Doc doc in docs) {
         if (doc.language == language) {
             doc.sent = -1;
             doc.tokens_of = -1;
@@ -219,8 +218,7 @@ pub void State.stop_all(MED_ext.Ctx context) {
     servers = [];
     diagnostics = {};
     diagnostics_version = diagnostics_version + 1;
-    for (int id in docs.keys()) {
-        Doc doc = docs.get(id).or(Doc(id));
+    for (_, Doc doc in docs) {
         doc.sent = -1;
     }
     refresh(context);
@@ -429,8 +427,8 @@ Result<bool, str> State.show_hints(MED_ext.Ctx context, int number, MED_rpc.Mess
         }
     }
     List<MED_ext_vt.VirtualText> texts = [];
-    for (int row in by_row.keys()) {
-        texts.push(MED_ext_vt.VirtualText(row, 0, [MED_ext_vt.Chunk(by_row.get(row).or("").trim(), scope: "ui.virtual.inlay-hint")]));
+    for (int row, str hint in by_row) {
+        texts.push(MED_ext_vt.VirtualText(row, 0, [MED_ext_vt.Chunk(hint.trim(), scope: "ui.virtual.inlay-hint")]));
     }
     match (context.buffer_of(number)) {
         case Some(MED_ext_buf.Buf buffer): {
@@ -817,8 +815,7 @@ pub List<MED_ext.Sign> signs_of(List<MEDX_lsp_proto.Diagnostic> found) {
         }
     }
     List<MED_ext.Sign> signs = [];
-    for (int row in worst.keys()) {
-        int severity = worst.get(row).or(3);
+    for (int row, int severity in worst) {
         if (severity == 1) {
             signs.push(MED_ext.Sign(row, "E", "error", priority: SIGN_PRIORITY, is_bold: true));
         } else if (severity == 2) {

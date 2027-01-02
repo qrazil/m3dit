@@ -169,8 +169,8 @@ pub Tokens decode(List<int> data, List<str> types, List<str> modifiers, List<str
 /// The tokens that have a colour of their own.
 pub List<MED_ext_vt.Highlight> highlights_of(Tokens tokens) {
     List<MED_ext_vt.Highlight> out = [];
-    for (int row in tokens.rows.keys()) {
-        for (Token one in tokens.rows.get(row).or([])) {
+    for (int row, List<Token> found in tokens.rows) {
+        for (Token one in found) {
             if (one.scope.size() > 0) {
                 out.push(MED_ext_vt.Highlight(MED_buffer.Pos(row, one.from), MED_buffer.Pos(row, one.stop), one.scope, priority: PRIORITY));
             }

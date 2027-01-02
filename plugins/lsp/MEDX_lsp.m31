@@ -80,11 +80,11 @@ Option<MED_service.Diagnostics> summary_of(MEDX_lsp_client.State state, MED_ext.
     if (path.size() == 0) {
         return Option<MED_service.Diagnostics>.Some(out);
     }
-    for (str file in state.diagnostics.keys()) {
+    for (str file, List<MEDX_lsp_proto.Diagnostic> found in state.diagnostics) {
         if (file != path && !file.starts_with(path + "/")) {
             continue;
         }
-        for (MEDX_lsp_proto.Diagnostic one in state.diagnostics.get(file).or([])) {
+        for (MEDX_lsp_proto.Diagnostic one in found) {
             if (one.severity == 1) {
                 out.errors = out.errors + 1;
             } else if (one.severity == 2) {
